@@ -1,0 +1,149 @@
+"""CLI help, --version and describe manifest tests. Runs the CLI as a subprocess with
+temporary working and config directories, so no real data or config is touched."""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src")
+SUBCOMMANDS = ("run", "once", "check", "report", "rotate-logs", "apply", "rollback", "describe")
+TOP_FIELDS = ("schema_version", "program", "version", "subcommands", "environment",
+              "files_written", "exit_codes", "engine_adapters", "safety")
+
+
+def run_cli(*args, cwd=None):
+    env = dict(os.environ, PYTHONPATH=SRC, PYTHONDONTWRITEBYTECODE="1")
+    env["XDG_CONFIG_HOME"] = os.path.join(cwd or tempfile.gettempdir(), "noconf")
+    return subprocess.run([sys.executable, "-m", "saint_observer.cli", *args],
+                          capture_output=True, text=True, env=env, cwd=cwd, timeout=60,
+                          check=False)
+
+
+class HelpTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+
+    def tearDown(self):
+        self.tmp.cleanup()   # only this test's own temp fixture
+
+    def test_help_has_no_stale_usage_or_stray_command_line(self):
+        for argv in (["--help"], ["report", "--help"]):
+            self.assertNotIn("saint_report.py", run_cli(*argv, cwd=self.tmp.name).stdout)
+        top = run_cli("--help", cwd=self.tmp.name).stdout
+        self.assertNotIn("\n  <command>", top)
+        self.assertIn("check", top)
+
+    def test_top_help_lists_all_subcommands(self):
+        for flag in ("--help", "-h"):
+            p = run_cli(flag, cwd=self.tmp.name)
+            self.assertEqual(p.returncode, 0, p.stderr)
+            self.assertIn("usage:", p.stdout)
+            for c in SUBCOMMANDS:
+                self.assertIn(c, p.stdout)
+            self.assertIn("examples:", p.stdout)
+            self.assertNotIn("\u2014", p.stdout)
+
+    def test_no_arguments_prints_help(self):
+        p = run_cli(cwd=self.tmp.name)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("usage:", p.stdout)
+
+    def test_each_subcommand_help(self):
+        for c in SUBCOMMANDS:
+            with self.subTest(command=c):
+                p = run_cli(c, "--help", cwd=self.tmp.name)
+                self.assertEqual(p.returncode, 0, p.stderr)
+                self.assertIn("usage: saint-tuner " + c, p.stdout)
+                self.assertIn("examples:", p.stdout)
+                self.assertIn("saint-tuner " + c, p.stdout.split("examples:", 1)[1])
+                self.assertNotIn("\u2014", p.stdout)
+
+    def test_subcommand_help_shows_defaults(self):
+        p = run_cli("run", "--help", cwd=self.tmp.name)
+        self.assertIn("(default: 5.0)", p.stdout)
+        p = run_cli("report", "--help", cwd=self.tmp.name)
+        self.assertIn("(default: data)", " ".join(p.stdout.split()))
+
+    def test_version(self):
+        p = run_cli("--version", cwd=self.tmp.name)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(p.stdout.strip(), "saint-tuner 0.1.0")
+
+    def test_unknown_command_exits_2(self):
+        p = run_cli("no-such-command", cwd=self.tmp.name)
+        self.assertEqual(p.returncode, 2)
+
+    def test_report_without_data_exits_1(self):
+        p = run_cli("report", "--date", "2000-01-01", cwd=self.tmp.name)
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("no data", p.stderr)
+        self.assertNotIn("Traceback", p.stderr)
+
+
+class DescribeTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+
+    def tearDown(self):
+        self.tmp.cleanup()   # only this test's own temp fixture
+
+    def manifest(self):
+        p = run_cli("describe", cwd=self.tmp.name)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        return json.loads(p.stdout), p.stdout
+
+    def test_describe_is_json_with_required_fields(self):
+        m, _ = self.manifest()
+        for f in TOP_FIELDS:
+            self.assertIn(f, m)
+        self.assertEqual(m["schema_version"], 1)
+        self.assertEqual(m["program"], "saint-tuner")
+        self.assertEqual(m["version"], "0.1.0")
+
+    def test_describe_lists_every_subcommand_with_flag_fields(self):
+        m, _ = self.manifest()
+        self.assertEqual([s["name"] for s in m["subcommands"]], list(SUBCOMMANDS))
+        for s in m["subcommands"]:
+            self.assertTrue(s["help"])
+            for f in s["flags"]:
+                self.assertEqual(set(f), {"name", "type", "default", "required", "help"})
+        report = next(s for s in m["subcommands"] if s["name"] == "report")
+        date = next(f for f in report["flags"] if f["name"] == "--date")
+        self.assertTrue(date["required"])
+
+    def test_describe_flag_help_has_defaults_expanded(self):
+        _, out = self.manifest()
+        self.assertNotIn("%(default)", out)
+
+    def test_describe_environment_and_adapters(self):
+        m, _ = self.manifest()
+        names = {e["name"] for e in m["environment"]}
+        for n in ("SAINT_UNIT", "SAINT_SESSIONS_DIR", "SAINT_LAB_LOCK_FILE", "SAINT_SESSION_LABELS",
+                  "XDG_CONFIG_HOME", "SAINT_DATA_DIR", "QWEN4_LOG_FILE"):
+            self.assertIn(n, names)
+        self.assertEqual([a["id"] for a in m["engine_adapters"]], ["llama-server-compatible"])
+        ad = m["engine_adapters"][0]
+        self.assertEqual(set(ad["verification"]), {"status", "date"})
+        self.assertFalse(ad["read_only"])        # apply and rollback can write one drop-in, after an explicit y
+        self.assertIn("explicit y", ad["writes"])
+        self.assertEqual(ad["config"]["precedence"], ["flag", "environment", "adapter config file", "built-in default"])
+        keys = [k["name"] for k in ad["config"]["keys"]]
+        for k in ("backend", "unit", "health_path", "slots_path", "metrics_path", "extra_skip_paths", "log_source",
+                  "timing_pattern", "timing_builtin", "required_metrics", "[metric_map]"):
+            self.assertIn(k, keys)
+        self.assertIn(4, [e["code"] for e in m["exit_codes"]])
+        names = [e["name"] for e in m["environment"]]
+        for v in ("SAINT_ADAPTER_CONF", "SAINT_LOG_SOURCE", "SAINT_METRIC_MAP", "SAINT_METRICS_PATH", "SAINT_EXTRA_SKIP_PATHS"):
+            self.assertIn(v, names)
+        self.assertNotIn("SAINT_ADAPTER", names)
+
+    def test_describe_has_no_expanded_home_or_em_dash(self):
+        _, out = self.manifest()
+        self.assertNotIn(os.path.expanduser("~") + "/", out)
+        self.assertNotIn("\u2014", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

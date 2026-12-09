@@ -1,0 +1,86 @@
+{
+  "schema_version": 1,
+  "profiles": [
+    {
+      "id": "prod-2026-12-06-long-prompt",
+      "config": {
+        "--no-op-offload": true,
+        "--cache-ram": "0",
+        "--spec-draft-n-max": "1",
+        "--n-cpu-moe": "22"
+      },
+      "regime": {"load": "*", "prompt": "long", "drafter": "*", "zram": "green", "machine_use": "inference"},
+      "metrics": {"ttft_s": 16.9, "ttft_s_baseline": 28.8, "total_time_delta_pct": -37.0},
+      "gate": {
+        "rule": "Long prompt (13,190-13,235 tok) with default op-offload: TTFT 28.8 s; with --no-op-offload: 16.9 s, total time -37%. Production config is the winner in this cell; a mismatch requires a measured alternative beating 16.9 s TTFT by more than 5 s.",
+        "threshold": 5.0
+      },
+      "evidence": "the project's measurement reports",
+      "status": "measured"
+    },
+    {
+      "id": "prod-2026-12-06-short-prompt-drafter",
+      "config": {"--no-op-offload": false},
+      "regime": {"load": "*", "prompt": "short", "drafter": "ok", "zram": "green", "machine_use": "inference"},
+      "metrics": {"decode_win_pct": 4.76, "decode_delta_pct": -4.76, "ci_low_pct": -5.33, "ci_high_pct": -0.84},
+      "gate": {
+        "rule": "Short prompt (~50-500 tok) decode with the MTP drafter resident: --no-op-offload costs -4.76% decode tok/s (CI -5.33 to -0.84); without the drafter there is no effect (-0.36%). Caveat: total short-request time was a tie (+0.3%, CI -3.8 to +1.9) and first token was 37% faster with --no-op-offload, so decode alone does not decide; report as a candidate only. Flag when the decode win from dropping --no-op-offload exceeds 1.0 percentage point.",
+        "metric": "decode_win_pct",
+        "threshold": 1.0
+      },
+      "evidence": "the project's measurement reports",
+      "status": "measured"
+    },
+    {
+      "id": "zram-amber-guard",
+      "config": {},
+      "regime": {"load": "*", "prompt": "*", "drafter": "*", "zram": "amber", "machine_use": "*"},
+      "metrics": {},
+      "gate": {
+        "rule": "Guard cell: zram amber (3-6 GB used) approaches the failing region measured at --cache-ram 8192 (zram 9.35-9.38 GB, unrelated prompt processing 12.22x slower). Production runs --cache-ram 0, so this axis is a guard flag, not a config profile.",
+        "threshold": 0
+      },
+      "evidence": "the project's measurement reports",
+      "status": "unmeasured"
+    },
+    {
+      "id": "zram-red-guard",
+      "config": {},
+      "regime": {"load": "*", "prompt": "*", "drafter": "*", "zram": "red", "machine_use": "*"},
+      "metrics": {},
+      "gate": {
+        "rule": "Guard cell: zram red (>6 GB used, page cache under ~6 GB) is inside the measured failing region from the --cache-ram 8192 evaluation. Production runs --cache-ram 0, so this axis is a guard flag, not a config profile.",
+        "threshold": 0
+      },
+      "evidence": "the project's measurement reports",
+      "status": "unmeasured"
+    },
+    {
+      "id": "burst-load",
+      "config": {},
+      "regime": {"load": "burst", "prompt": "*", "drafter": "*", "zram": "*", "machine_use": "*"},
+      "metrics": {},
+      "gate": {"rule": "No measured profile for burst load on this machine yet.", "threshold": 0},
+      "evidence": "",
+      "status": "unmeasured"
+    },
+    {
+      "id": "gaming",
+      "config": {},
+      "regime": {"load": "*", "prompt": "*", "drafter": "*", "zram": "*", "machine_use": "gaming"},
+      "metrics": {},
+      "gate": {"rule": "No measured profile for gaming windows on this machine yet.", "threshold": 0},
+      "evidence": "",
+      "status": "unmeasured"
+    },
+    {
+      "id": "game-under-load",
+      "config": {},
+      "regime": {"load": "*", "prompt": "*", "drafter": "*", "zram": "*", "machine_use": "game-under-load"},
+      "metrics": {},
+      "gate": {"rule": "No measured profile for game-under-load on this machine yet.", "threshold": 0},
+      "evidence": "",
+      "status": "unmeasured"
+    }
+  ]
+}

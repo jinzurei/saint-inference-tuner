@@ -1,0 +1,16 @@
+Source of crossover.csv
+
+These are the published tables, copied unchanged, from a comment on llama.cpp pull request 33698:
+https://github.com/ggml-org/llama.cpp/pull/33698#issuecomment-7518287949
+
+Columns follow the comment's tables. d1 is decode throughput on a 64-token generation and d2 on a 256-token
+generation; each is the median over pairs of the direct/mmap ratio, shown as a percentage (positive means
+direct I/O is faster), with a bootstrap 95% CI. prompt_pct is the prompt-processing gain. mmap_d1_tps and
+direct_d1_tps are the two arms' d1 decode rates in tokens per second. logged_ratio is the server's own logged
+expert-bytes-to-available-memory ratio.
+
+Quants: Q4_K_M and Q6_K are the official Qwen files. Q3_K_S is a third-party imatrix quant (unsloth).
+Sessions are separated by a reboot (S1 then S2); the Q6_K points are from an earlier overnight session on the S1
+boot; S3 is on the same boot as S2. Because of the session confound the comment draws no curve across sessions or
+quants, and neither does the figure: each point stands on its own.
+Measured on the project's machine (bare metal, cgroup memory limits). Not a claim about other hardware.

@@ -1,0 +1,221 @@
+"""Console entry point: saint-tuner (alias: saint-observer).
+
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, describe. Run "saint-tuner <command> --help"
+for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
+"""
+import argparse
+import json
+import os
+import sys
+
+from . import __version__, adapters
+from .branding import PRODUCT_NAME
+
+
+class _Fmt(argparse.RawDescriptionHelpFormatter):
+    """Raw description and epilog; lists the subcommands without a separate metavar line."""
+    def _format_action(self, action):
+        if isinstance(action, argparse._SubParsersAction):
+            return "".join(self._format_action(a) for a in action._get_subactions())
+        return super()._format_action(action)
+
+
+def add_adapter_arguments(p):
+    """Adapter settings shared by run, once and check. Precedence: flag, environment, adapter config file, default."""
+    g = p.add_argument_group("adapter settings (flag > environment > adapter config file > built-in default)")
+    g.add_argument("--adapter-config", default=None, metavar="PATH",
+                   help="adapter config file (default: $SAINT_ADAPTER_CONF, else ~/.config/saint-inference-tuner/adapter.conf if it exists)")
+    g.add_argument("--backend", default=None, metavar="URL",
+                   help="server base URL (default: $SAINT_BACKEND or http://127.0.0.1:18080)")
+    g.add_argument("--unit", default=None, metavar="UNIT",
+                   help="systemd user unit to watch and, for a journal log source, read (default: $SAINT_UNIT or qwen4.service)")
+    g.add_argument("--log-source", default=None, metavar="SOURCE",
+                   help="where timing lines come from: 'journal' or 'file:PATH' (default: $SAINT_LOG_SOURCE, else the default log file)")
+    g.add_argument("--metrics-path", default=None, metavar="PATH",
+                   help="metrics path, query string allowed (default: $SAINT_METRICS_PATH or /metrics)")
+    g.add_argument("--extra-skip-path", action="append", default=None, metavar="PATH",
+                   help="a path that is never requested, added to the built-in skip list; repeatable (also $SAINT_EXTRA_SKIP_PATHS)")
+
+
+def _ex(text, prog):
+    """Examples text with the invoked program name."""
+    return text.replace("saint-tuner", prog)
+
+
+def prog_name():
+    """Invoked command name when it is one of the installed commands, else saint-tuner."""
+    base = os.path.basename(sys.argv[0] or "")
+    return base if base in ("saint-tuner", "saint-observer") else "saint-tuner"
+
+
+TOP_DESCRIPTION = """Saint (v0.1): the observer plus one approval-gated setting. Manual start.
+
+Saint changes no engine setting without your explicit approval each time; every change is logged and reversible.
+The observer, check and report never send inference requests and never reconfigure or restart the engine;
+the observer and check read only the engine's read-only HTTP endpoints (/health, /slots, /metrics) and local
+OS and log sources, and report reads only the observer's files.
+Only apply sends inference (its fixed test prompt), and only after an explicit y on the terminal.
+"""
+
+TOP_EXAMPLES = """examples:
+  saint-tuner run --interval 5 --duration 120
+  saint-tuner once
+  saint-tuner check --backend http://127.0.0.1:18080
+  saint-tuner report --date 2026-12-08
+  saint-tuner apply --adapter-config ~/.config/saint-inference-tuner/adapter.conf
+  saint-tuner rollback
+  saint-tuner describe
+"""
+
+RUN_EXAMPLES = """examples:
+  saint-tuner run
+  saint-tuner run --interval 5 --duration 120 --gpu
+  saint-tuner run --adapter-config ~/.config/saint-inference-tuner/adapter.conf
+"""
+
+ONCE_EXAMPLES = """examples:
+  saint-tuner once
+"""
+
+
+def build_parser(prog=None):
+    """Top-level parser with every subcommand registered (also the source for describe)."""
+    from . import apply, logrotate, report
+    from .check import CHECK_EXAMPLES
+    from .describe import DESCRIBE_EXAMPLES
+    prog = prog or prog_name()
+    ap = argparse.ArgumentParser(prog=prog, description=TOP_DESCRIPTION, epilog=_ex(TOP_EXAMPLES, prog),
+                                 formatter_class=_Fmt)
+    ap.add_argument("--version", action="version", version=f"{prog} {__version__}",
+                    help="show the program name and version and exit")
+    sp = ap.add_subparsers(dest="command", metavar="<command>", title="commands")
+
+    r = sp.add_parser("run", help="poll loop: append records to the daily observer JSONL",
+                      description="Poll loop. Appends records to data/observer-YYYY-MM-DD.jsonl "
+                                  "(or $SAINT_DATA_DIR). Stop with Ctrl-C / SIGTERM (writes a note record).",
+                      epilog=_ex(RUN_EXAMPLES, prog), formatter_class=_Fmt)
+    r.add_argument("--interval", type=float, default=5.0,
+                   help="OS sampling interval in seconds (default: %(default)s)")
+    r.add_argument("--duration", type=float, default=0,
+                   help="stop after this many seconds; 0 runs until stopped (default: %(default)s)")
+    r.add_argument("--gpu", action="store_true",
+                   help="also query nvidia-smi, only while the engine unit is active")
+    add_adapter_arguments(r)
+
+    o = sp.add_parser("once", help="take one sample of everything and print it to stdout",
+                      description="Take one sample of everything and print it to stdout. Changes nothing.",
+                      epilog=_ex(ONCE_EXAMPLES, prog), formatter_class=_Fmt)
+    add_adapter_arguments(o)
+
+    c = sp.add_parser("check", help="probe a running server against the adapter contract",
+                      description="Probe a running server against the adapter contract and print one PASS or FAIL "
+                                  "line per requirement: health, slots, metrics, timing, skip_list. It makes only "
+                                  "the read-only GETs the observer makes and never sends an inference request. "
+                                  "Each run appends one line to check-log.jsonl in the state directory "
+                                  "(SAINT_STATE_DIR). Exit 0 only if every requirement passes.",
+                      epilog=_ex(CHECK_EXAMPLES, prog), formatter_class=_Fmt)
+    add_adapter_arguments(c)
+    c.add_argument("--json", action="store_true", help="print the results as JSON instead of text lines")
+
+    rp = sp.add_parser("report", help="build the daily Markdown and JSON report for one day",
+                       description=report.__doc__, epilog=_ex(report.REPORT_EXAMPLES, prog),
+                       formatter_class=_Fmt)
+    report.add_report_arguments(rp)
+
+    rl = sp.add_parser("rotate-logs", help="never-delete archive rotation of the .prev logs",
+                       description=logrotate.__doc__, epilog=_ex(logrotate.ROTATE_EXAMPLES, prog),
+                       formatter_class=_Fmt)
+    logrotate.add_rotate_arguments(rl)
+
+    ap_ = sp.add_parser("apply", help="propose the one evidence-backed setting and apply it only after your y",
+                        description="Approval-gated apply of exactly one setting, LLAMA_MOE_CACHE_DIRECT_IO=1, as a "
+                                    "systemd user drop-in (saint-direct-io.conf, Environment= only). It proposes it "
+                                    "only when the engine log shows direct I/O off at a ratio of at least 1.40 with "
+                                    "the expert cache already configured, else prints 'no change proposed'. It shows "
+                                    "the exact diff and asks y/N on the terminal (/dev/tty) every time; anything but "
+                                    "y exits 2 with nothing written. Off unless the adapter config file has "
+                                    "'apply = enabled'. Quality gate: the fixed greedy prompt is hashed before and "
+                                    "after the restart, health must be 200 and the log must say direct I/O on; any "
+                                    "failure rolls back automatically (exit 5). Every change is logged and reversible "
+                                    "with saint-tuner rollback.",
+                        epilog=_ex(apply.APPLY_EXAMPLES, prog), formatter_class=_Fmt)
+    add_adapter_arguments(ap_)
+    apply.add_apply_arguments(ap_)
+
+    rb = sp.add_parser("rollback", help="undo an applied change after your y (renames aside, deletes nothing)",
+                       description="Undo a change made by saint-tuner apply. It shows the reverse diff and asks y/N "
+                                   "on the terminal (/dev/tty); anything but y exits 2 with nothing written. The "
+                                   "drop-in is renamed aside to saint-direct-io.conf.rolled-back-<UTC> (kept, "
+                                   "ignored by systemd) and any prior same-named drop-in is rewritten from the "
+                                   "rollback file. Nothing is deleted.",
+                       epilog=_ex(apply.ROLLBACK_EXAMPLES, prog), formatter_class=_Fmt)
+    add_adapter_arguments(rb)
+    apply.add_rollback_arguments(rb)
+
+    sp.add_parser("describe", help="print a JSON manifest describing this tool (for agents)",
+                  description="Print a JSON manifest (schema_version 1) describing the whole tool: "
+                              "subcommands and flags, environment variables, files written, exit codes "
+                              "and installed engine adapters.",
+                  epilog=_ex(DESCRIBE_EXAMPLES, prog), formatter_class=_Fmt)
+    return ap
+
+
+def _subparser_map(ap):
+    for a in ap._actions:
+        if isinstance(a, argparse._SubParsersAction):
+            return a.choices
+    return {}
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    ap = build_parser()
+    if not argv or argv in (["-h"], ["--help"]):
+        print(f"Product: {PRODUCT_NAME}")
+        ap.print_help()
+        return 0
+    a = ap.parse_args(argv)
+    cmd = a.command
+    if cmd is None:
+        print(f"Product: {PRODUCT_NAME}")
+        ap.print_help()
+        return 0
+    if cmd in ("run", "once", "check", "apply", "rollback"):
+        try:
+            adapters.load(a)
+        except ValueError as e:
+            ap.error(str(e))
+    if cmd == "check":
+        from . import check
+        return check.main(a)
+    if cmd in ("apply", "rollback"):
+        from . import apply
+        return apply.main(a, cmd)
+    if cmd == "describe":
+        from .describe import build_manifest
+        print(json.dumps(build_manifest(ap), indent=2))
+        return 0
+    if cmd == "rotate-logs":
+        from . import logrotate
+        return logrotate.main(parser=_subparser_map(ap)["rotate-logs"], parsed=a)
+    if cmd == "report":
+        from . import report
+        try:
+            report.main(parsed=a)
+        except FileNotFoundError as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 1
+        return 0
+    from . import observer
+    if cmd == "run":
+        observer.run(a)
+        return 0
+    if cmd == "once":
+        observer.once(a)
+        return 0
+    ap.print_help()
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

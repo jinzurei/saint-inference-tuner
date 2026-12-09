@@ -1,0 +1,19 @@
+Source of regime-day.csv
+
+Written by figures/extract_regime_day.py from the live observer's own JSONL records
+(data/observer-YYYY-MM-DD.jsonl), using only the "regime" records (one coarse 60-second label each) and the
+observer start and stop notes. The observer files are only read.
+
+Day: DAY_PLACEHOLDER (local time, 00:00 to 24:00). Chosen from the full live days recorded from 2026-12-09 on.
+2026-12-08 is excluded as a candidate by decision.
+
+Columns: day; start_s and end_s (seconds from local midnight); start_clock and end_clock; status (observed,
+lab_excluded, no_data); machine_use (idle, inference, gaming, game-under-load); zram (green, amber, red);
+session_source (the generic session label); engine_up (1 or 0).
+
+Each window runs from the previous regime record of the same observer run to this one, and is clipped at the
+observer's start and stop notes. Time with no window is no_data. A clock hour that holds the timestamp of a
+window with lab=1 (the lab lock file existed) or contaminated=true is excluded as a whole (lab_excluded).
+
+The file holds no paths, host names, user names or process ids. The labels are provisional v0.1 labels.
+Measured on the project's machine.

@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 640" width="960" height="640" role="img" aria-labelledby="t d" font-family="Helvetica, Arial, sans-serif">
+  <title id="t">Saint architecture</title>
+  <desc id="d">Three layers. At the top, engines: llama.cpp llama-server and llama.cpp-family servers. In the middle, Saint, the engine-neutral core: adapters, regime classification, profiles and reports. At the bottom, OS telemetry: /proc, /sys, cgroup, PSI and nvidia-smi. The adapters read the engines over the 127.0.0.1 API and logs. The observer reads the OS. Outputs are written to data/ and reports/.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#1f2328"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="960" height="640" fill="#ffffff"/>
+
+  <rect x="40" y="30" width="700" height="120" rx="12" fill="#eaf1fb" stroke="#3b5b8c" stroke-width="2"/>
+  <text x="60" y="58" font-size="17" font-weight="bold" fill="#1f2328">Engines</text>
+  <rect x="70" y="75" width="300" height="55" rx="8" fill="#ffffff" stroke="#3b5b8c"/>
+  <text x="220" y="108" font-size="16" text-anchor="middle" fill="#1f2328">llama.cpp llama-server</text>
+  <rect x="390" y="75" width="320" height="55" rx="8" fill="#ffffff" stroke="#3b5b8c"/>
+  <text x="550" y="108" font-size="16" text-anchor="middle" fill="#1f2328">llama.cpp-family servers</text>
+
+  <rect x="40" y="250" width="700" height="190" rx="12" fill="#e8f5ec" stroke="#2f7a45" stroke-width="2"/>
+  <text x="720" y="276" font-size="17" font-weight="bold" text-anchor="end" fill="#1f2328">Saint: the engine-neutral core</text>
+  <rect x="60" y="292" width="145" height="125" rx="8" fill="#ffffff" stroke="#2f7a45"/>
+  <text x="132" y="330" font-size="16" font-weight="bold" text-anchor="middle" fill="#1f2328">Adapters</text>
+  <text x="132" y="356" font-size="13" text-anchor="middle" fill="#1f2328">health, slots,</text>
+  <text x="132" y="374" font-size="13" text-anchor="middle" fill="#1f2328">metrics, timing</text>
+  <rect x="230" y="292" width="145" height="125" rx="8" fill="#ffffff" stroke="#2f7a45"/>
+  <text x="302" y="320" font-size="16" font-weight="bold" text-anchor="middle" fill="#1f2328">Regime</text>
+  <text x="302" y="340" font-size="16" font-weight="bold" text-anchor="middle" fill="#1f2328">classification</text>
+  <text x="302" y="366" font-size="13" text-anchor="middle" fill="#1f2328">machine use, zram,</text>
+  <text x="302" y="384" font-size="13" text-anchor="middle" fill="#1f2328">session, lab flag</text>
+  <rect x="400" y="292" width="145" height="125" rx="8" fill="#ffffff" stroke="#2f7a45"/>
+  <text x="472" y="330" font-size="16" font-weight="bold" text-anchor="middle" fill="#1f2328">Profiles</text>
+  <text x="472" y="356" font-size="13" text-anchor="middle" fill="#1f2328">measured outcomes</text>
+  <text x="472" y="374" font-size="13" text-anchor="middle" fill="#1f2328">per regime cell</text>
+  <rect x="570" y="292" width="145" height="125" rx="8" fill="#ffffff" stroke="#2f7a45"/>
+  <text x="642" y="330" font-size="16" font-weight="bold" text-anchor="middle" fill="#1f2328">Reports</text>
+  <text x="642" y="356" font-size="13" text-anchor="middle" fill="#1f2328">daily Markdown</text>
+  <text x="642" y="374" font-size="13" text-anchor="middle" fill="#1f2328">and JSON</text>
+  <line x1="132" y1="150" x2="132" y2="290" stroke="#1f2328" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="148" y="190" font-size="14" fill="#1f2328">Adapters read the engines</text>
+  <text x="148" y="209" font-size="14" fill="#1f2328">over the 127.0.0.1 API and logs</text>
+  <text x="148" y="228" font-size="14" fill="#1f2328">(read-only GETs, no inference requests)</text>
+
+  <line x1="205" y1="354" x2="228" y2="354" stroke="#1f2328" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="375" y1="354" x2="398" y2="354" stroke="#1f2328" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="545" y1="354" x2="568" y2="354" stroke="#1f2328" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <line x1="390" y1="480" x2="390" y2="442" stroke="#1f2328" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="406" y="466" font-size="14" fill="#1f2328">The observer reads the OS (read-only)</text>
+
+  <rect x="40" y="480" width="700" height="120" rx="12" fill="#fbf1e0" stroke="#9a6a1c" stroke-width="2"/>
+  <text x="60" y="506" font-size="17" font-weight="bold" fill="#1f2328">OS telemetry</text>
+  <rect x="60" y="520" width="200" height="60" rx="8" fill="#ffffff" stroke="#9a6a1c"/>
+  <text x="160" y="556" font-size="16" text-anchor="middle" fill="#1f2328">/proc and /sys</text>
+  <rect x="280" y="520" width="200" height="60" rx="8" fill="#ffffff" stroke="#9a6a1c"/>
+  <text x="380" y="556" font-size="16" text-anchor="middle" fill="#1f2328">cgroup and PSI</text>
+  <rect x="500" y="520" width="220" height="60" rx="8" fill="#ffffff" stroke="#9a6a1c"/>
+  <text x="610" y="556" font-size="16" text-anchor="middle" fill="#1f2328">nvidia-smi (optional)</text>
+
+  <text x="790" y="262" font-size="17" font-weight="bold" fill="#1f2328">Outputs</text>
+  <line x1="740" y1="320" x2="788" y2="320" stroke="#1f2328" stroke-width="2" marker-end="url(#arrow)"/>
+  <rect x="790" y="285" width="140" height="70" rx="8" fill="#f3eefb" stroke="#6b4aa0" stroke-width="2"/>
+  <text x="860" y="316" font-size="16" font-weight="bold" text-anchor="middle" fill="#1f2328">data/</text>
+  <text x="860" y="338" font-size="13" text-anchor="middle" fill="#1f2328">observer JSONL</text>
+  <line x1="740" y1="395" x2="788" y2="395" stroke="#1f2328" stroke-width="2" marker-end="url(#arrow)"/>
+  <rect x="790" y="360" width="140" height="70" rx="8" fill="#f3eefb" stroke="#6b4aa0" stroke-width="2"/>
+  <text x="860" y="391" font-size="16" font-weight="bold" text-anchor="middle" fill="#1f2328">reports/</text>
+  <text x="860" y="413" font-size="13" text-anchor="middle" fill="#1f2328">Markdown and JSON</text>
+</svg>

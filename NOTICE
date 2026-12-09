@@ -1,0 +1,9 @@
+Saint: automatic regime-aware tuning layer for local inference
+Copyright 2026 jinzurei
+
+This product is licensed under the Apache License, Version 2.0
+(http://www.apache.org/licenses/LICENSE-2.0). See the LICENSE file
+for the full text.
+
+No third-party code is bundled in this distribution. The package uses
+only the Python standard library at runtime.

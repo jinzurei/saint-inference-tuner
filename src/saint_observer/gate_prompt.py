@@ -1,0 +1,9 @@
+"""The fixed quality-gate prompt of saint-tuner apply.
+
+It is byte-identical to evidence/crossover/tool/prompt_r1.txt, the r1 prompt of the crossover bundle (an
+excerpt of the llama.cpp documentation, docs/build.md, MIT License), so the gate repeats the bundle request
+whose token hashes matched between mmap and direct I/O in every valid pair. tests/test_apply.py checks the
+identity.
+"""
+
+GATE_PROMPT = '# Build llama.cpp locally\n\nThe main product of this project is the `llama` library. Its C-style interface can be found in [include/llama.h](../include/llama.h).\n\nThe project also includes many example programs and tools using the `llama` library. The examples range from simple, minimal code snippets to sophisticated sub-projects such as an OpenAI-compatible HTTP server.\n\n**To get the Code:**\n\n```bash\ngit clone https://github.com/ggml-org/llama.cpp\ncd llama.cpp\n```\n\nThe following sections describe how to build with different backends and options.\n\n* [CPU Build](#cpu-build)\n* [BLAS Build](#blas-build)\n* [Metal Build](#metal-build)\n* [SYCL](#sycl)\n* [CUDA](#cuda)\n* [MUSA](#musa)\n* [HIP](#hip)\n* [HRX](#hrx)\n* [Vulkan](#vulkan)\n* [CANN](#cann)\n* [ZenDNN](#zendnn)\n* [Arm® KleidiAI™](#arm-kleidiai)\n* [OpenCL](#opencl)\n* [Android](#android-1)\n* [OpenVINO](#openvino)\n* [Hexagon](#hexagon)\n* [Notes about GPU-accelerated backends](#notes-about-gpu-accelerated-backends)\n\n## CPU Build\n\nBuild llama.cpp using `CMake`:\n\n```bash\ncmake -B build\ncmake --build build --config Release\n```\n\n**Notes**:\n\n- For faster compilation, add the `-j` argument to run multiple jobs in parallel, or use a generator that does this automatically such as Ninja. For example, `cmake --build build --config Release -j 8` will run 8 jobs in parallel.\n- For faster repeated compilation, install [ccache](https://ccache.dev/)\n- For debug builds, there are two cases:\n\n    1.'

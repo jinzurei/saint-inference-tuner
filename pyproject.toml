@@ -1,0 +1,29 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "saint-inference-tuner"
+version = "0.1.0"
+description = "Saint: automatic regime-aware tuning layer for local inference (v0.1 ships the observer and one approval-gated setting; changes no engine setting without your explicit approval each time)."
+readme = "README.md"
+authors = [{name = "jinzurei"}]
+requires-python = ">=3.9"
+dependencies = []
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+
+[project.optional-dependencies]
+figures = ["matplotlib>=3.5"]  # only to regenerate figures/crossover.png
+
+[project.scripts]
+saint-tuner = "saint_observer.cli:main"
+saint-observer = "saint_observer.cli:main"  # alias, same entry point
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/saint_observer"]
+
+[tool.ruff]
+# Checked with ruff 0.17.6 and its default rule set; 82 known findings at this release (CI does not run ruff)
+# evidence/ holds archived measurement code and records, shipped as the project machine wrote them; it is not linted
+extend-exclude = ["evidence"]
