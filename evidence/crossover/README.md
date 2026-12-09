@@ -1,7 +1,7 @@
 # Crossover evidence bundle
 
 This folder holds the measurement records, the analysis code and the status documents behind
-`figures/data/crossover.csv` (the points in the "Measured numbers" chart of the top-level README, which are the
+`figures/data/crossover.csv` (the points in the "Results" chart of the top-level README, which are the
 numbers published in the linked llama.cpp pull request 33698 comment). It lets a reader recompute every number in
 that CSV from the raw run records with the standard library only, without running any inference.
 

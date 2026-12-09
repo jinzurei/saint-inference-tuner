@@ -286,7 +286,7 @@ class TopBarsTests(unittest.TestCase):
         self.assertEqual(len(image), 1)
         i = image[0]
         self.assertGreater(i, 6)
-        self.assertLess(i, lines.index("## Install"))
+        self.assertLess(i, lines.index("## Quickstart"))
         status = [j for j, ln in enumerate(lines) if ln.startswith("**Status:** ")]
         self.assertEqual(len(status), 1)
         self.assertLess(i, status[0])

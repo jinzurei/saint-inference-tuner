@@ -382,7 +382,10 @@ class WiringTests(Base):
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         with open(os.path.join(root, "README.md"), encoding="utf-8") as f:
             readme = f.read()
-        self.assertIn("SAINT_TAIL_STATE_FILE", readme)
+        with open(os.path.join(root, "docs", "CONFIGURATION.md"), encoding="utf-8") as f:
+            config = f.read()                           # rc14: the environment variable reference moved to this page
+        self.assertIn("SAINT_TAIL_STATE_FILE", config)
+        self.assertIn("logtail-state.json", config)
         self.assertIn("logtail-state.json", readme)
 
 

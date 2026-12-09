@@ -48,8 +48,10 @@ class WordingTests(unittest.TestCase):
         self.assertNotIn("pass" + "ive, read-only", self.readme)
 
     def test_readme_sections_state_the_new_truth(self):
-        for title in ("## What it is", "## Current scope", "## Apply and rollback", "## For AI agents", "## Limits"):
+        for title in ("## What Saint does", "## Limits"):
             self.assertIn(TRUTH, " ".join(section(self.readme, title).split()), title)
+        for page in ("SAFETY.md", "AGENT_INTERFACE.md"):          # rc14: the full apply account moved to docs/SAFETY.md
+            self.assertIn(TRUTH, " ".join(read("docs", page).split()), page)
 
     def test_limits_has_the_fixture_line(self):
         limits = section(self.readme, "## Limits")
@@ -68,7 +70,7 @@ class WordingTests(unittest.TestCase):
 
     def test_share_your_results_section(self):
         titles = [ln for ln in self.lines if ln.startswith("## ")]
-        self.assertEqual(titles[titles.index("## Measured numbers") + 1], "## Share your results")
+        self.assertEqual(titles[titles.index("## Reproduce") + 1], "## Share your results")
         sec = section(self.readme, "## Share your results")
         flat = " ".join(sec.split())
         self.assertIn("Reports from other hardware are how the evidence base grows, and verified reports are how new "

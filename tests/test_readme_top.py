@@ -23,13 +23,23 @@ class ReadmeTopTests(unittest.TestCase):
         self.assertLess(title, 6)
         self.assertIn("saint-banner", "\n".join(self.lines[:title]))
 
-    def test_banner_keeps_the_reduced_motion_fallback_and_alt_text(self):
-        top = "\n".join(self.lines[:2])
-        self.assertIn('<source media="(prefers-reduced-motion: reduce)" srcset="assets/saint-banner-still.png">', top)
-        self.assertIn('src="assets/saint-banner-960-25fps.gif"', top)
-        self.assertRegex(top, r'alt="[^"]{40,}"')
+    def test_top_banner_is_a_small_static_png_with_alt_text_and_the_animation_is_linked_lower(self):
+        # rc14 (README rewrite): the GitHub mobile app showed a broken image for the 4.5 MB animated GIF inside a
+        # <picture> element. The top image is now a plain markdown image of a small static PNG; the animated file
+        # is only linked, further down. The originals stay in assets/ unchanged.
+        top = self.lines[0]
+        self.assertRegex(top, r"^!\[[^\]]{40,}\]\(assets/saint-banner-top-960x540\.png\)$")
+        self.assertNotIn("<picture", "\n".join(self.lines[:6]))
+        path = os.path.join(ROOT, "assets", "saint-banner-top-960x540.png")
+        self.assertTrue(os.path.exists(path))
+        self.assertLess(os.path.getsize(path), 400 * 1000)
+        with open(path, "rb") as f:
+            head = f.read(24)
+        self.assertEqual(head[:8], b"\x89PNG\r\n\x1a\n")
+        self.assertEqual((int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")), (960, 540))
         for name in ("saint-banner-960-25fps.gif", "saint-banner-still.png"):
             self.assertTrue(os.path.exists(os.path.join(ROOT, "assets", name)))
+        self.assertIn("](assets/saint-banner-960-25fps.gif)", "\n".join(self.lines[20:]))
 
     def test_only_the_chosen_banner_variant_and_not_the_8_mb_original_is_in_the_tree(self):
         assets = sorted(os.listdir(os.path.join(ROOT, "assets")))
@@ -75,6 +85,74 @@ class ReadmeTopTests(unittest.TestCase):
             rel = os.path.relpath(path, ROOT)
             self.assertNotIn("\u2014", text, rel)
             self.assertNotIn("\u2013", text, rel)
+
+
+class ReadmeStructureTests(unittest.TestCase):
+    """The README is a launch write-up that links its long sections out to pages under docs/."""
+
+    def setUp(self):
+        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
+            self.text = f.read()
+        self.lines = self.text.split("\n")
+
+    def titles(self):
+        return [ln for ln in self.lines if ln.startswith("## ")]
+
+    def test_section_order(self):
+        want = ["## Abstract", "## The problem", "## What Saint does", "## How it works", "## Results",
+                "## What it costs to run", "## Quickstart", "## Compatibility", "## Limits", "## Reproduce",
+                "## Share your results", "## Contributing", "## Cite", "## License"]
+        self.assertEqual(self.titles(), want)
+
+    def test_the_split_pages_exist_and_are_linked_near_the_top(self):
+        top = "\n".join(self.lines[:30])
+        for page in ("docs/PRIVACY.md", "docs/SAFETY.md", "docs/HOW_IT_WORKS.md", "CONTRIBUTING.md"):
+            self.assertTrue(os.path.exists(os.path.join(ROOT, page)), page)
+            self.assertIn("(" + page + ")", top, page)
+        self.assertTrue(os.path.exists(os.path.join(ROOT, "docs", "CONFIGURATION.md")))
+        self.assertIn("(#quickstart)", top)
+
+    def test_contributing_is_teased_near_the_top_and_has_its_own_section(self):
+        top = "\n".join(self.lines[:30])
+        self.assertIn("discussions/1", top)
+        self.assertIn("(#contributing)", top)
+        start = self.text.index("## Contributing")
+        sec = self.text[start:self.text.index("\n## ", start + 5)]
+        for part in ("discussions/1", "(CONTRIBUTING.md)", "adapter", "issues", "docs"):
+            self.assertIn(part, sec)
+
+    def test_contributing_page_keeps_its_rules_and_the_figures_check_line(self):
+        with open(os.path.join(ROOT, "CONTRIBUTING.md"), encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("Figure-touching pull requests must run " + chr(96) + "make figures-check" + chr(96) + " locally, because CI skips the figure checks.", text)
+        for n in range(1, 7):
+            self.assertIn(f"\n{n}. ", text)
+        self.assertIn("## Ways to help", text)
+        self.assertIn("## Good first ideas", text)
+
+    def test_model_names_appear_only_on_the_tested_on_line(self):
+        hits = [ln for ln in self.lines if "qwen" in ln.lower()]
+        self.assertTrue(hits)
+        for ln in hits:
+            self.assertTrue(ln.startswith("**Tested on:**"), ln[:80])
+        for page in ("docs/PRIVACY.md", "docs/SAFETY.md", "docs/HOW_IT_WORKS.md", "CONTRIBUTING.md"):
+            with open(os.path.join(ROOT, page), encoding="utf-8") as f:
+                self.assertNotIn("qwen", f.read().lower(), page)
+
+    def test_every_relative_link_in_the_readme_and_the_docs_resolves(self):
+        import re
+        files = [os.path.join(ROOT, "README.md"), os.path.join(ROOT, "CONTRIBUTING.md")]
+        docs = os.path.join(ROOT, "docs")
+        files += [os.path.join(docs, n) for n in sorted(os.listdir(docs)) if n.endswith(".md")]
+        for path in files:
+            with open(path, encoding="utf-8") as f:
+                text = f.read()
+            for target in re.findall(r"\]\(([^)\s]+)\)", text):
+                if target.startswith(("http://", "https://", "#", "mailto:")):
+                    continue
+                rel = target.split("#")[0]
+                self.assertTrue(os.path.exists(os.path.normpath(os.path.join(os.path.dirname(path), rel))),
+                                os.path.relpath(path, ROOT) + " -> " + target)
 
 
 if __name__ == "__main__":
