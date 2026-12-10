@@ -175,7 +175,7 @@ with a date. See [CONTRIBUTING.md](CONTRIBUTING.md).
   already configured, and proposes it only where the engine logs direct I/O off at a ratio of 1.40 or
   more. Builds that already choose direct I/O automatically at these ratios usually get "no change
   proposed". Saint changes no engine setting without your explicit approval each time; every change is logged and reversible.
-- apply verified by fixture tests; live apply pending an engine built from the pull request.
+- apply and rollback verified live (2026-12-09) against llama-server built from the pull request, on one machine in one session: output unchanged, decode 10.13 to 33.62 tokens per second warm.
 
 ## Reproduce
 

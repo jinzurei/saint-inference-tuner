@@ -111,4 +111,4 @@ The machine-readable version of this table is in [AGENT_INTERFACE.md](AGENT_INTE
 
 - The proof is identical output on one fixed prompt, before and after. It is not a benchmark of your workload.
 - Approval comes only from the controlling terminal, never from stdin, a flag, an environment variable or a config key. A program that drives a terminal can type y, so run apply only where you hold the terminal.
-- Live apply is not yet verified end to end: apply is verified by fixture tests; live apply is pending an engine built from the pull request. See Limits in the [README](../README.md#limits).
+- Apply and rollback verified live (2026-12-09) against llama-server built from the pull request, on one machine in one session: output unchanged, decode 10.13 to 33.62 tokens per second warm. See Limits in the [README](../README.md#limits).

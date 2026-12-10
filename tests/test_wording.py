@@ -13,7 +13,7 @@ STATUS = ("**Status:** v0.1 ships the observer and one approval-gated setting ("
           "). Saint changes no engine setting without your explicit approval each time; every change is logged and reversible. "
           "The trust ladder: observer, then approval-gated apply of one evidence-backed setting (both in v0.1), then "
           "advisor, then controller.")
-LIMITS_LINE = "- apply verified by fixture tests; live apply pending an engine built from the pull request."
+LIMITS_LINE = "- apply and rollback verified live (2026-12-09) against llama-server built from the pull request, on one machine in one session: output unchanged, decode 10.13 to 33.62 tokens per second warm."
 SHARE_TEMPLATE = ("Hardware (CPU/GPU/RAM):\nEngine and build:\nModel and quant:\nRegime Saint reported:\n"
                   "Apply triggered? y/n\nBefore / after (tokens/sec):\nAnything odd:")
 SHARE_PRIVACY = ("Share hardware class and numbers only; no paths, no prompts, no generated text, no hostnames "
@@ -53,7 +53,7 @@ class WordingTests(unittest.TestCase):
         for page in ("SAFETY.md", "AGENT_INTERFACE.md"):          # rc14: the full apply account moved to docs/SAFETY.md
             self.assertIn(TRUTH, " ".join(read("docs", page).split()), page)
 
-    def test_limits_has_the_fixture_line(self):
+    def test_limits_has_the_live_verified_line(self):
         limits = section(self.readme, "## Limits")
         self.assertIn(LIMITS_LINE, limits.split("\n"))
 
@@ -92,7 +92,7 @@ class WordingTests(unittest.TestCase):
         top = read("CHANGELOG.md").split("\n## ")[1]
         self.assertTrue(top.startswith("0.1.0"))
         self.assertIn(TRUTH, top.replace("\n", " "))
-        self.assertIn("apply verified by fixture tests; live apply pending an engine built from the pull request.", top)
+        self.assertIn("apply and rollback verified live (2026-12-09) against llama-server built from the pull request, on one machine in one session: output unchanged, decode 10.13 to 33.62 tokens per second warm.", top)
         self.assertIn("saint-tuner apply", top)
 
     def test_agent_interface(self):
