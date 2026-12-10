@@ -6,6 +6,8 @@
 
 To our knowledge, Saint is the first automatic, regime-aware, quality-gated tuning layer for local inference (as of December 2026).
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25031686.svg)](https://doi.org/10.5281/zenodo.25031686)
+
 ![Paired bar chart of decode speed in tokens per second, mmap versus direct I/O, for memory-capped runs, in three panels, one per quant (Q4_K_M, Q6_K, Q3_K_S). Each pair of bars is one cgroup memory limit: Q4_K_M at 6, 7.5, 8, 8.5 and 9 GiB; Q6_K at 6, 8, 9 and 10 GiB; Q3_K_S at 7.5, 8 and 8.5 GiB. The gray mmap bar (direct I/O forced off) is between 1.08 and 4.30 tokens per second and the blue direct I/O bar is between 5.08 and 13.66; in every pair the direct I/O bar is higher.](figures/top-decode-bars.png)
 
 *Decode speed on the author's machine under memory limits, direct I/O vs mmap forced off. Saint checks whether your engine's log shows the measured regime and, with your approval, applies it and checks that output is unchanged.*
@@ -213,7 +215,7 @@ Saint is early and it grows by being run on hardware its author does not have. C
 
 ## Cite
 
-If you use Saint or its measurements, please cite the repository. Until a DOI is issued, cite the URL and the commit you used.
+If you use Saint or its measurements, please cite the repository. Use the concept DOI 10.5281/zenodo.25031686 to cite all versions, or the version DOI 10.5281/zenodo.25031687 to cite v0.1.0.
 
 ```bibtex
 @software{saint_inference_tuner_2026,
@@ -221,6 +223,7 @@ If you use Saint or its measurements, please cite the repository. Until a DOI is
   title  = {Saint: automatic regime-aware tuning layer for local inference},
   year   = {2026},
   url    = {https://github.com/jinzurei/saint-inference-tuner},
+  doi    = {10.5281/zenodo.25031686},
   note   = {Version 0.1.0}
 }
 ```
