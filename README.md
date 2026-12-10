@@ -20,11 +20,15 @@ Package / repo slug: `saint-inference-tuner`. Command: `saint-tuner` (the comman
 
 ## Abstract
 
+Local AI is incredible, but for many people it has a major issue: a skill gap can keep someone with capable hardware from running it to its full potential. Saint helps bridge that gap, so more people can reach what their hardware can already do.
+
 Mixture-of-experts (MoE) models make large language models practical on small GPUs by keeping most of their experts in host memory. How those experts are then read decides how fast the model decodes, and the best setting depends on the regime the machine is in: how much memory is free, what else is running, how long the prompt is. Saint is a small tool that watches a local llama.cpp `llama-server` (or a compatible server), labels the regime, and can apply one evidence-backed setting, but only after you type y on your terminal, and only after it has checked that the engine's output is identical before and after.
 
 The evidence behind that setting is a controlled comparison on one machine: across three quantizations of one MoE model and 12 memory-capped conditions (75 paired runs), direct I/O reads for the MoE expert cache decoded faster than the default memory-mapped path in every pair, at 5.08 to 13.66 tokens per second against 1.08 to 4.30. Those numbers come from one machine. The tool is model-agnostic: it works with whatever model your llama.cpp-compatible server runs.
 
 ## The problem
+
+Running a local model is easy to start and hard to tune. The engines are powerful and configurable, but knowing which settings matter, and when, takes experience that most people never had to build. That skill gap can leave capable hardware running well below what it can do. Saint is meant to close part of it: it watches your engine, names the regime it is in, and shows you where a measured setting applies.
 
 Local inference engines expose many settings, and the right values are not constant. Two examples from this project's own measurements, both on the author's machine:
 
