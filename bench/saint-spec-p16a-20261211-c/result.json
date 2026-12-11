@@ -1,0 +1,176 @@
+{
+ "reference_server": "/home/jin/saint-update2-20261210-1905/llama-loop-src/bld/bin/llama-server",
+ "saint_spec": "/home/jin/saint-update2-20261210-1905/repo/engine/saint-spec/build-p16a-20261211-3/saint-spec",
+ "model": "/home/jin/models/qwen4/Qwen4-35B-A3B-Q4_K_M.gguf",
+ "draft": "/home/jin/models/qwen4/mtp-Qwen4-35B-A3B-Q4_K_M.gguf",
+ "port": 18194,
+ "n_predict": 256,
+ "min_prefix": 200,
+ "reference": {
+  "code": {
+   "id": "code",
+   "class": "struct/code",
+   "n_tokens": 256,
+   "tokens_md5": "92d8d117201beb29d980af9155503e56",
+   "prompt_tps": 5.347499995138636,
+   "decode_tps": 15.899197838706689
+  },
+  "prose": {
+   "id": "prose",
+   "class": "prose",
+   "n_tokens": 256,
+   "tokens_md5": "05f7cdf29182b072f5e3481909540c1c",
+   "prompt_tps": 5.889131215732617,
+   "decode_tps": 21.657995116844038
+  },
+  "long": {
+   "id": "long",
+   "class": "long-prefill",
+   "n_tokens": 256,
+   "tokens_md5": "001416f468976e9479967100ffa1fca2",
+   "prompt_tps": 266.4774177115427,
+   "decode_tps": 27.88937172135827
+  }
+ },
+ "modes": {
+  "fixed-k0": {
+   "per_prompt": {
+    "code": {
+     "decode_tps": 16.2872,
+     "prompt_tps": 5.644,
+     "n_drafted": 0,
+     "n_accept": 0,
+     "eos": false,
+     "compare": {
+      "identical": true,
+      "compared": 256,
+      "first_diff": null,
+      "reason": "identical over 256 tokens"
+     }
+    },
+    "prose": {
+     "decode_tps": 15.2433,
+     "prompt_tps": 4.148,
+     "n_drafted": 0,
+     "n_accept": 0,
+     "eos": true,
+     "compare": {
+      "identical": false,
+      "compared": 221,
+      "first_diff": 221,
+      "reason": "streams diverge at token 221"
+     }
+    },
+    "long": {
+     "decode_tps": 32.3095,
+     "prompt_tps": 270.6734,
+     "n_drafted": 0,
+     "n_accept": 0,
+     "eos": false,
+     "compare": {
+      "identical": true,
+      "compared": 256,
+      "first_diff": null,
+      "reason": "identical over 256 tokens"
+     }
+    }
+   },
+   "decode_tps_median": 16.2872,
+   "prompt_tps_median": 5.644,
+   "identical_all": false
+  },
+  "fixed-k3": {
+   "per_prompt": {
+    "code": {
+     "decode_tps": 15.3735,
+     "prompt_tps": 4.6927,
+     "n_drafted": 294,
+     "n_accept": 156,
+     "eos": false,
+     "compare": {
+      "identical": false,
+      "compared": 81,
+      "first_diff": 81,
+      "reason": "streams diverge at token 81"
+     }
+    },
+    "prose": {
+     "decode_tps": 13.1398,
+     "prompt_tps": 3.8457,
+     "n_drafted": 312,
+     "n_accept": 111,
+     "eos": true,
+     "compare": {
+      "identical": false,
+      "compared": 42,
+      "first_diff": 42,
+      "reason": "streams diverge at token 42"
+     }
+    },
+    "long": {
+     "decode_tps": 22.0384,
+     "prompt_tps": 225.0777,
+     "n_drafted": 284,
+     "n_accept": 160,
+     "eos": false,
+     "compare": {
+      "identical": false,
+      "compared": 105,
+      "first_diff": 105,
+      "reason": "streams diverge at token 105"
+     }
+    }
+   },
+   "decode_tps_median": 15.3735,
+   "prompt_tps_median": 4.6927,
+   "identical_all": false
+  },
+  "adaptive": {
+   "per_prompt": {
+    "code": {
+     "decode_tps": 13.6256,
+     "prompt_tps": 4.81,
+     "n_drafted": 9,
+     "n_accept": 8,
+     "eos": false,
+     "compare": {
+      "identical": true,
+      "compared": 256,
+      "first_diff": null,
+      "reason": "identical over 256 tokens"
+     }
+    },
+    "prose": {
+     "decode_tps": 16.4178,
+     "prompt_tps": 3.8517,
+     "n_drafted": 143,
+     "n_accept": 108,
+     "eos": false,
+     "compare": {
+      "identical": false,
+      "compared": 42,
+      "first_diff": 42,
+      "reason": "streams diverge at token 42"
+     }
+    },
+    "long": {
+     "decode_tps": 24.3984,
+     "prompt_tps": 209.4547,
+     "n_drafted": 135,
+     "n_accept": 117,
+     "eos": false,
+     "compare": {
+      "identical": false,
+      "compared": 25,
+      "first_diff": 25,
+      "reason": "streams diverge at token 25"
+     }
+    }
+   },
+   "decode_tps_median": 16.4178,
+   "prompt_tps_median": 4.81,
+   "identical_all": false
+  }
+ },
+ "identical_all": false
+}

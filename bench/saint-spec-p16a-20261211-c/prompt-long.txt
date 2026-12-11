@@ -1,0 +1,426 @@
+Here is a Python module:
+
+```python
+def f0(x):
+    """Return x transformed by step 0."""
+    y = x * 3 + 0
+    if y % 7 == 0:
+        return y // 2
+    return y - 0
+
+def f1(x):
+    """Return x transformed by step 1."""
+    y = x * 4 + 1
+    if y % 7 == 1:
+        return y // 2
+    return y - 1
+
+def f2(x):
+    """Return x transformed by step 2."""
+    y = x * 5 + 2
+    if y % 7 == 2:
+        return y // 2
+    return y - 2
+
+def f3(x):
+    """Return x transformed by step 3."""
+    y = x * 6 + 3
+    if y % 7 == 3:
+        return y // 2
+    return y - 3
+
+def f4(x):
+    """Return x transformed by step 4."""
+    y = x * 7 + 4
+    if y % 7 == 4:
+        return y // 2
+    return y - 4
+
+def f5(x):
+    """Return x transformed by step 5."""
+    y = x * 8 + 5
+    if y % 7 == 5:
+        return y // 2
+    return y - 5
+
+def f6(x):
+    """Return x transformed by step 6."""
+    y = x * 9 + 6
+    if y % 7 == 6:
+        return y // 2
+    return y - 6
+
+def f7(x):
+    """Return x transformed by step 7."""
+    y = x * 10 + 7
+    if y % 7 == 0:
+        return y // 2
+    return y - 7
+
+def f8(x):
+    """Return x transformed by step 8."""
+    y = x * 11 + 8
+    if y % 7 == 1:
+        return y // 2
+    return y - 8
+
+def f9(x):
+    """Return x transformed by step 9."""
+    y = x * 12 + 9
+    if y % 7 == 2:
+        return y // 2
+    return y - 9
+
+def f10(x):
+    """Return x transformed by step 10."""
+    y = x * 13 + 10
+    if y % 7 == 3:
+        return y // 2
+    return y - 10
+
+def f11(x):
+    """Return x transformed by step 11."""
+    y = x * 14 + 11
+    if y % 7 == 4:
+        return y // 2
+    return y - 11
+
+def f12(x):
+    """Return x transformed by step 12."""
+    y = x * 15 + 12
+    if y % 7 == 5:
+        return y // 2
+    return y - 12
+
+def f13(x):
+    """Return x transformed by step 13."""
+    y = x * 16 + 13
+    if y % 7 == 6:
+        return y // 2
+    return y - 13
+
+def f14(x):
+    """Return x transformed by step 14."""
+    y = x * 17 + 14
+    if y % 7 == 0:
+        return y // 2
+    return y - 14
+
+def f15(x):
+    """Return x transformed by step 15."""
+    y = x * 18 + 15
+    if y % 7 == 1:
+        return y // 2
+    return y - 15
+
+def f16(x):
+    """Return x transformed by step 16."""
+    y = x * 19 + 16
+    if y % 7 == 2:
+        return y // 2
+    return y - 16
+
+def f17(x):
+    """Return x transformed by step 17."""
+    y = x * 20 + 17
+    if y % 7 == 3:
+        return y // 2
+    return y - 17
+
+def f18(x):
+    """Return x transformed by step 18."""
+    y = x * 21 + 18
+    if y % 7 == 4:
+        return y // 2
+    return y - 18
+
+def f19(x):
+    """Return x transformed by step 19."""
+    y = x * 22 + 19
+    if y % 7 == 5:
+        return y // 2
+    return y - 19
+
+def f20(x):
+    """Return x transformed by step 20."""
+    y = x * 23 + 20
+    if y % 7 == 6:
+        return y // 2
+    return y - 20
+
+def f21(x):
+    """Return x transformed by step 21."""
+    y = x * 24 + 21
+    if y % 7 == 0:
+        return y // 2
+    return y - 21
+
+def f22(x):
+    """Return x transformed by step 22."""
+    y = x * 25 + 22
+    if y % 7 == 1:
+        return y // 2
+    return y - 22
+
+def f23(x):
+    """Return x transformed by step 23."""
+    y = x * 26 + 23
+    if y % 7 == 2:
+        return y // 2
+    return y - 23
+
+def f24(x):
+    """Return x transformed by step 24."""
+    y = x * 27 + 24
+    if y % 7 == 3:
+        return y // 2
+    return y - 24
+
+def f25(x):
+    """Return x transformed by step 25."""
+    y = x * 28 + 25
+    if y % 7 == 4:
+        return y // 2
+    return y - 25
+
+def f26(x):
+    """Return x transformed by step 26."""
+    y = x * 29 + 26
+    if y % 7 == 5:
+        return y // 2
+    return y - 26
+
+def f27(x):
+    """Return x transformed by step 27."""
+    y = x * 30 + 27
+    if y % 7 == 6:
+        return y // 2
+    return y - 27
+
+def f28(x):
+    """Return x transformed by step 28."""
+    y = x * 31 + 28
+    if y % 7 == 0:
+        return y // 2
+    return y - 28
+
+def f29(x):
+    """Return x transformed by step 29."""
+    y = x * 32 + 29
+    if y % 7 == 1:
+        return y // 2
+    return y - 29
+
+def f30(x):
+    """Return x transformed by step 30."""
+    y = x * 33 + 30
+    if y % 7 == 2:
+        return y // 2
+    return y - 30
+
+def f31(x):
+    """Return x transformed by step 31."""
+    y = x * 34 + 31
+    if y % 7 == 3:
+        return y // 2
+    return y - 31
+
+def f32(x):
+    """Return x transformed by step 32."""
+    y = x * 35 + 32
+    if y % 7 == 4:
+        return y // 2
+    return y - 32
+
+def f33(x):
+    """Return x transformed by step 33."""
+    y = x * 36 + 33
+    if y % 7 == 5:
+        return y // 2
+    return y - 33
+
+def f34(x):
+    """Return x transformed by step 34."""
+    y = x * 37 + 34
+    if y % 7 == 6:
+        return y // 2
+    return y - 34
+
+def f35(x):
+    """Return x transformed by step 35."""
+    y = x * 38 + 35
+    if y % 7 == 0:
+        return y // 2
+    return y - 35
+
+def f36(x):
+    """Return x transformed by step 36."""
+    y = x * 39 + 36
+    if y % 7 == 1:
+        return y // 2
+    return y - 36
+
+def f37(x):
+    """Return x transformed by step 37."""
+    y = x * 40 + 37
+    if y % 7 == 2:
+        return y // 2
+    return y - 37
+
+def f38(x):
+    """Return x transformed by step 38."""
+    y = x * 41 + 38
+    if y % 7 == 3:
+        return y // 2
+    return y - 38
+
+def f39(x):
+    """Return x transformed by step 39."""
+    y = x * 42 + 39
+    if y % 7 == 4:
+        return y // 2
+    return y - 39
+
+def f40(x):
+    """Return x transformed by step 40."""
+    y = x * 43 + 40
+    if y % 7 == 5:
+        return y // 2
+    return y - 40
+
+def f41(x):
+    """Return x transformed by step 41."""
+    y = x * 44 + 41
+    if y % 7 == 6:
+        return y // 2
+    return y - 41
+
+def f42(x):
+    """Return x transformed by step 42."""
+    y = x * 45 + 42
+    if y % 7 == 0:
+        return y // 2
+    return y - 42
+
+def f43(x):
+    """Return x transformed by step 43."""
+    y = x * 46 + 43
+    if y % 7 == 1:
+        return y // 2
+    return y - 43
+
+def f44(x):
+    """Return x transformed by step 44."""
+    y = x * 47 + 44
+    if y % 7 == 2:
+        return y // 2
+    return y - 44
+
+def f45(x):
+    """Return x transformed by step 45."""
+    y = x * 48 + 45
+    if y % 7 == 3:
+        return y // 2
+    return y - 45
+
+def f46(x):
+    """Return x transformed by step 46."""
+    y = x * 49 + 46
+    if y % 7 == 4:
+        return y // 2
+    return y - 46
+
+def f47(x):
+    """Return x transformed by step 47."""
+    y = x * 50 + 47
+    if y % 7 == 5:
+        return y // 2
+    return y - 47
+
+def f48(x):
+    """Return x transformed by step 48."""
+    y = x * 51 + 48
+    if y % 7 == 6:
+        return y // 2
+    return y - 48
+
+def f49(x):
+    """Return x transformed by step 49."""
+    y = x * 52 + 49
+    if y % 7 == 0:
+        return y // 2
+    return y - 49
+
+def f50(x):
+    """Return x transformed by step 50."""
+    y = x * 53 + 50
+    if y % 7 == 1:
+        return y // 2
+    return y - 50
+
+def f51(x):
+    """Return x transformed by step 51."""
+    y = x * 54 + 51
+    if y % 7 == 2:
+        return y // 2
+    return y - 51
+
+def f52(x):
+    """Return x transformed by step 52."""
+    y = x * 55 + 52
+    if y % 7 == 3:
+        return y // 2
+    return y - 52
+
+def f53(x):
+    """Return x transformed by step 53."""
+    y = x * 56 + 53
+    if y % 7 == 4:
+        return y // 2
+    return y - 53
+
+def f54(x):
+    """Return x transformed by step 54."""
+    y = x * 57 + 54
+    if y % 7 == 5:
+        return y // 2
+    return y - 54
+
+def f55(x):
+    """Return x transformed by step 55."""
+    y = x * 58 + 55
+    if y % 7 == 6:
+        return y // 2
+    return y - 55
+
+def f56(x):
+    """Return x transformed by step 56."""
+    y = x * 59 + 56
+    if y % 7 == 0:
+        return y // 2
+    return y - 56
+
+def f57(x):
+    """Return x transformed by step 57."""
+    y = x * 60 + 57
+    if y % 7 == 1:
+        return y // 2
+    return y - 57
+
+def f58(x):
+    """Return x transformed by step 58."""
+    y = x * 61 + 58
+    if y % 7 == 2:
+        return y // 2
+    return y - 58
+
+def f59(x):
+    """Return x transformed by step 59."""
+    y = x * 62 + 59
+    if y % 7 == 3:
+        return y // 2
+    return y - 59
+```
+
+Explain what f17 and f42 do, then write a test for each.
+
