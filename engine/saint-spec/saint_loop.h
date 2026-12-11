@@ -75,6 +75,10 @@ public:
         // rollback for drafting, which a server run with no -md/--spec-type does not have
         if (spec_off) {
             params.speculative.types.clear();
+            // and drop the -md path: common_fit_apply() otherwise still fits the MTP
+            // file as a plain draft model (has_dft() true, spec_mtp false), builds a
+            // full qwen4exp graph on MTP-only weights and segfaults in build_hc_mix
+            params.speculative.draft.mparams = common_params_model{};
         }
 
         llama_backend_init();
