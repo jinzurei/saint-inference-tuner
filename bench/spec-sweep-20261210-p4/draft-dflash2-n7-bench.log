@@ -1,0 +1,7 @@
+draft-dflash2-n7 rep0 code       prompt   191.2 t/s  decode  21.99 t/s  md5 60aa213e
+draft-dflash2-n7 rep0 math       prompt    27.3 t/s  decode  24.52 t/s  md5 72c2b939
+draft-dflash2-n7 rep0 json       prompt     3.8 t/s  decode  29.46 t/s  md5 ffca9c35
+draft-dflash2-n7 rep0 prose      prompt    27.7 t/s  decode  25.37 t/s  md5 3ae4d6d1
+draft-dflash2-n7 rep0 agentic    prompt     6.7 t/s  decode  26.09 t/s  md5 0bc4a4b3
+draft-dflash2-n7 rep0 long       prompt   166.1 t/s  decode  24.09 t/s  md5 1d131541
+{"decode_tps_median_all": 24.944366262332824, "prompt_tps_median_long": 166.0634465886039, "identity_across_reps": true}

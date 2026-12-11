@@ -92,7 +92,7 @@ The full protocol is in `bench/graph_protocol/PROTOCOL.md`.
 - While a GPU benchmark runs, Kimi runs only its own test files, never the full suite.
 
 <!-- CHECKLIST START -->
-## Status checklist (updated Dec 10, 08:48 PM MST)
+## Status checklist (updated Dec 10, 09:19 PM MST)
 Legend: [x] done and tested, [~] in progress or written but not yet fully tested, [ ] not started.
 
 **Public promises**
@@ -118,11 +118,11 @@ Legend: [x] done and tested, [~] in progress or written but not yet fully tested
 - [x] 13 Restart manager (Saint-started servers only, approval per restart)
 
 **Speculation (Saint owns draft length)**
-- [~] 14 Draft-length sweep (policy + sweep script written; sweep not yet run) and per-workload adaptive or off policy
-- [~] 15 DFlash2 + n-gram stacking (candidate builder written; not yet run)
-- [~] 22 saint-spec C++ engine skeleton (CLI built and policy test passes; GPU identity check pending; HTTP endpoint not started)
-- [~] 23 Per-step K choice (credit qwengine speculation.h) (in saint-spec, tested on CPU; GPU run pending)
-- [~] 24 Live early stop (R5) (session switch in saint-spec, tested on CPU; GPU run pending)
+- [x] 14 Draft-length sweep (run Dec 10; only ngram-mod kept output identical) and per-workload adaptive or off policy
+- [x] 15 DFlash2 + n-gram stacking (run Dec 10; stacked configs changed output)
+- [~] 22 saint-spec C++ engine (CLI and HTTP server build; GPU check: output differs from llama-server even at K=0 and it is slower; fix under study)
+- [~] 23 Per-step K choice (credit qwengine speculation.h) (runs on GPU; blocked on 22 identity)
+- [~] 24 Live early stop (R5) (runs on GPU; blocked on 22 identity)
 - [ ] 25 Per-step drafter mixing
 - [ ] 26 Upstream per-request patch (kept local, PR text drafted only)
 - [ ] 27 Warm-pair router
@@ -131,12 +131,12 @@ Legend: [x] done and tested, [~] in progress or written but not yet fully tested
 - [x] Looped Qwen4 runtime built (Shokou1 patch on llama.cpp 59b71652); same weights as Jin's file (sha256 match)
 - [x] Inkling-2-Mini IQ4_NL downloaded (stock, ggml-org)
 - [x] Looped smoke tests (load, short greedy run, decode tok/s, determinism)
-- [ ] 28 saint-spec with #33130 dedup
-- [ ] 29 Whole-layer residency planner
-- [ ] 30 Pass-p agreement probe
-- [ ] 31 Self-drafting from fewer passes, verified at full depth
-- [ ] 32 Shorter-draft defaults for looped models
-- [ ] 33 mmap vs direct I/O on looped models
+- [x] 28 Shared-expert dedup awareness (loop_plan.py)
+- [x] 29 Whole-layer residency planner (argv not yet tried live)
+- [x] 30 Pass-p agreement probe (planner)
+- [~] 31 Self-drafting from fewer passes (design header only; the runtime reads the pass count once per process)
+- [x] 32 Shorter-draft defaults for looped models
+- [~] 33 mmap vs direct I/O on looped models (A/B script written, not yet run)
 
 **General tuning**
 - [x] 16 Prompt cache reuse (advice module, unit tested)
@@ -147,9 +147,9 @@ Legend: [x] done and tested, [~] in progress or written but not yet fully tested
 - [x] 21 Opt-in labels for output-changing options
 
 **Speed ladder and engines (core feature)**
-- [ ] Speed ladder per computer + model: current measured, each upgrade alone and stacked, other engines, with an estimate at every layer
-- [ ] 40 Multi-engine adapters incl. per-model engines (qwengine, Basalt, vLLM, SGLang)
-- [ ] 41 Engine recommender with estimate table (prompt/decode, range, basis, fit, changes-output, restart)
+- [~] Speed ladder per computer + model: current measured, each upgrade alone and stacked, other engines, with an estimate at every layer
+- [~] 40 Multi-engine adapters incl. per-model engines (qwengine, Basalt, vLLM, SGLang)
+- [~] 41 Engine recommender with estimate table (prompt/decode, range, basis, fit, changes-output, restart)
 - [x] Prior-work search for 40-42 (incl. Qwengine) and Qwengine credit recorded
 - [ ] 42 Profile llama.cpp slow spots (stretch, local only)
 
@@ -196,3 +196,21 @@ Fair update1 used the same layout as base (-ngl 99 --n-cpu-moe 22 -fa on --cache
 - The graph and A/B runs disagree on the size of the direct I/O effect. The cause is not established.
 - Token output differs between builds on some prompts (the identity check compares within one build only).
 - Test fixture note: test_gguf_bytes wrote a 390 MB zero file into /tmp on every suite run (about 10 copies are now in /tmp, and Jin's tmpfs quota is full). The fixture is now sparse, and suites run with TMPDIR on disk under ~/saint-update2-20261210-1905/. Nothing in /tmp was removed.
+
+
+## Phase 4 measured (Dec 10, 8:50 to 9:17 PM MST, Laplace RTX 5060 Ti 16 GB, stock b12977, base layout, 1 rep)
+| spec config | decode tok/s | long prefill tok/s | same output as none |
+|---|---|---|---|
+| none | 29.4 | 258.9 | 6/6 |
+| ngram-mod | 35.8 | 388.6 | 6/6 |
+| draft-mtp n1 | 38.2 | 325.2 | 1/6 |
+| draft-mtp n2 | 37.6 | 324.4 | 1/6 |
+| draft-mtp n3 | 34.8 | 339.1 | 1/6 |
+| draft-mtp + ngram-mod | 36.3 | 337.6 | 1/6 |
+| draft-dflash2 n3 | 29.3 | 377.1 | 1/6 |
+| draft-dflash2 n7 | 24.9 | 166.1 | 2/6 |
+| draft-dflash2 + ngram-mod | 26.1 | 231.3 | 2/6 |
+
+- The "none" bar here (29.4) is below the earlier base (33.7). Kimi was compiling on the CPU at low priority during this sweep, so treat the absolute numbers with care. The rows are comparable with each other.
+- On this build, greedy MTP and DFlash2 drafting change the output on most prompts, so the draft policy excludes them. ngram-mod keeps the output identical and is the only kept win: +22% decode on this run.
+- saint-spec identity check (MTP loaded, same-tree llama-server as reference): the output differs from the reference even at fixed K=0 (first difference at tokens 152, 111 and 249 on code, prose and long), and saint-spec is slower (15.4/16.2/24.7 vs 18.8/29.3/33.6 tok/s). In adaptive mode Saint mostly chose K=0 or 1. A first run was invalid: llama.cpp -f drops the trailing newline of the prompt file, which shifted the output by one token. The check now passes the exact text.

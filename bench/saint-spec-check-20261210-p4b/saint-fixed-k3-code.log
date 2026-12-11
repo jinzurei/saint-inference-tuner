@@ -1,0 +1,4 @@
+0.00.828.269 W llama_model_loader: tensor overrides to CPU are used with mmap enabled - consider using --load-mode none for better performance
+0.07.894.815 I cmn          init: llama threadpool init, n_threads = 8
+0.11.226.135 I common_speculative_init_result: loading draft model '/home/jin/models/qwen4/mtp-Qwen4-35B-A3B-Q4_K_M.gguf'
+0.39.303.257 I saint-spec fixed: prompt 33 tok 5.28 t/s, decode 256 tok 12.27 t/s, drafted 301 accepted 155

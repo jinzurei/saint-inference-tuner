@@ -1,0 +1,7 @@
+ngram-mod rep0 code       prompt   205.7 t/s  decode  20.41 t/s  md5 fa40d8bb
+ngram-mod rep0 math       prompt    30.7 t/s  decode  37.82 t/s  md5 72c2b939
+ngram-mod rep0 json       prompt    24.7 t/s  decode  34.64 t/s  md5 ffca9c35
+ngram-mod rep0 prose      prompt    19.7 t/s  decode  36.85 t/s  md5 d65af8ec
+ngram-mod rep0 agentic    prompt     5.6 t/s  decode  36.22 t/s  md5 1ec78d3c
+ngram-mod rep0 long       prompt   388.6 t/s  decode  35.43 t/s  md5 77ad2959
+{"decode_tps_median_all": 35.828156628769804, "prompt_tps_median_long": 388.56634829270786, "identity_across_reps": true}

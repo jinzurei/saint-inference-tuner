@@ -1,0 +1,5 @@
+0.00.541.489 W llama_model_loader: tensor overrides to CPU are used with mmap enabled - consider using --load-mode none for better performance
+0.07.474.884 I cmn          init: llama threadpool init, n_threads = 8
+0.10.768.520 I common_speculative_init_result: loading draft model '/home/jin/models/qwen4/mtp-Qwen4-35B-A3B-Q4_K_M.gguf'
+0.38.640.960 I saint-spec fixed: prompt 3465 tok 217.07 t/s, decode 256 tok 23.37 t/s, drafted 288 accepted 159
+0.38.643.112 W ~llama_context:      CUDA0 compute buffer size of 117.1246 MiB, does not match expectation of 110.4799 MiB

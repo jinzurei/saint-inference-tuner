@@ -1,0 +1,92 @@
+Repo: saint-inference-tuner (src/saint_observer, stdlib only, Python 3.9 syntax: no "X | Y" types, no match; unittest). Read only what you need: src/saint_observer/knobs.py, src/saint_observer/cost_model.py and src/saint_observer/headroom.py for style and to build on. Real llama-server flag lists are in bench/kimi-prompts/ref/ (help output of Jin's two builds). Every flag name you use MUST appear in those files; check with grep, and note any flag that exists in only one build.
+
+HARD RULES (absolute, no exceptions):
+- NO EDITING THE MODEL. No quantizing, converting, pruning, merging or re-saving weights. NVFP4 only as file hints.
+- No early loop exit or anything that changes output by default; output-changing options stay opt-in and labeled "changes output".
+- Delete-nothing rule, verbatim: "nothing under the project directories and nothing derived from measurements is ever deleted, and self-created scratch is not deleted either. Leave it in place and let /tmp reap itself on reboot. The rule stays absolute with zero cleanup actions." Do not run any removal of any kind: no rm, rm -rf, rmdir, unlink, os.remove, shutil.rmtree, git clean, git rm, no remove-if-exists guards, and no moving files out to empty a folder. Always create fresh uniquely named directories. Code must contain no delete calls; tests/test_guardrails_update2.py and tests/test_apply.py fail on any. Tests use tempfile.mkdtemp without cleanup. If anything objects to a file or folder, STOP and say so; do not work around it.
+- No sudo. No system package installs. No pip installs (standard library only).
+- Never touch swap, zram, sysctl, fstab, GRUB, monitors.lua, or boot settings. Never enable any service or model on boot. Saint never changes OS settings; it only suggests engine flags.
+- Never read or touch ~/Projects/Project-Crosswalk.
+- No git push, no PRs, no commits, no posting. Only "git status" and "git diff". No secrets in output.
+- Do not start, stop or send requests to any llama-server or process. Do not run nvidia-smi or use the GPU. A GPU benchmark is running right now: run ONLY your own new test files (python3 -m unittest tests.test_<name>), NOT the full suite.
+- Create only the NEW files named below. Do not modify existing files.
+- Repo wording tests: no em or en dashes in any file, never the word "thr"+"ash" in any form, no docs/drafts folder, never name an unproven cause for a slowdown.
+
+
+Note: /tmp is full (user quota). Run tests as: T=$(mktemp -d -p /home/jin/saint-update2-20261210-1905 kimi-tmp-XXXX); TMPDIR=$T python3 -m unittest tests.test_<name>
+Also: never use list.remove(), os.remove, unlink, rmtree or any call named remove/unlink/rmdir/delete; the test_apply no-delete scan flags them. Never write the banned docstring phrase that test_wording.py checks for.
+Read first, do not modify: engine/saint-spec/saint-spec.cpp, saint_policy.h, build.sh (the existing CLI; build it only into a NEW dir under /home/jin/saint-update2-20261210-1905/ with "bash engine/saint-spec/build.sh NEWDIR", using nice -n 15), src/saint_observer/spec_policy.py, memtruth.py, gguf_bytes.py, cost_model.py, headroom.py. llama.cpp source with the looped runtime patch: /home/jin/saint-update2-20261210-1905/llama-loop-src (read only; check real API names in its headers, especially tools/server for any HTTP helper you reuse, and how QWEN4_LOOP_PASSES is read). Do not run anything on the GPU.
+
+Batch A (create only NEW files):
+A1 step 22 endpoint: engine/saint-spec/saint-spec-server.cpp (+ build-server.sh next to it). An OpenAI-compatible HTTP server (POST /v1/completions and /v1/chat/completions non-streaming first, GET /health, GET /metrics with Saint's own counters: drafted, accepted, k histogram, switch state) that reuses the exact loop of saint-spec.cpp (factor it into a NEW header engine/saint-spec/saint_loop.h used by the server; leave saint-spec.cpp unchanged). Use the httplib already vendored in the llama.cpp tree (check the path). Binds 127.0.0.1 only, one request at a time, started by hand, never on boot. Greedy only; reject non-greedy requests with a clear error ("v1 is greedy only"). Build it and prove it compiles; do not start it.
+A2 step 28: shared-expert dedup awareness for looped models in src/saint_observer/loop_plan.py: from GGUF tensor ranges (gguf_bytes) and loop metadata, report physical vs logical layers, and flag any engine log showing duplicated host expert cache (gguf_bytes.parse_duplicate_cache_log_line).
+A3 step 29: whole-layer residency planner in loop_plan.py: score = passes through the physical layer per token x bytes read per pass / layer bytes; fill VRAM budget with whole physical layers by score (looped core first); output the --n-cpu-moe / -ot style suggestion as argv (check flags in bench/kimi-prompts/ref/) and the predicted resident fraction. Never individual experts (Jin measured individual-expert residency 2-3x slower).
+A4 step 30: pass-p agreement probe planner in loop_plan.py: given token lists from runs at p passes vs full depth (caller supplies), compute per-position agreement and prefix agreement; recommend a draft pass count p only if agreement >= a threshold; labeled "draft only, every kept token verified at full depth".
+A5 step 31: self-drafting from fewer passes: write the DESIGN plus a small C++ header engine/saint-spec/loop_draft.h describing how saint-spec would draft with QWEN4_LOOP_PASSES-style fewer passes and verify at full depth (no early loop exit in what is kept). If the runtime cannot switch passes per call within one process, say so plainly in the header comment and the summary; do not fake it.
+A6 step 32: shorter-draft defaults for looped models: in loop_plan.py a function giving a k_set for spec_policy.KPolicy when the model is looped (e.g. (0,1,2,3)), with the reason.
+A7 step 33: mmap vs direct I/O on looped models: bench/looped_mmap_dio/run_ab.sh (do NOT run) that runs dio_check style paired A/B on the Inkling-2-Mini file /home/jin/models/inkling2-mini-20261210-1905/Inkling-2-Mini-IQ4_NL.gguf with b12977 (LD_LIBRARY_PATH as in bench/spec_sweep/run_spec_sweep.sh), mmap vs --load-mode dio if that flag exists in the ref help, same refusal rules (GPU busy, game running), NEW output dir.
+Tests: tests/test_loop_plan.py (pure functions, synthetic GGUF via tests/test_gguf_bytes._build_gguf).
+
+Spec excerpt (for context):
+## 7. Looped-model fast path (items 14-18)
+
+### 7.1 Detection and memory truth (item 1, the Jackie commitment)
+- Detect `*_loop` archs (inkling2_loop, nanbeige, metis16, hrm_text) and loop metadata (`loop.start/end/count`).
+- Memory pressure is computed against **unique file bytes**: parse GGUF tensor offsets, take the union of byte ranges actually backing host experts, compare with MemAvailable. Never against mapped size. Jackie's case: 27.53 GiB mapped vs a 16.42 GiB file, so mapped-based pressure overstated it by about 1.68x [estimate from those two numbers]. Also detect the duplicate-cache symptom (log reports host experts about 2x the host buffer, as in #32744's "8182.27 MiB for 28188.00 MiB") [V].
+
+### 7.2 Whole-layer residency, not individual experts (item 14)
+- Jin measured individual-expert residency 2-3x slower on Laplace (Dec 5). The planner keeps whole physical layers resident. Ranking score = (passes through that physical layer per token) x (bytes read per pass) / (layer bytes). Looped core layers get the pass-count multiplier, so they go to VRAM first; prelude/coda layers (one pass) come after.
+- Applied through engine flags only (`-ot` tensor overrides, `-ncmoe`), restart knob, approved.
+
+### 7.3 Self-drafting from fewer loop passes, verified at full depth (fastest path for looped models)
+- Draft: run prelude + first p passes (p < loop.count) + coda + head for up to K positions. Verify: one full-depth batched decode over K+1 positions. Commit only full-depth tokens. Output = full-depth greedy output by construction, and the identity harness checks it anyway. This is not early loop exit: no committed token ever comes from fewer passes. [Jin decision D1.]
+- Engine change needed: a small llama.cpp patch exposing "run the first p passes for the next decode" (as #32171 did for Ouro, about 30 lines plus a graph-reuse check) [V]. `saint-spec` is built against a branch carrying this patch, PR #33130 dedup, and #33256. Using an unmerged PR is labeled in the build info.
+- Inkling2 caveat: later passes restart from the prelude output and mix in a bank from the previous pass [V], so pass-1 readout quality as a drafter is unknown [uncertain]. The first experiment measures top-1 agreement of the pass-p readout vs full depth on fixed prompts (Ouro: 94% after 1 of 4 loops [V]). If agreement is low, fall back to DFlash2/DSpark or n-gram drafting.
+- LoopSkim's trick on top: n-gram drafts entering after the first pass, so drafts cost almost nothing [V].
+- KV: each loop slot keeps its own KV for exactness (no sharing by default). Draft positions written at shallow slots are rolled back with the rest on rejection.
+- MoE bonus: draft passes touch the same physical experts the verify will touch, so with dedup and whole-layer residency the verify sees a warm cache. Untested hypothesis [estimate].
+
+### 7.4 Shorter drafts on looped models (item 16)
+- Verify cost per extra token multiplies with the pass count, so the K range starts lower (max 4 instead of 7) and the R4/R5 policy finds the rest from the measured T(K) table.
+
+### 7.5 Shared-expert dedup (item 17)
+- Saint detects whether the build contains #33130 (build string / feature probe) and the duplicate symptom. Advice: "your build caches each looped expert up to 3 times; PR #33130 fixes it (15.6 to 25.8 tok/s, identical output, on an L4)". Saint never patches the user's engine; its own `saint-spec` build carries the fix.
+
+### 7.6 mmap may win on looped models (item 15), hypothesis to test
+- Reason: each physical expert is read once per pass, so page-cache-resident experts get reused 2-3x per token; the llama.cpp docs already say near the limit "the page cache still holds most of the experts used in decode, so mmap stays faster there" [V]. Test: A/B mmap vs direct I/O on a looped model at pressure ratios (unique bytes / available) of 0.8, 1.0, 1.2 and 1.5, prompt and decode separately, via item 2.
+
+### 7.7 No early loop exit (item 18)
+- Pass-count overrides (`--override-kv inkling2_loop.loop.count=...`), LoopDuet-style budgets and depth batching change output and are never offered by default; at most listed with the "changes output" label.
+
+---
+
+## 8. Output-identity check (item 28)
+22. `saint-spec` skeleton: C++ on libllama + common, OpenAI-compatible endpoint, fixed K, matching llama-server greedy output. L. (item 5)
+23. Per-step K choice from result_q + calibrated acceptance + T(K); CUDA graph set per K. M. (item 5)
+24. Live early stop and session off-switch with hysteresis (R5). S. (items 6, 11)
+25. Per-step drafter mixing (DFlash2 vs n-gram suffix). S. (item 12)
+26. Upstream patch for per-request speculative fields, kept local with tests; PR text drafted, not opened. S. (item 9)
+27. Warm-pair router (R1) with memory gate. M. (item 7)
+
+Looped fast path
+28. `saint-spec` build carrying #33130 + #33256; dedup advice for user builds. S. (item 17)
+29. Whole-layer residency planner (pass-count weighted) via -ot/-ncmoe. M. (item 14)
+30. Pass-p readout agreement probe for looped models. S. (item 16)
+31. Self-drafting from fewer passes, verified at full depth (about 30-line engine patch + Saint loop), plus n-gram entry after the first pass. L. (items 5, 16; item 18 kept)
+32. Shorter-draft defaults for looped models in the policy. XS. (item 16)
+33. mmap vs direct I/O experiment on looped models at four pressure ratios. S. (item 15)
+
+Community and fawn
+34. Opt-in shared results map: export file with before/after, regime and identity result, building on "Share your results" (that section stays verbatim; new text goes under it, wording for Jin). M. (item 29)
+35. Adapter for fawn's engine (Basalt first if confirmed): observe and propose that engine's own flags. M. (G2; depends on knowing his engine)
+36. Box CPU test pass over 1-35. M. (10.1)
+37. Laplace proxy campaign P1-P6, only with Jin's go-ahead, daytime. L. (item 30)
+38. `saint-race` reproducible package for fawn. M. (item 30)
+39. DM draft to fawn, written only after 36-38 pass; draft only, Jin approves and sends. XS. (item 31)
+
+Critical path to "ready for fawn": 1-6, 10-14, 22-25, 35, 36-38. Rough total for everything: 9-12 weeks of focused work [estimate]; looped items 28-33 can run in parallel with 22-25.
+
+---
+
+
+When done, run only your new test files, build the server into a NEW dir, and print a short summary plus anything unsure.

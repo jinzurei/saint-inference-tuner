@@ -117,6 +117,10 @@ def greedy_one(url, p, n_predict):
             "decode_tps": tim.get("predicted_per_second")}
 
 
+# CUDA/ggml libraries of the same tree the reference server and saint-spec were built from
+REF_ENV = dict(os.environ, LD_LIBRARY_PATH="/home/jin/saint-update2-20261210-1905/llama-loop-src/bld/bin:/opt/cuda/targets/x86_64-linux/lib")
+
+
 def reference_tokens(url, prompts, n_predict, log_path):
     """Start the reference server, record greedy tokens per prompt, stop only it."""
     with open(log_path, "x") as log:
@@ -124,7 +128,7 @@ def reference_tokens(url, prompts, n_predict, log_path):
                                  "-ngl", "99", "--n-cpu-moe", "22", "-fa", "on",
                                  "--cache-ram", "0", "--host", "127.0.0.1",
                                  "--port", str(PORT), "--metrics"],
-                                stdout=log, stderr=subprocess.STDOUT)
+                                stdout=log, stderr=subprocess.STDOUT, env=REF_ENV)
     try:
         if not wait_health(url, proc):
             raise RuntimeError("reference server did not come up; see %s" % log_path)
@@ -144,9 +148,11 @@ def run_saint(saint_spec, mode_args, prompt_file, saint_out, n_predict, log_path
     argv = [saint_spec, "-m", MODEL, "-c", "8192", "-ngl", "99", "--n-cpu-moe", "22",
             "-fa", "on", "-md", MTP_FILE, "--spec-type", "draft-mtp",
             "--spec-draft-n-max", "7", "--temp", "0", "--top-k", "1", "--seed", "1",
-            "-n", str(n_predict), "-f", prompt_file, "--saint-out", saint_out] + mode_args
+            "-n", str(n_predict), "-b", "4096",
+            # -p with the exact text: llama.cpp -f drops the trailing newline, which shifted every output by one token
+            "-p", open(prompt_file, encoding="utf-8").read(), "--saint-out", saint_out] + mode_args
     with open(log_path, "x") as log:
-        rc = subprocess.run(argv, stdout=log, stderr=subprocess.STDOUT,
+        rc = subprocess.run(argv, stdout=log, stderr=subprocess.STDOUT, env=REF_ENV,
                             timeout=7200).returncode
     if rc != 0:
         raise RuntimeError("saint-spec exited %d; see %s" % (rc, log_path))
