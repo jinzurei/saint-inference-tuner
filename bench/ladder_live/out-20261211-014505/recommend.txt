@@ -1,0 +1,39 @@
+advice only: Saint never installs, starts, or switches an engine, and every change needs your explicit approval each time; Saint's default output-safe spec candidate for this setup is ngram-mod (the ngram-mod row in the ladder above; advice only, Saint never enables it)
+
+machine: NVIDIA GeForce RTX 5060 Ti, VRAM 16311 MiB, RAM 15078 MiB
+model: Qwen4-35B-A3B-Q4_K_M.gguf (qwen4exp, Q4_K_M)
+
+speed ladder: estimates at every level; a row says measured only when Saint timed it on this machine
+level                        prompt tok/s             decode tok/s             shown as     basis                      memory   changes output  restart
+---------------------------- ------------------------ ------------------------ ------------ -------------------------- -------- --------------- -------
+current setup (llama.cpp)    331.0                    33.7                     measured     measured on this machine   yes      no              no
+ngram-mod drafting           331.0                    41.0                     estimate     cost model                 yes      no              yes
+  note: Saint's DEFAULT output-safe spec candidate, output identical on 6/6 prompts; ratio measured on this machine in the Dec 10 spec sweep, applied to the current row; prompt assumed unchanged
+VRAM expert cache 3 GiB, dir 481.9                    39.1                     measured     measured on this machine   yes      no              yes
+  note: crossover build (--moe-cache-mib 3072 --moe-cache-cpu-share 0)
+  memory: VRAM: needs 3072 MiB, 15799 MiB usable (16311 MiB total minus a 512 MiB reserve)
+stacked: ngram-mod + expert- 481.9                    47.6                     estimate     cost model                 yes      no              yes
+  note: factors multiplied; the interaction between upgrades is unverified until the A/B speed check measures the combination
+  memory: VRAM: needs 3072 MiB, 15799 MiB usable (16311 MiB total minus a 512 MiB reserve)
+engine: llama.cpp            331.0                    33.7                     measured     measured on this machine   yes      no              yes
+engine: llama.cpp-crossover  481.9                    39.1                     measured     measured on this machine   yes      no              yes
+  note: numbers are the measured expert-cache-3gib ladder level (this engine build)
+engine: basalt               no estimate possible     no estimate possible     no estimate possible -                          no       no              yes
+  reason: not measured on this machine and no published or prior numbers were supplied; the timing plan below is how Saint would measure it
+  note: Basalt's model and quant support is unverified; treat as not supported until measured; not installed
+  memory: needs 34339 MiB, the GPU has 16311 MiB
+engine: vllm                 no estimate possible     no estimate possible     no estimate possible -                          no       no              yes
+  reason: not measured on this machine and no published or prior numbers were supplied; the timing plan below is how Saint would measure it
+  note: vLLM's tested path is HF/safetensors weights; GGUF support is experimental; not installed
+  memory: needs 34339 MiB, the GPU has 16311 MiB
+("changes output" rows are hidden; pass include_output_changing=True to show them)
+
+not supported here:
+  qwengine: NVIDIA GeForce RTX 5060 Ti has 16311 MiB VRAM; qwengine needs 24 GB or more
+  sglang: SGLang serves HF/safetensors weights, not GGUF files
+
+not installed (Saint never installs; with approval, installs go via pip into a fresh venv):
+  qwengine: installs only ever via pip into a fresh venv in a fresh directory, and only with Jin's approval, e.g. python3 -m venv VENV && VENV/bin/pip install git+https://github.com/satellitedown/qwengine
+  basalt: no verified install command; installs only ever via pip into a fresh venv in a fresh directory, and only with Jin's approval
+  vllm: installs only ever via pip into a fresh venv in a fresh directory, and only with Jin's approval: python3 -m venv VENV && VENV/bin/pip install vllm
+  sglang: installs only ever via pip into a fresh venv in a fresh directory, and only with Jin's approval: python3 -m venv VENV && VENV/bin/pip install sglang

@@ -1,0 +1,84 @@
+{
+ "machine": {
+  "gpu_name": "NVIDIA GeForce RTX 5060 Ti",
+  "vram_mb": 16311,
+  "ram_mb": 15078
+ },
+ "memory": {
+  "free_vram_bytes": 1491075072,
+  "free_ram_bytes": 7765172224,
+  "total_vram_bytes": 17103323136
+ },
+ "detected": [
+  {
+   "name": "llama.cpp",
+   "engine": "llama.cpp",
+   "installed": true,
+   "source": "binary",
+   "binaries": [
+    {
+     "name": "llama-server",
+     "path": "/home/jin/.local/bin/llama-server"
+    }
+   ],
+   "packages": [],
+   "install_hint": null,
+   "note": "found installed; nothing was started"
+  },
+  {
+   "name": "llama.cpp-crossover",
+   "engine": "llama.cpp-crossover",
+   "installed": true,
+   "source": "binary",
+   "binaries": [
+    {
+     "name": "llama-server",
+     "path": "/home/jin/.local/bin/llama-server"
+    }
+   ],
+   "packages": [],
+   "install_hint": null,
+   "note": "found installed; nothing was started"
+  },
+  {
+   "name": "qwengine",
+   "engine": "qwengine",
+   "installed": false,
+   "source": null,
+   "binaries": [],
+   "packages": [],
+   "install_hint": "installs only ever via pip into a fresh venv in a fresh directory, and only with Jin's approval, e.g. python3 -m venv VENV && VENV/bin/pip install git+https://github.com/satellitedown/qwengine",
+   "note": "detection only: nothing was installed or started"
+  },
+  {
+   "name": "basalt",
+   "engine": "basalt",
+   "installed": false,
+   "source": null,
+   "binaries": [],
+   "packages": [],
+   "install_hint": "no verified install command; installs only ever via pip into a fresh venv in a fresh directory, and only with Jin's approval",
+   "note": "detection only: nothing was installed or started"
+  },
+  {
+   "name": "vllm",
+   "engine": "vllm",
+   "installed": false,
+   "source": null,
+   "binaries": [],
+   "packages": [],
+   "install_hint": "installs only ever via pip into a fresh venv in a fresh directory, and only with Jin's approval: python3 -m venv VENV && VENV/bin/pip install vllm",
+   "note": "detection only: nothing was installed or started"
+  },
+  {
+   "name": "sglang",
+   "engine": "sglang",
+   "installed": false,
+   "source": null,
+   "binaries": [],
+   "packages": [],
+   "install_hint": "installs only ever via pip into a fresh venv in a fresh directory, and only with Jin's approval: python3 -m venv VENV && VENV/bin/pip install sglang",
+   "note": "detection only: nothing was installed or started"
+  }
+ ]
+}

@@ -153,5 +153,68 @@ class Policy(unittest.TestCase):
         self.assertTrue(out["summary"].startswith("Draft policy per workload class"))
 
 
+class BreakEven(unittest.TestCase):
+    def test_hand_computed_k1(self):
+        # K=1, draft cost ratio 0.5: a round costs 1.5 plain steps and
+        # yields 1 + a tokens, so break-even is a = 0.5.
+        self.assertAlmostEqual(dp.break_even_acceptance(0.5, 1), 0.5,
+                               places=6)
+
+    def test_hand_computed_k2(self):
+        # K=2, ratio 0.25: cost 1.5; 1 + a + a^2 = 1.5 gives
+        # a = (sqrt(3) - 1) / 2.
+        self.assertAlmostEqual(dp.break_even_acceptance(0.25, 2),
+                               (3 ** 0.5 - 1) / 2, places=6)
+
+    def test_zero_draft_cost_always_pays(self):
+        self.assertEqual(dp.break_even_acceptance(0.0, 4), 0.0)
+
+    def test_cost_ratio_above_one_never_pays(self):
+        # K=1, ratio 2: even perfect acceptance yields 2 tokens for a
+        # 3-step round.
+        self.assertIsNone(dp.break_even_acceptance(2.0, 1))
+
+    def test_bad_inputs_raise(self):
+        for bad_k in (0, -1, 2.5, "2", True, None):
+            with self.assertRaises(ValueError):
+                dp.break_even_acceptance(0.5, bad_k)
+        for bad_r in (-0.1, float("nan"), "cheap", True, None):
+            with self.assertRaises(ValueError):
+                dp.break_even_acceptance(bad_r, 1)
+
+    def test_report_anchor_regime(self):
+        # The Dec 11 report saw about 28% acceptance at exact break-even
+        # (1.31 tokens per round) on Chinese prose; K=1 with a draft cost
+        # ratio of 0.31 lands break-even at 0.31, the same regime.
+        self.assertAlmostEqual(dp.break_even_acceptance(0.31, 1), 0.31,
+                               places=6)
+
+
+class BreakEvenGuard(unittest.TestCase):
+    def test_below_break_even_turns_drafting_off_and_logs_it(self):
+        g = dp.break_even_guard(0.3, 0.5, 1)   # break-even is 0.5
+        self.assertEqual(g["drafting"], "off")
+        self.assertAlmostEqual(g["break_even_acceptance"], 0.5)
+        self.assertIn("below the break-even", g["reason"])
+        self.assertIn("drafting off", g["log"])
+        self.assertIn("0.300", g["log"])
+
+    def test_at_or_above_break_even_keeps_drafting_on(self):
+        g = dp.break_even_guard(0.5, 0.5, 1)
+        self.assertEqual(g["drafting"], "on")
+        self.assertIn("drafting on", g["log"])
+
+    def test_never_pays_turns_off_with_the_reason(self):
+        g = dp.break_even_guard(1.0, 2.0, 1)
+        self.assertEqual(g["drafting"], "off")
+        self.assertIsNone(g["break_even_acceptance"])
+        self.assertIn("even at 100% acceptance", g["reason"])
+
+    def test_bad_acceptance_raises(self):
+        for bad in (-0.1, 1.1, float("nan"), "high", True, None):
+            with self.assertRaises(ValueError):
+                dp.break_even_guard(bad, 0.5, 1)
+
+
 if __name__ == "__main__":
     unittest.main()

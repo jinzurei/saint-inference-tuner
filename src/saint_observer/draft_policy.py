@@ -27,6 +27,90 @@ anything and never touches a model file.
 MIN_GAIN_PCT = 3.0
 
 
+def _tokens_per_round(acceptance, k):
+    """Expected tokens per drafting round at flat acceptance: 1 + a + a^2 +
+    ... + a^K (the first token always lands; each further token needs every
+    earlier draft accepted)."""
+    return sum(acceptance ** i for i in range(k + 1))
+
+
+def break_even_acceptance(draft_cost_ratio, k):
+    """The acceptance rate below which drafting K tokens stops paying.
+
+    Model (research report Dec 11 2026, section 4 item 2): drafting pays only
+    when tokens per round grow more than time per round. One round costs
+    1 + K * draft_cost_ratio plain-decode steps: the verify pass reads the
+    weights once (a wide verify window is almost free), and each drafted
+    token costs draft_cost_ratio of a step. Break-even is the acceptance a
+    where tokens per round equal that cost, solved by bisection. Returns
+    None when drafting cannot pay at this cost ratio even at 100 percent
+    acceptance (draft cost ratio above 1).
+
+    The report's anchor: about 28 percent acceptance was exactly break-even
+    at 1.31 tokens per round on Chinese prose; this model puts K=1 at a
+    draft cost ratio of 0.31 at break-even acceptance 0.31, the same regime.
+    """
+    if isinstance(k, bool) or not isinstance(k, int) or k < 1:
+        raise ValueError("k must be a positive integer, got %r" % (k,))
+    if isinstance(draft_cost_ratio, bool) or \
+            not isinstance(draft_cost_ratio, (int, float)) or \
+            not draft_cost_ratio == draft_cost_ratio or draft_cost_ratio < 0:
+        raise ValueError("draft_cost_ratio must be a non-negative number, "
+                         "got %r" % (draft_cost_ratio,))
+    r = float(draft_cost_ratio)
+    if r == 0.0:
+        return 0.0
+    if _tokens_per_round(1.0, k) < 1.0 + k * r:
+        return None  # drafting loses even at perfect acceptance
+    lo, hi = 0.0, 1.0
+    for _ in range(80):
+        mid = (lo + hi) / 2.0
+        if _tokens_per_round(mid, k) < 1.0 + k * r:
+            lo = mid
+        else:
+            hi = mid
+    return (lo + hi) / 2.0
+
+
+def break_even_guard(measured_acceptance, draft_cost_ratio, k):
+    """Policy decision (advice, logged as returned text): should drafting
+    run at the measured acceptance rate?
+
+    Returns {"drafting": "on"/"off", "measured_acceptance",
+    "break_even_acceptance" (None when drafting never pays), "k",
+    "draft_cost_ratio", "reason", "log"}. The "log" line is the text the
+    caller appends to its log; this module only returns it.
+    """
+    if isinstance(measured_acceptance, bool) or \
+            not isinstance(measured_acceptance, (int, float)) or \
+            not measured_acceptance == measured_acceptance or \
+            not 0.0 <= measured_acceptance <= 1.0:
+        raise ValueError("measured_acceptance must be in [0, 1], got %r"
+                         % (measured_acceptance,))
+    be = break_even_acceptance(draft_cost_ratio, k)
+    off = be is None or measured_acceptance < be
+    if be is None:
+        reason = ("drafting cannot pay at K=%d with a draft cost ratio of "
+                  "%.3f even at 100%% acceptance (ratio above 1)"
+                  % (k, draft_cost_ratio))
+    elif off:
+        reason = ("measured acceptance %.3f is below the break-even %.3f "
+                  "for K=%d at a draft cost ratio of %.3f"
+                  % (measured_acceptance, be, k, draft_cost_ratio))
+    else:
+        reason = ("measured acceptance %.3f is at or above the break-even "
+                  "%.3f for K=%d at a draft cost ratio of %.3f"
+                  % (measured_acceptance, be, k, draft_cost_ratio))
+    decision = "off" if off else "on"
+    return {"drafting": decision,
+            "measured_acceptance": float(measured_acceptance),
+            "break_even_acceptance": be,
+            "draft_cost_ratio": float(draft_cost_ratio),
+            "k": k,
+            "reason": reason,
+            "log": "draft policy: drafting %s (%s)" % (decision, reason)}
+
+
 def median(xs):
     """Median of the numeric values in xs; None when there are none."""
     xs = sorted(x for x in xs

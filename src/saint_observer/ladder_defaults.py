@@ -52,6 +52,10 @@ def laplace_upgrades():
             "prompt_tps": 481.9,
             "decode_tps": 39.1,
             "basis": "measured on this machine",
+            # These numbers were measured on the llama.cpp-crossover build, so
+            # the recommender's crossover engine row reuses them (labeled
+            # measured) instead of showing "no estimate possible".
+            "engine": "llama.cpp-crossover",
             "needs_vram_bytes": 3072 * (1 << 20),
             "restart": True,
             "changes_output": False,

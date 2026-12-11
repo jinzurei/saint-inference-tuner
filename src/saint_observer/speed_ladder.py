@@ -357,8 +357,41 @@ def _engine_row(er):
                 note=note, extra={"engine": er["engine"]})
 
 
+def roofline_ceiling(bandwidth_bytes_per_s, bytes_per_token):
+    """The memory-bandwidth roofline for batch-1 decode: ceiling tok/s =
+    memory bandwidth (bytes/s) / active bytes read per token. Pure
+    arithmetic on caller-supplied numbers; the result is an estimate and is
+    labeled as one."""
+    for name, v in (("bandwidth_bytes_per_s", bandwidth_bytes_per_s),
+                    ("bytes_per_token", bytes_per_token)):
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or \
+                not v == v or v <= 0:
+            raise ValueError("roofline %s must be a positive number, got %r"
+                             % (name, v))
+    return {"ceiling_tps": bandwidth_bytes_per_s / bytes_per_token,
+            "bandwidth_bytes_per_s": float(bandwidth_bytes_per_s),
+            "bytes_per_token": float(bytes_per_token),
+            "basis": "estimate"}
+
+
+def _roofline(roofline, cur):
+    """The roofline dict for the ladder: the ceiling plus the fraction of it
+    the current row's measured decode reaches (None when the current row
+    carries no decode estimate)."""
+    if not isinstance(roofline, dict):
+        raise ValueError("roofline must be a dict with bandwidth_bytes_per_s "
+                         "and bytes_per_token, got %r" % (roofline,))
+    out = roofline_ceiling(roofline.get("bandwidth_bytes_per_s"),
+                           roofline.get("bytes_per_token"))
+    dec = cur.get("decode_tps")
+    out["current_decode_tps"] = dec["value"] if dec is not None else None
+    out["current_fraction_of_ceiling"] = (
+        dec["value"] / out["ceiling_tps"] if dec is not None else None)
+    return out
+
+
 def build_ladder(current=None, upgrades=(), engine_rows=(), memory=None,
-                 include_output_changing=False):
+                 include_output_changing=False, roofline=None):
     """The full ladder for one computer + model pair.
 
     current: None or {"description", "prompt_tps", "decode_tps", "basis"?}
@@ -372,6 +405,9 @@ def build_ladder(current=None, upgrades=(), engine_rows=(), memory=None,
     memory: {"free_vram_bytes", "free_ram_bytes"} for fit verdicts, or None;
       "total_vram_bytes" / "server_vram_bytes" pick the VRAM basis (see
       memory_fit).
+    roofline: None or {"bandwidth_bytes_per_s", "bytes_per_token"}; when
+      supplied the ladder carries the memory-bandwidth ceiling (an estimate)
+      and the fraction of it the current measured decode reaches.
 
     "changes output" upgrades are hidden unless include_output_changing is
     True (they never join the stacked row either way unless opted in).
@@ -390,12 +426,15 @@ def build_ladder(current=None, upgrades=(), engine_rows=(), memory=None,
                              include_output_changing))
     for er in engine_rows:
         rows.append(_engine_row(er))
-    return {
+    out = {
         "label": ("speed ladder: estimates at every level; a row says "
                   "measured only when Saint timed it on this machine"),
         "changes_output_hidden": not include_output_changing,
         "rows": rows,
     }
+    if roofline is not None:
+        out["roofline"] = _roofline(roofline, cur)
+    return out
 
 
 def _fmt_est(est, no_estimate):
@@ -436,6 +475,18 @@ def render_text(ladder):
         # visible even when the verdict is yes.
         if r["memory_fit"]["verdict"] != "yes" or detail.startswith(("VRAM:", "RAM:")):
             lines.append(("  memory: " + detail).rstrip())
+    roof = ladder.get("roofline")
+    if roof:
+        gib = float(1 << 30)
+        line = ("roofline ceiling (estimate): %.1f decode tok/s = %.1f GB/s "
+                "memory bandwidth / %.2f GB per token"
+                % (roof["ceiling_tps"],
+                   roof["bandwidth_bytes_per_s"] / gib,
+                   roof["bytes_per_token"] / gib))
+        if roof.get("current_fraction_of_ceiling") is not None:
+            line += ("; the current row reaches %.1f%% of the ceiling"
+                     % (100.0 * roof["current_fraction_of_ceiling"]))
+        lines.append(line)
     if ladder.get("changes_output_hidden"):
         lines.append('("changes output" rows are hidden; pass '
                      "include_output_changing=True to show them)")

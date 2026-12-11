@@ -9,7 +9,8 @@ sys.path.insert(0, SRC)
 from saint_observer.speed_ladder import (build_ladder, render_text, render_json,
                                          estimate, as_estimate, from_profile_entry,
                                          memory_fit, MIB, NO_ESTIMATE, LABEL_CHANGES,
-                                         BASIS_MEASURED_HERE, MEASURED_BASES)
+                                         BASIS_MEASURED_HERE, MEASURED_BASES,
+                                         roofline_ceiling)
 from saint_observer.ladder_defaults import laplace_current, laplace_upgrades, DEFAULT_SPEC
 
 
@@ -366,6 +367,57 @@ class TestRenderTextDetails(unittest.TestCase):
         # every row name appears in the table body
         for row in ladder["rows"]:
             self.assertIn(row["name"][:28], text)
+
+
+class TestRooflineCeiling(unittest.TestCase):
+    def test_hand_computed_ceiling(self):
+        # 800 bytes/s of bandwidth, 2 bytes read per token -> 400 tok/s.
+        roof = roofline_ceiling(800, 2)
+        self.assertAlmostEqual(roof["ceiling_tps"], 400.0)
+        self.assertEqual(roof["basis"], "estimate")
+
+    def test_report_example_matches_the_published_figure(self):
+        # The research report's example: 853 GB/s / 2.61 GB = 327 tok/s.
+        gib = float(1 << 30)
+        roof = roofline_ceiling(853 * gib, 2.61 * gib)
+        self.assertAlmostEqual(roof["ceiling_tps"], 326.82, places=2)
+
+    def test_ladder_carries_the_ceiling_and_the_current_fraction(self):
+        # current decode 100 tok/s against a 400 tok/s ceiling -> 25%.
+        ladder = build_ladder({"prompt_tps": 200, "decode_tps": 100},
+                              roofline={"bandwidth_bytes_per_s": 800,
+                                        "bytes_per_token": 2})
+        roof = ladder["roofline"]
+        self.assertAlmostEqual(roof["ceiling_tps"], 400.0)
+        self.assertAlmostEqual(roof["current_decode_tps"], 100.0)
+        self.assertAlmostEqual(roof["current_fraction_of_ceiling"], 0.25)
+        text = render_text(ladder)
+        self.assertIn("roofline ceiling (estimate)", text)
+        self.assertIn("25.0% of the ceiling", text)
+
+    def test_no_current_means_no_fraction(self):
+        ladder = build_ladder(roofline={"bandwidth_bytes_per_s": 800,
+                                        "bytes_per_token": 2})
+        roof = ladder["roofline"]
+        self.assertIsNone(roof["current_decode_tps"])
+        self.assertIsNone(roof["current_fraction_of_ceiling"])
+        self.assertIn("roofline ceiling (estimate)", render_text(ladder))
+
+    def test_no_roofline_means_no_roofline_line(self):
+        ladder = build_ladder({"prompt_tps": 200, "decode_tps": 100})
+        self.assertNotIn("roofline", ladder)
+        self.assertNotIn("roofline ceiling", render_text(ladder))
+
+    def test_bad_inputs_are_rejected(self):
+        for bad in (0, -1, float("nan"), "fast", True, None):
+            with self.assertRaises(ValueError):
+                roofline_ceiling(bad, 2)
+            with self.assertRaises(ValueError):
+                roofline_ceiling(800, bad)
+        with self.assertRaises(ValueError):
+            build_ladder(roofline={"bandwidth_bytes_per_s": 800})
+        with self.assertRaises(ValueError):
+            build_ladder(roofline="fast")
 
 
 class TestAdviceOnlySourceScan(unittest.TestCase):

@@ -151,6 +151,51 @@ class TestStackedRowEstimate(unittest.TestCase):
         self.assertIn("unverified", st["note"])
 
 
+class TestCrossoverRowReusesMeasuredLadderNumbers(unittest.TestCase):
+    def test_crossover_row_shows_the_measured_expert_cache_numbers(self):
+        # Bug 2 (P13 follow-up): the crossover row said "exceeds VRAM+RAM"
+        # and "no estimate possible" even though the expert-cache ladder
+        # level (481.9 prompt / 39.1 decode tok/s) was measured on that very
+        # build. The row must reuse those numbers, labeled measured, and fit.
+        result = engine_recommender.recommend(
+            MACHINE, MODEL, detected=DETECTED,
+            measured_current=laplace_current(), upgrades=laplace_upgrades())
+        row = next(r for r in result["engine_rows"]
+                   if r["engine"] == "llama.cpp-crossover")
+        self.assertIsNone(row.get("no_estimate"))
+        self.assertEqual(row["prompt_tps"], 481.9)
+        self.assertEqual(row["decode_tps"], 39.1)
+        self.assertEqual(row["basis"], "measured on this machine")
+        self.assertEqual(row["memory_fit"]["verdict"], "yes")
+        self.assertIn("running", row["memory_fit"]["detail"])
+
+        # the ladder row for the engine shows the same measured numbers
+        lrow = next(r for r in result["ladder"]["rows"]
+                    if r.get("engine") == "llama.cpp-crossover")
+        self.assertEqual(lrow["shown_as"], "measured")
+        self.assertAlmostEqual(lrow["decode_tps"]["value"], 39.1)
+        self.assertAlmostEqual(lrow["prompt_tps"]["value"], 481.9)
+        self.assertEqual(lrow["memory_fit"]["verdict"], "yes")
+        self.assertNotIn("exceeds VRAM+RAM", result["text"])
+
+        # a measured engine row is not a timing-plan candidate anymore
+        plan_engines = [c["engine"] for c in result["timing_plan"] or ()]
+        self.assertNotIn("llama.cpp-crossover", plan_engines)
+
+    def test_cost_model_upgrade_does_not_feed_the_engine_row(self):
+        # Only measured absolute numbers qualify; a factor-based cost-model
+        # row tagged with an engine must not become the engine's estimate.
+        upgrades = [{"id": "x", "title": "x", "engine": "llama.cpp-crossover",
+                     "factor_decode": (1.2, 1.2, 1.2), "basis": "cost model"}]
+        result = engine_recommender.recommend(
+            MACHINE, MODEL, detected=DETECTED,
+            measured_current={"prompt_tps": 331.0, "decode_tps": 33.7},
+            upgrades=upgrades)
+        row = next(r for r in result["engine_rows"]
+                   if r["engine"] == "llama.cpp-crossover")
+        self.assertTrue(row.get("no_estimate"))
+
+
 class TestCrossoverTimingPlanFlags(unittest.TestCase):
     def test_crossover_plan_includes_the_expert_cache_flags(self):
         # Bug 6: the planned crossover command left out the expert cache

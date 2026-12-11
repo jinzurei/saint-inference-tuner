@@ -18,6 +18,7 @@ GPU, a network, or a running server on its own.
 """
 from saint_observer import engines, gguf_bytes, ladder_defaults, speed_ladder
 from saint_observer.engines import base as engine_base
+from saint_observer.engines import catalog as engine_catalog
 
 ADVICE_ONLY = ("advice only: Saint never installs, starts, or switches an "
                "engine, and every change needs your explicit approval each "
@@ -97,8 +98,23 @@ def _fit_for(name, model, machine):
     return engine_base.vram_fit(model_bytes, machine.get("vram_mb"))
 
 
+def _measured_upgrade_for(name, upgrades):
+    """The ladder upgrade whose absolute numbers were measured on engine
+    build `name` (the upgrade carries "engine": name), or None. Only
+    measured rows qualify: a cost-model factor row says nothing about the
+    engine build itself."""
+    for up in upgrades or ():
+        if up.get("engine") != name:
+            continue
+        if up.get("basis") in speed_ladder.MEASURED_BASES and \
+                up.get("prompt_tps") is not None and \
+                up.get("decode_tps") is not None:
+            return up
+    return None
+
+
 def _engine_row(name, det, verdict, reason, model, machine,
-                measured_current, priors, current_engine):
+                measured_current, priors, current_engine, upgrades=()):
     row = {"engine": name,
            "installed": det.get("installed") if det else False,
            "support": verdict,
@@ -115,6 +131,23 @@ def _engine_row(name, det, verdict, reason, model, machine,
         # static VRAM+RAM check does not model mmap paging of CPU experts.
         row["memory_fit"] = {"verdict": "yes",
                              "detail": "observed running on this machine"}
+        return row
+    meas = _measured_upgrade_for(name, upgrades)
+    if meas is not None:
+        # A measured ladder level ran on this engine build (e.g. the expert
+        # cache level is the crossover build), so the engine row reuses those
+        # measured numbers, labeled measured, and the build fits by
+        # observation: Saint timed it running on this machine.
+        row["prompt_tps"] = meas["prompt_tps"]
+        row["decode_tps"] = meas["decode_tps"]
+        row["basis"] = meas["basis"]
+        row["memory_fit"] = {"verdict": "yes",
+                             "detail": ("observed running on this machine as "
+                                        "the measured %s ladder level"
+                                        % meas.get("id", "upgrade"))}
+        row["note"] = ((row["note"] + "; ") if row["note"] else "") + \
+            ("numbers are the measured %s ladder level (this engine build)"
+             % meas.get("id", "upgrade"))
         return row
     prior = (priors or {}).get(name)
     if prior:
@@ -241,7 +274,8 @@ def recommend(machine, model, detected=None, measured_current=None,
             not_supported.append({"engine": name, "reason": reason})
             continue
         rows.append(_engine_row(name, det, verdict, reason, model, machine,
-                                measured_current, priors, current_engine))
+                                measured_current, priors, current_engine,
+                                upgrades=upgrades))
 
     current = None
     if measured_current is not None:
@@ -275,6 +309,21 @@ def recommend(machine, model, detected=None, measured_current=None,
     }
     out["text"] = render_text(out)
     return out
+
+
+def semi_trusted_catalog():
+    """The semi-trusted engine catalog (engines/catalog.py) as advice data.
+
+    ADVICE ONLY: it never installs, downloads, or switches anything. Every
+    row carries its trust tier, hardware, weight formats, speculative-
+    decoding support, winning regime, and the source URL from the Dec 11
+    2026 research pass. Qwengine is never recommended with its default
+    (abliterated) checkpoint; see engines.catalog.QWENGINE_GUARD.
+    """
+    return {"advice": engine_catalog.ADVICE_ONLY,
+            "general": engine_catalog.GENERAL_ENGINES,
+            "specialized": engine_catalog.SPECIALIZED_ENGINES,
+            "text": engine_catalog.catalog_text()}
 
 
 def render_text(result):
