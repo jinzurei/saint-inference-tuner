@@ -1,0 +1,176 @@
+{
+ "reference_server": "/home/jin/saint-update2-20261210-1905/llama-loop-src/bld/bin/llama-server",
+ "saint_spec": "/home/jin/saint-update2-20261210-1905/saint-spec-bin-p11-012738/saint-spec",
+ "model": "/home/jin/models/qwen4/Qwen4-35B-A3B-Q4_K_M.gguf",
+ "draft": "/home/jin/models/qwen4/mtp-Qwen4-35B-A3B-Q4_K_M.gguf",
+ "port": 18194,
+ "n_predict": 256,
+ "min_prefix": 200,
+ "reference": {
+  "code": {
+   "id": "code",
+   "class": "struct/code",
+   "n_tokens": 256,
+   "tokens_md5": "92d8d117201beb29d980af9155503e56",
+   "prompt_tps": 5.698283159086741,
+   "decode_tps": 16.405861717886733
+  },
+  "prose": {
+   "id": "prose",
+   "class": "prose",
+   "n_tokens": 256,
+   "tokens_md5": "05f7cdf29182b072f5e3481909540c1c",
+   "prompt_tps": 4.329283889544094,
+   "decode_tps": 17.465323969088704
+  },
+  "long": {
+   "id": "long",
+   "class": "long-prefill",
+   "n_tokens": 256,
+   "tokens_md5": "001416f468976e9479967100ffa1fca2",
+   "prompt_tps": 220.29457931014926,
+   "decode_tps": 28.93040218818217
+  }
+ },
+ "modes": {
+  "fixed-k0": {
+   "per_prompt": {
+    "code": {
+     "decode_tps": 19.5734,
+     "prompt_tps": 5.8823,
+     "n_drafted": 0,
+     "n_accept": 0,
+     "eos": false,
+     "compare": {
+      "identical": true,
+      "compared": 256,
+      "first_diff": null,
+      "reason": "identical over 256 tokens"
+     }
+    },
+    "prose": {
+     "decode_tps": 18.6428,
+     "prompt_tps": 5.3532,
+     "n_drafted": 0,
+     "n_accept": 0,
+     "eos": true,
+     "compare": {
+      "identical": false,
+      "compared": 15,
+      "first_diff": 15,
+      "reason": "streams diverge at token 15"
+     }
+    },
+    "long": {
+     "decode_tps": 30.2967,
+     "prompt_tps": 273.2412,
+     "n_drafted": 0,
+     "n_accept": 0,
+     "eos": false,
+     "compare": {
+      "identical": false,
+      "compared": 25,
+      "first_diff": 25,
+      "reason": "streams diverge at token 25"
+     }
+    }
+   },
+   "decode_tps_median": 19.5734,
+   "prompt_tps_median": 5.8823,
+   "identical_all": false
+  },
+  "fixed-k3": {
+   "per_prompt": {
+    "code": {
+     "decode_tps": 16.2253,
+     "prompt_tps": 4.9638,
+     "n_drafted": 286,
+     "n_accept": 159,
+     "eos": false,
+     "compare": {
+      "identical": false,
+      "compared": 95,
+      "first_diff": 95,
+      "reason": "streams diverge at token 95"
+     }
+    },
+    "prose": {
+     "decode_tps": 11.8078,
+     "prompt_tps": 4.5412,
+     "n_drafted": 255,
+     "n_accept": 97,
+     "eos": true,
+     "compare": {
+      "identical": false,
+      "compared": 42,
+      "first_diff": 42,
+      "reason": "streams diverge at token 42"
+     }
+    },
+    "long": {
+     "decode_tps": 21.4888,
+     "prompt_tps": 215.2714,
+     "n_drafted": 289,
+     "n_accept": 158,
+     "eos": false,
+     "compare": {
+      "identical": false,
+      "compared": 25,
+      "first_diff": 25,
+      "reason": "streams diverge at token 25"
+     }
+    }
+   },
+   "decode_tps_median": 16.2253,
+   "prompt_tps_median": 4.9638,
+   "identical_all": false
+  },
+  "adaptive": {
+   "per_prompt": {
+    "code": {
+     "decode_tps": 15.5963,
+     "prompt_tps": 5.5216,
+     "n_drafted": 9,
+     "n_accept": 7,
+     "eos": false,
+     "compare": {
+      "identical": false,
+      "compared": 152,
+      "first_diff": 152,
+      "reason": "streams diverge at token 152"
+     }
+    },
+    "prose": {
+     "decode_tps": 14.5916,
+     "prompt_tps": 4.253,
+     "n_drafted": 108,
+     "n_accept": 81,
+     "eos": true,
+     "compare": {
+      "identical": false,
+      "compared": 15,
+      "first_diff": 15,
+      "reason": "streams diverge at token 15"
+     }
+    },
+    "long": {
+     "decode_tps": 23.4477,
+     "prompt_tps": 232.3728,
+     "n_drafted": 131,
+     "n_accept": 120,
+     "eos": false,
+     "compare": {
+      "identical": false,
+      "compared": 25,
+      "first_diff": 25,
+      "reason": "streams diverge at token 25"
+     }
+    }
+   },
+   "decode_tps_median": 15.5963,
+   "prompt_tps_median": 5.5216,
+   "identical_all": false
+  }
+ },
+ "identical_all": false
+}

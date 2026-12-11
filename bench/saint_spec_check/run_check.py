@@ -5,8 +5,8 @@ Compares the saint-spec engine (engine/saint-spec, draft-mtp drafting) against t
 reference llama-server from the same source tree, on the graph-protocol prompts code,
 prose and long, greedy decoding, 256 tokens.
 
-Flow: (1) start the reference llama-server (its OWN instance, port 18194), record greedy
-token ids per prompt, stop it; (2) run the saint-spec binary given by --saint-spec in three
+Flow: (1) for each prompt start a FRESH reference llama-server (its OWN instance, port
+18194), record its greedy token ids, stop it; (2) run the saint-spec binary given by --saint-spec in three
 modes (fixed K=0, fixed K=3, adaptive) with -md MTP --spec-type draft-mtp
 --spec-draft-n-max 7 and the same sampling (--temp 0 --top-k 1 --seed 1), each run writing
 a NEW --saint-out JSON; (3) compare token prefixes with compare_prefix() and write
@@ -121,27 +121,41 @@ def greedy_one(url, p, n_predict):
 REF_ENV = dict(os.environ, LD_LIBRARY_PATH="/home/jin/saint-update2-20261210-1905/llama-loop-src/bld/bin:/opt/cuda/targets/x86_64-linux/lib")
 
 
+def _start_reference(log_path):
+    log = open(log_path, "x")
+    proc = subprocess.Popen([REF_SERVER, "-m", MODEL, "-c", "8192", "-np", "1",
+                             "-ngl", "99", "--n-cpu-moe", "22", "-fa", "on",
+                             "--cache-ram", "0", "--host", "127.0.0.1",
+                             "--port", str(PORT), "--metrics", "-b", "4096"],  # same -b as saint-spec
+                            stdout=log, stderr=subprocess.STDOUT, env=REF_ENV)
+    return proc, log
+
+
 def reference_tokens(url, prompts, n_predict, log_path):
-    """Start the reference server, record greedy tokens per prompt, stop only it."""
-    with open(log_path, "x") as log:
-        proc = subprocess.Popen([REF_SERVER, "-m", MODEL, "-c", "8192", "-np", "1",
-                                 "-ngl", "99", "--n-cpu-moe", "22", "-fa", "on",
-                                 "--cache-ram", "0", "--host", "127.0.0.1",
-                                 "--port", str(PORT), "--metrics", "-b", "4096"],  # same -b as saint-spec
-                                stdout=log, stderr=subprocess.STDOUT, env=REF_ENV)
-    try:
-        if not wait_health(url, proc):
-            raise RuntimeError("reference server did not come up; see %s" % log_path)
-        out = {}
-        for p in prompts:
+    """Record greedy tokens per prompt from the reference server.
+
+    The reference server is started FRESH for each prompt (its own log file,
+    <log_path stem>-<prompt id>.log) and stopped after it, so every prompt runs
+    as the server's first task on a fresh slot 0, the same state saint-spec
+    starts from. A reused slot made prose and long diverge (IDENTITY-NOTES-3.md).
+    Stops only the server it started."""
+    stem = log_path[:-4] if log_path.endswith(".log") else log_path
+    out = {}
+    for p in prompts:
+        plog = "%s-%s.log" % (stem, p["id"])
+        proc, log = _start_reference(plog)
+        try:
+            if not wait_health(url, proc):
+                raise RuntimeError("reference server did not come up; see %s" % plog)
             r = greedy_one(url, p, n_predict)
             out[p["id"]] = r
-            print("reference %-6s %d tokens md5 %s decode %s t/s" % (
+            print("reference %-6s %d tokens md5 %s decode %s t/s (fresh server)" % (
                 p["id"], r["n_tokens"], r["tokens_md5"][:8], r["decode_tps"]), flush=True)
-        return out
-    finally:
-        proc.terminate()
-        proc.wait()
+        finally:
+            proc.terminate()
+            proc.wait()
+            log.close()
+    return out
 
 
 def run_saint(saint_spec, mode_args, prompt_file, saint_out, n_predict, log_path):

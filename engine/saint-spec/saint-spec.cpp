@@ -132,6 +132,12 @@ int main(int argc, char ** argv) {
 
     const double t_enc_start = now_s();
     common_sampler_ptr smpl(common_sampler_init(model_tgt, params.sampling));
+    // llama-server accepts the prompt tokens into the sampler before the first
+    // sample (server-context.cpp init_sampler); mirror that history here for
+    // parity (inert under the greedy chain: penalties and dry are disabled)
+    for (const auto & t : inp) {
+        common_sampler_accept(smpl.get(), t, false);
+    }
     struct common_speculative * spec = nullptr;
     if (!spec_off) {
         try { spec = common_speculative_init(params.speculative, 1); } catch (const std::exception & e) { LOG_ERR("%s\n", e.what()); }

@@ -166,6 +166,12 @@ public:
             llama_memory_seq_rm(llama_get_memory(ctx_dft), seq_id, -1, -1);
         }
         common_sampler_reset(smpl.get());
+        // llama-server accepts the prompt tokens into the sampler before the
+        // first sample (server-context.cpp init_sampler); mirror that history
+        // here for parity (inert under the greedy chain)
+        for (const auto & t : inp) {
+            common_sampler_accept(smpl.get(), t, false);
+        }
 
         int n_predict = 0, n_drafted = 0, n_accept = 0;
         bool has_eos = false;
