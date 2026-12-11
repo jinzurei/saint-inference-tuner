@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, describe. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, route, export-results, describe. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -35,6 +35,17 @@ def add_adapter_arguments(p):
                    help="metrics path, query string allowed (default: $SAINT_METRICS_PATH or /metrics)")
     g.add_argument("--extra-skip-path", action="append", default=None, metavar="PATH",
                    help="a path that is never requested, added to the built-in skip list; repeatable (also $SAINT_EXTRA_SKIP_PATHS)")
+
+ROUTE_EXAMPLES = """examples:
+  saint-tuner route --workload code --max-tokens 512
+  saint-tuner route --config warm-pair.json --workload prose --json
+  saint-tuner route --workload code --max-tokens 512 --down long-draft
+"""
+
+EXPORT_EXAMPLES = """examples:
+  saint-tuner export-results measurement.json
+  saint-tuner export-results measurement.json --out results-2026-12-11.md --format md --private myhostname
+"""
 
 
 def _ex(text, prog):
@@ -174,6 +185,31 @@ def build_parser(prog=None):
                     help="skip the whole-file SHA-256 (a large file takes minutes to hash)")
     ga.add_argument("--json", action="store_true", help="print the result as JSON")
 
+    rt = sp.add_parser("route", help="advice only: which warm server (short or long draft) should take a request",
+                       description="Advice only. Given two warm local servers (one with a short draft length, one with a "
+                                   "long draft length) it says which one a request should go to and why, in plain English. "
+                                   "It never forwards a request, never starts or stops a server and never changes a setting. "
+                                   "Exit code: 0 decision printed, 2 bad input or no usable backend.",
+                       epilog=_ex(ROUTE_EXAMPLES, prog), formatter_class=_Fmt)
+    rt.add_argument("--config", default=None, metavar="FILE",
+                    help="JSON file with the warm pair (default: built-in 127.0.0.1:8081 short and :8082 long)")
+    rt.add_argument("--workload", default="auto", help="auto, code, json, agentic, math, prose or long_prefill (default: auto)")
+    rt.add_argument("--max-tokens", type=int, default=256, metavar="N", help="expected answer length in tokens (default: 256)")
+    rt.add_argument("--down", action="append", default=[], metavar="NAME", help="mark a backend as down (repeatable)")
+    rt.add_argument("--json", action="store_true", help="print the decision as JSON")
+
+    ex = sp.add_parser("export-results", help="opt-in: write a sanitized, shareable benchmark bundle from one measurement file",
+                       description="Opt-in and local only. Reads one measurement JSON and builds a sanitized bundle with "
+                                   "hardware, engine, flags, checksums and determinism notes; paths, hostnames, IP addresses "
+                                   "and secrets are redacted. It never uploads anything and never overwrites a file. Without "
+                                   "--out it only prints a preview. Exit code: 0 ok, 2 bad input.",
+                       epilog=_ex(EXPORT_EXAMPLES, prog), formatter_class=_Fmt)
+    ex.add_argument("input", help="measurement JSON file to read")
+    ex.add_argument("--out", default=None, metavar="FILE", help="write the bundle to this NEW file (refuses to overwrite)")
+    ex.add_argument("--format", choices=("json", "md"), default="json", help="bundle format (default: json)")
+    ex.add_argument("--private", action="append", default=[], metavar="TEXT",
+                    help="extra text to redact, such as your hostname or user name (repeatable)")
+
     sp.add_parser("describe", help="print a JSON manifest describing this tool (for agents)",
                   description="Print a JSON manifest (schema_version 1) describing the whole tool: "
                               "subcommands and flags, environment variables, files written, exit codes "
@@ -205,6 +241,41 @@ def _gguf_audit_main(a, ap):
     return {"ok": 0, "warn": 1}.get(result["verdict"], 2)
 
 
+def _route_main(a, ap):
+    """Print a warm-pair routing decision (advice only); exit 0 ok, 2 bad input."""
+    from . import warm_router
+    try:
+        cfg = warm_router.load_config_file(a.config) if a.config else warm_router.DEFAULT_CONFIG
+        healthy = {n: False for n in a.down} if a.down else None
+        decision = warm_router.route(cfg, workload=a.workload, max_tokens=a.max_tokens, healthy=healthy)
+    except (ValueError, OSError, warm_router.NoBackendError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    print(warm_router.render_json(decision) if a.json else warm_router.render_text(decision))
+    return 0
+
+
+def _export_results_main(a, ap):
+    """Build (and optionally write to a NEW file) a sanitized results bundle; nothing is uploaded."""
+    from . import results_export
+    try:
+        with open(a.input, "r", encoding="utf-8") as f:
+            measurement = json.load(f)
+        bundle = results_export.build_bundle(measurement, private=tuple(a.private))
+        text = results_export.to_markdown(bundle) if a.format == "md" else results_export.to_json(bundle)
+        if a.out:
+            results_export.write_new_file(a.out, text)
+    except (ValueError, OSError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    if a.out:
+        print(f"wrote {a.out}. Nothing was uploaded. You choose whether to share this file.")
+    else:
+        print(text)
+        print("preview only: nothing was written or uploaded; add --out FILE to save it")
+    return 0
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     ap = build_parser()
@@ -231,6 +302,10 @@ def main(argv=None):
         return apply.main(a, cmd)
     if cmd == "gguf-audit":
         return _gguf_audit_main(a, ap)
+    if cmd == "route":
+        return _route_main(a, ap)
+    if cmd == "export-results":
+        return _export_results_main(a, ap)
     if cmd == "describe":
         from .describe import build_manifest
         print(json.dumps(build_manifest(ap), indent=2))
