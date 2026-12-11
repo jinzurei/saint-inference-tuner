@@ -16,7 +16,7 @@ check; it is text, never executed.
 All inputs are plain dicts so tests inject them; this module never queries a
 GPU, a network, or a running server on its own.
 """
-from saint_observer import engines, gguf_bytes, gpu_bandwidth, ladder_defaults, speed_ladder
+from saint_observer import engines, gguf_bytes, gpu_bandwidth, hints, ladder_defaults, speed_ladder
 from saint_observer.engines import base as engine_base
 from saint_observer.engines import catalog as engine_catalog
 
@@ -221,6 +221,13 @@ def _is_laplace_defaults(upgrades, measured_current):
     return p == cur["prompt_tps"] and d == cur["decode_tps"]
 
 
+def _lay_for_engine(name):
+    lay = hints.lay("engine:" + name)
+    if lay is not None:
+        return lay
+    return speed_ladder._fallback_lay(name)
+
+
 def recommend(machine, model, detected=None, measured_current=None,
               priors=None, current_engine="llama.cpp", upgrades=(),
               memory=None, include_output_changing=False,
@@ -285,6 +292,9 @@ def recommend(machine, model, detected=None, measured_current=None,
         rows.append(_engine_row(name, det, verdict, reason, model, machine,
                                 measured_current, priors, current_engine,
                                 upgrades=upgrades))
+
+    for row in rows:
+        row["lay"] = _lay_for_engine(row["engine"])
 
     current = None
     if measured_current is not None:

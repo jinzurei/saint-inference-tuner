@@ -97,3 +97,46 @@ class TestAdviceOnly(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+import json
+from saint_observer import hints
+
+
+class TestLayTermsInCatalog(unittest.TestCase):
+
+    def test_every_row_has_lay_with_min_length(self):
+        for row in catalog.CATALOG:
+            lay = row["lay"]
+            self.assertIsInstance(lay, dict)
+            self.assertGreaterEqual(len(lay["what"]), hints.LAY_MIN_LEN)
+            self.assertGreaterEqual(len(lay["pros"]), hints.LAY_MIN_LEN)
+            self.assertGreaterEqual(len(lay["cons"]), hints.LAY_MIN_LEN)
+            self.assertGreaterEqual(len(lay["who"]), hints.LAY_MIN_LEN)
+
+    def test_every_catalog_name_has_hints_key(self):
+        for row in catalog.CATALOG:
+            lay = hints.lay("engine:" + row["name"])
+            self.assertIsNotNone(lay, "Missing hints key for engine: %s" % row["name"])
+
+    def test_catalog_text_contains_pros_and_cons(self):
+        text = catalog.catalog_text()
+        count = len(catalog.CATALOG)
+        self.assertGreaterEqual(text.count("pros:"), count)
+        self.assertGreaterEqual(text.count("cons:"), count)
+
+    def test_catalog_json_round_trip(self):
+        raw = catalog.catalog_json()
+        data = json.loads(raw)
+        engines = data["engines"]
+        self.assertEqual(len(engines), len(catalog.CATALOG))
+        for row in engines:
+            lay = row["lay"]
+            self.assertIsInstance(lay, dict)
+            self.assertTrue(len(lay["what"]) > 0)
+            self.assertTrue(len(lay["pros"]) > 0)
+            self.assertTrue(len(lay["cons"]) > 0)
+            self.assertTrue(len(lay["who"]) > 0)
+
+    def test_hints_lay_problems_is_empty(self):
+        self.assertEqual(hints.lay_problems(), [])

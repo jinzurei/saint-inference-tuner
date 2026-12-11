@@ -17,6 +17,8 @@ measures, installs, starts or switches anything. Output-changing rows are
 hidden unless include_output_changing=True, same gate as knobs.py.
 """
 
+from . import hints
+
 BASES = ("measured", "measured on this machine", "cost model",
          "published number", "prior from similar hardware")
 
@@ -412,6 +414,42 @@ def _check_draft_guard(guard):
     return dict(guard)
 
 
+def _fallback_lay(name):
+    """Return a plain-English lay dict for a row that has no hints entry."""
+    return {
+        "what": "There is no plain-English entry yet for " + name + " in the Saint hints table.",
+        "pros": "Saint has not described the pros of " + name + " yet; check back later.",
+        "cons": "Saint has not described the cons of " + name + " yet; check back later.",
+        "who": "Saint has not described who " + name + " suits yet; check back later.",
+    }
+
+
+def _lay_for_row(row):
+    """Return the lay dict for a row, falling back when no hints entry exists."""
+    key = None
+    if row.get("upgrade_id"):
+        key = "upgrade:" + row["upgrade_id"]
+    elif row.get("kind") == "engine":
+        name = row["name"]
+        engine_name = name[len("engine: "):]
+        key = "engine:" + engine_name
+    if key is not None:
+        result = hints.lay(key)
+        if result is not None:
+            return result
+    return _fallback_lay(row["name"])
+
+
+def _lay_lines(lay, indent="  "):
+    """Return four formatted lines describing the lay dict."""
+    return [
+        indent + "what: " + lay["what"],
+        indent + "pros: " + lay["pros"],
+        indent + "cons: " + lay["cons"],
+        indent + "who it suits: " + lay["who"],
+    ]
+
+
 def build_ladder(current=None, upgrades=(), engine_rows=(), memory=None,
                  include_output_changing=False, roofline=None,
                  draft_guard=None):
@@ -453,6 +491,8 @@ def build_ladder(current=None, upgrades=(), engine_rows=(), memory=None,
                              include_output_changing))
     for er in engine_rows:
         rows.append(_engine_row(er))
+    for r in rows:
+        r["lay"] = _lay_for_row(r)
     out = {
         "label": ("speed ladder: estimates at every level; a row says "
                   "measured only when Saint timed it on this machine"),
@@ -494,6 +534,9 @@ def render_text(ladder):
                  LABEL_CHANGES if r["changes_output"] else "no",
                  "yes" if r["restart"] else "no")
         lines.append(" ".join(str(c).ljust(w) for c, w in zip(cells, widths)).rstrip())
+        lay = r.get("lay")
+        if lay is not None:
+            lines.extend(_lay_lines(lay))
         if r["no_estimate"]:
             lines.append(("  reason: " + r["no_estimate"]).rstrip())
         if r["note"]:

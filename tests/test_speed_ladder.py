@@ -494,3 +494,60 @@ class TestAdviceOnlySourceScan(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+from saint_observer import hints
+
+
+class TestLayTerms(unittest.TestCase):
+
+    def test_every_row_has_complete_lay(self):
+        ladder = build_ladder(
+            laplace_current(), laplace_upgrades(), include_output_changing=True
+        )
+        for row in ladder["rows"]:
+            lay = row["lay"]
+            self.assertIsInstance(lay, dict)
+            for field in ("what", "pros", "cons", "who"):
+                self.assertIn(field, lay)
+                self.assertGreaterEqual(len(lay[field]), hints.LAY_MIN_LEN)
+
+    def test_render_text_contains_pros_and_cons(self):
+        ladder = build_ladder(
+            laplace_current(), laplace_upgrades(), include_output_changing=True
+        )
+        text = render_text(ladder)
+        row_count = len(ladder["rows"])
+        self.assertGreaterEqual(text.count("pros:"), row_count)
+        self.assertGreaterEqual(text.count("cons:"), row_count)
+
+    def test_render_json_rows_have_lay(self):
+        import json
+        ladder = build_ladder(
+            laplace_current(), laplace_upgrades(), include_output_changing=True
+        )
+        data = json.loads(render_json(ladder))
+        for row in data["rows"]:
+            lay = row["lay"]
+            for field in ("what", "pros", "cons", "who"):
+                self.assertIn(field, lay)
+                self.assertGreater(len(lay[field]), 0)
+
+    def test_hints_lay_problems_empty(self):
+        self.assertEqual(hints.lay_problems(), [])
+
+    def test_fallback_lay_for_unknown_upgrade(self):
+        ladder = build_ladder(
+            laplace_current(),
+            [{"id": "made-up-upgrade-xyz", "title": "Made up", "factor_decode": (1.0, 1.1, 1.2)}],
+            include_output_changing=True,
+        )
+        found = False
+        for row in ladder["rows"]:
+            if row.get("upgrade_id") == "made-up-upgrade-xyz":
+                found = True
+                lay = row["lay"]
+                for field in ("what", "pros", "cons", "who"):
+                    self.assertGreaterEqual(len(lay[field]), hints.LAY_MIN_LEN)
+                self.assertIn("no plain-English entry", lay["what"])
+        self.assertTrue(found)

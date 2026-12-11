@@ -360,3 +360,49 @@ class TestRenderTextSections(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+from saint_observer import hints
+
+
+class TestLayTermsInRecommender(unittest.TestCase):
+
+    def test_engine_rows_have_lay(self):
+        result = _recommend()
+        for row in result["engine_rows"]:
+            lay = row["lay"]
+            self.assertIsInstance(lay, dict)
+            self.assertGreaterEqual(len(lay["what"]), hints.LAY_MIN_LEN)
+            self.assertGreaterEqual(len(lay["pros"]), hints.LAY_MIN_LEN)
+            self.assertGreaterEqual(len(lay["cons"]), hints.LAY_MIN_LEN)
+            self.assertGreaterEqual(len(lay["who"]), hints.LAY_MIN_LEN)
+
+    def test_text_contains_pros_and_cons(self):
+        result = _recommend()
+        self.assertIn("pros:", result["text"])
+        self.assertIn("cons:", result["text"])
+
+    def test_engine_rows_json_round_trip(self):
+        import json
+        result = _recommend()
+        raw = json.dumps(result["engine_rows"])
+        loaded = json.loads(raw)
+        self.assertEqual(len(loaded), len(result["engine_rows"]))
+        for row in loaded:
+            self.assertIn("lay", row)
+            lay = row["lay"]
+            self.assertIsInstance(lay, dict)
+            self.assertGreaterEqual(len(lay["what"]), hints.LAY_MIN_LEN)
+            self.assertGreaterEqual(len(lay["pros"]), hints.LAY_MIN_LEN)
+            self.assertGreaterEqual(len(lay["cons"]), hints.LAY_MIN_LEN)
+            self.assertGreaterEqual(len(lay["who"]), hints.LAY_MIN_LEN)
+
+    def test_ladder_rows_have_lay(self):
+        result = _recommend()
+        for row in result["ladder"]["rows"]:
+            lay = row["lay"]
+            self.assertIsInstance(lay, dict)
+            self.assertGreaterEqual(len(lay["what"]), hints.LAY_MIN_LEN)
+            self.assertGreaterEqual(len(lay["pros"]), hints.LAY_MIN_LEN)
+            self.assertGreaterEqual(len(lay["cons"]), hints.LAY_MIN_LEN)
+            self.assertGreaterEqual(len(lay["who"]), hints.LAY_MIN_LEN)

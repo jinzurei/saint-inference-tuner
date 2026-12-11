@@ -22,6 +22,10 @@ and that NVFP4 weight reference is an optional hint only, never the default
 abliterated checkpoint. The qwengine row carries this guard in its "note".
 """
 
+import json
+
+from saint_observer import hints
+
 GENERAL = "general"
 SPECIALIZED = "specialized"
 
@@ -286,20 +290,52 @@ def by_name(name):
                      % (name, ", ".join(r["name"] for r in CATALOG)))
 
 
+def lay_for(name):
+    lay = hints.lay("engine:" + name)
+    if lay is not None:
+        return lay
+    return {
+        "what": "No plain-English entry has been written yet for this engine.",
+        "pros": "No pros listed yet; this engine has no curated plain-English entry.",
+        "cons": "No cons listed yet; this engine has no curated plain-English entry.",
+        "who": "No suitability note yet; this engine has no curated plain-English entry.",
+    }
+
+
+def attach_lay(catalog=CATALOG):
+    for row in catalog:
+        row["lay"] = lay_for(row["name"])
+    return catalog
+
+
+def catalog_json(catalog=CATALOG):
+    return json.dumps({"advice": ADVICE_ONLY, "engines": list(catalog)}, indent=1)
+
+
 def catalog_text(catalog=CATALOG):
-    """The catalog as plain advice text (ASCII only). Data; never executed."""
-    lines = [ADVICE_ONLY,
-             "semi-trusted engine catalog (Dec 11 2026 research pass): %d "
-             "general-purpose + %d specialized/per-model engines"
-             % (len(GENERAL_ENGINES), len(SPECIALIZED_ENGINES))]
+    lines = []
+    lines.append(ADVICE_ONLY)
+    lines.append(
+        "semi-trusted engine catalog (Dec 11 2026 research pass): "
+        "%d general-purpose + %d specialized/per-model engines"
+        % (len(GENERAL_ENGINES), len(SPECIALIZED_ENGINES))
+    )
     for row in catalog:
         lines.append("")
-        lines.append("%s [%s, %s]" % (row["name"], row["scope"], row["tier"]))
-        lines.append("  hardware: " + row["hardware"])
-        lines.append("  weight formats: " + row["formats"])
-        lines.append("  speculative decoding: " + row["spec_decoding"])
-        lines.append("  wins when: " + row["wins_when"])
-        lines.append("  source: " + row["source"])
+        lines.append("%s [%s, %s]" % (row["name"], row.get("scope", ""), row.get("tier", "")))
+        lines.append("  hardware: %s" % row.get("hardware", ""))
+        lines.append("  weight formats: %s" % row.get("formats", ""))
+        lines.append("  speculative decoding: %s" % row.get("spec_decoding", ""))
+        lines.append("  wins when: %s" % row.get("wins_when", ""))
+        lines.append("  source: %s" % row.get("source", ""))
         if row.get("note"):
-            lines.append("  note: " + row["note"])
+            lines.append("  note: %s" % row["note"])
+        lay = row.get("lay") or lay_for(row["name"])
+        lines.append("  what: %s" % lay["what"])
+        lines.append("  pros: %s" % lay["pros"])
+        lines.append("  cons: %s" % lay["cons"])
+        lines.append("  who it suits: %s" % lay["who"])
     return "\n".join(lines)
+
+
+attach_lay()
