@@ -1,0 +1,35 @@
+You are helping build Saint update 2 in this repo (saint-inference-tuner, Python package src/saint_observer, standard library only, must run on Python 3.9+; tests use unittest and run with: python3 -m unittest discover -s tests). Read docs/HOW_IT_WORKS.md, src/saint_observer/adapters.py, src/saint_observer/profiles.py and src/saint_observer/guardrails.py first for style. Spec excerpt is in SPLIT.md and spec sections below.
+
+HARD RULES (absolute, no exceptions):
+- NO EDITING THE MODEL. No quantizing, converting, pruning, merging or re-saving weights. NVFP4 only as file hints.
+- No early loop exit or anything that changes output by default; output-changing options stay opt-in and labeled "changes output".
+- Delete-nothing rule, verbatim: "nothing under the project directories and nothing derived from measurements is ever deleted, and self-created scratch is not deleted either. Leave it in place and let /tmp reap itself on reboot. The rule stays absolute with zero cleanup actions." Never use "rm -rf" or any remove-if-exists guard step, even on nonexistent scratch paths; always create fresh uniquely named directories. No git clean, no git reset --hard, no branch deletion, no overwriting Jin's files. Code you write must contain no delete calls (os.remove, os.unlink, shutil.rmtree, os.rmdir, Path.unlink, "rm -", std::filesystem::remove); tests/test_guardrails_update2.py fails on any.
+- No sudo at all. No system package installs (pacman/yay). No pip installs (standard library only).
+- Never touch swap, zram, sysctl, fstab, GRUB, monitors.lua, or boot settings. Never enable any service or model on boot. Never format or wipe drives.
+- Never read or touch ~/Projects/Project-Crosswalk.
+- No git push, no PRs, no commits, no posting, no emails, no GitHub comments. Only "git status" and "git diff" are allowed. No secrets in any output.
+- Do not start, stop or send requests to any llama-server or other process (Jin's server on port 18080 is off-limits; another tool scrapes its /metrics). Do not use the GPU.
+- Create only the NEW files named below. Do not modify any existing file in the repo.
+
+TASK: build steps 2, 3 and 4. Python 3.9 syntax only (no "X | Y" types, no match statements). Docstrings short and plain.
+
+Step 2: src/saint_observer/profile_store.py + tests/test_profile_store.py
+- Append-only JSONL profile store. Open files only with mode "a" or "x"; never truncate, rewrite or remove entries.
+- Key = machine fingerprint x model (file sha256 or caller-given id, architecture, loop count, quant, context size) x engine (name + build commit) x workload class (struct/code, conv, prose, long-context bucket). Key is a stable hash plus the readable parts.
+- Entry fields: knob values; prompt_tps and decode_tps with lower/upper bounds; samples; rigor level in (estimate < quick < measured < patient), where a lower rigor never overrides a higher one when picking the current best; identity-check result; thermal snapshot; timestamp.
+- best(key) returns the winning entry; for an unknown key, borrow the nearest key's winner (same model and engine, closest machine) and mark it "borrowed": true.
+- Read-only machine fingerprint: GPU name, VRAM, driver and power limit from "nvidia-smi --query-gpu=... --format=csv,noheader" (read-only query, skipped cleanly if missing), CPU model and core count from /proc/cpuinfo, RAM size from /proc/meminfo. Make every reader injectable so tests use fakes.
+
+Step 3: src/saint_observer/metrics_source.py + tests/test_metrics_source.py (public commitment: Prometheus metrics-path fallback)
+- Try in order: "/metrics", then the configured path (adapters.py metrics_path / SAINT_METRICS_PATH), then common proxy prefixes ("/v1/metrics", "/api/metrics", "/llama/metrics", "/server/metrics"), then parsing llama.cpp timing lines from a server log file the user names. Report which source was used.
+- Parse Prometheus text exposition (comments, labels, floats, NaN/Inf). Parse llama.cpp timing lines, both "prompt eval time = X ms / N tokens ( ... ms per token, Y tokens per second)" and "eval time = ..." forms, reading only the last part of the log (tail by byte offset, read-only).
+- HTTP fetch function injectable; tests never touch the network.
+
+Step 4: src/saint_observer/specdecode.py + tests/test_specdecode.py (read-only speculative-decoding counters)
+- From parsed Prometheus samples read llamacpp:spec_decode_num_draft_tokens, llamacpp:spec_decode_num_accepted_tokens, llamacpp:spec_decode_num_drafts, llamacpp:spec_decode_num_accepted_tokens_per_pos (per-position labels). Also accept the underscore spellings llamacpp_spec_decode_* in case a proxy rewrites names.
+- Deltas between two scrapes (counter resets handled: if a counter goes down, treat the later value as a fresh start and flag it).
+- acceptance rate = accepted / draft tokens; mean acceptance length = 1 + accepted / drafts; per-position acceptance curve.
+- Cascade utility = (tokens per step with drafting) / (verify step cost / plain step cost); function takes the cost ratio as input. utility < 1 means drafting slows things down.
+- This module only reads. It never changes any setting.
+
+When done, run: python3 -m unittest discover -s tests  and make sure every test passes (including the existing ones and tests/test_guardrails_update2.py). Then print a short summary: files created, test count, anything unsure.
