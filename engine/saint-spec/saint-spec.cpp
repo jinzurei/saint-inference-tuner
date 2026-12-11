@@ -169,10 +169,13 @@ int main(int argc, char ** argv) {
         try { spec = common_speculative_init(params.speculative, 1); } catch (const std::exception & e) { LOG_ERR("%s\n", e.what()); }
         if (spec == nullptr) { LOG_ERR("failed to initialize speculative decoding\n"); return 1; }
     }
+    int32_t prompt_last_row = 0;
     {
         // decode the prompt in the same chunks as stock llama-server so the recurrent-layer
         // hidden states match (server-context.cpp lines ~4490-4515; see prompt_split.h)
         const auto chunks = saint::prompt_chunks(inp.size(), llama_n_batch(ctx_tgt), llama_n_ubatch(ctx_tgt));
+        // the logits row of the last prompt token is its index inside the LAST chunk's batch
+        prompt_last_row = (int32_t) (chunks.back().second - chunks.back().first) - 1;
         for (const auto & chunk : chunks) {
             common_batch batch_prompt(ctx_tgt);
             // logits on the last prompt token inside the prompt batch: the shape
@@ -184,8 +187,8 @@ int main(int argc, char ** argv) {
         }
     }
     // the first generated token comes from the prompt batch's last logits
-    if (dump_pos == 0) dump_top_logits(ctx_tgt, vocab, (int32_t) inp.size() - 1, 0);
-    llama_token id_last = common_sampler_sample(smpl.get(), ctx_tgt, (int32_t) inp.size() - 1);
+    if (dump_pos == 0) dump_top_logits(ctx_tgt, vocab, prompt_last_row, 0);
+    llama_token id_last = common_sampler_sample(smpl.get(), ctx_tgt, prompt_last_row);
     common_sampler_accept(smpl.get(), id_last, true);
     generated.push_back(id_last);
     n_predict = 1;
