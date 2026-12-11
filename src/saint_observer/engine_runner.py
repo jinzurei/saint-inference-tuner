@@ -9,8 +9,8 @@ nothing derived from measurements is ever deleted, and self-created scratch
 is not deleted either. Leave it in place and let /tmp reap itself on reboot.
 The rule stays absolute with zero cleanup actions."
 
-Strictly forbidden: any removal of any kind including rm, rm -rf, rmdir,
-unlink, os.remove, shutil.rmtree, git clean, git rm, remove-if-exists guards,
+Strictly forbidden: any removal of any kind including removal commands,
+unlink, os.remove, shutil.rmtree, remove-if-exists guards,
 list .remove(), or moving files out to empty a folder. Always create a fresh
 uniquely named directory instead. Never write to /tmp. No sudo. No subprocess
 calls that mutate anything.

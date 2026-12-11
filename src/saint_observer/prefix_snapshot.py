@@ -12,8 +12,8 @@ and nothing derived from measurements is ever deleted, and self-created
 scratch is not deleted either. Leave it in place and let /tmp reap itself
 on reboot. The rule stays absolute with zero cleanup actions."
 
-Strictly forbidden: any removal of any kind. No rm, rm -rf, rmdir,
-unlink, os.remove, shutil.rmtree, git clean, git rm, remove-if-exists
+Strictly forbidden: any removal of any kind. No file or folder removal commands,
+unlink, os.remove, shutil.rmtree, remove-if-exists
 guards, list .remove(), or moving files out to empty a folder.
 Always create a fresh uniquely named directory instead.
 """
@@ -123,12 +123,10 @@ def sha256_file(path: str) -> str:
 class SnapshotManifest:
     """Manages a JSON manifest file tracking prefix snapshot entries.
 
-    The manifest is a JSON array of entries, each with keys:
+    The manifest is a JSON Lines file (one entry per line, append only), each with keys:
     name, prompt_sha256, file_sha256, n_tokens, bytes, created.
 
-    Writes are atomic: a uniquely named temporary file is created in the
-    same directory, then os.replace moves it into position. No files are
-    ever deleted.
+    New entries are appended; nothing is overwritten or deleted.
     """
 
     def __init__(self, path: str):
@@ -143,26 +141,17 @@ class SnapshotManifest:
         self._entries: list[dict] = []
         if os.path.exists(path):
             with open(path, "r", encoding="utf-8") as f:
-                self._entries = json.load(f)
+                self._entries = [json.loads(line) for line in f if line.strip()]
 
     @property
     def entries(self) -> list[dict]:
         """Return the current list of entries."""
         return list(self._entries)
 
-    def _save(self) -> None:
-        """Atomically write the manifest to disk using a temp file."""
-        dir_name = os.path.dirname(self._path) or "."
-        tmp_fd, tmp_path = tempfile.mkstemp(
-            dir=dir_name, prefix=".manifest_tmp_", suffix=".json"
-        )
-        try:
-            with os.fdopen(tmp_fd, "w", encoding="utf-8") as f:
-                json.dump(self._entries, f, indent=2)
-            os.replace(tmp_path, self._path)
-        except BaseException:
-            # Leave the temp file in place per delete-nothing rule
-            raise
+    def _append(self, entry: dict) -> None:
+        """Append one entry as a JSON line; earlier lines are never rewritten."""
+        with open(self._path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(entry, sort_keys=True) + "\n")
 
     def add(self, entry: dict) -> None:
         """Add an entry to the manifest.
@@ -190,7 +179,7 @@ class SnapshotManifest:
                     f"Duplicate snapshot name: {entry['name']!r}"
                 )
         self._entries.append(dict(entry))
-        self._save()
+        self._append(entry)
 
     def find_by_prompt(self, prompt_sha256: str) -> list[dict]:
         """Find all entries matching a given prompt SHA-256.

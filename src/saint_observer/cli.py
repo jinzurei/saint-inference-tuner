@@ -36,6 +36,22 @@ def add_adapter_arguments(p):
     g.add_argument("--extra-skip-path", action="append", default=None, metavar="PATH",
                    help="a path that is never requested, added to the built-in skip list; repeatable (also $SAINT_EXTRA_SKIP_PATHS)")
 
+SNAPSHOT_EXAMPLES = """examples:
+  saint-tuner snapshot save --url http://127.0.0.1:18080 --filename long.bin
+  saint-tuner snapshot restore --filename long.bin
+  saint-tuner snapshot speedup --cold-ms 15701 --warm-ms 145
+"""
+REASONING_GUARD_EXAMPLES = """examples:
+  saint-tuner reasoning-guard --n-ctx 8192 --prompt-tokens 4000 --reasoning-tokens 3000
+"""
+GPU_UNLOCK_EXAMPLES = """examples:
+  saint-tuner gpu-unlock
+  saint-tuner gpu-unlock --i-accept-the-risk --power-limit 160
+"""
+BENCH_ENGINES_EXAMPLES = """examples:
+  saint-tuner bench-engines --list
+  saint-tuner bench-engines --results runs.json --baseline llama-server
+"""
 ROUTE_EXAMPLES = """examples:
   saint-tuner route --workload code --max-tokens 512
   saint-tuner route --config warm-pair.json --workload prose --json
@@ -189,7 +205,7 @@ def build_parser(prog=None):
                        description="Saves or restores a llama-server slot to a file in the server's --slot-save-path so a long "
                                    "prompt does not have to be processed again. verify checks a saved file against the SHA-256 "
                                    "in the manifest. speedup turns two measured times into a ratio. Never deletes anything.",
-                       formatter_class=_Fmt)
+                       epilog=_ex(SNAPSHOT_EXAMPLES, prog), formatter_class=_Fmt)
     sn.add_argument("action", choices=("save", "restore", "verify", "speedup"))
     sn.add_argument("--url", default="http://127.0.0.1:18080", help="llama-server base URL (default: 127.0.0.1:18080)")
     sn.add_argument("--slot", type=int, default=0, help="slot id (default: 0)")
@@ -201,7 +217,7 @@ def build_parser(prog=None):
 
     rg = sp.add_parser("reasoning-guard", help="advice only: how much context is left after reasoning, with an overflow warning",
                        description="Tracks reasoning tokens versus answer tokens against the context window and warns before "
-                                   "the answer would be cut off. Advice only; changes nothing.", formatter_class=_Fmt)
+                                   "the answer would be cut off. Advice only; changes nothing.", epilog=_ex(REASONING_GUARD_EXAMPLES, prog), formatter_class=_Fmt)
     rg.add_argument("--n-ctx", type=int, required=True)
     rg.add_argument("--prompt-tokens", type=int, default=0)
     rg.add_argument("--reasoning-tokens", type=int, default=0)
@@ -212,7 +228,7 @@ def build_parser(prog=None):
     gu = sp.add_parser("gpu-unlock", help="opt-in, at your own risk: GPU power and clock commands with exact rollback (prints only)",
                        description="Reads your GPU limits (read only) and prints power and clock commands plus the exact commands "
                                    "to undo them. Saint never runs them and never uses sudo. Without --i-accept-the-risk it "
-                                   "shows only the warning.", formatter_class=_Fmt)
+                                   "shows only the warning.", epilog=_ex(GPU_UNLOCK_EXAMPLES, prog), formatter_class=_Fmt)
     gu.add_argument("--i-accept-the-risk", dest="accept", action="store_true")
     gu.add_argument("--power-limit", type=int, default=None, metavar="WATTS")
     gu.add_argument("--lock-sm", type=int, default=None, metavar="MHZ")
@@ -220,7 +236,7 @@ def build_parser(prog=None):
     be = sp.add_parser("bench-engines", help="compare head-to-head engine results (decode, prefill, identical output)",
                        description="Reads a JSON file mapping engine name to a list of per-prompt run results (as written by "
                                    "the engine runner) and prints a table against a baseline engine. Changes nothing.",
-                       formatter_class=_Fmt)
+                       epilog=_ex(BENCH_ENGINES_EXAMPLES, prog), formatter_class=_Fmt)
     be.add_argument("--results", default=None, metavar="FILE")
     be.add_argument("--baseline", default="llama-server")
     be.add_argument("--list", action="store_true", help="list the engines the runner knows")
