@@ -1,0 +1,12 @@
+u2-mtp2 pid 787546: LLAMA_MOE_CACHE_DIRECT_IO=0 /home/jin/models/qwen4/direct-io-crossover/llama.cpp-src/bld/bin/llama-server -m /home/jin/models/qwen4/Qwen4-35B-A3B-Q4_K_M.gguf -c 8192 -np 1 -ngl 99 -fa on --cache-ram 0 --host 127.0.0.1 --port 18191 --metrics --n-cpu-moe 22 --moe-cache-mib 2048 --moe-cache-cpu-share 0 -md /home/jin/models/qwen4/mtp-Qwen4-35B-A3B-Q4_K_M.gguf --spec-type draft-mtp --spec-draft-n-max 2
+u2-mtp2 vram_mib_loaded 15022
+u2-mtp2 exit 0 vram_mib_after 15288 Fri Dec 11 04:45:04 AM MST 2026
+u2-mtp3 pid 790755: LLAMA_MOE_CACHE_DIRECT_IO=0 /home/jin/models/qwen4/direct-io-crossover/llama.cpp-src/bld/bin/llama-server -m /home/jin/models/qwen4/Qwen4-35B-A3B-Q4_K_M.gguf -c 8192 -np 1 -ngl 99 -fa on --cache-ram 0 --host 127.0.0.1 --port 18191 --metrics --n-cpu-moe 22 --moe-cache-mib 2048 --moe-cache-cpu-share 0 -md /home/jin/models/qwen4/mtp-Qwen4-35B-A3B-Q4_K_M.gguf --spec-type draft-mtp --spec-draft-n-max 3
+u2-mtp3 vram_mib_loaded 15022
+u2-mtp3 exit 0 vram_mib_after 15284 Fri Dec 11 04:49:48 AM MST 2026
+u2-kvq8-ncm20 pid 795596: LLAMA_MOE_CACHE_DIRECT_IO=0 /home/jin/models/qwen4/direct-io-crossover/llama.cpp-src/bld/bin/llama-server -m /home/jin/models/qwen4/Qwen4-35B-A3B-Q4_K_M.gguf -c 8192 -np 1 -ngl 99 -fa on --cache-ram 0 --host 127.0.0.1 --port 18191 --metrics --n-cpu-moe 20 --moe-cache-mib 1536 --moe-cache-cpu-share 0 -ctk q8_0 -ctv q8_0
+u2-kvq8-ncm20 vram_mib_loaded 14144
+u2-kvq8-ncm20 exit 0 vram_mib_after 14294 Fri Dec 11 04:52:54 AM MST 2026
+snapshot pid 798647: LD_LIBRARY_PATH=/home/jin/llama.cpp/opt/llama-b12977:/home/jin/llama.cpp/opt/cudart-llama-b12977-bin-ubuntu-cuda-12.8-x64 /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/qwen4/Qwen4-35B-A3B-Q4_K_M.gguf -c 8192 -np 1 -ngl 99 -fa on --cache-ram 0 --host 127.0.0.1 --port 18191 --metrics --n-cpu-moe 22 --slot-save-path /home/jin/saint-update2-20261210-1905/repo/bench/speedup-p20-20261211/snapshot-slots
+snapshot vram_mib_loaded 11830
+snapshot exit 0 vram_mib_after 11904 Fri Dec 11 04:53:34 AM MST 2026

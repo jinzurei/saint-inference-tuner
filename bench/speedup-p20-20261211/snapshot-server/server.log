@@ -1,0 +1,33 @@
+0.00.260.569 I srv  llama_server: initializing ...
+0.00.260.580 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.261.225 W srv  server_setup: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+0.00.262.560 I srv    load_model: loading model '/home/jin/models/qwen4/Qwen4-35B-A3B-Q4_K_M.gguf'
+0.00.671.862 W llama_model_loader: tensor overrides to CPU are used with mmap enabled - consider using --load-mode none for better performance
+0.07.679.702 I cmn          init: llama threadpool init, n_threads = 8
+0.12.172.719 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 8192, kv_unified = 'false'
+0.12.172.865 W srv          init: --cache-idle-slots requires --cache-ram, disabling
+0.12.188.058 W srv          init: chat template supports preserving reasoning, it is enabled by default (may use more tokens, disable via --no-reasoning-preserve)
+0.12.190.825 I srv  server_run_i: model loaded
+0.12.191.950 I srv  server_on_li: listening on http://127.0.0.1:18191
+0.13.609.719 I slot       select: id  0 | task -1 | selected slot by id (0)
+0.13.609.744 I slot launch_slot_: id  0 | task 0 | processing task, is_child = 0
+0.25.385.247 I slot print_timing: id  0 | task 0 | prompt processing, n_tokens =   2048, progress = 0.59, t =  11.77 s / 173.94 tokens per second
+0.26.948.082 I slot print_timing: id  0 | task 0 | prompt processing, n_tokens =   2949, progress = 0.85, t =  13.34 s / 221.09 tokens per second
+0.28.845.139 I slot print_timing: id  0 | task 0 | prompt processing, n_tokens =   3461, progress = 1.00, t =  15.23 s / 227.19 tokens per second
+0.31.463.809 I slot print_timing: id  0 | task 0 | prompt eval time =   15701.09 ms /  3465 tokens (    4.53 ms per token,   220.69 tokens per second)
+0.31.463.815 I slot print_timing: id  0 | task 0 |        eval time =    2152.92 ms /    32 tokens (   69.45 ms per token,    14.40 tokens per second)
+0.31.463.816 I slot print_timing: id  0 | task 0 |       total time =   17854.01 ms /  3497 tokens
+0.31.463.820 I slot print_timing: id  0 | task 0 |    graphs reused =         31
+0.31.463.820 I slot print_timing: id  0 | task 0 |   graph reallocs =          6    /     0        (same size) / (changed size)
+0.31.464.712 I slot      release: id  0 | task 0 | stop processing: n_tokens = 3496, truncated = 0
+0.31.586.820 I slot save_slot_ch: id  0 | task -1 | appended 2 context checkpoint(s) (126.189 MiB) to '/home/jin/saint-update2-20261210-1905/repo/bench/speedup-p20-20261211/snapshot-slots/long-p20.bin'
+0.32.033.846 I slot load_slot_ch: id  0 | task -1 | restored 2 context checkpoint(s) from '/home/jin/saint-update2-20261210-1905/repo/bench/speedup-p20-20261211/snapshot-slots/long-p20.bin'
+0.32.035.954 I slot       select: id  0 | task -1 | selected slot by id (0)
+0.32.035.992 I slot launch_slot_: id  0 | task 39 | processing task, is_child = 0
+0.32.706.895 I slot print_timing: id  0 | task 39 | prompt eval time =      64.79 ms /     4 tokens (   16.20 ms per token,    61.73 tokens per second)
+0.32.706.898 I slot print_timing: id  0 | task 39 |        eval time =     605.80 ms /    32 tokens (   19.54 ms per token,    51.17 tokens per second)
+0.32.706.898 I slot print_timing: id  0 | task 39 |       total time =     670.60 ms /    36 tokens
+0.32.706.899 I slot print_timing: id  0 | task 39 |    graphs reused =         61
+0.32.706.899 I slot print_timing: id  0 | task 39 |   graph reallocs =          7    /     0        (same size) / (changed size)
+0.32.706.942 I slot      release: id  0 | task 39 | stop processing: n_tokens = 3496, truncated = 0
+0.32.900.449 I srv    operator(): operator(): cleaning up before exit...

@@ -265,3 +265,22 @@ Fair update1 used the same layout as base (-ngl 99 --n-cpu-moe 22 -fa on --cache
 - Future audited weight-level tuning: an accessible, audited way to edit weights, only as an explicit user choice; today Saint makes zero weight edits.
 - Clean-room, TritFabric-inspired ideas for Saint's own engine: disk prefix snapshots (KV plus recurrent Gated-DeltaNet state, saved and restored from SSD), heterogeneous bandwidth pooling (ship small activations over PCIe, keep weights pinned across separate memory controllers), and zero-overhead ternary kernels (lines up with Setun Labs). Also LookAtMyQuant cold-expert streaming and Atomic Chat TurboQuant and agent-CLI launch snippets.
 
+
+
+## P20 speedup campaign (2026-12-11 04:26 to 04:54 MST), GPU window 20
+
+All on Qwen4-35B-A3B-Q4_K_M.gguf, graph-v1 prompts, 2 reps (exploratory, not the 3-rep graph protocol), no weight edits. Update 1 reference: 39.1 decode / 481.9 long prefill.
+
+| config | decode median | long prefill | VRAM loaded | identical across reps |
+|---|---|---|---|---|
+| crossover cache 2048 + MTP draft n-max 2 | 32.45 | 373.1 | 15022 MiB | yes |
+| crossover cache 2048 + MTP draft n-max 3 | 18.38 | 343.0 | 15022 MiB | yes |
+| crossover cache 1536 + n-cpu-moe 20 + KV q8_0 | 24.77 | 529.5 | 14144 MiB | yes |
+
+None of these beat Update 1 on decode; KV q8_0 + n-cpu-moe 20 gave +10% long prefill (529.5 vs 481.9) but lost decode. Not counted as the Update 2 bar.
+
+Disk prefix snapshot (stock b12977, long prompt 3496 tokens, /slots save, erase, restore): cold TTFT 15701 ms, restored TTFT 144.8 ms (restore 79.4 ms + 4 tokens 64.8 ms), 108x; slot file 288 MB, SHA-256 unchanged after restore; next 32 greedy tokens identical (md5 6a3e6f70). Cold was the first request after load. Against Update 1's 481.9 tok/s prefill (about 7.3 s for this prompt) the restore is about 50x faster for a repeated long prompt.
+
+ik_llama.cpp (40d4ad0) has qwen4exp support in source; CUDA build was paused for clean CPU during Qwen4 drafting and the GPU window, resumed after; not benchmarked yet. Host RAM is 14 GiB, so -rtr (repack the 36 GB model into RAM) is not possible.
+Draft models on disk: mtp-Qwen4-35B-A3B-Q4_K_M.gguf (used above), saint-addons DFlash2 Q8_0 (not tested yet), /mnt/models/qwen-draft/Qwen3.5-0.8B-Q8_0.gguf (different family, vocab not checked).
+

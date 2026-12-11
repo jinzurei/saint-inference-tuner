@@ -1,0 +1,51 @@
+{
+ "cold": {
+  "prompt_ms": 15701.093,
+  "prompt_n": 3465,
+  "wall_ms": 17871.278524398804,
+  "md5": "6a3e6f7071ffb99ad981bdace93ac2ab"
+ },
+ "save": {
+  "resp": {
+   "id_slot": 0,
+   "filename": "long-p20.bin",
+   "n_saved": 3496,
+   "n_written": 288157956,
+   "timings": {
+    "save_ms": 111.969
+   }
+  },
+  "wall_ms": 114.99810218811035
+ },
+ "file_bytes": 288157956,
+ "file_sha256": "8d42a9e573124a67c52a08f510489b9f8e93a0ed18412b9f9c02871d3039563b",
+ "erase": {
+  "resp": {
+   "id_slot": 0,
+   "n_erased": 3496
+  }
+ },
+ "restore": {
+  "resp": {
+   "id_slot": 0,
+   "filename": "long-p20.bin",
+   "n_restored": 3496,
+   "n_read": 288157956,
+   "timings": {
+    "restore_ms": 79.433
+   }
+  },
+  "wall_ms": 79.96773719787598
+ },
+ "warm": {
+  "prompt_ms": 64.794,
+  "prompt_n": 4,
+  "wall_ms": 673.151969909668,
+  "md5": "6a3e6f7071ffb99ad981bdace93ac2ab"
+ },
+ "identical": true,
+ "ttft_cold_ms": 15701.093,
+ "ttft_warm_ms": 144.76173719787596,
+ "speedup": 108.46162324328876,
+ "sha_after_restore_same": true
+}
