@@ -1,0 +1,84 @@
+{
+ "reference_server": "/home/jin/saint-update2-20261210-1905/llama-loop-src/bld/bin/llama-server",
+ "saint_spec": "/home/jin/saint-update2-20261210-1905/repo/engine/saint-spec/build-p18-ignoreeos-20261211/saint-spec",
+ "model": "/home/jin/models/qwen4/Qwen4-35B-A3B-Q4_K_M.gguf",
+ "draft": "/home/jin/models/qwen4/mtp-Qwen4-35B-A3B-Q4_K_M.gguf",
+ "port": 18194,
+ "n_predict": 256,
+ "min_prefix": 200,
+ "reference": {
+  "code": {
+   "id": "code",
+   "class": "struct/code",
+   "n_tokens": 256,
+   "tokens_md5": "92d8d117201beb29d980af9155503e56",
+   "prompt_tps": 5.928515043517097,
+   "decode_tps": 17.129736052935318
+  },
+  "prose": {
+   "id": "prose",
+   "class": "prose",
+   "n_tokens": 256,
+   "tokens_md5": "05f7cdf29182b072f5e3481909540c1c",
+   "prompt_tps": 4.509598115889907,
+   "decode_tps": 18.658381857321185
+  },
+  "long": {
+   "id": "long",
+   "class": "long-prefill",
+   "n_tokens": 256,
+   "tokens_md5": "001416f468976e9479967100ffa1fca2",
+   "prompt_tps": 268.8263599723834,
+   "decode_tps": 30.353402884287473
+  }
+ },
+ "modes": {
+  "fixed-k0": {
+   "per_prompt": {
+    "code": {
+     "decode_tps": 18.6736,
+     "prompt_tps": 5.7984,
+     "n_drafted": 0,
+     "n_accept": 0,
+     "eos": false,
+     "compare": {
+      "identical": true,
+      "compared": 256,
+      "first_diff": null,
+      "reason": "identical over 256 tokens"
+     }
+    },
+    "prose": {
+     "decode_tps": 16.666,
+     "prompt_tps": 4.3135,
+     "n_drafted": 0,
+     "n_accept": 0,
+     "eos": false,
+     "compare": {
+      "identical": true,
+      "compared": 256,
+      "first_diff": null,
+      "reason": "identical over 256 tokens"
+     }
+    },
+    "long": {
+     "decode_tps": 26.2862,
+     "prompt_tps": 227.1604,
+     "n_drafted": 0,
+     "n_accept": 0,
+     "eos": false,
+     "compare": {
+      "identical": true,
+      "compared": 256,
+      "first_diff": null,
+      "reason": "identical over 256 tokens"
+     }
+    }
+   },
+   "decode_tps_median": 18.6736,
+   "prompt_tps_median": 5.7984,
+   "identical_all": true
+  }
+ },
+ "identical_all": true
+}

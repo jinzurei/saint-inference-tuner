@@ -1,0 +1,23 @@
+0.00.048.736 I srv  llama_server: initializing ...
+0.00.048.749 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.049.567 W srv  server_setup: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+0.00.051.118 I srv    load_model: loading model '/home/jin/models/qwen4/Qwen4-35B-A3B-Q4_K_M.gguf'
+0.00.418.530 W llama_model_loader: tensor overrides to CPU are used with mmap enabled - consider using --load-mode none for better performance
+0.07.399.764 I cmn          init: llama threadpool init, n_threads = 8
+0.11.562.441 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 8192, kv_unified = 'false'
+0.11.563.932 W srv          init: --cache-idle-slots requires --cache-ram, disabling
+0.11.575.474 W srv          init: chat template supports preserving reasoning, it is enabled by default (may use more tokens, disable via --no-reasoning-preserve)
+0.11.575.523 I srv  server_run_i: model loaded
+0.11.575.661 I srv  server_on_li: listening on http://127.0.0.1:18194
+0.11.856.826 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 0, t_last = -1
+0.11.856.850 I slot launch_slot_: id  0 | task 0 | processing task, is_child = 0
+0.16.418.900 I slot print_timing: id  0 | task 0 | prompt processing, n_tokens =     20, progress = 0.83, t =   4.56 s / 4.38 tokens per second
+0.25.223.086 I slot print_timing: id  0 | task 0 | n_gen =    100, tg =  12.31 t/s, tg_3s =  12.43 t/s
+0.28.245.041 I slot print_timing: id  0 | task 0 | n_gen =    175, tg =  15.72 t/s, tg_3s =  24.82 t/s
+0.30.845.640 I slot print_timing: id  0 | task 0 | prompt eval time =    5321.98 ms /    24 tokens (  221.75 ms per token,     4.51 tokens per second)
+0.30.845.643 I slot print_timing: id  0 | task 0 |        eval time =   13666.78 ms /   256 tokens (   53.60 ms per token,    18.66 tokens per second)
+0.30.845.643 I slot print_timing: id  0 | task 0 |       total time =   18988.76 ms /   280 tokens
+0.30.845.647 I slot print_timing: id  0 | task 0 |    graphs reused =        253
+0.30.845.648 I slot print_timing: id  0 | task 0 |   graph reallocs =          4    /     0        (same size) / (changed size)
+0.30.845.696 I slot      release: id  0 | task 0 | stop processing: n_tokens = 279, truncated = 0
+0.30.850.824 I srv    operator(): operator(): cleaning up before exit...
