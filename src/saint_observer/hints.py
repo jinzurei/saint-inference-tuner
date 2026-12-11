@@ -1,4 +1,5 @@
-"""Advice-only speed hints (update 2, P14).
+"""Advice-only speed hints (update 2, P14) plus the plain-English text
+every Saint action, upgrade method, and engine entry carries (P15).
 
 Two small hints, both text and data only; nothing here changes a setting,
 and every change needs your explicit approval each time:
@@ -11,6 +12,21 @@ and every change needs your explicit approval each time:
                              prefixes, advise enabling prompt-prefix
                              caching. Output-neutral: the same prompt
                              returns the same tokens.
+
+The LAY table (P15) is the one source of truth for lay-terms text, keyed
+"engine:<name>", "method:<id>", "knob:<name>", "upgrade:<id>" and
+"hint:<id>". Every entry has four fields:
+
+  what   what it does, in one sentence a non-expert understands
+  pros   perks beyond speed (quality, features, memory, context length)
+  cons   the trade-offs (output identity, VRAM/RAM, start time, disk,
+         stability, setup effort, restart)
+  who    who it suits and when to skip it
+
+Rules for the text: short sentences, no jargon without an inline
+explanation, honest about uncertainty ("not measured on this machine yet"
+where Saint has no number), no marketing. The speed ladder, the engine
+recommender and the engine catalog all render from this table.
 """
 
 ADVICE_ONLY = ("advice only: no setting is changed; every change needs "
@@ -95,3 +111,402 @@ def prefix_reuse_hint(agent_loop=False, shared_prefix_tokens=0,
                    "output-neutral"
                    % shared_prefix_tokens),
     }
+
+
+# ---------------------------------------------------------------------------
+# P15: plain-English text for every action, method and engine entry.
+# ---------------------------------------------------------------------------
+
+# Each lay field must hold at least a short sentence.
+LAY_MIN_LEN = 24
+
+LAY_FIELDS = ("what", "pros", "cons", "who")
+
+# Output-identity statements the renderers print next to each row.
+OUTPUT_SAME = ("output: the same prompt returns the same tokens "
+               "(output-neutral)")
+OUTPUT_CHANGES = ("output: changes output; tokens may differ from today's "
+                  "setup, and this stays opt-in")
+OUTPUT_ENGINE = ("output: a different engine can differ token for token; "
+                 "the identity check decides before any recommendation")
+OUTPUT_CURRENT = ("output: this is the reference every other row is "
+                  "compared against")
+
+_NOT_MEASURED = "not measured on this machine yet"
+
+
+def _lay(what, pros, cons, who):
+    return {"what": what, "pros": pros, "cons": cons, "who": who}
+
+
+LAY = {
+    # ---------------- engines (adapters + the semi-trusted catalog) -------
+    "engine:llama.cpp": _lay(
+        "The reference engine Saint already uses; it loads GGUF model files and serves them on this machine.",
+        "Runs on almost any GPU or on the CPU alone. Can keep MoE experts in RAM so a big model fits a small card. Output stays token-identical when the settings stay neutral.",
+        "Not the fastest engine for every model. New versions are built from source, so updates take compile time.",
+        "The default choice and the baseline every other row is compared against. Skip it only when a measured test shows another engine winning on this machine."),
+    "engine:llama.cpp-crossover": _lay(
+        "Jin's llama.cpp build with the MoE expert cache and load-mode patches on top.",
+        "The expert cache level was measured on this machine at 39.1 decode tok/s, up from 33.7 on the stock build, with output unchanged. Same flags and API as stock llama.cpp.",
+        "A custom build, so keeping it current with upstream llama.cpp is manual work. The expert cache uses extra VRAM (3 GiB at the measured level).",
+        "Suits this machine and this model, where it is already measured. Skip it when you want a build that tracks upstream by itself."),
+    "engine:qwengine": _lay(
+        "A per-model engine built only for Qwen4-35B-A3B on NVIDIA cards with 24 GB or more of VRAM.",
+        "Made for exactly this model: NVFP4 weights, DFlash2 drafting and a prefix cache are built in, per the Dec 11 2026 research pass.",
+        "Loads its own NVFP4 file, not the current GGUF, so output changes. Needs 24 GB or more of VRAM, more than this card has. Single author. Saint only ever suggests the untouched base weights, never the default edited checkpoint.",
+        "Suits a 24 GB or larger card running Qwen4-35B-A3B where a small output change is acceptable. Skip it on this machine; " + _NOT_MEASURED + "."),
+    "engine:basalt": _lay(
+        "An engine for Blackwell-generation NVIDIA cards that keeps MoE experts in system RAM.",
+        "Aims at exactly the big-model-on-a-small-card problem, and picks DFlash2 drafting automatically on Qwen4 models, per its README.",
+        "Blackwell cards only. Its own weight packs change output versus the current GGUF. " + _NOT_MEASURED + ".",
+        "Suits a Blackwell card (5070 Ti and up, or a 5090) running a big MoE model. Skip it on older cards."),
+    "engine:vllm": _lay(
+        "A Python serving engine built to run many requests at the same time.",
+        "Strong when several users or agent loops share one model. Automatic prefix caching helps repeated long prompts. Supports NVFP4 and FP8 weight files, per the Dec 11 2026 research pass.",
+        "Its tested path is safetensors weight files, not the current GGUF, so a different download and a change of output. Heavier to install and tune. " + _NOT_MEASURED + ".",
+        "Suits multi-user or heavy agent-loop work on NVIDIA cards. Skip it for a single quiet chat where llama.cpp already does the job."),
+    "engine:sglang": _lay(
+        "A Python serving engine aimed at structured and agent-style workloads.",
+        "Automatic prefix caching, and EAGLE-3 and DFlash2 drafting in its feature list, per the Dec 11 2026 research pass.",
+        "Does not load GGUF files, so the current model file would not load; a safetensors download changes output. " + _NOT_MEASURED + ".",
+        "Suits agent serving on NVIDIA cards. Skip it when the GGUF file already in use must stay the one in use."),
+    "engine:ik_llama.cpp": _lay(
+        "A community fork of llama.cpp with a CPU focus and its own low-bit quant formats.",
+        "Strong low-bit quality per byte, and CPU-only or CPU-heavy MoE decode is its home ground, per the Dec 11 2026 research pass.",
+        "Not consistently faster in hybrid GPU runs, per the same pass. Mostly one lead developer. " + _NOT_MEASURED + ".",
+        "Suits CPU-heavy setups and tight memory budgets. Skip it when the GPU already does the heavy lifting well."),
+    "engine:tensorrt-llm": _lay(
+        "NVIDIA's own datacenter-grade inference engine.",
+        "Deep NVIDIA tuning, including NVFP4 on RTX 5090 via source builds, per the Dec 11 2026 research pass.",
+        "A heavy setup for a consumer card, and it does not load GGUF files. " + _NOT_MEASURED + ".",
+        "Suits datacenter or carefully tuned NVIDIA stacks. Skip it on a single desktop card."),
+    "engine:exllamav3-tabbyapi": _lay(
+        "The ExLlamaV3 engine with the TabbyAPI server, run by a small community.",
+        "Good quality per byte at low bit rates on small VRAM, for a single user with the model resident on the GPU, per the Dec 11 2026 research pass.",
+        "NVIDIA Turing or newer, or AMD RDNA on Linux. Its own EXL3 weight format means a conversion step and a change of output. " + _NOT_MEASURED + ".",
+        "Suits a single user on a small NVIDIA card who wants maximum quality per byte. Skip it when the current GGUF file must stay in use."),
+    "engine:ktransformers": _lay(
+        "A university-lab engine for running big MoE models split between CPU and GPU.",
+        "Very strong on Intel servers with AMX instructions and lots of RAM, per the Dec 11 2026 research pass.",
+        "Much weaker on ordinary consumer CPUs without AMX (a 20.6 tok/s example in the research report). Setup is involved. " + _NOT_MEASURED + ".",
+        "Suits a big-RAM Intel server with AMX. Skip it on a consumer desktop CPU."),
+    "engine:mlx": _lay(
+        "Apple's own inference framework, with mlx-lm serving the models.",
+        "Metal-native speed on any Apple Silicon Mac, per the Dec 11 2026 research pass.",
+        "Apple Silicon only, so it cannot run on this machine. Different weight files, so output would change. " + _NOT_MEASURED + ".",
+        "Suits Apple Silicon Macs. Skip it everywhere else."),
+    "engine:koboldcpp": _lay(
+        "A single-binary llama.cpp fork with a built-in chat and role-play interface.",
+        "Easy to install and run, with a friendly UI and long-context features, per the Dec 11 2026 research pass.",
+        "Its drafting support on Vulkan is poor, per the same pass. A wrapper-plus-fork, so it can lag upstream llama.cpp. " + _NOT_MEASURED + ".",
+        "Suits role-play and casual chat where the interface matters. Skip it when you want the fastest drafting path."),
+    "engine:mistral.rs": _lay(
+        "A Rust engine shipped as a single binary, with quantization done at load time.",
+        "Simple deployment, and it can quantize a model while loading it (ISQ), per the Dec 11 2026 research pass.",
+        "CUDA prebuilts need Ampere or newer. ISQ at load means slower first starts and changed output. " + _NOT_MEASURED + ".",
+        "Suits someone who wants one Rust binary and no Python. Skip it when the current GGUF setup already works."),
+    "engine:aphrodite": _lay(
+        "A vLLM-derived serving engine focused on throughput and unusual quant formats.",
+        "Supports many exotic weight formats, per the Dec 11 2026 research pass.",
+        "Aimed at many-user throughput, so low priority for single-user speed, per the same pass. " + _NOT_MEASURED + ".",
+        "Suits throughput serving with exotic quant files. Skip it for a single user on this machine."),
+    "engine:mlc-llm": _lay(
+        "A research-origin engine that compiles models for many targets, including phones.",
+        "Runs on Vulkan, CUDA, ROCm, Metal and WebGPU, so it covers unusual hardware, per the Dec 11 2026 research pass.",
+        "Needs a compile step per model, and its own compiled format changes output. " + _NOT_MEASURED + ".",
+        "Suits phones and odd GPUs. Skip it on a desktop NVIDIA card that llama.cpp already covers."),
+    "engine:powerinfer": _lay(
+        "A research engine that keeps hot neurons on the GPU and cold ones on the CPU.",
+        "Interesting for models built for sparse activation, per the Dec 11 2026 research pass.",
+        "Not general-purpose for Qwen-class models, per the same pass. " + _NOT_MEASURED + ".",
+        "Suits sparse-activation research models. Skip it for the model on this machine."),
+    "engine:bitnet.cpp": _lay(
+        "Microsoft's CPU engine for 1.58-bit ternary BitNet models only.",
+        "Large CPU speedups (2.37x to 6.17x) when the model is a BitNet model, per the Dec 11 2026 research pass.",
+        "Only BitNet-family models load at all, so the current model cannot use it. " + _NOT_MEASURED + ".",
+        "Suits a ternary BitNet model on a CPU. Skip it for every other model."),
+    "engine:onnxruntime-genai": _lay(
+        "Microsoft's ONNX-based generation runtime with many execution providers.",
+        "Covers Windows, NPUs and other deployment targets, per the Dec 11 2026 research pass.",
+        "Needs ONNX-format models, so the current GGUF file would not load. " + _NOT_MEASURED + ".",
+        "Suits Windows and NPU deployments. Skip it on this Linux NVIDIA setup."),
+    "engine:openvino-genai": _lay(
+        "Intel's generation runtime for Intel CPUs, GPUs and NPUs.",
+        "The natural choice on Intel-only hardware, per the Dec 11 2026 research pass.",
+        "Intel hardware only, and it needs OpenVINO-format models. " + _NOT_MEASURED + ".",
+        "Suits Intel-only machines. Skip it on this NVIDIA setup."),
+    "engine:tensorrt-edge-llm": _lay(
+        "NVIDIA's TensorRT variant for edge devices like Jetson boards.",
+        "Covers edge hardware, per the Dec 11 2026 research pass.",
+        "Meant for edge devices, not desktop GPUs, and its weight format is unverified in the same pass. " + _NOT_MEASURED + ".",
+        "Suits Jetson-class edge devices. Skip it on a desktop card."),
+    "engine:strata": _lay(
+        "A per-model engine with a curated weight pack for Qwen4-35B-A3B and one prior-gen model.",
+        "Tuned for decode-bound chat and agents on 5090 and 3090 cards, per the Dec 11 2026 research pass.",
+        "Weak for huge prompts and on the 16 GB Balanced profile (issue 7953 in the same pass). License unverified. Its curated pack changes output. " + _NOT_MEASURED + ".",
+        "Suits a 5090 or 3090 running supported models for chat and agents. Skip it for long prompts or a 16 GB card."),
+    "engine:seppia": _lay(
+        "A beta engine that reaches 1M tokens of context on a 24 GB card with its own KV compression.",
+        "Very long context on modest VRAM, and it reads GGUF or EXL3 weights without conversion, per the Dec 11 2026 research pass.",
+        "Its own README warns it is a super early beta, so expect rough edges and crash risk. A business-source license applies above a revenue line. " + _NOT_MEASURED + ".",
+        "Suits someone who needs very long context on 24 GB and accepts beta risk. Skip it when stability matters."),
+    "engine:tensorfold": _lay(
+        "A Zig engine with no Python, for Apple Metal, NVIDIA CUDA and AMD.",
+        "A non-Python option that covers Mac and AMD users, with multi-model support, per the Dec 11 2026 research pass.",
+        "Its own TFQ weight format means conversion and changed output; drafting details are unverified in the same pass. " + _NOT_MEASURED + ".",
+        "Suits Mac or AMD users who want a no-Python engine. Skip it when drafting speed is the goal."),
+    "engine:qengine": _lay(
+        "A one-author engine for Qwen3.8 models on a single RTX card, Linux only.",
+        "Purpose-built for Qwen3.8-27B with DFlash2 drafting, per the Dec 11 2026 research pass.",
+        "Covers Qwen3.8 models only, so the model on this machine cannot use it. Linux only, and the source URL is a blog post. " + _NOT_MEASURED + ".",
+        "Suits a Qwen3.8-27B owner on one NVIDIA card. Skip it for any other model."),
+    "engine:ninfer-4090": _lay(
+        "A Cinference port tuned for Qwen3.8-27B on an RTX 4090.",
+        "The 4090 baseline in Zedong Peng's comparison chart (178 tok/s), per the Dec 11 2026 research pass.",
+        "One model and one card only; weight format unverified in the same pass. " + _NOT_MEASURED + ".",
+        "Suits Qwen3.8-27B on a 4090. Skip it for anything else."),
+    "engine:zedong-qwen38-decode": _lay(
+        "Zedong Peng's published research code for Qwen3.8-27B on an RTX 4090.",
+        "The reference for tree drafts and agent replay with prefix and conversation-state reuse, per the Dec 11 2026 research pass.",
+        "Research code for one model and one card, not a general engine. " + _NOT_MEASURED + ".",
+        "Suits study and reproduction of the tree-draft results. Skip it as a daily driver."),
+    "engine:hyperqwen": _lay(
+        "A set of vLLM patches for Qwen3.8-27B on one 24 GB NVIDIA card.",
+        "High aggregate throughput when many requests run at once, per the Dec 11 2026 research pass.",
+        "Early stage, and its 1,035 tok/s figure is at 64 concurrent requests (127 tok/s single stream), so it must never be compared with single-stream numbers. " + _NOT_MEASURED + ".",
+        "Suits concurrent serving of Qwen3.8-27B. Skip it for single-stream use."),
+
+    # ---------------- stackable methods (upgrade_stacker.py) --------------
+    "method:quantization": _lay(
+        "Use a model file whose weights are stored at lower precision, so each token reads fewer bytes from memory.",
+        "Less VRAM and RAM needed, often faster decode because less data moves per token, and a longer context fits on the same card.",
+        "Lower precision changes the numbers slightly, so output may change; it needs a different model file on disk (extra disk space), and Saint never downloads or converts it for you.",
+        "Suits a card short on VRAM. Skip it when the output must stay token-identical to today's file."),
+    "method:expert_cache": _lay(
+        "Keep the most-used MoE expert weights in GPU memory and the rest in RAM, instead of pulling them from disk for every token.",
+        "Measured on this machine at the 3 GiB cache level: 39.1 decode tok/s, up from 33.7, with output unchanged.",
+        "Uses extra VRAM (3 GiB at the measured level) and needs a restart. On engines other than the crossover build it is unverified; " + _NOT_MEASURED + " there.",
+        "Suits this machine and model on the crossover build. Skip it when VRAM is already tight."),
+    "method:kv_cache_type": _lay(
+        "Store the KV cache (the saved keys and values of past tokens) at lower precision, for example q8_0 instead of f16.",
+        "The cache takes less VRAM, so a longer context or a bigger KV pool fits on the same card, and long prompts can run faster.",
+        "Quantizing the cache changes output slightly, and it changes the KV layout, so it cannot stack with an attention-variant change. Needs a restart.",
+        "Suits long-context work that runs out of VRAM. Skip it when output must stay token-identical."),
+    "method:attention_variant": _lay(
+        "Switch the attention kernel, for example flash attention (-fa on).",
+        "Often faster prompt processing and less KV memory traffic; on this machine flash attention is part of the measured baseline with the identity check passed.",
+        "Numerics can differ, so output may change on other setups; it changes the KV layout, so it cannot stack with a KV cache type change. Needs a restart.",
+        "Suits almost everyone on this setup, where it is already on. Skip it when you must bit-match a run made without it."),
+    "method:prefix_reuse": _lay(
+        "Remember a prompt's processed prefix (the shared beginning of repeated requests) and reuse it instead of processing it again.",
+        "Agent loops and chat history prefill once instead of on every request, which cuts waiting on long shared prompts. Output-neutral: the same prompt returns the same tokens.",
+        "The cache takes memory to hold prefixes, and there is no gain when prompts never share a beginning.",
+        "Suits agent loops and long shared system prompts. Skip it for one-off prompts."),
+    "method:speculative_drafting": _lay(
+        "A drafter guesses the next few tokens and the target model verifies them, so accepted guesses cost almost nothing.",
+        "Faster decode when the guesses land; every kept token is the target's own greedy token, and the ngram-mod level measured token-identical on 6 out of 6 prompts here.",
+        "On a MoE model each drafted token the target checks pulls more experts through memory, so a verify step costs more than a plain step; long drafts can lose. Needs a restart.",
+        "Suits decode-bound chat with decent acceptance. Skip it when measured acceptance stays below break-even; the draft guard then says off."),
+
+    # ---------------- knobs (knobs.py) ------------------------------------
+    "knob:verify_width": _lay(
+        "How many drafted tokens Saint's own engine checks in one step (the verify width K, 0 to 7).",
+        "A well-chosen K raises decode speed, and the adaptive policy learns it from measured step times on this machine.",
+        "Too large a K wastes work on rejected drafts; it exists only in Saint's own engine, not as a llama-server flag.",
+        "Suits the adaptive mode, which picks it by itself. Skip hand-tuning unless you have measurements."),
+    "knob:drafter": _lay(
+        "Which drafter proposes tokens in Saint's own engine: DFlash2, n-gram, or loop-pass self-draft.",
+        "Each drafter wins in a different regime, and every kept token is verified at full depth by the target model, so output stays the target's.",
+        "The wrong drafter for the workload can be slower than no drafting; it exists only in Saint's own engine.",
+        "Suits workloads matched to the drafter's strength. Skip the choice and let the policy switch off drafting when it stops paying."),
+    "knob:early_stop": _lay(
+        "Let the drafter stop proposing early when it runs out of good guesses.",
+        "Saves drafter time on hard stretches of text, and the full-depth verify still decides every token, so output is unchanged.",
+        "One more moving part in Saint's own engine; the benefit is workload-dependent and " + _NOT_MEASURED + " for every workload.",
+        "Suits mixed workloads where draft quality swings. Skip it when you want the simplest possible loop."),
+    "knob:cache_prompt": _lay(
+        "Reuse the server's prompt cache for a request when the beginning of the prompt matches a previous one.",
+        "A repeated long prompt is processed once instead of every time, and the same prompt returns the same tokens.",
+        "Uses memory to hold the cache, and it helps only when prompts actually repeat.",
+        "Suits chat and agent loops with a shared beginning. Skip it for one-off prompts."),
+    "knob:n_cache_reuse": _lay(
+        "The smallest chunk size the server may shift-reuse from the prompt cache for a request.",
+        "Recovers cache hits when a prompt shifted slightly, so less is re-processed; output-neutral.",
+        "A value set too small can reuse chunks that barely help; the right value depends on the workload.",
+        "Suits prompts that drift by a few tokens between requests. Skip it when prompts are identical or never repeat."),
+    "knob:id_slot": _lay(
+        "Pin a request to a specific server slot instead of letting the server pick one.",
+        "A warm slot keeps its cached prefix, so a repeated conversation starts faster; output-neutral.",
+        "Pinning badly can defeat the server's own balancing when several requests run at once.",
+        "Suits a single long conversation you return to. Skip it when many requests share the server."),
+    "knob:load_mode": _lay(
+        "How the model weights reach memory: memory-mapped, direct I/O, or fully resident.",
+        "Direct I/O can keep the file cache from crowding RAM; fully resident loading avoids disk reads during generation.",
+        "The measured expert-cache level on this machine runs with direct I/O off, so its effect here is unproven; needs a restart.",
+        "Suits setups where disk or page-cache behavior is the bottleneck. Skip it when the measured default already performs."),
+    "knob:moe_cache_mib": _lay(
+        "The size in MiB of the GPU cache for MoE expert weights that live on the CPU (0 disables the cache).",
+        "Measured on this machine at 3072 MiB: 39.1 decode tok/s, up from 33.7, with output unchanged.",
+        "Takes VRAM away from the KV cache and context; needs a restart; the flag is a crossover-build feature.",
+        "Suits this machine and model on the crossover build. Skip it when VRAM is needed for context."),
+    "knob:moe_cache_cpu_share": _lay(
+        "The share of MoE cache misses the CPU computes from host experts instead of fetching them, from 0 to 1.",
+        "Can smooth the cost of a cache miss by letting the CPU do part of the work.",
+        "Documented as a crossover-build feature and unmeasured on this machine; needs a restart.",
+        "Suits experiments on the crossover build. Skip it without a measurement that it helps."),
+    "knob:cpu_moe": _lay(
+        "Keep all MoE expert weights on the CPU instead of the GPU.",
+        "Frees a large amount of VRAM, so a big MoE model fits a small card at all.",
+        "Expert work on the CPU is slower than on the GPU, so decode speed drops; needs a restart.",
+        "Suits fitting a model that otherwise would not load. Skip it when the model fits on the GPU comfortably."),
+    "knob:n_cpu_moe": _lay(
+        "Keep the MoE expert weights of the first N layers on the CPU.",
+        "A middle ground: some VRAM freed, most expert work still on the GPU; part of the measured baseline on this machine.",
+        "Each layer moved to the CPU trades decode speed for freed VRAM; needs a restart.",
+        "Suits a card that is a little short of VRAM. Skip it when everything fits on the GPU already."),
+    "knob:threads": _lay(
+        "How many CPU threads the server uses while generating tokens.",
+        "Matching the thread count to the real cores can speed up the CPU side of generation.",
+        "Too many threads can slow things down through coordination overhead; needs a restart; the best count is machine-specific.",
+        "Suits hybrid CPU-plus-GPU setups. Skip it when the server's own choice already measures well."),
+    "knob:threads_batch": _lay(
+        "How many CPU threads the server uses for batch and prompt processing.",
+        "More batch threads can shorten the wait before the first token on long prompts.",
+        "Like all thread settings, too many can hurt; needs a restart.",
+        "Suits long-prompt workloads. Skip it when prompt speed is already fine."),
+    "knob:numa": _lay(
+        "The NUMA placement strategy: how CPU work is spread across the memory zones of a multi-zone machine.",
+        "On a machine with several memory zones it can keep memory access local and faster.",
+        "Meaningless on a single-zone desktop; a wrong choice can slow things down; needs a restart.",
+        "Suits multi-CPU or multi-zone servers. Skip it on an ordinary desktop."),
+    "knob:batch_size": _lay(
+        "The logical maximum batch size: how many tokens the server may process in one go.",
+        "A larger batch can raise prompt-processing throughput.",
+        "Too large wastes compute buffers and VRAM; needs a restart.",
+        "Suits long-prompt or multi-user workloads. Skip it when the default measures fine."),
+    "knob:ubatch_size": _lay(
+        "The physical maximum batch size: the largest chunk actually computed in one pass.",
+        "Tuning it changes the trade-off between memory use and prompt speed.",
+        "The prompt batch boundaries of the stock server depend on it, so it interacts with output identity on recurrent models; needs a restart.",
+        "Suits careful tuning with measurements in hand. Skip it without a measurement."),
+    "knob:flash_attn": _lay(
+        "Flash attention on, off, or auto: a faster way to compute attention.",
+        "Faster prompt processing and lower memory traffic; on this machine it is on in the measured baseline with the identity check passed.",
+        "Numerics can differ, so output may change on other setups; the identity check decides; needs a restart.",
+        "Suits nearly everyone on this setup. Skip it when you must bit-match a run made without it."),
+    "knob:cache_type_k": _lay(
+        "The data type of the K half of the KV cache (the stored keys of past tokens).",
+        "A smaller type shrinks the cache, so a longer context fits on the same VRAM.",
+        "Anything other than f16 quantizes the cache and changes output; changes the KV layout, so it cannot stack with a flash-attention change; needs a restart.",
+        "Suits long-context work short on VRAM, with the opt-in accepted. Skip it when output must stay identical."),
+    "knob:cache_type_v": _lay(
+        "The data type of the V half of the KV cache (the stored values of past tokens).",
+        "A smaller type shrinks the cache, so a longer context fits on the same VRAM.",
+        "Anything other than f16 quantizes the cache and changes output; with flash attention on, V quantization may be ignored; needs a restart.",
+        "Suits long-context work short on VRAM, with the opt-in accepted. Skip it when output must stay identical."),
+    "knob:tensor_split": _lay(
+        "How the model is divided between several GPUs, as proportions like 3,1.",
+        "Lets a model that fits no single card run across several cards.",
+        "A bad split wastes the faster card; meaningless with one GPU; needs a restart.",
+        "Suits multi-GPU machines. Skip it on a single card."),
+    "knob:split_mode": _lay(
+        "How the model is split across multiple GPUs: by layer, by row, or not at all.",
+        "The right mode balances speed and memory across cards.",
+        "Only matters with several GPUs; a wrong mode can cost speed; needs a restart.",
+        "Suits multi-GPU machines. Skip it on a single card."),
+    "knob:model_draft": _lay(
+        "The draft model file used for speculative decoding.",
+        "A good draft model raises decode speed while the target model verifies every token, so output stays the target's.",
+        "The draft file takes extra VRAM and disk space, and a poor one slows things down; needs a restart.",
+        "Suits setups with VRAM to spare and a matching draft file. Skip it when n-gram drafting already pays."),
+    "knob:spec_type": _lay(
+        "Which speculative decoding scheme the server runs (n-gram, MTP, DFlash2, and so on).",
+        "The right scheme raises decode speed, and verification keeps the output the target model's own.",
+        "Some schemes changed output on this build in the Dec 10 sweep, so they stay opt-in; needs a restart.",
+        "Suits decode-bound workloads after a sweep picks a winner. Skip schemes the identity check flagged."),
+    "knob:spec_draft_n_max": _lay(
+        "How many tokens the server drafts per speculative step.",
+        "A well-matched value raises the tokens gained per step.",
+        "Too large wastes verify work on rejected drafts, and on a MoE model each drafted token costs extra expert reads; needs a restart.",
+        "Suits tuning after acceptance is measured. Skip it when the default already measures well."),
+    "knob:ctx_size": _lay(
+        "The prompt context size in tokens: how much conversation the model can see at once.",
+        "A larger context holds longer documents and longer conversations.",
+        "The KV cache grows with the context size, using VRAM that a bigger cache or the expert cache could have used; needs a restart.",
+        "Suits long documents and long conversations. Skip raising it when the current size is never reached."),
+
+    # ---------------- ladder upgrades (ladder_defaults.py) ----------------
+    "upgrade:ngram-mod": _lay(
+        "N-gram drafting: repeated text patterns propose the next tokens, and the target model verifies each one.",
+        "Saint's default output-safe candidate: measured token-identical on 6 out of 6 prompts on this machine, with a decode ratio of 35.8 over 29.4 from the Dec 10 sweep.",
+        "The ratio is a cost-model estimate applied to the current row, and gains shrink on text that never repeats; needs a restart.",
+        "Suits most decode-bound work on this machine. Skip it when the draft guard measures acceptance below break-even."),
+    "upgrade:expert-cache-3gib": _lay(
+        "A 3 GiB GPU cache for the MoE expert weights that live in RAM, with direct I/O off.",
+        "Measured on this machine on the crossover build: 39.1 decode tok/s and 481.9 prompt tok/s, up from 33.7 and 331, with output unchanged.",
+        "Takes 3 GiB of VRAM and needs the crossover build plus a restart; that VRAM cannot hold context instead.",
+        "Suits this machine and model, where it is measured. Skip it when VRAM is needed for a longer context."),
+    "upgrade:mtp-drafting": _lay(
+        "Greedy MTP drafting: the model's own MTP head proposes tokens and the target verifies them.",
+        "The Dec 10 sweep measured a decode ratio of 38.2 over 29.4 on this machine.",
+        "Changed output on this build (1 of 6 prompts identical), so it stays opt-in; not stackable with the other drafting levels; needs a restart.",
+        "Suits someone who accepts a possible output change for more speed. Skip it when output must stay identical."),
+    "upgrade:dflash2-drafting": _lay(
+        "Greedy DFlash2 drafting: a DFlash2 drafter proposes tokens and the target verifies them.",
+        "Drafted tokens come cheap when they land.",
+        "Measured slower than no drafting in the Dec 10 sweep on this machine (29.3 versus 29.4 decode tok/s), changed output (1 of 6 prompts identical), and the measured stack with n-gram was slower still; needs a restart.",
+        "Suits no one on this machine today; the numbers say skip it here."),
+    "upgrade:ngram-mod-mtp-stack": _lay(
+        "N-gram and MTP drafting stacked: both propose, the target verifies.",
+        "The Dec 10 sweep measured a decode ratio of 36.3 over 29.4 on this machine.",
+        "Changed output (1 of 6 prompts identical), so it stays opt-in, and it does not stack further; needs a restart.",
+        "Suits someone who accepts a possible output change for the extra speed. Skip it when output must stay identical."),
+
+    # ---------------- the two hints in this module ------------------------
+    "hint:ngram-ram-residency": _lay(
+        "Keep the n-gram drafting table resident in RAM rather than memory-mapped while n-gram drafting runs.",
+        "One observed community run on Qwen4 found the resident table faster than the memory-mapped one.",
+        "That is a single run on one machine, so it is a hint and not a guarantee; it holds the table in RAM, which uses memory; keep it only if the A/B speed check confirms it and the identity check passes.",
+        "Suits anyone already running n-gram drafting who wants to test one more lever. Skip it without an A/B check."),
+    "hint:prefix-reuse": _lay(
+        "For agent loops that re-send one long shared prefix, enable prompt-prefix caching so the prefix is processed once.",
+        "The shared prefix stops costing prefill time on every request, and the same prompt returns the same tokens.",
+        "The cache uses memory, and a prefix shorter than about 512 tokens is too short to pay.",
+        "Suits agent loops and long shared system prompts. Skip it when prompts never share a beginning."),
+}
+
+
+def lay(key):
+    """The lay-terms entry for key ("engine:x", "method:y", "knob:z",
+    "upgrade:w", "hint:h"), or None when the key has no entry."""
+    entry = LAY.get(key)
+    return dict(entry) if entry is not None else None
+
+
+def lay_lines(key, indent="  "):
+    """The entry as four render lines ("what:", "pros:", "cons:", "who it
+    suits:"), or an empty list when the key has no entry."""
+    entry = LAY.get(key)
+    if entry is None:
+        return []
+    return [indent + "what: " + entry["what"],
+            indent + "pros: " + entry["pros"],
+            indent + "cons: " + entry["cons"],
+            indent + "who it suits: " + entry["who"]]
+
+
+def lay_problems(entries=None):
+    """Missing or too-short lay text, as a list of strings; an empty list
+    means every entry is complete. Used by the renderers' tests so a new
+    action, method or engine added without text fails loudly."""
+    entries = LAY if entries is None else entries
+    out = []
+    for key, entry in sorted(entries.items()):
+        for field in LAY_FIELDS:
+            value = (entry or {}).get(field)
+            if not isinstance(value, str) or \
+                    len(value.strip()) < LAY_MIN_LEN:
+                out.append("%s: field %r is missing or shorter than a "
+                           "sentence" % (key, field))
+    return out

@@ -1,0 +1,436 @@
+"""Engine-agnostic upgrade stacker (update 2, P15).
+
+The stackable upgrade methods Saint knows (a smaller weight file, the KV
+cache data type, the attention kernel, prefix/prompt reuse, speculative
+drafting, and the MoE expert/weight cache), checked against every engine
+adapter in saint_observer.engines. Each (engine, method) pair gets an
+explicit applicability verdict:
+
+  supported       the engine has the feature, with a short honest reason
+  not supported   the engine does not have it, with the reason (an engine
+                  with no speculative decoding says so)
+  unknown         Saint does not know; an unknown engine fails safe to
+                  "unknown" for every method instead of guessing
+
+Numbers: every factor the stacker shows is labeled "verified" (measured by
+Saint on this machine; the caller passes the run id) or "estimated" (with
+its basis, for example "cost model"). An estimate is never presented as
+verified, and a stacked combination stays "estimated" unless the caller
+passes the run id of a measurement of that exact combination.
+
+Conflicts and ordering: each method declares the aspects it touches (its
+"lanes"); two methods that share a lane cannot stack (for example the KV
+cache type and the attention variant both change the KV layout), and the
+stack is reported with the conflict instead of a made-up number. Applied
+methods are listed in a fixed canonical order (weights first, then the
+cache, then decode). A method that changes output marks the whole stack as
+output-changing.
+
+Pure functions on caller-supplied data. This module never measures,
+installs, starts, or switches anything.
+"""
+
+VERDICT_SUPPORTED = "supported"
+VERDICT_NOT_SUPPORTED = "not supported"
+VERDICT_UNKNOWN = "unknown"
+VERDICTS = (VERDICT_SUPPORTED, VERDICT_NOT_SUPPORTED, VERDICT_UNKNOWN)
+
+LABEL_VERIFIED = "verified"
+LABEL_ESTIMATED = "estimated"
+
+# Canonical stacking order: weights first, then the KV cache, then decode.
+ORDER = ("quantization", "expert_cache", "kv_cache_type",
+         "attention_variant", "prefix_reuse", "speculative_drafting")
+
+
+def _method(mid, title, changes_output, lanes):
+    return {"id": mid, "title": title, "changes_output": bool(changes_output),
+            "lanes": tuple(lanes)}
+
+
+METHODS = (
+    _method("quantization", "a smaller weight format (a different quant file)",
+            True, ("weights",)),
+    _method("expert_cache", "MoE expert weights cached in VRAM, the rest in RAM",
+            False, ("weight_residency",)),
+    _method("kv_cache_type", "KV cache data type (the stored keys and values "
+                             "of past tokens)", True, ("kv_layout",)),
+    _method("attention_variant", "attention kernel variant (for example flash "
+                                 "attention)", True, ("kv_layout",)),
+    _method("prefix_reuse", "prefix / prompt cache reuse", False, ("prefix",)),
+    _method("speculative_drafting", "speculative drafting (a drafter proposes, "
+                                    "the target verifies)", False, ("draft",)),
+)
+
+_BY_ID = dict((m["id"], m) for m in METHODS)
+
+_NOT_MEASURED = "not measured on this machine yet"
+
+# (verdict, reason) per (engine, method). The reasons name their source: the
+# reference llama-server help text in bench/kimi-prompts/ref/, the Dec 11
+# 2026 research pass behind engines/catalog.py, or a measurement on this
+# machine. Nothing here invents support.
+_SUPPORT = {
+    "llama.cpp": {
+        "quantization": (VERDICT_SUPPORTED,
+                         "llama.cpp runs GGUF files; a different quant file "
+                         "of the same model is the path, and it changes "
+                         "output"),
+        "expert_cache": (VERDICT_UNKNOWN,
+                         "the --moe-cache-mib flag string is in the reference "
+                         "help text of this build, but Saint only measured "
+                         "the expert cache on the crossover build"),
+        "kv_cache_type": (VERDICT_SUPPORTED,
+                          "-ctk/--cache-type-k and -ctv/--cache-type-v are in "
+                          "the reference help text; any type other than f16 "
+                          "quantizes the cache and changes output"),
+        "attention_variant": (VERDICT_SUPPORTED,
+                              "-fa/--flash-attn on/off/auto is in the "
+                              "reference help text; numerics can differ, so "
+                              "the identity check decides"),
+        "prefix_reuse": (VERDICT_SUPPORTED,
+                         "--cache-prompt is on by default and --cache-reuse "
+                         "covers shifted reuse; the same prompt returns the "
+                         "same tokens"),
+        "speculative_drafting": (VERDICT_SUPPORTED,
+                                 "--spec-type is in the reference help text; "
+                                 "the ngram-mod level was measured "
+                                 "token-identical on 6/6 prompts on this "
+                                 "machine"),
+    },
+    "llama.cpp-crossover": {
+        "quantization": (VERDICT_SUPPORTED,
+                         "same GGUF path as stock llama.cpp; a different "
+                         "quant file changes output"),
+        "expert_cache": (VERDICT_SUPPORTED,
+                         "measured on this machine as the expert-cache-3gib "
+                         "ladder level (39.1 decode tok/s, direct I/O off)"),
+        "kv_cache_type": (VERDICT_SUPPORTED,
+                          "same -ctk/-ctv flags as stock llama.cpp; any type "
+                          "other than f16 changes output"),
+        "attention_variant": (VERDICT_SUPPORTED,
+                              "same -fa/--flash-attn flag as stock llama.cpp; "
+                              "numerics can differ, so the identity check "
+                              "decides"),
+        "prefix_reuse": (VERDICT_SUPPORTED,
+                         "same --cache-prompt / --cache-reuse path as stock "
+                         "llama.cpp; the same prompt returns the same tokens"),
+        "speculative_drafting": (VERDICT_SUPPORTED,
+                                 "same --spec-type path as stock llama.cpp; "
+                                 "the Dec 10 sweep on this machine swept "
+                                 "ngram, MTP and DFlash2 types"),
+    },
+    "qwengine": {
+        "quantization": (VERDICT_SUPPORTED,
+                         "loads its own stock NVFP4 file with zero "
+                         "conversion; NVFP4 numerics differ from the current "
+                         "GGUF, so it changes output"),
+        "expert_cache": (VERDICT_UNKNOWN,
+                         "nothing in the repo's data says whether qwengine "
+                         "has an expert cache"),
+        "kv_cache_type": (VERDICT_SUPPORTED,
+                          "K8V8/K8V4 KV cache options per the Dec 11 2026 "
+                          "research pass; quantizing the cache changes "
+                          "output; " + _NOT_MEASURED),
+        "attention_variant": (VERDICT_UNKNOWN,
+                              "no attention-variant option is known to Saint "
+                              "for qwengine"),
+        "prefix_reuse": (VERDICT_SUPPORTED,
+                         "a prefix cache is listed in the research pass; "
+                         + _NOT_MEASURED),
+        "speculative_drafting": (VERDICT_SUPPORTED,
+                                 "DFlash2 (auto) and MTP per the research "
+                                 "pass; " + _NOT_MEASURED),
+    },
+    "basalt": {
+        "quantization": (VERDICT_SUPPORTED,
+                         "its own NVFP4 packs; different numerics from the "
+                         "current GGUF, so it changes output"),
+        "expert_cache": (VERDICT_SUPPORTED,
+                         "experts in system RAM per its README (Dec 11 2026 "
+                         "research pass); " + _NOT_MEASURED),
+        "kv_cache_type": (VERDICT_UNKNOWN,
+                          "the repo's data does not list KV cache type "
+                          "options for Basalt"),
+        "attention_variant": (VERDICT_UNKNOWN,
+                              "no attention-variant option is known to Saint "
+                              "for Basalt"),
+        "prefix_reuse": (VERDICT_UNKNOWN,
+                         "the repo's data does not list prefix reuse for "
+                         "Basalt"),
+        "speculative_drafting": (VERDICT_SUPPORTED,
+                                 "DFlash2 auto-selected on Qwen4 per its "
+                                 "README; " + _NOT_MEASURED),
+    },
+    "vllm": {
+        "quantization": (VERDICT_SUPPORTED,
+                         "AWQ, NVFP4 and FP8 weight formats per the research "
+                         "pass; a different weight format changes output"),
+        "expert_cache": (VERDICT_NOT_SUPPORTED,
+                         "vLLM keeps the weights on the GPU; no host-RAM "
+                         "expert offload is known"),
+        "kv_cache_type": (VERDICT_UNKNOWN,
+                          "the repo's data does not list KV cache type "
+                          "options for vLLM"),
+        "attention_variant": (VERDICT_UNKNOWN,
+                              "vLLM picks its own attention backend; no "
+                              "user-facing variant choice is known to Saint"),
+        "prefix_reuse": (VERDICT_SUPPORTED,
+                         "automatic prefix caching; the same prompt returns "
+                         "the same tokens"),
+        "speculative_drafting": (VERDICT_SUPPORTED,
+                                 "EAGLE-3, MTP, n-gram and suffix decoding "
+                                 "per the research pass; " + _NOT_MEASURED),
+    },
+    "sglang": {
+        "quantization": (VERDICT_SUPPORTED,
+                         "NVFP4 and FP8 weight formats per the research "
+                         "pass; a different weight format changes output"),
+        "expert_cache": (VERDICT_UNKNOWN,
+                         "a KTransformers hybrid integration (sglang-kt) "
+                         "exists, but the specific methods are unverified"),
+        "kv_cache_type": (VERDICT_UNKNOWN,
+                          "the repo's data does not list KV cache type "
+                          "options for SGLang"),
+        "attention_variant": (VERDICT_UNKNOWN,
+                              "SGLang picks its own attention backend; no "
+                              "user-facing variant choice is known to Saint"),
+        "prefix_reuse": (VERDICT_SUPPORTED,
+                         "automatic prefix caching; the same prompt returns "
+                         "the same tokens"),
+        "speculative_drafting": (VERDICT_SUPPORTED,
+                                 "EAGLE-3 and DFlash2 per the research pass; "
+                                 + _NOT_MEASURED),
+    },
+}
+
+
+def engines():
+    """The engines the stacker knows, in registry order."""
+    return tuple(_SUPPORT)
+
+
+def method(method_id):
+    """The method entry for method_id, or ValueError for an unknown id."""
+    try:
+        return dict(_BY_ID[method_id])
+    except KeyError:
+        raise ValueError("unknown method %r (known: %s)"
+                         % (method_id, ", ".join(m["id"] for m in METHODS)))
+
+
+def methods():
+    """The method catalog, as copies, in canonical stacking order."""
+    return [dict(_BY_ID[mid]) for mid in ORDER]
+
+
+def applicability(engine, method_id):
+    """{"engine", "method", "verdict", "reason"} for one pair.
+
+    An unknown engine fails safe to "unknown" for every method instead of
+    guessing; an unknown method id is a caller error (ValueError).
+    """
+    method(method_id)  # validate the method id first
+    per = _SUPPORT.get(engine)
+    if per is None:
+        return {"engine": engine, "method": method_id,
+                "verdict": VERDICT_UNKNOWN,
+                "reason": ("engine %r is not in Saint's adapter registry, so "
+                           "support is unknown rather than guessed" % engine)}
+    verdict, reason = per[method_id]
+    return {"engine": engine, "method": method_id, "verdict": verdict,
+            "reason": reason}
+
+
+def applicability_matrix(engine):
+    """Every method's applicability for one engine, in canonical order."""
+    return [applicability(engine, mid) for mid in ORDER]
+
+
+def _check_factor(factor, where):
+    from saint_observer import speed_ladder
+    return speed_ladder._check_factor(factor, where)
+
+
+def _factor_entry(engine, mid, fac):
+    """One applied method's factor with its verified/estimated label."""
+    out = applicability(engine, mid)
+    out["changes_output"] = _BY_ID[mid]["changes_output"]
+    fd = fac.get("factor_decode")
+    fp = fac.get("factor_prompt")
+    out["factor_decode"] = _check_factor(fd, "method %s factor_decode" % mid) \
+        if fd is not None else None
+    out["factor_prompt"] = _check_factor(fp, "method %s factor_prompt" % mid) \
+        if fp is not None else None
+    run_id = fac.get("run_id")
+    if run_id:
+        out["label"] = LABEL_VERIFIED
+        out["basis"] = ("measured by Saint on this machine, run %s" % run_id)
+        out["run_id"] = str(run_id)
+    else:
+        out["label"] = LABEL_ESTIMATED
+        out["basis"] = fac.get("basis") or "cost model"
+        out["run_id"] = None
+    return out
+
+
+def _find_conflicts(engine, ids):
+    """Pairs of methods that share a lane and so cannot stack."""
+    out = []
+    listed = list(ids)
+    for i in range(len(listed)):
+        for j in range(i + 1, len(listed)):
+            a, b = _BY_ID[listed[i]], _BY_ID[listed[j]]
+            shared = sorted(set(a["lanes"]) & set(b["lanes"]))
+            if shared:
+                out.append({"methods": (a["id"], b["id"]),
+                            "lane": shared[0],
+                            "reason": ("both change the %s, so Saint refuses "
+                                       "to stack them on %s"
+                                       % (shared[0], engine))})
+    return out
+
+
+def stack(engine, method_ids, factors=None, base=None,
+          combo_measurement=None):
+    """Compose stackable upgrade methods on one engine.
+
+    engine: an engine adapter name (engines.SPECS); an unknown engine fails
+      safe: nothing is applied, every method is listed with verdict
+      "unknown".
+    method_ids: the methods to stack (method ids from METHODS).
+    factors: {method_id: {"factor_decode": (low, mid, high),
+      "factor_prompt": (low, mid, high) or None, "run_id": str or None,
+      "basis": str}}. A factor with a run id was measured by Saint on this
+      machine and is labeled "verified"; without a run id it is "estimated"
+      with its basis. A method with no factor joins the applied list but
+      contributes nothing to the combined number.
+    base: None or {"prompt_tps", "decode_tps"} (numbers or speed_ladder
+      estimate dicts) the factors scale; without it the combined row holds
+      factors only.
+    combo_measurement: None or {"run_id": str}: Saint measured this exact
+      combination on this machine, so the combined row is "verified".
+      Without it the combined row stays "estimated" even when every factor
+      is verified, because the interaction is unmeasured.
+
+    Returns {"engine", "ok", "applied", "skipped", "conflicts",
+    "changes_output", "combined"}. On a conflict ok is False and combined is
+    None: Saint reports the conflict instead of inventing a number.
+    """
+    from saint_observer import speed_ladder
+
+    for mid in method_ids:
+        method(mid)  # validate ids first
+    factors = factors or {}
+    for mid in factors:
+        method(mid)
+
+    if engine not in _SUPPORT:
+        return {"engine": engine, "ok": False,
+                "applied": [],
+                "skipped": [applicability(engine, mid) for mid in ORDER
+                            if not method_ids or mid in method_ids],
+                "conflicts": [],
+                "changes_output": False,
+                "combined": None,
+                "reason": ("engine %r is not in Saint's adapter registry, so "
+                           "every method's applicability is unknown rather "
+                           "than guessed" % engine)}
+
+    ordered = [mid for mid in ORDER if mid in method_ids]
+    applied, skipped = [], []
+    for mid in ordered:
+        ap = applicability(engine, mid)
+        if ap["verdict"] == VERDICT_SUPPORTED:
+            entry = _factor_entry(engine, mid, factors.get(mid) or {})
+            applied.append(entry)
+        else:
+            skipped.append(ap)
+
+    # only methods that actually apply can conflict; a skipped method never
+    # blocks the stack
+    conflicts = _find_conflicts(engine, [a["method"] for a in applied])
+    changes_output = any(_BY_ID[mid]["changes_output"] for mid in ordered)
+
+    combined = None
+    if conflicts:
+        ok = False
+    else:
+        ok = True
+        with_factors = [a for a in applied if a["factor_decode"] is not None
+                        or a["factor_prompt"] is not None]
+        if with_factors:
+            fd = (1.0, 1.0, 1.0)
+            fp = (1.0, 1.0, 1.0)
+            for a in with_factors:
+                if a["factor_decode"] is not None:
+                    fd = tuple(x * y for x, y in zip(fd, a["factor_decode"]))
+                if a["factor_prompt"] is not None:
+                    fp = tuple(x * y for x, y in zip(fp, a["factor_prompt"]))
+            combined = {"factor_decode": fd, "factor_prompt": fp,
+                        "methods": [a["method"] for a in with_factors]}
+            if combo_measurement and combo_measurement.get("run_id"):
+                combined["label"] = LABEL_VERIFIED
+                combined["basis"] = ("measured by Saint on this machine as "
+                                     "this exact combination, run %s"
+                                     % combo_measurement["run_id"])
+                combined["run_id"] = str(combo_measurement["run_id"])
+            else:
+                combined["label"] = LABEL_ESTIMATED
+                combined["basis"] = "cost model"
+                combined["run_id"] = None
+                combined["note"] = ("factors multiplied; the interaction "
+                                    "between methods is unmeasured, so the "
+                                    "combination stays an estimate even "
+                                    "when every factor is verified")
+            if base is not None:
+                bp = speed_ladder.as_estimate(base["prompt_tps"],
+                                              "base.prompt_tps")
+                bd = speed_ladder.as_estimate(base["decode_tps"],
+                                              "base.decode_tps")
+                combined["prompt_tps"] = speed_ladder.estimate(
+                    bp["value"] * fp[1], bp["low"] * fp[0], bp["high"] * fp[2])
+                combined["decode_tps"] = speed_ladder.estimate(
+                    bd["value"] * fd[1], bd["low"] * fd[0], bd["high"] * fd[2])
+
+    return {"engine": engine, "ok": ok, "applied": applied,
+            "skipped": skipped, "conflicts": conflicts,
+            "changes_output": changes_output, "combined": combined}
+
+
+def render_text(result):
+    """A stack result as plain text (ASCII only)."""
+    lines = ["upgrade stack for %s (%s)"
+             % (result["engine"],
+                "ok" if result["ok"] else "not stackable as requested")]
+    if result.get("reason"):
+        lines.append("  " + result["reason"])
+    for a in result["applied"]:
+        fac = a["factor_decode"]
+        fac_s = ("decode x%.3f (%.3f-%.3f)" % (fac[1], fac[0], fac[2])
+                 if fac is not None else "no speed factor supplied")
+        lines.append("  %s: %s [%s: %s] (%s)%s"
+                     % (a["method"], a["verdict"], a["label"], a["basis"],
+                        fac_s,
+                        ", changes output" if a["changes_output"] else ""))
+        lines.append("    reason: " + a["reason"])
+    for s in result["skipped"]:
+        lines.append("  %s: %s (%s)" % (s["method"], s["verdict"],
+                                        s["reason"]))
+    for c in result["conflicts"]:
+        lines.append("  conflict: %s and %s: %s"
+                     % (c["methods"][0], c["methods"][1], c["reason"]))
+    comb = result.get("combined")
+    if comb is not None:
+        line = "  combined [%s: %s]: decode x%.3f (%.3f-%.3f)" % (
+            comb["label"], comb["basis"],
+            comb["factor_decode"][1], comb["factor_decode"][0],
+            comb["factor_decode"][2])
+        if comb.get("decode_tps") is not None:
+            line += " -> %.1f decode tok/s" % comb["decode_tps"]["value"]
+        lines.append(line)
+        if comb.get("note"):
+            lines.append("    " + comb["note"])
+    lines.append("  stack changes output: %s"
+                 % ("yes" if result["changes_output"] else "no"))
+    return "\n".join(lines)
