@@ -84,6 +84,8 @@ int main(int argc, char ** argv) {
     common_init();
     if (!common_params_parse((int) rest.size(), rest.data(), params, LLAMA_EXAMPLE_SPECULATIVE)) { return 1; }
     if (params.n_predict < 1) { LOG_ERR("--n-predict must be >= 1\n"); return 1; }
+    // --ignore-eos is llama.cpp's own flag (EOS and end-of-generation logits set to -inf, as the server does for ignore_eos: true); logged so a run shows it took effect
+    LOG_INF("saint-spec: ignore_eos = %s\n", params.sampling.ignore_eos ? "true" : "false");
 
     const int n_max_param = common_speculative_n_max(&params.speculative);
     std::vector<int> kset;

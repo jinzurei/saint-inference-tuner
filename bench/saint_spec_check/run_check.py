@@ -180,6 +180,10 @@ def main():
     ap.add_argument("--out", required=True, help="NEW directory to create; must not exist")
     ap.add_argument("--n-predict", type=int, default=N_PREDICT)
     ap.add_argument("--min-prefix", type=int, default=MIN_PREFIX)
+    ap.add_argument("--ignore-eos", action="store_true",
+                    help="pass --ignore-eos to saint-spec, matching the reference server's ignore_eos: true, so it never stops early on EOS")
+    ap.add_argument("--modes", default="fixed-k0,fixed-k3,adaptive",
+                    help="comma list of modes to run (default all three)")
     a = ap.parse_args()
 
     try:
@@ -218,12 +222,14 @@ def main():
         json.dump(ref, f, indent=1)
 
     modes = {}
-    for mode, mode_args in MODES:
+    wanted = a.modes.split(",")
+    for mode, mode_args in [m for m in MODES if m[0] in wanted]:
         per_prompt = {}
         for p in prompts:
             pid = p["id"]
             saint_out = os.path.join(a.out, "saint-%s-%s.json" % (mode, pid))
-            j = run_saint(a.saint_spec, mode_args, prompt_files[pid], saint_out,
+            j = run_saint(a.saint_spec, mode_args + (["--ignore-eos"] if a.ignore_eos else []),
+                          prompt_files[pid], saint_out,
                           a.n_predict,
                           os.path.join(a.out, "saint-%s-%s.log" % (mode, pid)))
             cmp = compare_prefix(ref[pid]["tokens"], j.get("tokens") or [],
