@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, bandwidth-pool, find-models, start, ui, describe. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, bandwidth-pool, roofline, find-models, start, ui, describe. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -71,6 +71,12 @@ COLD_EXPERTS_EXAMPLES = """examples:
 BANDWIDTH_POOL_EXAMPLES = """examples:
   saint-tuner bandwidth-pool
   saint-tuner bandwidth-pool --pcie-gen 4 --pcie-lanes 8 --vram-budget-mib 4000 --json
+"""
+
+ROOFLINE_EXAMPLES = """examples:
+  saint-tuner roofline --active-gib 2.0 --gpu "NVIDIA GeForce RTX 5060 Ti" --measured-tps 63
+  saint-tuner roofline --active-gib 2.0 --bandwidth-gbs 448 --measured-tps 40 --json
+  saint-tuner roofline --acceptance 0.45 --draft-cost 0.2 --draft-k 3
 """
 
 FIND_MODELS_EXAMPLES = """examples:
@@ -328,6 +334,24 @@ def build_parser(prog=None):
     bp.add_argument("--hidden-size", type=int, default=None, metavar="N", help="model hidden size (default: 2048)")
     bp.add_argument("--json", action="store_true", help="print the plan as JSON")
 
+    rf = sp.add_parser("roofline", help="advice only: memory-bandwidth speed ceiling, fraction reached and the drafting break-even guard",
+                       description="Advice only, pure arithmetic. Divides your memory bandwidth by the weight bytes read per "
+                                   "generated token to get the decode speed ceiling, shows what fraction of it your measured "
+                                   "speed reaches, and checks whether drafting is above its break-even acceptance. Saint has no "
+                                   "measured bandwidth source and never invents one: pass --bandwidth-gbs or pick a card from "
+                                   "the spec-sheet table with --gpu. It never touches the GPU or changes a setting. "
+                                   "Exit code: 0 ok, 2 bad input.",
+                       epilog=_ex(ROOFLINE_EXAMPLES, prog), formatter_class=_Fmt)
+    rf.add_argument("--model", default=None, metavar="PATH_OR_NAME", help="label only, the model is never opened")
+    rf.add_argument("--active-gib", type=float, default=None, metavar="X", help="GiB of weights read per generated token")
+    rf.add_argument("--bandwidth-gbs", type=float, default=None, metavar="X", help="memory bandwidth in GB/s (decimal), supplied by you")
+    rf.add_argument("--gpu", default=None, metavar="NAME", help="nvidia-smi GPU name to look up in the spec-sheet table")
+    rf.add_argument("--measured-tps", type=float, default=None, metavar="X", help="your measured decode tok/s")
+    rf.add_argument("--acceptance", type=float, default=None, metavar="X", help="measured draft acceptance, 0 to 1 (needs --draft-cost)")
+    rf.add_argument("--draft-cost", type=float, default=None, metavar="X", help="cost of one drafted token as a fraction of a plain decode step (needs --acceptance)")
+    rf.add_argument("--draft-k", type=int, default=3, metavar="N", help="drafted tokens per round (default: %(default)s)")
+    rf.add_argument("--json", action="store_true", help="print the result as JSON")
+
     fm = sp.add_parser("find-models", help="read-only: find the local models on this PC and say whether each one fits",
                        description="Strictly read-only. Searches the usual model places (Ollama, LM Studio, "
                                    "Hugging Face cache, ~/models, ~/Downloads, plus any --dirs) for local model "
@@ -539,6 +563,20 @@ def _cold_experts_main(a, ap):
     return 0
 
 
+def _roofline_main(a, ap):
+    """Print the roofline ceiling and draft guard (advice only); exit 0 ok, 2 bad input."""
+    from . import roofline_cmd as rc
+    try:
+        res = rc.analyze(model=a.model, active_gib=a.active_gib, bandwidth_gbs=a.bandwidth_gbs,
+                         gpu=a.gpu, measured_tps=a.measured_tps, acceptance=a.acceptance,
+                         draft_cost=a.draft_cost, draft_k=a.draft_k)
+    except ValueError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    print(rc.render_json(res) if a.json else rc.render_text(res))
+    return 0
+
+
 def _bandwidth_pool_main(a, ap):
     """Print the bandwidth-pooling plan (advice only); exit 0 ok, 2 bad input."""
     from . import bandwidth_pool as bp
@@ -629,6 +667,8 @@ def main(argv=None):
         return _cold_experts_main(a, ap)
     if cmd == "bandwidth-pool":
         return _bandwidth_pool_main(a, ap)
+    if cmd == "roofline":
+        return _roofline_main(a, ap)
     if cmd == "find-models":
         return _find_models_main(a, ap)
     if cmd == "start":

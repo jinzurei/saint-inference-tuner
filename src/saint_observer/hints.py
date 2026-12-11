@@ -543,6 +543,23 @@ LAY.update({
 })
 
 
+# P24: lay terms for the two ladder rows that have no upgrade or engine key.
+LAY.update({
+    "ladder:current": _lay(
+        "This is the baseline row, your current engine and settings with the tokens per second Saint actually measured on this machine. It is labeled measured because Saint timed it live, not estimated from a table.",
+        "It is real and measured on this machine, so every other row in the ladder is compared against it as a concrete reference point rather than a guess.",
+        "It is one measurement of one setup, so the number can shift with context length, background load, and temperature, and a single run may not capture the full range.",
+        "Everyone, because it is the reference point before changing anything and the number you compare against after each upgrade."
+    ),
+    "ladder:stacked": _lay(
+        "An estimate of the speed you would get if you applied all the output-neutral upgrades together, built by composing each upgrade's own speed factor into one combined projection.",
+        "It shows the combined headroom in one line so you can see the total upside without guessing, and it never claims the number was measured on your machine.",
+        "It is an estimate, upgrades can overlap or fight over the same memory bandwidth so the real result is usually lower, and it is only confirmed when the A/B speed check measures the combination.",
+        "People deciding whether the whole set of safe upgrades is worth a restart and a re-measurement session."
+    ),
+})
+
+
 def lay(key):
     """The lay-terms entry for key ("engine:x", "method:y", "knob:z",
     "upgrade:w", "hint:h"), or None when the key has no entry."""

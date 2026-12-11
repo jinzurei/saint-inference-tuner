@@ -427,7 +427,9 @@ def _fallback_lay(name):
 def _lay_for_row(row):
     """Return the lay dict for a row, falling back when no hints entry exists."""
     key = None
-    if row.get("upgrade_id"):
+    if row.get("kind") in ("current", "stacked"):
+        key = "ladder:" + row["kind"]
+    elif row.get("upgrade_id"):
         key = "upgrade:" + row["upgrade_id"]
     elif row.get("kind") == "engine":
         name = row["name"]

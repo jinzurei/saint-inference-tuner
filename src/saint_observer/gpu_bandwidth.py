@@ -97,3 +97,10 @@ def roofline_for(gpu_name, bytes_per_token, measured_bytes_per_s=None):
             "bytes_per_token": bytes_per_token,
             "bandwidth_basis": bw["basis"],
             "gpu": bw["gpu"]}
+
+
+def known_gpus():
+    """The whole spec-sheet table as a list of {"gpu", "bandwidth_gbs",
+    "basis"} dicts, so a caller can show the user what to pick from."""
+    return [{"gpu": display, "bandwidth_gbs": gbs, "basis": SPEC_SHEET}
+            for _n, _ti, _laptop, display, gbs in _ENTRIES]
