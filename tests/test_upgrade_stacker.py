@@ -18,11 +18,12 @@ from saint_observer import engines, upgrade_stacker as us
 
 
 class TestMethodCatalog(unittest.TestCase):
-    def test_six_methods_in_canonical_order(self):
+    def test_eight_methods_in_canonical_order(self):
         ids = [m["id"] for m in us.methods()]
         self.assertEqual(ids, ["quantization", "expert_cache", "kv_cache_type",
-                               "attention_variant", "prefix_reuse",
-                               "speculative_drafting"])
+                               "turboquant_kv", "attention_variant",
+                               "prefix_reuse", "speculative_drafting",
+                               "thinking_budget"])
 
     def test_unknown_method_is_a_caller_error(self):
         with self.assertRaises(ValueError):
@@ -209,6 +210,45 @@ class TestRenderText(unittest.TestCase):
                                                      "attention_variant"]))
         self.assertIn("conflict", text)
         self.assertIn("kv_layout", text)
+
+
+class TestP17Methods(unittest.TestCase):
+    def test_new_methods_change_output_and_are_opt_in_labeled(self):
+        for mid in ("turboquant_kv", "thinking_budget"):
+            self.assertTrue(us.method(mid)["changes_output"], mid)
+
+    def test_turboquant_conflicts_with_kv_cache_type_on_the_kv_lane(self):
+        r = us.stack("atomic-llama-cpp-turboquant",
+                     ["kv_cache_type", "turboquant_kv"])
+        # kv_cache_type is unknown on the fork, so only turboquant applies
+        self.assertTrue(r["ok"])
+        self.assertEqual([a["method"] for a in r["applied"]],
+                         ["turboquant_kv"])
+        self.assertTrue(r["changes_output"])
+
+    def test_stock_llama_cpp_has_no_turboquant_but_has_thinking_budget(self):
+        self.assertEqual(us.applicability("llama.cpp", "turboquant_kv")["verdict"],
+                         "not supported")
+        self.assertEqual(us.applicability("llama.cpp", "thinking_budget")["verdict"],
+                         "supported")
+
+    def test_stackable_combinations_for_llama_cpp(self):
+        c = us.stackable_combinations("llama.cpp")
+        self.assertIn("thinking_budget", c["full_stack"])
+        self.assertIn("kv_cache_type", c["full_stack"])
+        self.assertEqual([lo["method"] for lo in c["left_out"]],
+                         ["attention_variant"])
+        self.assertEqual(c["left_out"][0]["clashes_with"], "kv_cache_type")
+        self.assertEqual(c["neutral_stack"], ["prefix_reuse",
+                                              "speculative_drafting"])
+        self.assertTrue(c["full_stack_changes_output"])
+
+    def test_unknown_engine_has_no_stackable_methods(self):
+        c = us.stackable_combinations("tensorrt-llm")
+        self.assertEqual(c["supported"], [])
+        self.assertEqual(c["full_stack"], [])
+        self.assertIn("no supported stackable method",
+                      "\n".join(us.combinations_text([c])))
 
 
 class TestAdviceOnlySourceScan(unittest.TestCase):

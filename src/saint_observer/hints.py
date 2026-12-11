@@ -477,6 +477,72 @@ LAY = {
 }
 
 
+# P17 additions (engines from the Atomic Chat and LookAtMyQuant reads, the
+# TurboQuant and thinking-budget methods, and the two zero-edit hint cards).
+LAY.update({
+    "engine:atomic-llama-cpp-turboquant": _lay(
+        "A fork of llama.cpp by Atomic Chat that adds TurboQuant KV cache compression, which stores the saved attention keys and values of past tokens in a smaller form to use less memory during generation.",
+        "Up to about 4.3x smaller KV cache footprint per Atomic Chat's README, runs GGUF models on macOS, Windows, and Linux with CPU, Metal, CUDA, or Vulkan backends, and the compressed cache frees memory for longer contexts or larger models on the same hardware.",
+        "It is a fork so it trails upstream llama.cpp in features and fixes, the compressed cache changes output compared to the standard KV cache, and the speed and quality trade-offs are not measured on this machine yet.",
+        "Suits someone who needs a longer context window or a larger model on limited memory and can accept that output will differ from the standard llama.cpp baseline; skip it when output must stay token-identical."),
+    "engine:prismml-llama.cpp": _lay(
+        "PrismML's build of llama.cpp that can load their Bonsai models, which use 1-bit and 2-bit tensor types that no other llama.cpp build can read.",
+        "It is the only way to run PrismML Bonsai models locally, works on macOS, Windows x64, and Linux x64, and the extreme quantization means very small model files that fit on modest hardware.",
+        "It only works for PrismML Bonsai models and cannot load standard GGUF files, so it is not a general-purpose replacement for your current llama.cpp build, and the 1-bit and 2-bit precision may affect output quality in ways not measured on this machine yet.",
+        "Suits someone who wants to try PrismML Bonsai models specifically; skip it if you need to run your existing GGUF model files because this build does not load them."),
+    "engine:mlx-vlm": _lay(
+        "An MLX-based runtime for Apple Silicon Macs that runs MLX-format models including vision-language models, with speculative decoding techniques like DFlash, EAGLE-3, and MTP drafting, plus TurboQuant KV compression on MLX-VLM.",
+        "Supports vision-language models on Apple Silicon with several speculative decoding methods for faster output, and TurboQuant KV compression is available in the MLX-VLM variant to reduce memory use.",
+        "It is macOS-only on Apple Silicon and does not run on this Linux NVIDIA machine at all, so it is irrelevant unless you have a Mac; it also uses MLX model files rather than the GGUF format you already have.",
+        "Suits someone with an Apple Silicon Mac who wants to run vision-language models locally with speculative decoding; skip it entirely on a Linux NVIDIA machine because it cannot run here."),
+    "engine:foundry-local": _lay(
+        "Microsoft's local runtime that runs ONNX-format models on CPU, GPU, or NPU hardware, available on Windows x64 and arm64 and macOS 15+ on Apple Silicon.",
+        "Can use NPU hardware for efficient inference on supported machines, runs ONNX models which are a widely supported format, and is backed by Microsoft.",
+        "It uses ONNX files rather than the GGUF format you already have, so you would need different model files; it is not available on Linux, and its performance with your specific models is not measured on this machine yet.",
+        "Suits someone on Windows or macOS who has or wants ONNX model files and wants to use NPU acceleration; skip it if you only have GGUF files or are on Linux."),
+    "engine:litert-lm": _lay(
+        "Google's on-device runtime for .litertlm model files (used by Gemma and similar models), supporting macOS on Apple Silicon, Windows including Intel NPU through OpenVINO, and other platforms.",
+        "Supports Intel NPU on Windows through OpenVINO for hardware-accelerated inference, runs Google's Gemma and compatible models on-device, and works across macOS and Windows.",
+        "It uses .litertlm files rather than GGUF, so you need different model files; it is not available on Linux; and its performance on your hardware is not measured on this machine yet.",
+        "Suits someone on Windows with an Intel NPU or on macOS who wants to run Gemma or compatible models locally; skip it if you need GGUF support or are on Linux."),
+    "engine:geniex": _lay(
+        "Qualcomm's runtime for Snapdragon X laptops that runs GGUF models on the Hexagon NPU, Adreno GPU, or CPU, and also supports Qualcomm AI Hub bundles on the NPU.",
+        "Can use the Hexagon NPU on Snapdragon X for efficient local inference, supports GGUF format so your existing model files may work, and runs on Windows on Snapdragon.",
+        "It only works on Windows on Snapdragon X laptops, so it is not available on this Linux NVIDIA machine or on most desktops; NPU performance with specific models is not measured on this machine yet.",
+        "Suits someone with a Snapdragon X laptop on Windows who wants to run GGUF models using NPU acceleration; skip it if you are on Linux, macOS, or non-Snapdragon hardware."),
+    "engine:fastflowlm": _lay(
+        "A runtime that runs local text models on AMD XDNA2 NPUs, installed from a shared catalog with pinned files and hashes for reproducibility.",
+        "Uses the AMD XDNA2 NPU for hardware-accelerated inference, the shared catalog with pinned files and hashes gives reproducible installs, and it works on both Windows 11 x64 and Linux x64.",
+        "It requires a prepared AMD XDNA2 NPU which is specific hardware you may not have, it is not measured on this machine yet, and the pinned catalog means updates are controlled rather than rolling.",
+        "Suits someone with an AMD XDNA2 NPU on Windows 11 or Linux who wants reproducible local model serving on that hardware; skip it if you do not have an AMD XDNA2 NPU."),
+    "engine:lamq": _lay(
+        "LookAtMyQuant (command lamq) is a quantization compiler with Apple Silicon (MLX/Swift) and NVIDIA CUDA runtimes that uses its own distilled and compiled checkpoints rather than standard GGUF files.",
+        "Offers tiered checkpoints from about 3.5 GB to 18.6 GB of peak RAM or GPU memory for models like Qwen4-35B-A3B, supports disk-streaming splits that keep hot experts in memory and read cold experts from storage, and works on both Apple Silicon and NVIDIA CUDA.",
+        "Its checkpoints are not the current GGUF files so output changes, the published speed figures in its README are from an M5 Max and an H100 and are not measured on this machine yet, and you need its specific compiled checkpoints on disk.",
+        "Suits someone who wants tiered memory footprints for large MoE models and can accept different output from their current GGUF files; skip it when output must stay token-identical or when you cannot store additional compiled checkpoints."),
+    "method:turboquant_kv": _lay(
+        "TurboQuant KV cache compression (turbo3 or turbo4) stores the saved keys and values of past tokens in a compressed form, using up to about 4.3x less memory per Atomic Chat's README.",
+        "Frees significant memory during generation which can allow longer contexts or larger models on the same hardware, and it is opt-in so you only use it when you want the memory savings.",
+        "It changes output compared to the standard KV cache, it needs an engine build that has it (the atomic llama.cpp fork), it cannot stack with another KV cache type or attention change because they share the same KV layout lane, and it is not measured on this machine yet.",
+        "Suits someone who needs more context or a larger model on limited memory and accepts that output will differ; skip it when output must stay token-identical or when your engine build does not include TurboQuant support."),
+    "method:thinking_budget": _lay(
+        "A runtime cap or nudge on how long a reasoning model thinks before answering, set with the server flag --reasoning-budget N (a token budget for thinking) or a --logit-bias on the end-of-thinking token.",
+        "Shorter thinking means a faster finished answer, it requires zero weight edits to the model, it is opt-in and easy to undo by restarting without the flag, and it applies at server start so no mid-session changes are needed.",
+        "Shorter thinking can lower answer quality on hard problems because the model has fewer tokens to reason through, and it changes output compared to running without the flag.",
+        "Suits someone who wants faster responses and can accept slightly lower quality on complex problems, or who wants to experiment with the speed-quality trade-off; skip it when answer quality on hard problems matters more than response time."),
+    "hint:thinking_budget": _lay(
+        "A hint card explaining that a thinking budget changes wall-clock time to a finished answer rather than tokens per second, because it caps how many tokens the model spends thinking before it starts answering.",
+        "It gives you a direct knob to trade answer quality for faster finished responses, it is easy to set at server start and easy to undo by restarting without the flag, and it needs no changes to the model file itself.",
+        "It does not make each token faster (tokens per second stays the same), it can lower quality on hard problems where more thinking helps, and it changes output compared to running without any budget set.",
+        "Suits someone who notices that reasoning models take too long to finish and wants to cap the thinking phase; skip it when you need the best possible answer on complex problems regardless of wait time."),
+    "hint:gguf_audit": _lay(
+        "A read-only check of a model file that produces a SHA-256 fingerprint to compare with a pin you trust, plus a header and tokenizer sanity scan and fingerprints of the rows for control tokens like the end-of-thinking tag.",
+        "It never edits or repairs the file so it is completely safe to run, it gives you a concrete fingerprint to compare against a known-good pin, and the header and tokenizer scan can catch obvious file corruption or tampering.",
+        "A mismatch means the file differs from your pin but not necessarily that it is harmful, and reading a large file takes a while for the full hash so it is not instant on multi-gigabyte models.",
+        "Suits someone who wants to verify that their model file matches a trusted fingerprint before loading it; skip it if you already trust the file source and do not need verification."),
+})
+
+
 def lay(key):
     """The lay-terms entry for key ("engine:x", "method:y", "knob:z",
     "upgrade:w", "hint:h"), or None when the key has no entry."""
@@ -510,3 +576,82 @@ def lay_problems(entries=None):
                 out.append("%s: field %r is missing or shorter than a "
                            "sentence" % (key, field))
     return out
+
+
+THINKING_LABEL = ("opt-in, output-changing: shorter thinking can lower "
+                  "answer quality on hard problems")
+
+
+def thinking_budget_hint(is_reasoning_model=False, budget_tokens=None,
+                         think_end_token_id=None, bias=None):
+    """The thinking-budget hint for reasoning models.
+
+    is_reasoning_model: whether the loaded model is a reasoning model.
+    budget_tokens: maximum number of thinking tokens to allow; 0 ends
+    thinking immediately.
+    think_end_token_id: the token id that signals end-of-thinking.
+    bias: a numeric logit bias to apply at that token id (positive or
+    negative).
+    """
+    if not is_reasoning_model:
+        return {"applies": False, "advice": ADVICE_ONLY,
+                "reason": "not a reasoning model"}
+
+    if budget_tokens is not None:
+        if isinstance(budget_tokens, bool) or \
+                not isinstance(budget_tokens, int) or \
+                budget_tokens < 0:
+            raise ValueError("budget_tokens must be a non-negative int, "
+                             "got %r" % (budget_tokens,))
+
+    if think_end_token_id is not None:
+        if isinstance(think_end_token_id, bool) or \
+                not isinstance(think_end_token_id, int) or \
+                think_end_token_id < 0:
+            raise ValueError("think_end_token_id must be a non-negative "
+                             "int, got %r" % (think_end_token_id,))
+
+    if bias is not None:
+        if isinstance(bias, bool) or not isinstance(bias, (int, float)):
+            raise ValueError("bias must be a number, got %r" % (bias,))
+
+    if bias is not None and think_end_token_id is None:
+        raise ValueError("bias requires think_end_token_id to be set")
+    if think_end_token_id is not None and bias is None:
+        raise ValueError("think_end_token_id requires bias to be set")
+
+    suggested_flags = []
+
+    if budget_tokens is not None:
+        suggested_flags.append("--reasoning-budget %d" % budget_tokens)
+
+    if think_end_token_id is not None and bias is not None:
+        if bias >= 0:
+            bias_str = "%d+%s" % (think_end_token_id, bias)
+        else:
+            bias_str = "%d-%s" % (think_end_token_id, abs(bias))
+        suggested_flags.append("--logit-bias %s" % bias_str)
+
+    if budget_tokens == 0:
+        hint_text = ("set budget to 0 to end thinking immediately; the "
+                     "model will produce an answer without any reasoning "
+                     "tokens")
+    elif budget_tokens is not None:
+        hint_text = ("limit thinking to %d tokens to reduce latency at "
+                     "the cost of reasoning depth" % budget_tokens)
+    else:
+        hint_text = ("consider setting a thinking budget or logit bias on "
+                     "the end-of-thinking token to control reasoning "
+                     "length")
+
+    return {
+        "applies": True,
+        "label": THINKING_LABEL,
+        "advice": ADVICE_ONLY,
+        "output_changing": True,
+        "opt_in": True,
+        "suggested_flags": suggested_flags,
+        "hint": hint_text,
+        "measures": "wall-clock time to a finished answer, not tokens per second",
+        "lay": lay("hint:thinking_budget"),
+    }

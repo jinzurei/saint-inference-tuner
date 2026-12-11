@@ -7,7 +7,8 @@ never installs, downloads, starts, or switches anything, and no row here is
 an endorsement; the numbers behind each row live in the report, not here.
 
 Counts match the report: 17 general-purpose engines plus 9 specialized or
-per-model engines. Report rows folded out, with the reason:
+per-model engines, plus the P17 additions from the Atomic Chat and
+LookAtMyQuant READMEs (3 general, 5 specialized: 20 + 14 = 34). Report rows folded out, with the reason:
   - Ollama and LM Studio are wrappers around llama.cpp / mlx-lm, not engines
     of their own (the report labels both "wrapper").
   - ExLlamaV2 is legacy; the report points at its successor ExLlamaV3.
@@ -191,6 +192,36 @@ GENERAL_ENGINES = (
          "not verified",
          "edge devices, not desktop GPUs; low priority",
          "https://github.com/NVIDIA/TensorRT-Edge-LLM"),
+    _row(
+        "atomic-llama-cpp-turboquant",
+        GENERAL,
+        "community",
+        "macOS, Windows, Linux; CPU, Metal, CUDA, Vulkan backends",
+        "GGUF",
+        "unknown",
+        "Need a longer context or larger model on limited memory and accept output changes from TurboQuant KV compression",
+        "https://github.com/AtomicBot-ai/atomic-llama-cpp-turboquant",
+        note="Fork of llama.cpp; trails upstream in features and fixes; up to about 4.3x smaller KV cache footprint per README; not measured on this machine yet"),
+    _row(
+        "prismml-llama.cpp",
+        GENERAL,
+        "community",
+        "macOS, Windows x64, Linux x64",
+        "PrismML Bonsai models only (1-bit and 2-bit tensor types)",
+        "unknown",
+        "Want to run PrismML Bonsai models locally that no other llama.cpp build can load",
+        "https://github.com/PrismML-Eng/llama.cpp",
+        note="Only loads PrismML Bonsai models; cannot load standard GGUF files"),
+    _row(
+        "mlx-vlm",
+        GENERAL,
+        "community",
+        "macOS only; Apple Silicon",
+        "MLX models including vision-language models",
+        "DFlash, EAGLE-3, MTP drafting; TurboQuant KV on MLX-VLM",
+        "Running vision-language models on Apple Silicon with speculative decoding",
+        "https://github.com/Blaizzy/mlx-vlm",
+        note="Does not run on Linux or NVIDIA hardware; macOS Apple Silicon only"),
 )
 
 SPECIALIZED_ENGINES = (
@@ -276,6 +307,56 @@ SPECIALIZED_ENGINES = (
          "numbers)",
          "https://github.com/syv-ai/hyperqwen",
          note="early"),
+    _row(
+        "foundry-local",
+        SPECIALIZED,
+        "specialized (vendor)",
+        "Windows x64/arm64; macOS 15+ on Apple Silicon",
+        "ONNX",
+        "unknown",
+        "Running ONNX models on Windows or macOS with CPU, GPU, or NPU acceleration",
+        "https://github.com/microsoft/Foundry-Local",
+        note="Microsoft runtime; uses ONNX files not GGUF; not available on Linux"),
+    _row(
+        "litert-lm",
+        SPECIALIZED,
+        "specialized (vendor)",
+        "macOS on Apple Silicon; Windows (including Intel NPU via OpenVINO)",
+        ".litertlm (Gemma and compatible models)",
+        "unknown",
+        "Running Gemma or compatible models on-device with NPU acceleration on Windows or macOS",
+        "https://github.com/google-ai-edge/LiteRT-LM",
+        note="Google runtime; uses .litertlm files not GGUF; not available on Linux"),
+    _row(
+        "geniex",
+        SPECIALIZED,
+        "specialized (vendor)",
+        "Windows on Snapdragon X only; Hexagon NPU, Adreno GPU, or CPU",
+        "GGUF; Qualcomm AI Hub bundles",
+        "unknown",
+        "Running GGUF models on a Snapdragon X laptop with NPU acceleration",
+        "https://github.com/qualcomm/GenieX",
+        note="Qualcomm runtime; Windows on Snapdragon X only; not available on Linux or non-Snapdragon hardware"),
+    _row(
+        "fastflowlm",
+        SPECIALIZED,
+        "specialized/community",
+        "Windows 11 x64 and Linux x64; requires AMD XDNA2 NPU",
+        "Shared catalog with pinned files and hashes",
+        "unknown",
+        "Running local text models on AMD XDNA2 NPU with reproducible pinned installs",
+        "https://github.com/AtomicBot-ai/Atomic-Chat",
+        note="Requires prepared AMD XDNA2 NPU hardware; installed from shared catalog with pinned files and hashes"),
+    _row(
+        "lamq",
+        SPECIALIZED,
+        "community",
+        "Apple Silicon (MLX/Swift) and NVIDIA CUDA",
+        "Own distilled/compiled checkpoints (not GGUF)",
+        "README lists Turbo4 speculative decoding and DSpark drafters on some builds",
+        "Need tiered memory footprints (3.5 GB to 18.6 GB peak) for large MoE models with disk-streaming expert splits",
+        "https://github.com/ShinMegamiBoson/lookatmyquant",
+        note="Checkpoints are not current GGUF so output changes; published speeds are from M5 Max and H100, not measured on this machine"),
 )
 
 CATALOG = GENERAL_ENGINES + SPECIALIZED_ENGINES

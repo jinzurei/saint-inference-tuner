@@ -23,9 +23,9 @@ class TestCatalogCounts(unittest.TestCase):
         # specialized or per-model engines (wrappers, the legacy ExLlamaV2
         # row and the unverified watch-list row folded out, as the module
         # docstring records).
-        self.assertEqual(len(catalog.GENERAL_ENGINES), 17)
-        self.assertEqual(len(catalog.SPECIALIZED_ENGINES), 9)
-        self.assertEqual(len(catalog.CATALOG), 26)
+        self.assertEqual(len(catalog.GENERAL_ENGINES), 20)
+        self.assertEqual(len(catalog.SPECIALIZED_ENGINES), 14)
+        self.assertEqual(len(catalog.CATALOG), 34)
 
     def test_names_are_unique_and_scoped(self):
         names = [r["name"] for r in catalog.CATALOG]
@@ -81,8 +81,8 @@ class TestAdviceOnly(unittest.TestCase):
         out = engine_recommender.semi_trusted_catalog()
         self.assertIn("advice only", out["advice"])
         self.assertIn("never installs", out["advice"])
-        self.assertEqual(len(out["general"]), 17)
-        self.assertEqual(len(out["specialized"]), 9)
+        self.assertEqual(len(out["general"]), 20)
+        self.assertEqual(len(out["specialized"]), 14)
         self.assertIn("qwengine", out["text"])
         self.assertIn("--model-dir", out["text"])
 

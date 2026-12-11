@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, describe. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, describe. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -78,6 +78,13 @@ ONCE_EXAMPLES = """examples:
 """
 
 
+GGUF_AUDIT_EXAMPLES = """examples:
+  saint-tuner gguf-audit ~/models/qwen4/Qwen4-35B-A3B-Q4_K_M.gguf
+  saint-tuner gguf-audit model.gguf --pin 0123abcd...64 hex chars... --json
+  saint-tuner gguf-audit model.gguf --no-hash --row-pins trusted-rows.json
+"""
+
+
 def build_parser(prog=None):
     """Top-level parser with every subcommand registered (also the source for describe)."""
     from . import apply, logrotate, report
@@ -152,6 +159,21 @@ def build_parser(prog=None):
     add_adapter_arguments(rb)
     apply.add_rollback_arguments(rb)
 
+    ga = sp.add_parser("gguf-audit", help="read-only check of a GGUF model file: SHA-256 pin, header and control-token scan",
+                       description="Strictly read-only. Computes the SHA-256 of a local GGUF file (compared with a pin you "
+                                   "supply), checks the header, tensor bounds and tokenizer metadata, and fingerprints the "
+                                   "weight rows of control tokens such as the end-of-thinking tag. It never writes, edits "
+                                   "or repairs a model file. Exit code: 0 ok, 1 warnings, 2 alerts.",
+                       epilog=_ex(GGUF_AUDIT_EXAMPLES, prog), formatter_class=_Fmt)
+    ga.add_argument("path", help="the GGUF file to audit")
+    ga.add_argument("--pin", default=None, metavar="SHA256",
+                    help="expected SHA-256 of the whole file (from a source you trust)")
+    ga.add_argument("--row-pins", default=None, metavar="FILE",
+                    help="JSON file mapping token id to the expected SHA-256 of that token's weight row")
+    ga.add_argument("--no-hash", action="store_true",
+                    help="skip the whole-file SHA-256 (a large file takes minutes to hash)")
+    ga.add_argument("--json", action="store_true", help="print the result as JSON")
+
     sp.add_parser("describe", help="print a JSON manifest describing this tool (for agents)",
                   description="Print a JSON manifest (schema_version 1) describing the whole tool: "
                               "subcommands and flags, environment variables, files written, exit codes "
@@ -165,6 +187,22 @@ def _subparser_map(ap):
         if isinstance(a, argparse._SubParsersAction):
             return a.choices
     return {}
+
+
+def _gguf_audit_main(a, ap):
+    """Run the read-only GGUF audit; exit 0 ok, 1 warnings, 2 alerts."""
+    from . import gguf_audit
+    row_pins = None
+    try:
+        pin = gguf_audit.normalize_pin(a.pin) if a.pin else None
+        if a.row_pins:
+            with open(a.row_pins, encoding="utf-8") as f:
+                row_pins = json.load(f)
+    except (ValueError, OSError) as e:
+        ap.error(str(e))
+    result = gguf_audit.audit(a.path, pin=pin, row_pins=row_pins, hash_file=not a.no_hash)
+    print(gguf_audit.render_json(result) if a.json else gguf_audit.render_text(result))
+    return {"ok": 0, "warn": 1}.get(result["verdict"], 2)
 
 
 def main(argv=None):
@@ -191,6 +229,8 @@ def main(argv=None):
     if cmd in ("apply", "rollback"):
         from . import apply
         return apply.main(a, cmd)
+    if cmd == "gguf-audit":
+        return _gguf_audit_main(a, ap)
     if cmd == "describe":
         from .describe import build_manifest
         print(json.dumps(build_manifest(ap), indent=2))

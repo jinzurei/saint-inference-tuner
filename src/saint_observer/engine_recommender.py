@@ -16,7 +16,7 @@ check; it is text, never executed.
 All inputs are plain dicts so tests inject them; this module never queries a
 GPU, a network, or a running server on its own.
 """
-from saint_observer import engines, gguf_bytes, gpu_bandwidth, hints, ladder_defaults, speed_ladder
+from saint_observer import engines, gguf_bytes, gpu_bandwidth, hints, ladder_defaults, speed_ladder, upgrade_stacker
 from saint_observer.engines import base as engine_base
 from saint_observer.engines import catalog as engine_catalog
 
@@ -321,6 +321,8 @@ def recommend(machine, model, detected=None, measured_current=None,
                   "ngram-mod row in the ladder above; advice only, Saint "
                   "never enables it)")
 
+    combos = [upgrade_stacker.stackable_combinations(r["engine"])
+              for r in rows]
     out = {
         "advice": advice,
         "machine": machine,
@@ -331,6 +333,7 @@ def recommend(machine, model, detected=None, measured_current=None,
         "not_installed": not_installed,
         "ladder": ladder,
         "timing_plan": plan,
+        "stackable_upgrades": combos,
     }
     out["text"] = render_text(out)
     return out
@@ -378,6 +381,20 @@ def render_text(result):
         for x in result["not_installed"]:
             lines.append("  %s: %s" % (x["engine"], x["install_hint"] or
                                          "no known install command"))
+    if result.get("stackable_upgrades"):
+        lines.append("")
+        lines.append("stackable upgrades per engine (advice only; every "
+                     "stack needs your approval, none is applied):")
+        lines.extend(upgrade_stacker.combinations_text(
+            result["stackable_upgrades"]))
+        used = []
+        for combo in result["stackable_upgrades"]:
+            for mid in combo["supported"]:
+                if mid not in used:
+                    used.append(mid)
+        for mid in used:
+            lines.append("  method %s:" % mid)
+            lines.extend(hints.lay_lines("method:" + mid, indent="    "))
     if result["timing_plan"]:
         lines.append("")
         lines.append("timing plan (text only, never executed by Saint):")

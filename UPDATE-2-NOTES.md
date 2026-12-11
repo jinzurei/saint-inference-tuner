@@ -170,6 +170,10 @@ Legend: [x] done and tested, [~] in progress or written but not yet fully tested
 - [ ] 37 Laplace campaign P1-P6
 - [ ] 38 saint-race package
 - [ ] 39 DM draft to fawn (only after release; Jin sends)
+- [x] P17 upgrade stacker in the recommender (text and JSON), TurboQuant KV and thinking-budget methods (Dec 11, local Qwen4; 934 passed, 5 skipped)
+- [x] P17 read-only GGUF integrity auditor (saint-tuner gguf-audit) and opt-in thinking-budget hint
+- [x] P17 catalog +8 engines (lamq, Atomic Chat engines) with plain-English what/pros/cons/who
+- [ ] Roadmap (not built): red-warning opt-in GPU optimization layer (GPL-2.0 separate from the Apache 2.0 core), audited weight-level tuning, TritFabric-inspired disk prefix snapshots, bandwidth pooling and ternary kernels
 <!-- CHECKLIST END -->
 
 
@@ -238,3 +242,26 @@ Fair update1 used the same layout as base (-ngl 99 --n-cpu-moe 22 -fa on --cache
 - Local Qwen4 (direct HTTP call, briefs hermes-brief-07 and 08 condensed) wrote the helper code and tests; the reviewer applied and checked them. speed_ladder rows, recommender engine rows and catalog rows each carry a lay dict (what, pros, cons, who it suits) from hints.LAY, with an honest fallback saying no plain-English entry exists yet. Text output prints the four lines under each row; JSON carries the lay dict. New catalog_json() added.
 - Tests added: TestLayTerms (ladder), TestLayTermsInRecommender, TestLayTermsInCatalog (every catalog name has a hints key, text has pros and cons per row, JSON round-trips, hints.lay_problems() is empty). Full suite: 886 passed, 5 skipped. README line 7 md5 unchanged.
 - Not done: the upgrade_stacker result is not yet part of the recommender result (the brief marked it optional).
+
+## Phase 17 (Dec 11, about 3:45 to 4:00 AM MST): stacker in the recommender, Lysios zero-edit pieces, engine catalog growth
+
+- Local Qwen4 (direct HTTP, three short briefs, enable_thinking off) drafted the code and tests; the reviewer fixed three glitches and committed. No GPU window, no qwen4 or proxy restart.
+- Recommender: recommend() now returns stackable_upgrades (one entry per engine row, from the new upgrade_stacker.stackable_combinations) and the text prints the output-neutral stack, the full opt-in stack, anything left out because it shares a lane, and the plain-English what/pros/cons/who of every method that appears.
+- Two new stacker methods: turboquant_kv (lane kv_layout, so it cannot stack with kv_cache_type or attention_variant) and thinking_budget (lane reasoning_length). Both change output and stay opt-in. Stock llama.cpp: TurboQuant not supported (no turbo3/turbo4 in the reference help), thinking budget supported (--reasoning-budget and --logit-bias are in the reference help). The six other adapters answer unknown, not a guess. The atomic-llama-cpp-turboquant fork is added to the stacker with TurboQuant supported.
+- hints.thinking_budget_hint(): advice text only, labeled opt-in and output-changing, measures wall-clock time to a finished answer rather than tokens per second, zero weight edits.
+- gguf_audit.py plus the saint-tuner gguf-audit subcommand: strictly read-only (SHA-256 against an optional pin, header and tensor-bounds checks, tokenizer metadata checks, and SHA-256 fingerprints of the weight rows of control and thinking-tag tokens against optional trusted row pins). A shared row only warns when it involves a special or thinking-tag token, because unused control tokens share one untrained row in the real Qwen4 file (checked read-only with --no-hash: verdict ok). Exit code 0 ok, 1 warn, 2 alert.
+- Catalog: +3 general (atomic-llama-cpp-turboquant, prismml-llama.cpp, mlx-vlm) and +5 specialized (foundry-local, litert-lm, geniex, fastflowlm, lamq) = 20 + 14 = 34 rows, each with hints.LAY entries; lamq is labeled as needing its own compiled checkpoints, output changing, README speeds from an M5 Max and an H100 and not measured here.
+- Local Qwen4 note: the server dropped the literal think tags from one brief, so the first gguf_audit draft contained garbage think-tag handling; the reviewer rewrote that block by hand (THINK_TAGS).
+- Tests added: stacker P17 methods and combinations, recommender stackable upgrades, thinking budget hint (22), gguf_audit (18 incl. CLI). Full suite: 934 passed, 5 skipped. README line 7 md5 8a06796ca325bdee3c76ed18866efabb unchanged. No file or folder removed.
+
+### Phase 16a follow-up diagnosis (read-only, no GPU)
+
+- saint-spec K=0 prose tokens 0 to 220 are identical to the server (first diff at index 221). The stop is not a numeric gap: the reference harness sends ignore_eos true (bench/saint_spec_check/run_check.py), so the server sampled past the end-of-sequence token (248044, an end-of-generation token) while saint-spec stops at the first end-of-generation token. Fix is on the saint-spec side (an ignore_eos option, or compare against a reference run without ignore_eos), not in the model path.
+- K greater than 0: token flips at prose 42 and long 105 (K=3) and long 25 (adaptive) are near-tie argmax flips. On the hybrid Gated-DeltaNet layers the verify pass decodes K+1 tokens in one batch, a different compute shape than the one-token decode the server and K=0 use, so the recurrent state and the logits differ in the last bits. On partial acceptance saint_loop.h restores the full recurrent checkpoint and replays the accepted tokens as another batch (a third shape), so the rounding drift is carried forward into later tokens. This is inferred from the code and the earlier logit dumps; a logits dump at those positions would prove it.
+
+### Roadmap notes (planned, not built)
+
+- GPU optimization layer: Saint's own opt-in module behind a bold red warning, explicit confirmation, hardware eligibility checks and a rollback path. Any GPL-2.0 kernel-module pieces stay in a separate package so the Apache 2.0 core stays clean. Never auto-applied.
+- Future audited weight-level tuning: an accessible, audited way to edit weights, only as an explicit user choice; today Saint makes zero weight edits.
+- Clean-room, TritFabric-inspired ideas for Saint's own engine: disk prefix snapshots (KV plus recurrent Gated-DeltaNet state, saved and restored from SSD), heterogeneous bandwidth pooling (ship small activations over PCIe, keep weights pinned across separate memory controllers), and zero-overhead ternary kernels (lines up with Setun Labs). Also LookAtMyQuant cold-expert streaming and Atomic Chat TurboQuant and agent-CLI launch snippets.
+

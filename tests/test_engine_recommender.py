@@ -365,6 +365,29 @@ if __name__ == "__main__":
 from saint_observer import hints
 
 
+class TestStackableUpgradesInRecommender(unittest.TestCase):
+    """P17: the upgrade stacker's combinations in the recommender, text and JSON."""
+
+    def test_every_engine_row_has_a_stackable_entry(self):
+        result = _recommend()
+        names = [c["engine"] for c in result["stackable_upgrades"]]
+        self.assertEqual(names, [r["engine"] for r in result["engine_rows"]])
+
+    def test_text_lists_stacks_and_method_lay_terms(self):
+        text = _recommend()["text"]
+        self.assertIn("stackable upgrades per engine", text)
+        self.assertIn("output-neutral stack:", text)
+        self.assertIn("method thinking_budget:", text)
+
+    def test_json_round_trip_of_stackable_upgrades(self):
+        import json
+        loaded = json.loads(json.dumps(_recommend()["stackable_upgrades"]))
+        for c in loaded:
+            self.assertIn("full_stack", c)
+            self.assertIn("neutral_stack", c)
+            self.assertIn("left_out", c)
+
+
 class TestLayTermsInRecommender(unittest.TestCase):
 
     def test_engine_rows_have_lay(self):

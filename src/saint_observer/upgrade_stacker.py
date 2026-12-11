@@ -39,8 +39,9 @@ LABEL_VERIFIED = "verified"
 LABEL_ESTIMATED = "estimated"
 
 # Canonical stacking order: weights first, then the KV cache, then decode.
-ORDER = ("quantization", "expert_cache", "kv_cache_type",
-         "attention_variant", "prefix_reuse", "speculative_drafting")
+ORDER = ("quantization", "expert_cache", "kv_cache_type", "turboquant_kv",
+         "attention_variant", "prefix_reuse", "speculative_drafting",
+         "thinking_budget")
 
 
 def _method(mid, title, changes_output, lanes):
@@ -60,6 +61,11 @@ METHODS = (
     _method("prefix_reuse", "prefix / prompt cache reuse", False, ("prefix",)),
     _method("speculative_drafting", "speculative drafting (a drafter proposes, "
                                     "the target verifies)", False, ("draft",)),
+    _method("turboquant_kv", "TurboQuant KV cache compression (turbo3 or "
+                             "turbo4), opt-in", True, ("kv_layout",)),
+    _method("thinking_budget", "a cap on how long a reasoning model thinks "
+                               "(runtime flag, opt-in)", True,
+            ("reasoning_length",)),
 )
 
 _BY_ID = dict((m["id"], m) for m in METHODS)
@@ -202,6 +208,73 @@ _SUPPORT = {
                                  "EAGLE-3 and DFlash2 per the research pass; "
                                  + _NOT_MEASURED),
     },
+}
+
+
+_TURBO_STOCK = ("stock llama.cpp has no turbo3 or turbo4 cache type in the "
+                "reference help text; Atomic Chat's llama.cpp fork adds them")
+_BUDGET_FLAG = ("--reasoning-budget N and --logit-bias are in the reference "
+                "help text; the cap changes output and stays opt-in")
+_BUDGET_UNKNOWN = ("the repo's data does not say whether this engine has a "
+                   "thinking-budget option")
+_TURBO_UNKNOWN = ("the repo's data does not list TurboQuant KV support for "
+                  "this engine")
+
+# P17 additions: two new methods for the six adapter engines, plus the Atomic
+# Chat llama.cpp fork (the one catalog engine whose method support is known).
+_EXTRA_SUPPORT = {
+    "llama.cpp": {
+        "turboquant_kv": (VERDICT_NOT_SUPPORTED, _TURBO_STOCK),
+        "thinking_budget": (VERDICT_SUPPORTED, _BUDGET_FLAG),
+    },
+    "llama.cpp-crossover": {
+        "turboquant_kv": (VERDICT_NOT_SUPPORTED, _TURBO_STOCK),
+        "thinking_budget": (VERDICT_SUPPORTED, _BUDGET_FLAG),
+    },
+    "qwengine": {
+        "turboquant_kv": (VERDICT_UNKNOWN, _TURBO_UNKNOWN),
+        "thinking_budget": (VERDICT_UNKNOWN, _BUDGET_UNKNOWN),
+    },
+    "basalt": {
+        "turboquant_kv": (VERDICT_UNKNOWN, _TURBO_UNKNOWN),
+        "thinking_budget": (VERDICT_UNKNOWN, _BUDGET_UNKNOWN),
+    },
+    "vllm": {
+        "turboquant_kv": (VERDICT_UNKNOWN, _TURBO_UNKNOWN),
+        "thinking_budget": (VERDICT_UNKNOWN, _BUDGET_UNKNOWN),
+    },
+    "sglang": {
+        "turboquant_kv": (VERDICT_UNKNOWN, _TURBO_UNKNOWN),
+        "thinking_budget": (VERDICT_UNKNOWN, _BUDGET_UNKNOWN),
+    },
+}
+for _name, _extra in _EXTRA_SUPPORT.items():
+    _SUPPORT[_name].update(_extra)
+
+_SUPPORT["atomic-llama-cpp-turboquant"] = {
+    "quantization": (VERDICT_SUPPORTED,
+                     "runs GGUF files like llama.cpp; a different quant file "
+                     "changes output"),
+    "expert_cache": (VERDICT_UNKNOWN,
+                     "the repo's data does not say whether this fork has an "
+                     "expert cache; " + _NOT_MEASURED),
+    "kv_cache_type": (VERDICT_UNKNOWN,
+                      "a llama.cpp fork, so the usual cache type flags are "
+                      "likely, but Saint has not read this fork's help text"),
+    "turboquant_kv": (VERDICT_SUPPORTED,
+                      "turbo3 and turbo4 KV cache types per Atomic Chat's "
+                      "README (up to about 4.3x smaller KV cache); output "
+                      "changes; " + _NOT_MEASURED),
+    "attention_variant": (VERDICT_UNKNOWN,
+                          "the repo's data does not list an attention "
+                          "variant option for this fork"),
+    "prefix_reuse": (VERDICT_UNKNOWN,
+                     "the repo's data does not list prefix reuse for this "
+                     "fork"),
+    "speculative_drafting": (VERDICT_UNKNOWN,
+                             "the repo's data does not list drafting options "
+                             "for this fork"),
+    "thinking_budget": (VERDICT_UNKNOWN, _BUDGET_UNKNOWN),
 }
 
 
@@ -396,6 +469,52 @@ def stack(engine, method_ids, factors=None, base=None,
     return {"engine": engine, "ok": ok, "applied": applied,
             "skipped": skipped, "conflicts": conflicts,
             "changes_output": changes_output, "combined": combined}
+
+
+def stackable_combinations(engine):
+    """Which supported methods can stack on one engine, as advice data.
+
+    Walks the supported methods in canonical order and keeps each one that
+    shares no lane with a method already kept; a method left out names the
+    kept method it clashes with. "neutral_stack" holds only the methods that
+    keep output identical. No speed numbers here: factors come from stack().
+    """
+    supported = [mid for mid in ORDER
+                 if applicability(engine, mid)["verdict"] == VERDICT_SUPPORTED]
+    kept, left_out = [], []
+    for mid in supported:
+        clash = next((k for k in kept
+                      if set(_BY_ID[k]["lanes"]) & set(_BY_ID[mid]["lanes"])),
+                     None)
+        if clash is None:
+            kept.append(mid)
+        else:
+            left_out.append({"method": mid, "clashes_with": clash})
+    neutral = [mid for mid in kept if not _BY_ID[mid]["changes_output"]]
+    return {"engine": engine, "supported": supported, "full_stack": kept,
+            "neutral_stack": neutral, "left_out": left_out,
+            "full_stack_changes_output": any(_BY_ID[mid]["changes_output"]
+                                             for mid in kept)}
+
+
+def combinations_text(combos):
+    """One short block per engine for the recommender text (ASCII only)."""
+    lines = []
+    for c in combos:
+        lines.append("  %s:" % c["engine"])
+        if not c["supported"]:
+            lines.append("    no supported stackable method is known")
+            continue
+        lines.append("    output-neutral stack: %s"
+                     % (", ".join(c["neutral_stack"]) or "none"))
+        lines.append("    full stack%s: %s"
+                     % (" (changes output, opt-in)"
+                        if c["full_stack_changes_output"] else "",
+                        ", ".join(c["full_stack"])))
+        for lo in c["left_out"]:
+            lines.append("    left out: %s (shares a lane with %s)"
+                         % (lo["method"], lo["clashes_with"]))
+    return lines
 
 
 def render_text(result):
