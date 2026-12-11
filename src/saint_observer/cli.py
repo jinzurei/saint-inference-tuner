@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, bandwidth-pool, describe. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, bandwidth-pool, find-models, start, ui, describe. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -71,6 +71,24 @@ COLD_EXPERTS_EXAMPLES = """examples:
 BANDWIDTH_POOL_EXAMPLES = """examples:
   saint-tuner bandwidth-pool
   saint-tuner bandwidth-pool --pcie-gen 4 --pcie-lanes 8 --vram-budget-mib 4000 --json
+"""
+
+FIND_MODELS_EXAMPLES = """examples:
+  saint-tuner find-models
+  saint-tuner find-models --dirs /data/models --json
+  saint-tuner find-models --max-depth 3
+"""
+
+START_EXAMPLES = """examples:
+  saint-tuner start
+  saint-tuner start --expert --model ~/models/qwen4/Qwen4-35B-A3B-Q4_K_M.gguf
+  saint-tuner start --apply --yes
+"""
+
+UI_EXAMPLES = """examples:
+  saint-tuner ui
+  saint-tuner ui --port 9000 --no-browser
+  saint-tuner ui --open
 """
 
 
@@ -310,6 +328,73 @@ def build_parser(prog=None):
     bp.add_argument("--hidden-size", type=int, default=None, metavar="N", help="model hidden size (default: 2048)")
     bp.add_argument("--json", action="store_true", help="print the plan as JSON")
 
+    fm = sp.add_parser("find-models", help="read-only: find the local models on this PC and say whether each one fits",
+                       description="Strictly read-only. Searches the usual model places (Ollama, LM Studio, "
+                                   "Hugging Face cache, ~/models, ~/Downloads, plus any --dirs) for local model "
+                                   "files, groups multi-part GGUF shards into one model, and estimates each "
+                                   "model's fit against your GPU (a read-only nvidia-smi query when it exists) "
+                                   "and RAM (/proc/meminfo). Missing or unreadable folders are skipped and "
+                                   "listed in the notes. It never opens a file for writing and never changes "
+                                   "or deletes anything. Exit code: 0 ok, 2 bad input.",
+                       epilog=_ex(FIND_MODELS_EXAMPLES, prog), formatter_class=_Fmt)
+    fm.add_argument("--dirs", action="append", default=None, metavar="DIR",
+                    help="extra folder to search for models; repeatable")
+    fm.add_argument("--json", action="store_true", help="print the result as JSON")
+    fm.add_argument("--max-depth", type=int, default=6, metavar="N",
+                    help="how deep to descend into each folder (default: %(default)s)")
+
+    st = sp.add_parser("start", help="guided walkthrough: hardware, your models, then a numbered tuning plan",
+                       description="A guided walkthrough for a first tuned run: your hardware, the models on "
+                                   "this PC, then an ordered plan (model, engine, CPU threads, cache advice), "
+                                   "every step with what, pros, cons and who in plain English. Without --apply "
+                                   "it is advice only and changes nothing. With --apply it saves the plan as a "
+                                   "profile JSON in the state directory, and only after your explicit approval "
+                                   "(--yes, or a y typed on a real terminal); a timestamped backup record and "
+                                   "an audit log line come first, the undo command is printed, and nothing is "
+                                   "ever overwritten or deleted. It never touches model weights and never "
+                                   "starts, stops or enables anything. Exit code: 0 ok, 2 bad input or refused.",
+                       epilog=_ex(START_EXAMPLES, prog), formatter_class=_Fmt)
+    st.add_argument("--dirs", action="append", default=None, metavar="DIR",
+                    help="extra folder to search for models; repeatable")
+    st.add_argument("--model", default=None, metavar="PATH",
+                    help="build the plan around this model file instead of the best-fitting one found")
+    mode = st.add_mutually_exclusive_group()
+    mode.add_argument("--expert", action="store_true",
+                      help="add the numbers (sizes, tok/s ceilings, cache budgets) to each step")
+    mode.add_argument("--simple", action="store_true",
+                      help="short plain words only (this is the default)")
+    st.add_argument("--apply", action="store_true",
+                    help="save the plan as a profile JSON (needs --yes or a terminal)")
+    st.add_argument("--yes", action="store_true",
+                    help="approve the --apply write without a terminal question")
+    st.add_argument("--json", action="store_true", help="print the plan as JSON")
+    st.add_argument("--state-dir", default=None, metavar="DIR",
+                    help="where --apply writes (default: $SAINT_STATE_DIR, else "
+                         "$XDG_STATE_HOME/saint-inference-tuner/apply)")
+
+    ui = sp.add_parser("ui", help="local web UI (manual start, loopback only, zero external resources)",
+                       description="Serve the Saint web UI from the Python standard library only: one page with "
+                                   "your hardware and models, the guided plan, the measured base vs update 1 "
+                                   "vs update 2 table, the gpu-unlock advisor (commands revealed only after a "
+                                   "checkbox) and a sanitize-and-preview export. It binds 127.0.0.1 unless you "
+                                   "pass --allow-non-local, serves no file from disk, never writes or deletes "
+                                   "anything, and never runs a printed command. Manual start only; nothing is "
+                                   "enabled on boot. Stop with Ctrl-C. Exit code: 0 ok, 2 bad input.",
+                       epilog=_ex(UI_EXAMPLES, prog), formatter_class=_Fmt)
+    ui.add_argument("--host", default="127.0.0.1", metavar="HOST",
+                    help="address to bind (default: %(default)s; only 127.0.0.1, localhost or ::1 "
+                         "unless --allow-non-local)")
+    ui.add_argument("--port", type=int, default=8765, metavar="N",
+                    help="port to listen on (default: %(default)s)")
+    ui.add_argument("--no-browser", action="store_true",
+                    help="do not open a browser (this is the default)")
+    ui.add_argument("--open", dest="launch_browser", action="store_true",
+                    help="open the UI in your browser after it starts")
+    ui.add_argument("--allow-non-local", action="store_true",
+                    help="allow binding a non-loopback --host (prints a warning)")
+    ui.add_argument("--dirs", action="append", default=None, metavar="DIR",
+                    help="extra folder to search for models; repeatable")
+
     sp.add_parser("describe", help="print a JSON manifest describing this tool (for agents)",
                   description="Print a JSON manifest (schema_version 1) describing the whole tool: "
                               "subcommands and flags, environment variables, files written, exit codes "
@@ -477,6 +562,31 @@ def _bandwidth_pool_main(a, ap):
     return 0
 
 
+def _find_models_main(a, ap):
+    """Print the read-only model scan; exit 0 ok, 2 bad input."""
+    from . import find_models
+    try:
+        result = find_models.scan(dirs=a.dirs, max_depth=a.max_depth)
+    except ValueError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    print(find_models.render_json(result) if a.json
+          else find_models.render_text(result))
+    return 0
+
+
+def _start_main(a, ap):
+    """Guided start; advice only unless --apply is approved. Exit 0 ok, 2 refused."""
+    from . import guided_start
+    return guided_start.run(a)
+
+
+def _ui_main(a, ap):
+    """Serve the local web UI until Ctrl-C; exit 0 ok, 2 bad input."""
+    from . import web_ui
+    return web_ui.serve(a)
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     ap = build_parser()
@@ -519,6 +629,12 @@ def main(argv=None):
         return _cold_experts_main(a, ap)
     if cmd == "bandwidth-pool":
         return _bandwidth_pool_main(a, ap)
+    if cmd == "find-models":
+        return _find_models_main(a, ap)
+    if cmd == "start":
+        return _start_main(a, ap)
+    if cmd == "ui":
+        return _ui_main(a, ap)
     if cmd == "describe":
         from .describe import build_manifest
         print(json.dumps(build_manifest(ap), indent=2))

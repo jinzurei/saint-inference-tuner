@@ -178,6 +178,7 @@ Legend: [x] done and tested, [~] in progress or written but not yet fully tested
 - [~] P21 GPU window 21 (05:01 to 05:10 MST): DFlash2 n-max 8 17.22 decode (slower, md5 mismatch, disqualified); KV q8_0 + cache 4096 crashed (CUDA alloc); ik_llama.cpp not built yet; same-window Update 1 control 37.22 / 472.0. No speedup over Update 1 yet.
 - [x] P21 cold-expert tuner (saint-tuner cold-experts, read-only GGUF expert sizing, 4 KB alignment, pread vs mmap, LRU hot cache, early-layer pinning hints; advice only)
 - [x] P21 bandwidth-pool planner (saint-tuner bandwidth-pool, PCIe + GDDR7 + DDR5 + NVMe budgets, activation vs weight streaming split, low-bit SIMD advisor; advice only)
+- [x] P22 clean-room trio: saint-tuner find-models (read-only PC model locator), saint-tuner start (guided walkthrough, advice only unless --apply with explicit approval), saint-tuner ui (loopback-only zero-dependency web UI, manual start)
 <!-- CHECKLIST END -->
 
 
@@ -301,3 +302,13 @@ All on Qwen4-35B-A3B-Q4_K_M.gguf, graph-v1 prompts, 2 reps, no weight edits, ik_
 | ik_llama.cpp -fmoe | not run: CUDA build still compiling (about 38 percent) | | | | |
 
 DFlash2 draft acceptance was 12 to 36 percent (mean accepted length 1.9 to 3.5), so drafting cost more than it saved on this card, and its output did not match the base model's tokens, so it is disqualified from the lossless bar. The 3584 MiB KV q8_0 fallback did not run because the 4096 attempt loaded and then crashed mid-run (script fallback only triggers on load failure). None of the P21 configs beat Update 1; no new graph was made. The Update 2 bar still needs a real decode win (ik_llama.cpp once built, or a lossless K>0 path).
+
+## Phase 22 (Dec 11, code only, no GPU window): find-models, guided start, local web UI
+
+Three clean-room modules, all written from scratch, all passing the no-delete and no-overwrite AST scans with the allow-lists untouched:
+
+- find_models.py (saint-tuner find-models): read-only PC model locator for non-technical users. Searches Ollama (manifests resolved to their blobs), LM Studio, the Hugging Face cache, ~/models, ~/Downloads and any --dirs; groups multi-part GGUF shards; estimates fit (fits-gpu / fits-with-cpu-offload / fits-ram-only / too-big / unknown) against VRAM (a read-only nvidia-smi query, only when it exists) and RAM (/proc/meminfo), with the hardware dict injectable for tests. Plain-English what/pros/cons/who per format and overall, plus a small shared theme.py (halo banner, plain headings, ANSI gold only on a terminal with NO_COLOR unset).
+- guided_start.py (saint-tuner start): three steps (hardware, models, an ordered plan) built from find_models, cpu_topology, gpu_bandwidth and engine_recommender, plus cold-expert and bandwidth-pool advice when the chosen model is a readable GGUF. Every action carries what/pros/cons/who. Without --apply it is advice only; with --apply it needs --yes or an interactive y on a real terminal (else exit 2, nothing written), then writes a timestamped profile JSON, a timestamped backup record and an append-only audit line under the state directory, all through the existing exclusive-create helpers, and prints the mv -n undo command. Model weights are never touched; nothing is started, stopped or enabled.
+- web_ui.py (saint-tuner ui): stdlib http.server only, binds 127.0.0.1 unless --allow-non-local (with a warning), single-page Angel/Saint theme (halo gold accents, alabaster/obsidian cards, prefers-color-scheme plus a toggle, zero external resources). Routes: / , /api/hardware-and-models, /api/plan, /api/benchmarks (Base 33.7/331.0, U1 39.1/481.9, U1 same-window control 37.22/472.0, U2 no-draft 39.74/469.6, DFlash2 17.22 disqualified, ik_llama not run: null), /api/gpu-unlock (red warning, checkbox-gated commands, Apache 2.0 Saint code vs external kernel/driver patches marked, prints only), POST /api/export-results (sanitizes via results_export.build_bundle, writes no file). 404/405/413 handled; no file is ever served, written or deleted.
+
+Tests: tests/test_find_models.py, tests/test_guided_start.py, tests/test_web_ui.py (fake trees under tmp_path, injected hardware and fakes, nothing deleted).
