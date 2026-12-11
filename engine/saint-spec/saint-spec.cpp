@@ -10,6 +10,8 @@
 //   --saint-k-set 0,1,2,3,4,5,7   allowed K values in adaptive mode (clamped to --spec-draft-n-max)
 //   --saint-out PATH              JSON result (generated token ids, timings, K histogram, switch events)
 //   --saint-no-draft              do not load the -md draft model or create any MTP/draft context; force fixed K=0
+//   --saint-dump-logits N         debug: print the top-5 token ids and logits at generated position N to stderr
+//                                 (default off; printing only, the output tokens are unchanged)
 #include "arg.h"
 #include "common.h"
 #include "sampling.h"
@@ -30,11 +32,30 @@
 
 static double now_s() { return ggml_time_us() / 1e6; }
 
+// debug aid for the identity investigation: the top-5 token ids and logits from the logits row that
+// produces the token at generated position gen_pos; prints to stderr and touches nothing else
+static void dump_top_logits(llama_context * ctx, const llama_vocab * vocab, int32_t ilog, int gen_pos) {
+    const float * logits = llama_get_logits_ith(ctx, ilog);
+    if (logits == nullptr) {
+        std::fprintf(stderr, "saint-dump-logits: no logits row for generated position %d\n", gen_pos);
+        return;
+    }
+    const int n_vocab = llama_vocab_n_tokens(vocab);
+    const int k = std::min(5, n_vocab);
+    std::vector<int> idx(n_vocab);
+    for (int i = 0; i < n_vocab; ++i) idx[i] = i;
+    std::partial_sort(idx.begin(), idx.begin() + k, idx.end(), [&](int a, int b) { return logits[a] > logits[b]; });
+    std::fprintf(stderr, "saint-dump-logits pos %d top-%d:", gen_pos, k);
+    for (int i = 0; i < k; ++i) std::fprintf(stderr, " %d %.6f", idx[i], (double) logits[idx[i]]);
+    std::fprintf(stderr, "\n");
+}
+
 int main(int argc, char ** argv) {
     std::setlocale(LC_NUMERIC, "C");
 
     std::string mode = "adaptive", out_path, kset_str = "0,1,2,3,4,5,7";
     int fixed_k = 3;
+    int dump_pos = -1;   // generated position whose top-5 logits go to stderr; -1 = off
     bool no_draft = false;
     std::vector<char *> rest = {argv[0]};
     for (int i = 1; i < argc; ++i) {
@@ -44,6 +65,10 @@ int main(int argc, char ** argv) {
         else if (a == "--saint-k-set" && i + 1 < argc) { kset_str = argv[++i]; }
         else if (a == "--saint-out" && i + 1 < argc) { out_path = argv[++i]; }
         else if (a == "--saint-no-draft") { no_draft = true; }
+        else if (a == "--saint-dump-logits" && i + 1 < argc) {
+            dump_pos = std::atoi(argv[++i]);
+            if (dump_pos < 0) { std::fprintf(stderr, "--saint-dump-logits position must be >= 0\n"); return 1; }
+        }
         else { rest.push_back(argv[i]); }
     }
     if (mode != "adaptive" && mode != "fixed") { std::fprintf(stderr, "--saint-mode must be adaptive or fixed\n"); return 1; }
@@ -153,6 +178,7 @@ int main(int argc, char ** argv) {
         if (spec != nullptr && !common_speculative_process(spec, batch_prompt)) { LOG_ERR("failed to process speculative prompt\n"); return 1; }
     }
     // the first generated token comes from the prompt batch's last logits
+    if (dump_pos == 0) dump_top_logits(ctx_tgt, vocab, (int32_t) inp.size() - 1, 0);
     llama_token id_last = common_sampler_sample(smpl.get(), ctx_tgt, (int32_t) inp.size() - 1);
     common_sampler_accept(smpl.get(), id_last, true);
     generated.push_back(id_last);
@@ -216,6 +242,12 @@ int main(int argc, char ** argv) {
         common_sampler_ptr smpl_save;
         if (spec != nullptr && use_ckpt_tgt) smpl_save.reset(common_sampler_clone(smpl.get()));
         const size_t n_draft = draft.size();
+        // batch output row i holds the logits that produce the token at generated position
+        // generated.size() + i (row 0 follows id_last, rows 1..n_draft follow the draft tokens)
+        if (dump_pos > 0) {
+            const int row = dump_pos - (int) generated.size();
+            if (row >= 0 && row <= (int) draft.size()) dump_top_logits(ctx_tgt, vocab, row, dump_pos);
+        }
         auto ids = common_sampler_sample_and_accept_n(smpl.get(), ctx_tgt, draft);
         GGML_ASSERT(ids.size() > 0);
 

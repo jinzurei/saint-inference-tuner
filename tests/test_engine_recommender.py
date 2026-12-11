@@ -162,6 +162,55 @@ class TestAdviceOnly(unittest.TestCase):
                 self.assertNotIn(banned, src, name)
 
 
+class TestRooflineAndDraftGuardInCliText(unittest.TestCase):
+    """The CLI output path that prints the ladder (recommend() -> text) must
+    carry the roofline ceiling with its basis label and fraction, and the
+    draft break-even guard verdict."""
+
+    GIB = float(1 << 30)
+
+    def test_roofline_line_appears_with_spec_sheet_label_and_fraction(self):
+        result = _recommend(measured_current=ladder_defaults.laplace_current(),
+                            bytes_per_token=2.61 * self.GIB)
+        roof = result["ladder"]["roofline"]
+        self.assertEqual(roof["bandwidth_basis"], "spec-sheet ceiling")
+        self.assertEqual(roof["gpu"], "RTX 5060 Ti 16GB")
+        self.assertAlmostEqual(roof["ceiling_tps"], 448e9 / (2.61 * self.GIB),
+                               places=2)
+        self.assertAlmostEqual(roof["current_fraction_of_ceiling"],
+                               33.7 / roof["ceiling_tps"], places=4)
+        text = result["text"]
+        self.assertIn("roofline ceiling (estimate)", text)
+        self.assertIn("(spec-sheet ceiling)", text)
+        self.assertIn("of the ceiling", text)
+
+    def test_no_bytes_per_token_means_no_roofline_line(self):
+        result = _recommend(measured_current=ladder_defaults.laplace_current())
+        self.assertNotIn("roofline", result["ladder"])
+        self.assertNotIn("roofline ceiling", result["text"])
+
+    def test_measured_bandwidth_is_labeled_measured(self):
+        result = _recommend(bytes_per_token=2.61 * self.GIB,
+                            measured_bandwidth_bytes_per_s=410e9)
+        roof = result["ladder"]["roofline"]
+        self.assertEqual(roof["bandwidth_basis"], "measured")
+        self.assertEqual(roof["bandwidth_bytes_per_s"], 410e9)
+        self.assertIn("(measured)", result["text"])
+
+    def test_draft_guard_verdict_appears_in_the_text(self):
+        from saint_observer.draft_policy import break_even_guard
+        guard = break_even_guard(0.2, 0.31, 1)
+        result = _recommend(draft_guard=guard)
+        self.assertEqual(result["ladder"]["draft_guard"]["drafting"], "off")
+        self.assertIn("draft break-even guard (advice only)", result["text"])
+        self.assertIn("drafting off", result["text"])
+
+    def test_no_draft_guard_means_no_guard_line(self):
+        result = _recommend()
+        self.assertNotIn("draft_guard", result["ladder"])
+        self.assertNotIn("draft break-even guard", result["text"])
+
+
 class TestFlatMachine(unittest.TestCase):
     def test_flat_dict_and_profile_fingerprint_forms(self):
         flat = engine_recommender._flat_machine(

@@ -420,6 +420,66 @@ class TestRooflineCeiling(unittest.TestCase):
             build_ladder(roofline="fast")
 
 
+class TestRooflineBasisAndDraftGuard(unittest.TestCase):
+    def test_roofline_line_carries_the_bandwidth_basis_label(self):
+        from saint_observer import gpu_bandwidth
+        roofline = gpu_bandwidth.roofline_for("NVIDIA GeForce RTX 5060 Ti",
+                                              2.61 * float(1 << 30))
+        ladder = build_ladder({"prompt_tps": 200, "decode_tps": 100},
+                              roofline=roofline)
+        roof = ladder["roofline"]
+        self.assertEqual(roof["bandwidth_basis"], "spec-sheet ceiling")
+        self.assertEqual(roof["gpu"], "RTX 5060 Ti 16GB")
+        # 448 GB/s decimal / 2.61 GiB per token
+        self.assertAlmostEqual(roof["ceiling_tps"],
+                               448e9 / (2.61 * float(1 << 30)), places=2)
+        text = render_text(ladder)
+        self.assertIn("roofline ceiling (estimate)", text)
+        self.assertIn("(spec-sheet ceiling)", text)
+        self.assertIn("of the ceiling", text)
+
+    def test_measured_bandwidth_is_labeled_measured(self):
+        ladder = build_ladder({"prompt_tps": 200, "decode_tps": 100},
+                              roofline={"bandwidth_bytes_per_s": 410e9,
+                                        "bytes_per_token": 2,
+                                        "bandwidth_basis": "measured"})
+        self.assertIn("(measured)", render_text(ladder))
+        self.assertEqual(ladder["roofline"]["bandwidth_basis"], "measured")
+
+    def test_draft_guard_verdict_renders_with_its_reason(self):
+        from saint_observer.draft_policy import break_even_guard
+        off = break_even_guard(0.2, 0.31, 1)
+        self.assertEqual(off["drafting"], "off")
+        ladder = build_ladder({"prompt_tps": 200, "decode_tps": 100},
+                              draft_guard=off)
+        self.assertEqual(ladder["draft_guard"]["drafting"], "off")
+        text = render_text(ladder)
+        self.assertIn("draft break-even guard (advice only)", text)
+        self.assertIn("drafting off", text)
+        self.assertIn("below the break-even", text)
+
+    def test_draft_guard_on_verdict_renders(self):
+        from saint_observer.draft_policy import break_even_guard
+        on = break_even_guard(0.9, 0.31, 1)
+        text = render_text(build_ladder({"prompt_tps": 200, "decode_tps": 100},
+                                        draft_guard=on))
+        self.assertIn("draft break-even guard (advice only): drafting on",
+                      text)
+
+    def test_no_guard_means_no_guard_line(self):
+        ladder = build_ladder({"prompt_tps": 200, "decode_tps": 100})
+        self.assertNotIn("draft_guard", ladder)
+        self.assertNotIn("draft break-even guard", render_text(ladder))
+
+    def test_bad_guard_is_rejected(self):
+        with self.assertRaises(ValueError):
+            build_ladder(draft_guard={"drafting": "maybe", "reason": "x"})
+        with self.assertRaises(ValueError):
+            build_ladder(draft_guard={"drafting": "on"})
+        with self.assertRaises(ValueError):
+            build_ladder(draft_guard="off")
+
+
 class TestAdviceOnlySourceScan(unittest.TestCase):
     def test_the_ladder_modules_never_apply_start_or_delete_anything(self):
         from saint_observer import guardrails

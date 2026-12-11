@@ -18,7 +18,8 @@ Qwengine guard (Jin's hard rule: no edited or abliterated weights): qwengine
 must NEVER be recommended with its default checkpoint, which is abliterated
 (edits 7 BF16 DeltaNet matrices). Only the untouched base weights via
 --model-dir (Integral-Inference/Qwen4-35B-A3B-NVFP4) may ever be suggested,
-and only as advice. The qwengine row carries this guard in its "note".
+and that NVFP4 weight reference is an optional hint only, never the default
+abliterated checkpoint. The qwengine row carries this guard in its "note".
 """
 
 GENERAL = "general"
@@ -32,7 +33,9 @@ QWENGINE_GUARD = (
     "never recommend qwengine with its default checkpoint: the default is "
     "abliterated (it edits 7 BF16 DeltaNet matrices); only the untouched "
     "base weights via --model-dir (Integral-Inference/Qwen4-35B-A3B-NVFP4) "
-    "may ever be suggested, and only as advice")
+    "may ever be suggested, and that NVFP4 weight reference is an optional "
+    "hint only, never the default abliterated checkpoint, and only as "
+    "advice")
 
 _REQUIRED = ("name", "scope", "tier", "hardware", "formats", "spec_decoding",
              "wins_when", "source")

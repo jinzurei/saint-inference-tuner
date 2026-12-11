@@ -60,6 +60,16 @@ class TestQwengineGuard(unittest.TestCase):
         # the untouched base weights are the only ones ever suggested
         self.assertIn("Integral-Inference/Qwen4-35B-A3B-NVFP4", note)
 
+    def test_the_nvfp4_weight_reference_is_labeled_optional_hint_only(self):
+        note = catalog.by_name("qwengine").get("note", "")
+        self.assertIn("optional hint only", note)
+        self.assertIn("optional hint only", catalog.QWENGINE_GUARD)
+        # the label sits on the base-weights reference; the default
+        # abliterated checkpoint is still named as never recommended
+        self.assertIn("--model-dir", note)
+        self.assertIn("never the default abliterated checkpoint", note)
+        self.assertIn("optional hint only", catalog.catalog_text())
+
     def test_the_guard_constant_says_it_in_plain_terms(self):
         g = catalog.QWENGINE_GUARD.lower()
         self.assertIn("never recommend qwengine with its default", g)

@@ -16,7 +16,7 @@ check; it is text, never executed.
 All inputs are plain dicts so tests inject them; this module never queries a
 GPU, a network, or a running server on its own.
 """
-from saint_observer import engines, gguf_bytes, ladder_defaults, speed_ladder
+from saint_observer import engines, gguf_bytes, gpu_bandwidth, ladder_defaults, speed_ladder
 from saint_observer.engines import base as engine_base
 from saint_observer.engines import catalog as engine_catalog
 
@@ -224,7 +224,8 @@ def _is_laplace_defaults(upgrades, measured_current):
 def recommend(machine, model, detected=None, measured_current=None,
               priors=None, current_engine="llama.cpp", upgrades=(),
               memory=None, include_output_changing=False,
-              include_timing_plan=True):
+              include_timing_plan=True, bytes_per_token=None,
+              measured_bandwidth_bytes_per_s=None, draft_guard=None):
     """The engine estimate table plus the speed ladder, as data and text.
 
     machine: {"gpu_name", "vram_mb", "ram_mb"} (a flat dict or a
@@ -245,6 +246,14 @@ def recommend(machine, model, detected=None, measured_current=None,
       running model server holds) give the fit check a fairer basis than a
       free-VRAM figure sampled while that server holds the card; the detail
       line says which basis was used.
+    bytes_per_token: active weight bytes read per generated token (caller
+      supplies it; Saint never invents it). Together with a GPU the
+      gpu_bandwidth table knows (or a caller-supplied
+      measured_bandwidth_bytes_per_s) this adds the roofline ceiling line
+      to the ladder, with its basis label ("spec-sheet ceiling" unless
+      measured).
+    draft_guard: None or a draft_policy.break_even_guard verdict dict; when
+      supplied the ladder prints the drafting on/off verdict (advice only).
     """
     machine = _flat_machine(machine)
     if not isinstance(model, dict):
@@ -283,9 +292,15 @@ def recommend(machine, model, detected=None, measured_current=None,
                    "prompt_tps": measured_current["prompt_tps"],
                    "decode_tps": measured_current["decode_tps"],
                    "basis": speed_ladder.BASIS_MEASURED_HERE}
+    roofline = None
+    if bytes_per_token is not None:
+        roofline = gpu_bandwidth.roofline_for(
+            machine.get("gpu_name"), bytes_per_token,
+            measured_bytes_per_s=measured_bandwidth_bytes_per_s)
     ladder = speed_ladder.build_ladder(
         current=current, upgrades=upgrades, engine_rows=rows, memory=memory,
-        include_output_changing=include_output_changing)
+        include_output_changing=include_output_changing, roofline=roofline,
+        draft_guard=draft_guard)
 
     plan = _timing_plan(rows, model) if include_timing_plan else None
 
