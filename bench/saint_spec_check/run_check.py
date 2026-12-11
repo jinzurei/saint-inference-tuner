@@ -127,7 +127,7 @@ def reference_tokens(url, prompts, n_predict, log_path):
         proc = subprocess.Popen([REF_SERVER, "-m", MODEL, "-c", "8192", "-np", "1",
                                  "-ngl", "99", "--n-cpu-moe", "22", "-fa", "on",
                                  "--cache-ram", "0", "--host", "127.0.0.1",
-                                 "--port", str(PORT), "--metrics"],
+                                 "--port", str(PORT), "--metrics", "-b", "4096"],  # same -b as saint-spec
                                 stdout=log, stderr=subprocess.STDOUT, env=REF_ENV)
     try:
         if not wait_health(url, proc):

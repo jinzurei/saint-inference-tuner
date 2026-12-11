@@ -61,7 +61,12 @@ int main(int argc, char ** argv) {
     if (std::find(kset.begin(), kset.end(), 0) == kset.end()) kset.push_back(0);
     if (mode == "fixed") fixed_k = std::max(0, std::min(fixed_k, n_max_param));
 
-    const auto output_limits = common_speculative_get_output_limits(params.n_batch, params.n_parallel, n_max_param);
+    // fixed K=0 can never draft: skip the drafter entirely, so the target
+    // graph, the output buffers and the prompt path match a plain
+    // llama-server run with no -md
+    const bool spec_off = (mode == "fixed" && fixed_k == 0);
+
+    const auto output_limits = common_speculative_get_output_limits(params.n_batch, params.n_parallel, spec_off ? 0 : n_max_param);
     params.n_outputs_max = output_limits.total;
     params.n_outputs_max_per_seq = output_limits.per_seq;
 
@@ -74,7 +79,7 @@ int main(int argc, char ** argv) {
     const llama_vocab * vocab = llama_model_get_vocab(model_tgt);
 
     common_speculative_init_result_ptr spec_init;
-    {
+    if (!spec_off) {
         common_params params_dft = common_base_params_to_speculative(params);
         spec_init = common_speculative_init_from_params(params_dft, model_tgt, ctx_tgt);
         params.speculative.draft.ctx_tgt = ctx_tgt;
@@ -83,7 +88,7 @@ int main(int argc, char ** argv) {
     llama_context * ctx_dft = params.speculative.draft.ctx_dft;
 
     const bool use_ckpt_tgt = common_context_can_seq_rm(ctx_tgt) == COMMON_CONTEXT_SEQ_RM_TYPE_FULL;
-    const bool use_ckpt_dft = common_context_can_seq_rm(ctx_dft) == COMMON_CONTEXT_SEQ_RM_TYPE_FULL;
+    const bool use_ckpt_dft = ctx_dft && common_context_can_seq_rm(ctx_dft) == COMMON_CONTEXT_SEQ_RM_TYPE_FULL;
 
     std::vector<llama_token> inp = common_tokenize(ctx_tgt, params.prompt, true, true);
     if (llama_n_ctx(ctx_tgt) < (uint32_t) inp.size() || llama_n_batch(ctx_tgt) < (uint32_t) inp.size()) {
@@ -103,19 +108,31 @@ int main(int argc, char ** argv) {
     const double t_enc_start = now_s();
     common_sampler_ptr smpl(common_sampler_init(model_tgt, params.sampling));
     struct common_speculative * spec = nullptr;
-    try { spec = common_speculative_init(params.speculative, 1); } catch (const std::exception & e) { LOG_ERR("%s\n", e.what()); }
-    if (spec == nullptr) { LOG_ERR("failed to initialize speculative decoding\n"); return 1; }
+    if (!spec_off) {
+        try { spec = common_speculative_init(params.speculative, 1); } catch (const std::exception & e) { LOG_ERR("%s\n", e.what()); }
+        if (spec == nullptr) { LOG_ERR("failed to initialize speculative decoding\n"); return 1; }
+    }
     {
         common_batch batch_prompt(ctx_tgt);
-        for (size_t i = 0; i < inp.size() - 1; ++i) batch_prompt.add(inp[i], i, seq_id, false);
+        // logits on the last prompt token inside the prompt batch: the shape
+        // llama-server uses (server-context.cpp sets output on the last
+        // prompt token), so the first sampled token matches it
+        for (size_t i = 0; i < inp.size(); ++i) batch_prompt.add(inp[i], (llama_pos) i, seq_id, i + 1 == inp.size());
         llama_process(ctx_tgt, LLAMA_PROCESS_TYPE_DECODE, batch_prompt.get());
-        if (!common_speculative_process(spec, batch_prompt)) { LOG_ERR("failed to process speculative prompt\n"); return 1; }
+        if (spec != nullptr && !common_speculative_process(spec, batch_prompt)) { LOG_ERR("failed to process speculative prompt\n"); return 1; }
     }
-    llama_token id_last = inp.back();
-    llama_tokens prompt_tgt(inp.begin(), inp.end() - 1);
+    // the first generated token comes from the prompt batch's last logits
+    llama_token id_last = common_sampler_sample(smpl.get(), ctx_tgt, (int32_t) inp.size() - 1);
+    common_sampler_accept(smpl.get(), id_last, true);
+    generated.push_back(id_last);
+    n_predict = 1;
+    if (llama_vocab_is_eog(vocab, id_last)) { has_eos = true; }
+    llama_tokens prompt_tgt(inp.begin(), inp.end());
     prompt_tgt.reserve(llama_n_ctx(ctx_tgt));
-    int n_past = inp.size() - 1;
-    common_speculative_begin(spec, seq_id, prompt_tgt);
+    int n_past = inp.size();
+    if (spec != nullptr) {
+        common_speculative_begin(spec, seq_id, prompt_tgt);
+    }
     common_batch batch_tgt(ctx_tgt);
     llama_tokens draft;
     common_prompt_checkpoint ckpt;
@@ -126,32 +143,34 @@ int main(int argc, char ** argv) {
     double t_step0 = 0;      // start of the step in flight (kept across a partial-acceptance replay)
     bool replay = false;
 
-    while (true) {
+    while (n_predict < params.n_predict && !has_eos) {
         if (draft.empty()) {
             t_step0 = now_s();
             replay = false;
-            ckpt.update_pos(prompt_tgt.size(), llama_memory_seq_pos_min(llama_get_memory(ctx_tgt), seq_id),
-                            llama_memory_seq_pos_max(llama_get_memory(ctx_tgt), seq_id));
-            if (use_ckpt_dft) ckpt.update_dft(ctx_dft, seq_id, LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY);
-            int n_draft_max = (int) llama_n_ctx(ctx_tgt) - n_past - 2;
-            n_draft_max = std::min(n_draft_max, params.n_predict - n_predict - 1);
-            k_step = mode == "fixed" ? fixed_k : (sw.drafting() ? pol.choose() : 0);
-            n_draft_max = std::max(0, std::min(n_draft_max, k_step));
-            common_speculative_get_draft_params(spec, seq_id) = {
-                /* .drafting = */ n_draft_max > 0,
-                /* .n_max    = */ n_draft_max,
-                /* .pos0     = */ n_past,
-                /* .id_last  = */ id_last,
-                /* .prompt   = */ &prompt_tgt,
-                /* .result   = */ &draft,
-            };
-            common_speculative_draft(spec);
-            if ((int) draft.size() > n_draft_max) draft.resize(n_draft_max);
-            k_step = (int) draft.size();
-            if (!draft.empty() && use_ckpt_tgt) ckpt.update_tgt(ctx_tgt, seq_id, LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY);
-            if (ctx_dft) {
-                if (use_ckpt_dft) GGML_ASSERT(ckpt.load_dft(ctx_dft, seq_id, LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY));
-                llama_memory_seq_rm(llama_get_memory(ctx_dft), seq_id, ckpt.pos_max + 1, -1);
+            if (spec != nullptr) {
+                ckpt.update_pos(prompt_tgt.size(), llama_memory_seq_pos_min(llama_get_memory(ctx_tgt), seq_id),
+                                llama_memory_seq_pos_max(llama_get_memory(ctx_tgt), seq_id));
+                if (use_ckpt_dft) ckpt.update_dft(ctx_dft, seq_id, LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY);
+                int n_draft_max = (int) llama_n_ctx(ctx_tgt) - n_past - 2;
+                n_draft_max = std::min(n_draft_max, params.n_predict - n_predict - 1);
+                k_step = mode == "fixed" ? fixed_k : (sw.drafting() ? pol.choose() : 0);
+                n_draft_max = std::max(0, std::min(n_draft_max, k_step));
+                common_speculative_get_draft_params(spec, seq_id) = {
+                    /* .drafting = */ n_draft_max > 0,
+                    /* .n_max    = */ n_draft_max,
+                    /* .pos0     = */ n_past,
+                    /* .id_last  = */ id_last,
+                    /* .prompt   = */ &prompt_tgt,
+                    /* .result   = */ &draft,
+                };
+                common_speculative_draft(spec);
+                if ((int) draft.size() > n_draft_max) draft.resize(n_draft_max);
+                k_step = (int) draft.size();
+                if (!draft.empty() && use_ckpt_tgt) ckpt.update_tgt(ctx_tgt, seq_id, LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY);
+                if (ctx_dft) {
+                    if (use_ckpt_dft) GGML_ASSERT(ckpt.load_dft(ctx_dft, seq_id, LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY));
+                    llama_memory_seq_rm(llama_get_memory(ctx_dft), seq_id, ckpt.pos_max + 1, -1);
+                }
             }
         } else if (use_ckpt_tgt) {
             GGML_ASSERT(!ckpt.empty());
@@ -161,10 +180,10 @@ int main(int argc, char ** argv) {
         batch_tgt.add(id_last, n_past++, seq_id, true);
         for (size_t i = 0; i < draft.size(); ++i) batch_tgt.add(draft[i], n_past + i, seq_id, true);
         llama_process(ctx_tgt, LLAMA_PROCESS_TYPE_DECODE, batch_tgt.get());
-        if (!common_speculative_process(spec, batch_tgt)) { LOG_ERR("failed to process speculative batch\n"); break; }
+        if (spec != nullptr && !common_speculative_process(spec, batch_tgt)) { LOG_ERR("failed to process speculative batch\n"); break; }
 
         common_sampler_ptr smpl_save;
-        if (use_ckpt_tgt) smpl_save.reset(common_sampler_clone(smpl.get()));
+        if (spec != nullptr && use_ckpt_tgt) smpl_save.reset(common_sampler_clone(smpl.get()));
         const size_t n_draft = draft.size();
         auto ids = common_sampler_sample_and_accept_n(smpl.get(), ctx_tgt, draft);
         GGML_ASSERT(ids.size() > 0);
@@ -187,7 +206,9 @@ int main(int argc, char ** argv) {
             continue;
         }
 
-        common_speculative_accept(spec, seq_id, ids.size() - 1);
+        if (spec != nullptr) {
+            common_speculative_accept(spec, seq_id, ids.size() - 1);
+        }
         const double dt = now_s() - t_step0;
         if (!replay) {
             k_hist[k_step]++;
@@ -237,7 +258,7 @@ int main(int argc, char ** argv) {
         std::fprintf(out, "]}\n");
         std::fclose(out);
     }
-    common_speculative_free(spec);
+    if (spec) common_speculative_free(spec);
     llama_backend_free();
     return 0;
 }

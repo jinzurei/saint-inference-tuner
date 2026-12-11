@@ -92,7 +92,7 @@ The full protocol is in `bench/graph_protocol/PROTOCOL.md`.
 - While a GPU benchmark runs, Kimi runs only its own test files, never the full suite.
 
 <!-- CHECKLIST START -->
-## Status checklist (updated Dec 10, 09:19 PM MST)
+## Status checklist (updated Dec 10, 10:00 PM MST)
 Legend: [x] done and tested, [~] in progress or written but not yet fully tested, [ ] not started.
 
 **Public promises**
@@ -120,7 +120,7 @@ Legend: [x] done and tested, [~] in progress or written but not yet fully tested
 **Speculation (Saint owns draft length)**
 - [x] 14 Draft-length sweep (run Dec 10; only ngram-mod kept output identical) and per-workload adaptive or off policy
 - [x] 15 DFlash2 + n-gram stacking (run Dec 10; stacked configs changed output)
-- [~] 22 saint-spec C++ engine (CLI and HTTP server build; GPU check: output differs from llama-server even at K=0 and it is slower; fix under study)
+- [~] 22 saint-spec C++ engine (CLI and HTTP server build; identity fix 1 applied Dec 10: fixed K=0 now matches llama-server on code over 256 tokens but still diverges on prose at token 15 and long at token 25; 22 to 24 do not count yet)
 - [~] 23 Per-step K choice (credit qwengine speculation.h) (runs on GPU; blocked on 22 identity)
 - [~] 24 Live early stop (R5) (runs on GPU; blocked on 22 identity)
 - [ ] 25 Per-step drafter mixing
@@ -147,7 +147,7 @@ Legend: [x] done and tested, [~] in progress or written but not yet fully tested
 - [x] 21 Opt-in labels for output-changing options
 
 **Speed ladder and engines (core feature)**
-- [~] Speed ladder per computer + model: current measured, each upgrade alone and stacked, other engines, with an estimate at every layer
+- [~] Speed ladder per computer (Kimi draft, tests unfinished; Kimi stopped working) + model: current measured, each upgrade alone and stacked, other engines, with an estimate at every layer
 - [~] 40 Multi-engine adapters incl. per-model engines (qwengine, Basalt, vLLM, SGLang)
 - [~] 41 Engine recommender with estimate table (prompt/decode, range, basis, fit, changes-output, restart)
 - [x] Prior-work search for 40-42 (incl. Qwengine) and Qwengine credit recorded

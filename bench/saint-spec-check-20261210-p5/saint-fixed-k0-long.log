@@ -1,0 +1,3 @@
+0.00.538.280 W llama_model_loader: tensor overrides to CPU are used with mmap enabled - consider using --load-mode none for better performance
+0.07.640.890 I cmn          init: llama threadpool init, n_threads = 8
+0.31.367.331 I saint-spec fixed: prompt 3465 tok 280.13 t/s, decode 256 tok 31.82 t/s, drafted 0 accepted 0
