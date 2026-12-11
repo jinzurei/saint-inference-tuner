@@ -1,0 +1,14 @@
+ikd-ncm16-kvq8 pid 1113176: GGML_CUDA_NO_PINNED=1 /home/jin/saint-update2-20261210-1905/engines/ik-llama-p20-20261211/build/bin/llama-server -m /home/jin/models/qwen4/Qwen4-35B-A3B-Q4_K_M.gguf -c 8192 -np 1 -ngl 99 -fa on --host 127.0.0.1 --port 18195 --metrics -ncmoe 16 -ctk q8_0 -ctv q8_0
+ikd-ncm16-kvq8 vram_mib_loaded 14670
+ikd-ncm16-kvq8 exit 0 vram_mib_after 14734 Fri Dec 11 09:40:22 AM MST 2026
+ikd-ncm14-kvq8 pid 1115622: GGML_CUDA_NO_PINNED=1 /home/jin/saint-update2-20261210-1905/engines/ik-llama-p20-20261211/build/bin/llama-server -m /home/jin/models/qwen4/Qwen4-35B-A3B-Q4_K_M.gguf -c 8192 -np 1 -ngl 99 -fa on --host 127.0.0.1 --port 18195 --metrics -ncmoe 14 -ctk q8_0 -ctv q8_0
+ikd-ncm14-kvq8 vram_mib_loaded 15608
+ikd-ncm14-kvq8 exit 0 vram_mib_after 15668 Fri Dec 11 09:42:06 AM MST 2026
+ikd-ncm15-kvq8 pid 1117398: GGML_CUDA_NO_PINNED=1 /home/jin/saint-update2-20261210-1905/engines/ik-llama-p20-20261211/build/bin/llama-server -m /home/jin/models/qwen4/Qwen4-35B-A3B-Q4_K_M.gguf -c 8192 -np 1 -ngl 99 -fa on --host 127.0.0.1 --port 18195 --metrics -ncmoe 15 -ctk q8_0 -ctv q8_0
+ikd-ncm15-kvq8 vram_mib_loaded 15102
+ikd-ncm15-kvq8 exit 0 vram_mib_after 15164 Fri Dec 11 09:43:57 AM MST 2026
+ikd-ncm16-f16 pid 1120118: GGML_CUDA_NO_PINNED=1 /home/jin/saint-update2-20261210-1905/engines/ik-llama-p20-20261211/build/bin/llama-server -m /home/jin/models/qwen4/Qwen4-35B-A3B-Q4_K_M.gguf -c 8192 -np 1 -ngl 99 -fa on --host 127.0.0.1 --port 18195 --metrics -ncmoe 16
+ikd-ncm16-f16 vram_mib_loaded 14746
+ikd-ncm16-f16 exit 0 vram_mib_after 14808 Fri Dec 11 09:45:52 AM MST 2026
+ikd-ncm13-kvq8 pid 1125659: GGML_CUDA_NO_PINNED=1 /home/jin/saint-update2-20261210-1905/engines/ik-llama-p20-20261211/build/bin/llama-server -m /home/jin/models/qwen4/Qwen4-35B-A3B-Q4_K_M.gguf -c 8192 -np 1 -ngl 99 -fa on --host 127.0.0.1 --port 18196 --metrics -ncmoe 13 -ctk q8_0 -ctv q8_0
+ikd-ncm13-kvq8 FAILED to load Fri Dec 11 09:50:04 AM MST 2026

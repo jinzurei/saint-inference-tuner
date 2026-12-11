@@ -1,0 +1,13 @@
+other rep0 code       prompt   295.0 t/s  decode  63.49 t/s  md5 d7517139
+other rep0 math       prompt   382.1 t/s  decode  64.36 t/s  md5 d7517139
+other rep0 json       prompt   209.2 t/s  decode  63.48 t/s  md5 d7517139
+other rep0 prose      prompt   174.6 t/s  decode  63.55 t/s  md5 d7517139
+other rep0 agentic    prompt   268.0 t/s  decode  63.46 t/s  md5 d7517139
+other rep0 long       prompt   826.7 t/s  decode  58.34 t/s  md5 d7517139
+other rep1 code       prompt   226.5 t/s  decode  62.72 t/s  md5 d7517139
+other rep1 math       prompt   304.6 t/s  decode  63.11 t/s  md5 d7517139
+other rep1 json       prompt   111.2 t/s  decode  63.45 t/s  md5 d7517139
+other rep1 prose      prompt   234.1 t/s  decode  64.14 t/s  md5 d7517139
+other rep1 agentic    prompt   321.1 t/s  decode  64.14 t/s  md5 d7517139
+other rep1 long       prompt  1201.7 t/s  decode  60.53 t/s  md5 d7517139
+{"decode_tps_median_all": 63.47163215889961, "prompt_tps_median_long": 1014.1802146421089, "identity_across_reps": true}

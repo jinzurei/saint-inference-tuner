@@ -312,3 +312,45 @@ Three clean-room modules, all written from scratch, all passing the no-delete an
 - web_ui.py (saint-tuner ui): stdlib http.server only, binds 127.0.0.1 unless --allow-non-local (with a warning), single-page Angel/Saint theme (halo gold accents, alabaster/obsidian cards, prefers-color-scheme plus a toggle, zero external resources). Routes: / , /api/hardware-and-models, /api/plan, /api/benchmarks (Base 33.7/331.0, U1 39.1/481.9, U1 same-window control 37.22/472.0, U2 no-draft 39.74/469.6, DFlash2 17.22 disqualified, ik_llama not run: null), /api/gpu-unlock (red warning, checkbox-gated commands, Apache 2.0 Saint code vs external kernel/driver patches marked, prints only), POST /api/export-results (sanitizes via results_export.build_bundle, writes no file). 404/405/413 handled; no file is ever served, written or deleted.
 
 Tests: tests/test_find_models.py, tests/test_guided_start.py, tests/test_web_ui.py (fake trees under tmp_path, injected hardware and fakes, nothing deleted).
+
+
+## P22 GPU windows 22, 22b, 22c (Dec 11, 8:56 to 9:19 AM MST), DFlash2 tuning and ik_llama.cpp
+
+All on Qwen4-35B-A3B-Q4_K_M.gguf, graph-v1 prompts, greedy, 2 reps (exploratory), no weight edits. Each server ran in its own systemd-run --user scope with MemoryMax=10G and managed-oom kill, so systemd-oomd could not touch Grok Bot. Raw logs: bench/speedup-p22-20261211/ on omarchy. Nothing deleted, nothing written to /tmp, no sudo, no push.
+
+| config | decode median | vs U1 control | long prefill | VRAM loaded / after | identical across reps | output match vs U1 control |
+|---|---|---|---|---|---|---|
+| u1-control-scoped (MemoryHigh=8G, throttled) | 26.73 | -30% | 340.1 | 14886 / 15036 MiB | yes | 6/6 |
+| u1-control-scoped-nohigh (crossover cache 3072, direct I/O off) | 38.09 | reference | 471.1 | 14886 / 15036 MiB | yes | reference |
+| df-xb-n3 (crossover cache 2560 + DFlash2, n-max 3) | 32.63 | -14.3% | 433.8 | 15384 / 15632 MiB | yes | 2/6 (math, json) |
+| df-xb-n4-pmin05 (crossover cache 2560 + DFlash2, n-max 4, p-min 0.5) | 33.05 | -13.2% | 437.8 | 15378 / 15650 MiB | yes | 0/6 |
+| df-stock-n4 (stock b12977, n-cpu-moe 22, DFlash2 n-max 4) | 30.19 | -20.8% | 333.5 | 12828 / 12972 MiB | yes | 1/6 (json) |
+| ikc-ncm22-f16 (ik_llama.cpp 40d4ad0, -ncmoe 22, GGML_CUDA_NO_PINNED=1) | 35.16 | -7.7% | 321.4 | 12034 / 12106 MiB | yes | text 1/6 (json) |
+| ikc-ncm22-kvq8 (same + KV q8_0) | 35.48 | -6.9% | 260.5 | 11958 / 12030 MiB | yes | text 1/6 (math) |
+
+MemoryHigh=8G throttled the first control (26.73 vs 38.09 without it), so every later run used only MemoryMax=10G plus managed-oom.
+
+DFlash2 acceptance (per prompt, rep 0): n3 code 150/314, math 154/302, json 158/290, prose 104/451, agentic 138/348, long 161/282, total 865/1987 = 43.5%. n4 p-min 0.5 code 156/254, math 146/266, json 157/254, prose 85/198, agentic 117/204, long 163/223, total 824/1399 = 58.9%. stock n4 code 166/353, math 158/387, json 160/378, prose 113/565, agentic 135/478, long 163/364, total 895/2525 = 35.4%. Shorter drafts and p-min 0.5 lifted acceptance well above P21's n-max 8 (17.22 tok/s), but every DFlash2 config is still slower than the no-draft Update 1 control, and none reproduces the control's tokens on all prompts, so DFlash2 stays disqualified from the lossless bar. The df-xb-n4-pmin05 long prompt decode fell from 30.98 (rep 0) to 8.73 tok/s (rep 1) with the same acceptance, an unexplained stall.
+
+ik_llama.cpp: windows 22 (port 18192, "couldn't bind to server socket") and 22b (killed while "Allocating 23.37 GiB of pinned host memory", over the 10G scope cap) never loaded. Window 22c with GGML_CUDA_NO_PINNED=1 loaded and ran both configs. ik_llama.cpp does not return the tokens array, so its tokens_md5 is the empty-list hash d7517139 on every prompt and cannot be compared; text md5 matches the control on only 1/6 prompts per config. Its prose prompt stopped early (208 tokens f16, 232 tokens kvq8, instead of 256). It is slower than Update 1 on decode and much slower on long prefill, so it is not an Update 2 speedup.
+
+Result: no P22 config beat the same-window Update 1 control (38.09 decode / 471.1 long prefill). README line 7 md5 still 8a06796ca325bdee3c76ed18866efabb. Code commit db6979f (1255 passed, 5 skipped). After the window, qwen4.service and llm-swap-proxy.service were both active (restored by the script's trap at 9:19 AM MST).
+
+
+## Phase 23 (Dec 11 2026, 9:35 to 9:50 AM MST)
+
+Kimi sprint (speed ladder live-run fixes and roofline/break-even CLI wiring): NOT RUN. Kimi Code CLI (kimi-code/k3, 2.9.1) returned 429 APIProviderQuotaExhaustedError, "You've reached your weekly (7-day) usage limit", on the brief and on a trivial test prompt. The one batched brief is ready at briefs-p23-20261211/brief-p23-kimi.txt with launcher launch-p23-kimi.sh (outside the repo, in /home/jin/saint-update2-20261210-1905). No code changed, no commit made, HEAD stays db6979f. The seven open issues on the speed ladder line and the roofline/break-even CLI wiring remain open.
+
+GPU windows 23 and 23b (Dec 11 9:38 to 9:50 AM MST, bench/speedup-p23-20261211), ik_llama.cpp 40d4ad0, Qwen4-35B-A3B-Q4_K_M.gguf, ctx 8192, 2 reps, GGML_CUDA_NO_PINNED=1, own systemd user scope with MemoryMax=10G and no MemoryHigh. Same-window-protocol Update 1 control from P22: 38.09 decode, 471.1 long prefill.
+
+| Config | Decode tok/s | vs U1 | Long prefill tok/s | VRAM loaded / after (MiB of 16311) | Same text on 2 reps | Text match vs U1 control |
+|---|---:|---:|---:|---|---|---|
+| ikd-ncm16-kvq8 (-ncmoe 16, KV q8_0) | 56.59 | +48.6% | 915.6 | 14670 / 14734 | yes | 0/6 (prose stopped at 251 tokens) |
+| ikd-ncm15-kvq8 (-ncmoe 15, KV q8_0) | 58.95 | +54.8% | 826.3 | 15102 / 15164 | yes | 0/6 |
+| ikd-ncm14-kvq8 (-ncmoe 14, KV q8_0) | 63.47 | +66.6% | 1014.2 | 15608 / 15668 | yes | 0/6 (prose stopped at 202 tokens) |
+| ikd-ncm16-f16 (-ncmoe 16, f16 KV) | 56.74 | +49.0% | 978.7 | 14746 / 14808 | yes | 0/6 (prose stopped at 217 tokens) |
+| ikd-ncm13-kvq8 (-ncmoe 13) | none | none | none | cudaMalloc out of memory for a 489 MiB compute buffer | none | none |
+
+Result: ik_llama.cpp at -ncmoe 14 to 16 beats the Update 1 control by 49 to 67 percent on decode and about 1.75 to 2.15x on long prefill (the P22 -ncmoe 22 runs lost to it). Best so far is -ncmoe 14 with KV q8_0 at 63.47 decode and 1014.2 long prefill, using 15608 of 16311 MiB (703 MiB headroom); -ncmoe 13 does not load, so 14 is the ceiling on this card at ctx 8192. Caveat: ik_llama.cpp does not return a tokens array and its text differs from llama.cpp on every prompt (0/6 text md5 matches vs U1, so it is NOT output-identical; it must be labeled "changes output" and stays opt-in, different engine and kernels). Fused MoE is on by default in this build (help shows only -no-fmoe, --no-fused-moe, default enabled); no explicit -fmoe flag exists. ncm12 was skipped because ncm13 failed to load.
+
+Window safety: both windows ran under one flock, stopped llm-swap-proxy and qwen4, restored qwen4 first then the proxy by EXIT trap. GPU WINDOW DONE logged at 9:46:14 AM MST (logs/gpu-window23.log) and 9:50:23 AM MST (logs/gpu-window23b.log); qwen4.service and llm-swap-proxy.service both active afterwards. No game was running. README line 7 md5 unchanged (no README edit). Nothing deleted, nothing written to /tmp.

@@ -1,0 +1,2 @@
+  -no-fmoe, --no-fused-moe        disable fused MoE (default: enabled)
+  -no-fmoe, --no-fused-moe        disable fused MoE (default: enabled)
