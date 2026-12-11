@@ -214,3 +214,10 @@ Fair update1 used the same layout as base (-ngl 99 --n-cpu-moe 22 -fa on --cache
 - The "none" bar here (29.4) is below the earlier base (33.7). Kimi was compiling on the CPU at low priority during this sweep, so treat the absolute numbers with care. The rows are comparable with each other.
 - On this build, greedy MTP and DFlash2 drafting change the output on most prompts, so the draft policy excludes them. ngram-mod keeps the output identical and is the only kept win: +22% decode on this run.
 - saint-spec identity check (MTP loaded, same-tree llama-server as reference): the output differs from the reference even at fixed K=0 (first difference at tokens 152, 111 and 249 on code, prose and long), and saint-spec is slower (15.4/16.2/24.7 vs 18.8/29.3/33.6 tok/s). In adaptive mode Saint mostly chose K=0 or 1. A first run was invalid: llama.cpp -f drops the trailing newline of the prompt file, which shifted the output by one token. The check now passes the exact text.
+
+## Phase 8 (Dec 11, 12:05 to 12:30 AM MST)
+
+- Kimi k3 (p8, commit 01d7ee8): IDENTITY-NOTES-2.md traced the K=0 mismatch to n_rs_seq on the target context (7 in saint-spec because --spec-type draft-mtp stays listed, 0 in the server). Fix: clear the spec types when the drafter is off, add --saint-no-draft, print the context settings at startup. Only engine/saint-spec/ files changed.
+- GPU window 7 (12:22 to 12:24 AM MST): the reference server ran fine (code, prose, long, 256 tokens each), but the rebuilt saint-spec (saint-spec-bin-p8-002235) crashed with a segfault (exit -11) on its first run, fixed K=0 on code, with an empty log. No identity result yet; steps 22 to 24 stay open. Measured files kept in bench/saint-spec-check-20261211-p8/.
+- Next: find the crash (likely in the new startup print or the cleared spec types), rebuild into a new folder, rerun the identity check, then the fixed-K and adaptive speed runs.
+- qwen4 and the proxy were restarted and are active; boot settings unchanged.
