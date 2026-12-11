@@ -292,6 +292,7 @@ class BandwidthPoolPlan:
     split: dict = field(default_factory=dict)
     simd: dict = field(default_factory=dict)
     lay: dict = field(default_factory=lambda: dict(BANDWIDTH_POOL_LAY))
+    silicon: dict = field(default_factory=dict)
     advice_only: bool = True
 
     def to_dict(self):
@@ -301,6 +302,7 @@ class BandwidthPoolPlan:
             "split": dict(self.split),
             "simd": dict(self.simd),
             "lay": dict(self.lay),
+            "silicon": dict(self.silicon),
             "advice_only": self.advice_only,
         }
 
@@ -311,8 +313,12 @@ def plan(pcie_gen=DEFAULT_PCIE_GEN, pcie_lanes=DEFAULT_PCIE_LANES,
          expert_layer_mib=DEFAULT_EXPERT_LAYER_MIB,
          n_moe_layers=DEFAULT_N_MOE_LAYERS,
          vram_budget_mib=4000, hidden_size=DEFAULT_HIDDEN_SIZE,
-         dtype_bytes=DEFAULT_DTYPE_BYTES, flags=None):
-    """Build the full bandwidth-pooling plan (advice only)."""
+         dtype_bytes=DEFAULT_DTYPE_BYTES, flags=None, silicon=None):
+    """Build the full bandwidth-pooling plan (advice only).
+
+    silicon is an optional result of silicon_section(); plan() never probes
+    hardware itself, so it stays pure arithmetic.
+    """
     pcie = pcie_bandwidth_gbs(pcie_gen, pcie_lanes)
     if ram_gbs is None:
         ram_gbs = DDR5_6000_DUAL_PEAK_GBS * RAM_EFFICIENCY
@@ -327,7 +333,30 @@ def plan(pcie_gen=DEFAULT_PCIE_GEN, pcie_lanes=DEFAULT_PCIE_LANES,
                        expert_layer_mib, n_moe_layers, vram_budget_mib,
                        hidden_size, dtype_bytes=dtype_bytes)
     return BandwidthPoolPlan(links=links, bounds=bounds, split=split,
-                             simd=simd_advisor(flags))
+                             simd=simd_advisor(flags),
+                             silicon=dict(silicon) if silicon else {})
+
+
+def silicon_section(probe_result=None, cpu_offload_experts=True):
+    """Heterogeneous silicon tiers for the plan (advice only).
+
+    Pass a probe result from silicon_probe.probe(); with None this runs the
+    read-only Linux probe (lsblk, /sys/class/drm, nvidia-smi, /proc/swaps).
+    Every recommendation carries what, pros, cons and who.
+    """
+    from . import silicon_probe
+    if probe_result is None:
+        probe_result = silicon_probe.probe()
+    recs = silicon_probe.recommend(probe_result,
+                                   cpu_offload_experts=cpu_offload_experts)
+    return {
+        "summary": silicon_probe.summarize(probe_result),
+        "gpus": list(probe_result.get("gpus", [])),
+        "disks": list(probe_result.get("disks", [])),
+        "notes": list(probe_result.get("notes", [])),
+        "recommendations": recs,
+        "lines": silicon_probe.render_lines(probe_result, recs),
+    }
 
 
 def render_text(plan):
@@ -365,8 +394,10 @@ def render_text(plan):
         "pros: %s" % lay["pros"],
         "cons: %s" % lay["cons"],
         "who: %s" % lay["who"],
-        "advice only: this never changes an engine setting or touches the GPU",
     ]
+    if d.get("silicon"):
+        lines += list(d["silicon"].get("lines", []))
+    lines.append("advice only: this never changes an engine setting or touches the GPU")
     return "\n".join(lines)
 
 

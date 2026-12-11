@@ -332,6 +332,8 @@ def build_parser(prog=None):
     bp.add_argument("--n-moe-layers", type=int, default=None, metavar="N", help="number of MoE layers (default: 48)")
     bp.add_argument("--vram-budget-mib", type=float, default=4000, metavar="N", help="VRAM MiB available for resident expert layers (default: %(default)s)")
     bp.add_argument("--hidden-size", type=int, default=None, metavar="N", help="model hidden size (default: 2048)")
+    bp.add_argument("--no-silicon", action="store_true",
+                    help="skip the read-only hardware probe (Optane and NVMe tiers, idle iGPU, second GPU)")
     bp.add_argument("--json", action="store_true", help="print the plan as JSON")
 
     rf = sp.add_parser("roofline", help="advice only: memory-bandwidth speed ceiling, fraction reached and the drafting break-even guard",
@@ -590,9 +592,10 @@ def _bandwidth_pool_main(a, ap):
         if v is not None:
             kwargs[key] = v
     try:
+        silicon = None if a.no_silicon else bp.silicon_section()
         plan = bp.plan(pcie_gen=a.pcie_gen, pcie_lanes=a.pcie_lanes,
                        nvme_gbs=a.nvme_gbs, vram_budget_mib=a.vram_budget_mib,
-                       **kwargs)
+                       silicon=silicon, **kwargs)
     except ValueError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2

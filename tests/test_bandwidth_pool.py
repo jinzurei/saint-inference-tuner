@@ -214,5 +214,50 @@ class TestCli(unittest.TestCase):
         self.assertIn("error:", err)
 
 
+class TestSiliconSection(unittest.TestCase):
+    """Heterogeneous silicon tiers wired into the plan; fixture probe, no host tools."""
+
+    PROBE = {
+        "platform": "linux", "swaps": [], "notes": [],
+        "disks": [
+            {"name": "nvme1n1", "model": "INTEL MEMPEK1J016GAD", "size_bytes": 14403239936,
+             "rotational": False, "transport": "nvme", "class": "optane", "in_swap": False},
+            {"name": "nvme0n1", "model": "Patriot P400L 1000GB", "size_bytes": 1000204886016,
+             "rotational": False, "transport": "nvme", "class": "nvme", "in_swap": False},
+        ],
+        "gpus": [
+            {"card": "card0", "driver": "amdgpu", "vendor": "amd", "kind": "integrated",
+             "name": "AMD Radeon 610M (Granite Ridge iGPU)", "device_id": "13c0"},
+            {"card": "card1", "driver": "nvidia", "vendor": "nvidia", "kind": "discrete",
+             "name": "NVIDIA GeForce RTX 5060 Ti", "device_id": "2d04"},
+        ],
+    }
+
+    def test_every_tier_recommendation_has_lay_terms(self):
+        sec = bp.silicon_section(self.PROBE)
+        tiers = [r["tier"] for r in sec["recommendations"]]
+        self.assertEqual(tiers, ["optane_cold_experts", "nvme_cold_experts", "igpu_draft"])
+        for r in sec["recommendations"]:
+            self.assertEqual(set(r["lay"]), {"what", "pros", "cons", "who"})
+            for v in r["lay"].values():
+                self.assertGreaterEqual(len(v.strip()), 40)
+
+    def test_igpu_carries_ddr_contention_warning(self):
+        sec = bp.silicon_section(self.PROBE)
+        ig = [r for r in sec["recommendations"] if r["tier"] == "igpu_draft"][0]
+        self.assertIn("DDR", ig["warning"])
+
+    def test_plan_includes_silicon_in_json_and_text(self):
+        p = bp.plan(silicon=bp.silicon_section(self.PROBE))
+        d = json.loads(bp.render_json(p))
+        self.assertEqual(d["silicon"]["summary"]["optane_drives"], 1)
+        text = bp.render_text(p)
+        self.assertIn("silicon: 1 discrete GPU(s), 1 integrated GPU(s), 1 Optane drive(s), 1 other NVMe drive(s)", text)
+        self.assertTrue(text.rstrip().endswith("touches the GPU"))
+
+    def test_plan_without_silicon_is_unchanged_arithmetic(self):
+        self.assertEqual(bp.plan().to_dict()["silicon"], {})
+
+
 if __name__ == "__main__":
     unittest.main()
