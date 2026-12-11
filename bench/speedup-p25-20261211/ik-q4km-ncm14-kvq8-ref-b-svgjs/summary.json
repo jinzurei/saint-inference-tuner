@@ -1,0 +1,29 @@
+{
+ "decode_tps_median": 63.45952317357109,
+ "reps": [
+  {
+   "rep": 0,
+   "wall_s": 18.97,
+   "prompt_n": 83,
+   "prompt_tps": 58.7289637097459,
+   "decode_n": 1024,
+   "decode_tps": 58.51684708027791,
+   "draft_n": null,
+   "draft_accepted": null,
+   "text_md5": "da61977c6fa2f4147355bd4747437314"
+  },
+  {
+   "rep": 1,
+   "wall_s": 16.423,
+   "prompt_n": 83,
+   "prompt_tps": 405.2259500839745,
+   "decode_n": 1024,
+   "decode_tps": 63.45952317357109,
+   "draft_n": null,
+   "draft_accepted": null,
+   "text_md5": "da61977c6fa2f4147355bd4747437314"
+  }
+ ],
+ "acceptance": null,
+ "identical_across_reps": true
+}

@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Animated Solar System</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #05060f; overflow: hidden; font-family: sans-serif; }
+  svg { display: block; width: 100vw; height: 100vh; }
+  #controls { position: fixed; top: 12px; left: 12px; z-index: 10; }
+  #pauseBtn {
+    background: rgba(255,255,255,0.08); color: #cfd8ff; border: 1px solid rgba(255,255,255,0.25);
+    padding: 8px 16px; border-radius: 6px; cursor: pointer; font-size: 14px;
+  }
+  #pauseBtn:hover { background: rgba(255,255,255,0.18); }
+  #tooltip {
+    position: fixed; pointer-events: none; background: rgba(10,14,30,0.92); color: #eaf0ff;
+    border: 1px solid rgba(120,150,255,0.5); padding: 6px 10px; border-radius: 6px;
+    font-size: 13px; display: none; z-index: 20; white-space: nowrap;
+  }
+</style>
+</head>
+<body>
+<div id="controls"><button id="pauseBtn">Pause</button></div>
+<div id="tooltip"></div>
+<svg id="sky" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <radialGradient id="sunGrad">
+      <stop offset="0%" stop-color="#fff7c0"/>
+      <stop offset="45%" stop-color="#ffd24a"/>
+      <stop offset="100%" stop-color="#ff8c00"/>
+    </radialGradient>
+    <filter id="glow" x="-80%" y="-80%" width="260%" height="260%">
+      <feGaussianBlur stdDeviation="10" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <g id="stars"></g>
+  <g id="orbits"></g>
+  <circle id="sun" filter="url(#glow)" fill="url(#sunGrad)"/>
+  <g id="planets"></g>
+</svg>
+<script>
+(function () {
+  var svg = document.getElementById('sky');
+  var starsG = document.getElementById('stars');
+  var orbitsG = document.getElementById('orbits');
+  var planetsG = document.getElementById('planets');
+  var sun = document.getElementById('sun');
+  var tooltip = document.getElementById('tooltip');
+  var pauseBtn = document.getElementById('pauseBtn');
+  var NS = 'http://www.w3.org/2000/svg';
+
+  var planets = [
+    { name: 'Mercury', rx: 70,  ry: 46,  size: 4,  speed: 4.15, color: '#b5a89a' },
+    { name: 'Venus',   rx: 100, ry: 68,  size: 6,  speed: 1.62, color: '#e6c98b' },
+    { name: 'Earth',   rx: 135, ry: 92,  size: 6.5,speed: 1.00, color: '#4f9be8' },
+    { name: 'Mars',    rx: 170, ry: 118, size: 5,  speed: 0.53, color: '#d1603d' },
+    { name: 'Jupiter', rx: 225, ry: 158, size: 14, speed: 0.084,color: '#d9a066' },
+    { name: 'Saturn',  rx: 285, ry: 200, size: 12,

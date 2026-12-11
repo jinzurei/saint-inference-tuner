@@ -360,3 +360,32 @@ Window safety: both windows ran under one flock, stopped llm-swap-proxy and qwen
 - Still open and done now by local Qwen4 (direct HTTP, briefs A to C in tmp-p24-165759/qwen; reviewer fixed one wrong test assertion where Qwen4 treated drafting "off" as a bool): new subcommand saint-tuner roofline (src/saint_observer/roofline_cmd.py, tests/test_roofline_cmd.py) with ceiling, fraction reached, draft break-even guard and a lay dict; it never invents bandwidth (--bandwidth-gbs or --gpu spec-sheet table). gpu_bandwidth.known_gpus() added. The ladder current row and stacked row now carry real lay terms (hints keys ladder:current and ladder:stacked, tests/test_p24_ladder_lay.py) instead of the "no plain-English entry" fallback.
 - Full suite: 1286 passed, 5 skipped. README line 7 md5 unchanged. Zero removal commands.
 - Prior-work note: ideas/project-saint-heterogeneous-silicon-2026-12-11.md.
+
+
+## Phase 25 (2026-12-11, 10:07 to 10:50 AM MT)
+
+### Heterogeneous silicon in bandwidth-pool (commit 29f29d6)
+- New read-only probe src/saint_observer/silicon_probe.py (lsblk, /sys/class/drm, nvidia-smi, /proc/swaps; no sudo; empty lists plus a note on non-Linux or missing tools). Tiers: optane_cold_experts, nvme_cold_experts, igpu_draft (with the DDR contention warning when experts are CPU-offloaded), second_gpu_draft_kv. Every tier carries what/pros/cons/who, enforced by tests.
+- Module and tests written by local Qwen4 (127.0.0.1:8080), reviewed line by line. Fixes: Optane pros wording (no wear-free or cheaper-per-GB claim), swap match for sdX partitions, test fixture wrote procfs to the wrong path (the in-swap test caught it).
+- saint-tuner bandwidth-pool probes by default; --no-silicon skips it. plan() stays pure (silicon passed in).
+- Live on Laplace: 1 discrete (NVIDIA GeForce RTX 5060 Ti, card1), 1 integrated (AMD Radeon 610M Granite Ridge, card0, amdgpu), 3 Optane (nvme1n1, nvme2n1, nvme4n1, INTEL MEMPEK1J016GAD 14.4 GB each), 2 other NVMe (KIOXIA 1 TB, Patriot P400L 1 TB). optane_in_swap 0: active swap is /swap/swapfile plus zram0 only, so the Optanes are not in active swap right now.
+- pytest 1311 passed, 5 skipped. README line 7 md5 8a06796ca325bdee3c76ed18866efabb.
+
+### Stock NVFP4 GGUF
+- HF: no NVFP4 GGUF in unsloth, ggml-org, bartowski, lmstudio-community or mradermacher Qwen4-35B-A3B repos. Most NVFP4 repos are safetensors, and many are abliterated/uncensored/heretic (skipped). The only stock NVFP4 GGUF found: Avifenesh/Qwen4-35B-A3B-NVFP4-MTP-GGUF (card: base_model Qwen/Qwen4-35B-A3B, base_model_relation quantized; experts NVFP4, rest Q8_0; GGUF general.name "Qwen4 35B A3B", no abliterated/uncensored strings). Third-party quantizer, not an official Qwen or ggml-org file.
+- Downloaded Qwen4-35B-A3B-NVFP4-Q8.gguf (21,211,576,256 B) and Qwen4-35B-A3B-ngram-table-Q8_0.gguf (21,760,490,368 B), both sha256 OK against HF LFS oids, to /home/jin/models/qwen4-nvfp4-stock/ (/mnt/models is mounted read-only, and remounting needs sudo).
+- Engines: llama.cpp b12977 has NVFP4 kernels and --ple; ik_llama.cpp 40d4ad0 has --nvfp4-precision and --ngram-file.
+
+### GPU windows 25 and 25b (MemoryMax=10G scope, no MemoryHigh; qwen4 then llm-swap-proxy restored, both active; GPU WINDOW DONE 10:37:51 and 10:46:51 AM MT)
+| Config | Decode tok/s (graph-v1 median) | Long prefill tok/s | SVG+JS tok/s | VRAM MiB | Acceptance | Same output across reps |
+|---|---:|---:|---:|---:|---:|---|
+| U1 control (P22) | 38.09 | 471.1 | n/a | 15,036 | n/a | yes |
+| P23 ik Q4_K_M -ncmoe 14 kvq8 | 63.47 | 1,014.2 | 63.46 | 15,631 | n/a | yes |
+| b12977 NVFP4 --n-cpu-moe 14 kvq8 | 56.13 | 1,144.1 | 56.93 | 14,904 | n/a | yes |
+| b12977 NVFP4 --n-cpu-moe 12 kvq8 | 55.99 | 1,233.5 | 57.39 | 15,770 | n/a | yes |
+| b12977 NVFP4 ncm18 + DFlash2 n4 p-min 0.5 | 49.36 | 472.6 | 69.43 | 14,189 | 0.595 std / 0.626 SVG | no on std, yes on SVG |
+| b12977 NVFP4 ncm18 + DFlash2 n8 p-min 0.5 | 50.13 | 772.6 | 60.75 | 14,191 | 0.526 std / 0.515 SVG | yes |
+- DFlash2 at ncm14 ran out of VRAM (CUDA OOM at 15.8 GB); ncm18 fits.
+- ik_llama.cpp NVFP4 did not load at -ncmoe 14 or 16: it read the n-gram table into a 27,358 MiB resident CPU buffer (not mmap), over the 10 GiB scope cap; log stops during load. Window 25 ik runs also hit a port bind clash, fixed in 25b with a port per config.
+- Takeaway: on a 16 GB card with experts partly on the CPU, NVFP4 does not beat ik Q4_K_M for decode (56 vs 63.5); it wins long prefill (1,233 vs 1,014). Best SVG+JS is NVFP4 + DFlash2 n4 at 69.43 tok/s (+9% over Q4_K_M ik on the same prompt). Nowhere near 732; that figure needs most of the model resident in VRAM.
+- Raw data: bench/speedup-p25-20261211/.
