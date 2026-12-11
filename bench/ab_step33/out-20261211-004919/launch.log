@@ -1,0 +1,2 @@
+step 33 A/B: A=mmap (current), B=dio, started 20261211-004919
+run-001-A: /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/inkling2-mini-20261210-1905/Inkling-2-Mini-IQ4_NL.gguf -c 8192 -np 1 -ngl 99 --n-cpu-moe 22 -fa on --cache-ram 0 --host 127.0.0.1 --port 18191 --metrics -lm mmap
