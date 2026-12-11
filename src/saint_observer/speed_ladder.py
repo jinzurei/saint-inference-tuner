@@ -1,0 +1,396 @@
+"""The speed ladder (core feature, Jin Dec 10): every level of speedup for one
+computer + model pair, each with an estimate and its basis.
+
+Rows: the current measured setup; each Saint upgrade alone on the current
+engine (expert cache, direct I/O, speculative configs from spec_candidates,
+batch/threads, prompt cache, the NVFP4 hint labeled "changes output"); the
+output-neutral upgrades stacked; other engines (rows supplied by the step 41
+recommender). Every row carries prompt and decode tok/s with a low-high
+range, the basis, a memory fit verdict, a changes-output flag and a restart
+flag. A row with no basis gets "no estimate possible" with the reason instead
+of a number; estimates are always labeled "estimate" and a row says
+"measured" only when Saint timed it on this machine.
+
+Pure arithmetic on caller-supplied numbers: measured inputs come from the
+profile store (from_profile_entry) or a caller dict. This module never
+measures, installs, starts or switches anything. Output-changing rows are
+hidden unless include_output_changing=True, same gate as knobs.py.
+"""
+
+BASES = ("measured", "measured on this machine", "cost model",
+         "published number", "prior from similar hardware")
+
+BASIS_MEASURED_HERE = "measured on this machine"
+
+MEASURED_BASES = ("measured", "measured on this machine")
+
+NO_ESTIMATE = "no estimate possible"
+
+LABEL_CHANGES = "changes output"
+
+MIB = 1 << 20
+
+# A fit is "tight" when the surplus is smaller than this (headroom.py's
+# default safety margin).
+TIGHT_MARGIN_BYTES = 512 * MIB
+
+KINDS = ("current", "upgrade", "stacked", "engine")
+
+
+def estimate(value, low=None, high=None):
+    """One speed estimate {value, low, high}; low/high default to value.
+    Validated: low <= value <= high, all finite positive numbers."""
+    for name, v in (("value", value),
+                    ("low", value if low is None else low),
+                    ("high", value if high is None else high)):
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not v == v:
+            raise ValueError("estimate %s must be a number, got %r" % (name, v))
+    low = float(value if low is None else low)
+    high = float(value if high is None else high)
+    value = float(value)
+    if not (0 < low <= value <= high):
+        raise ValueError("need 0 < low <= value <= high, got %r"
+                         % ((low, value, high),))
+    return {"value": value, "low": low, "high": high}
+
+
+def as_estimate(v, where):
+    """Accept an estimate dict, a number, or a profile-store {value, lower,
+    upper} dict; always return the {value, low, high} form."""
+    if isinstance(v, dict) and all(k in v for k in ("value", "lower", "upper")):
+        return estimate(v["value"], v["lower"], v["upper"])
+    if isinstance(v, dict) and all(k in v for k in ("value", "low", "high")):
+        return estimate(v["value"], v["low"], v["high"])
+    return estimate(v)
+
+
+def from_profile_entry(entry, description=None):
+    """The current-setup input for build_ladder from a profile-store entry
+    (its {value, lower, upper} figures map to {value, low, high})."""
+    for k in ("prompt_tps", "decode_tps"):
+        if k not in entry:
+            raise ValueError("profile entry is missing %r" % k)
+    return {
+        "description": description or "current setup (profile store)",
+        "prompt_tps": entry["prompt_tps"],
+        "decode_tps": entry["decode_tps"],
+        "basis": BASIS_MEASURED_HERE if entry.get("rigor") in ("measured", "patient") else "measured",
+        "note": ("rigor %s, %d sample(s), identity %s"
+                 % (entry.get("rigor"), entry.get("samples", 0),
+                    "passed" if entry.get("identity") else "failed")),
+    }
+
+
+def _scale(est, factor):
+    """est * factor componentwise. factor is (low, mid, high)."""
+    fl, fm, fh = factor
+    return estimate(est["value"] * fm, est["low"] * fl, est["high"] * fh)
+
+
+def _check_factor(factor, where):
+    if (not isinstance(factor, (tuple, list)) or len(factor) != 3):
+        raise ValueError("%s: factor must be a (low, mid, high) triple, got %r"
+                         % (where, factor))
+    fl, fm, fh = (float(x) for x in factor)
+    if not (0 < fl <= fm <= fh):
+        raise ValueError("%s: need 0 < low <= mid <= high, got %r"
+                         % (where, factor))
+    return (fl, fm, fh)
+
+
+def memory_fit(needs_vram_bytes=None, needs_ram_bytes=None, memory=None):
+    """{"verdict": yes/no/tight/unknown, "detail": str} for one row.
+
+    memory: {"free_vram_bytes":..., "free_ram_bytes":...} or None. A row that
+    needs nothing extra fits by definition.
+    """
+    needs_vram_bytes = needs_vram_bytes or 0
+    needs_ram_bytes = needs_ram_bytes or 0
+    if not needs_vram_bytes and not needs_ram_bytes:
+        return {"verdict": "yes", "detail": "no extra memory"}
+    if memory is None:
+        return {"verdict": "unknown",
+                "detail": "free VRAM/RAM not supplied, fit not checked"}
+    free_v = memory.get("free_vram_bytes")
+    free_r = memory.get("free_ram_bytes")
+    parts = []
+    verdict = "yes"
+    if needs_vram_bytes:
+        if free_v is None:
+            return {"verdict": "unknown", "detail": "free VRAM not supplied"}
+        surplus = free_v - needs_vram_bytes
+        parts.append("VRAM: needs %d MiB, %d MiB free"
+                     % (needs_vram_bytes // MIB, free_v // MIB))
+        if surplus < 0:
+            verdict = "no"
+        elif surplus < TIGHT_MARGIN_BYTES:
+            verdict = "tight"
+    if needs_ram_bytes:
+        if free_r is None:
+            return {"verdict": "unknown", "detail": "free RAM not supplied"}
+        surplus = free_r - needs_ram_bytes
+        parts.append("RAM: needs %d MiB, %d MiB free"
+                     % (needs_ram_bytes // MIB, free_r // MIB))
+        if surplus < 0:
+            verdict = "no"
+        elif surplus < TIGHT_MARGIN_BYTES and verdict == "yes":
+            verdict = "tight"
+    return {"verdict": verdict, "detail": "; ".join(parts)}
+
+
+def _row(name, kind, prompt, decode, basis, mem, changes_output, restart,
+         note=None, no_estimate=None, extra=None):
+    row = {
+        "name": name,
+        "kind": kind,
+        "prompt_tps": prompt,
+        "decode_tps": decode,
+        "basis": basis,
+        "shown_as": "measured" if basis in MEASURED_BASES else "estimate",
+        "memory_fit": mem,
+        "changes_output": bool(changes_output),
+        "restart": bool(restart),
+        "note": note,
+        "no_estimate": no_estimate,
+    }
+    if no_estimate is not None:
+        row["prompt_tps"] = None
+        row["decode_tps"] = None
+        row["basis"] = None
+        row["shown_as"] = NO_ESTIMATE
+    if extra:
+        row.update(extra)
+    return row
+
+
+def _current_row(current):
+    if current is None:
+        return _row("current setup", "current", None, None, None,
+                    {"verdict": "yes", "detail": "already in place"},
+                    False, False,
+                    no_estimate="no measured setup supplied")
+    desc = current.get("description") or "current setup"
+    basis = current.get("basis", BASIS_MEASURED_HERE)
+    if basis not in BASES:
+        raise ValueError("current basis must be one of %s, got %r"
+                         % (", ".join(BASES), basis))
+    return _row(desc, "current",
+                as_estimate(current["prompt_tps"], "current.prompt_tps"),
+                as_estimate(current["decode_tps"], "current.decode_tps"),
+                basis, {"verdict": "yes", "detail": "already in place"},
+                bool(current.get("changes_output", False)), False,
+                note=current.get("note"))
+
+
+def _upgrade_row(up, cur, memory):
+    """One upgrade alone on the current engine. Absolute estimates win over
+    factors; factors scale the current row; neither means no estimate."""
+    for k in ("id", "title"):
+        if k not in up:
+            raise ValueError("upgrade is missing %r" % k)
+    basis = up.get("basis")
+    if basis is not None and basis not in BASES:
+        raise ValueError("upgrade %s: basis must be one of %s, got %r"
+                         % (up["id"], ", ".join(BASES), basis))
+    mem = memory_fit(up.get("needs_vram_bytes"), up.get("needs_ram_bytes"),
+                     memory)
+    kw = {"restart": up.get("restart", True),
+          "changes_output": up.get("changes_output", False),
+          "note": up.get("note"),
+          "extra": {"upgrade_id": up["id"]}}
+
+    abs_p = up.get("prompt_tps")
+    abs_d = up.get("decode_tps")
+    if abs_p is not None or abs_d is not None:
+        if abs_p is None or abs_d is None:
+            raise ValueError("upgrade %s: give both prompt_tps and decode_tps "
+                             "or neither" % up["id"])
+        if basis is None:
+            raise ValueError("upgrade %s: absolute numbers need a basis"
+                             % up["id"])
+        return _row(up["title"], "upgrade", as_estimate(abs_p, "prompt_tps"),
+                    as_estimate(abs_d, "decode_tps"), basis, mem, **kw)
+
+    fp = up.get("factor_prompt")
+    fd = up.get("factor_decode")
+    if fp is None and fd is None:
+        return _row(up["title"], "upgrade", None, None, None, mem,
+                    no_estimate=up.get("no_estimate")
+                    or "no measured or estimated figure supplied for this "
+                       "upgrade", **kw)
+    if cur["prompt_tps"] is None:
+        return _row(up["title"], "upgrade", None, None, None, mem,
+                    no_estimate="the current setup has no estimate, so a "
+                                "factor cannot be applied", **kw)
+    if fp is None:
+        fp = (1.0, 1.0, 1.0)  # factor unknown for prompt: assume unchanged
+    if fd is None:
+        fd = (1.0, 1.0, 1.0)
+    fp = _check_factor(fp, "upgrade %s factor_prompt" % up["id"])
+    fd = _check_factor(fd, "upgrade %s factor_decode" % up["id"])
+    note = up.get("note")
+    if (fp[0], fp[2]) == (1.0, 1.0) and up.get("factor_prompt") is None:
+        note = (note + "; " if note else "") + "prompt assumed unchanged"
+    if (fd[0], fd[2]) == (1.0, 1.0) and up.get("factor_decode") is None:
+        note = (note + "; " if note else "") + "decode assumed unchanged"
+    kw["note"] = note
+    return _row(up["title"], "upgrade",
+                _scale(cur["prompt_tps"], fp), _scale(cur["decode_tps"], fd),
+                basis or "cost model", mem, **kw)
+
+
+def _stacked_row(upgrades, rows, cur, memory, include_output_changing):
+    """All stackable factor upgrades at once: ranges multiply, basis stays
+    "cost model", and the note says the interaction is unverified."""
+    parts = []
+    for up, row in zip(upgrades, rows):
+        if row["kind"] != "upgrade" or row["no_estimate"] is not None:
+            continue
+        if up.get("changes_output") and not include_output_changing:
+            continue
+        if not up.get("stackable", True):
+            continue
+        if up.get("factor_prompt") is None and up.get("factor_decode") is None:
+            continue
+        fp = _check_factor(up.get("factor_prompt") or (1.0, 1.0, 1.0), "stack")
+        fd = _check_factor(up.get("factor_decode") or (1.0, 1.0, 1.0), "stack")
+        parts.append((up, fp, fd))
+    mem = memory_fit(
+        sum(u.get("needs_vram_bytes") or 0 for u, _p, _d in parts),
+        sum(u.get("needs_ram_bytes") or 0 for u, _p, _d in parts),
+        memory)
+    if len(parts) < 2:
+        return _row("stacked upgrades", "stacked", None, None, None, mem,
+                    False, True,
+                    no_estimate="fewer than two upgrades carry factor "
+                                "estimates, so there is nothing to stack")
+    fp = (1.0, 1.0, 1.0)
+    fd = (1.0, 1.0, 1.0)
+    for _up, p, d in parts:
+        fp = tuple(a * b for a, b in zip(fp, p))
+        fd = tuple(a * b for a, b in zip(fd, d))
+    names = " + ".join(u["id"] for u, _p, _d in parts)
+    return _row("stacked: " + names, "stacked",
+                _scale(cur["prompt_tps"], fp), _scale(cur["decode_tps"], fd),
+                "cost model", mem, any(u.get("changes_output") for u, _p, _d in parts), True,
+                note=("factors multiplied; the interaction between upgrades "
+                      "is unverified until the A/B speed check measures the "
+                      "combination"))
+
+
+def _engine_row(er):
+    for k in ("engine",):
+        if k not in er:
+            raise ValueError("engine row is missing %r" % k)
+    basis = er.get("basis")
+    if basis is not None and basis not in BASES:
+        raise ValueError("engine %s: basis must be one of %s, got %r"
+                         % (er["engine"], ", ".join(BASES), basis))
+    mem = er.get("memory_fit") or {"verdict": "unknown",
+                                   "detail": "fit not checked"}
+    note = er.get("note")
+    if er.get("installed") is False:
+        note = (note + "; " if note else "") + "not installed"
+    if er.get("no_estimate"):
+        return _row("engine: " + er["engine"], "engine", None, None, None,
+                    mem, er.get("changes_output", False), True, note=note,
+                    no_estimate=er["no_estimate"],
+                    extra={"engine": er["engine"]})
+    if er.get("prompt_tps") is None or er.get("decode_tps") is None:
+        return _row("engine: " + er["engine"], "engine", None, None, None,
+                    mem, er.get("changes_output", False), True, note=note,
+                    no_estimate="no measured or published numbers supplied "
+                                "for this engine on this model",
+                    extra={"engine": er["engine"]})
+    if basis is None:
+        raise ValueError("engine %s: numbers need a basis" % er["engine"])
+    return _row("engine: " + er["engine"], "engine",
+                as_estimate(er["prompt_tps"], "prompt_tps"),
+                as_estimate(er["decode_tps"], "decode_tps"),
+                basis, mem, er.get("changes_output", False), True,
+                note=note, extra={"engine": er["engine"]})
+
+
+def build_ladder(current=None, upgrades=(), engine_rows=(), memory=None,
+                 include_output_changing=False):
+    """The full ladder for one computer + model pair.
+
+    current: None or {"description", "prompt_tps", "decode_tps", "basis"?}
+      (numbers, estimate dicts, or profile-store {value, lower, upper}).
+    upgrades: Saint upgrades on the current engine, each {"id", "title",
+      "factor_prompt"/"factor_decode" (low, mid, high) or absolute
+      "prompt_tps"/"decode_tps" with "basis", "restart" (default True),
+      "changes_output" (default False), "stackable" (default True),
+      "needs_vram_bytes"/"needs_ram_bytes", "note", "no_estimate"}.
+    engine_rows: rows from the step 41 recommender, each {"engine", ...}.
+    memory: {"free_vram_bytes", "free_ram_bytes"} for fit verdicts, or None.
+
+    "changes output" upgrades are hidden unless include_output_changing is
+    True (they never join the stacked row either way unless opted in).
+    """
+    cur = _current_row(current)
+    rows = [cur]
+    up_rows = []
+    for up in upgrades:
+        if up.get("changes_output") and not include_output_changing:
+            continue
+        r = _upgrade_row(up, cur, memory)
+        rows.append(r)
+        up_rows.append((up, r))
+    rows.append(_stacked_row([u for u, _r in up_rows],
+                             [r for _u, r in up_rows], cur, memory,
+                             include_output_changing))
+    for er in engine_rows:
+        rows.append(_engine_row(er))
+    return {
+        "label": ("speed ladder: estimates at every level; a row says "
+                  "measured only when Saint timed it on this machine"),
+        "changes_output_hidden": not include_output_changing,
+        "rows": rows,
+    }
+
+
+def _fmt_est(est, no_estimate):
+    if no_estimate is not None:
+        return NO_ESTIMATE
+    if est is None:
+        return NO_ESTIMATE
+    if est["low"] == est["high"]:
+        return "%.1f" % est["value"]
+    return "%.1f (%.1f-%.1f)" % (est["value"], est["low"], est["high"])
+
+
+def render_text(ladder):
+    """The ladder as a plain fixed-width table (ASCII only)."""
+    head = ("level", "prompt tok/s", "decode tok/s", "shown as", "basis",
+            "memory", "changes output", "restart")
+    widths = [28, 24, 24, 12, 26, 8, 15, 7]
+    lines = [ladder["label"]]
+    lines.append(" ".join(h.ljust(w) for h, w in zip(head, widths)).rstrip())
+    lines.append(" ".join("-" * w for w in widths))
+    for r in ladder["rows"]:
+        cells = (r["name"][:28],
+                 _fmt_est(r["prompt_tps"], r["no_estimate"]),
+                 _fmt_est(r["decode_tps"], r["no_estimate"]),
+                 r["shown_as"],
+                 r["basis"] or "-",
+                 r["memory_fit"]["verdict"],
+                 LABEL_CHANGES if r["changes_output"] else "no",
+                 "yes" if r["restart"] else "no")
+        lines.append(" ".join(str(c).ljust(w) for c, w in zip(cells, widths)).rstrip())
+        if r["no_estimate"]:
+            lines.append(("  reason: " + r["no_estimate"]).rstrip())
+        if r["note"]:
+            lines.append(("  note: " + r["note"]).rstrip())
+        if r["memory_fit"]["verdict"] != "yes":
+            lines.append(("  memory: " + r["memory_fit"]["detail"]).rstrip())
+    if ladder.get("changes_output_hidden"):
+        lines.append('("changes output" rows are hidden; pass '
+                     "include_output_changing=True to show them)")
+    return "\n".join(lines)
+
+
+def render_json(ladder):
+    """The ladder as JSON text (same data as build_ladder returns)."""
+    import json
+    return json.dumps(ladder, indent=1, sort_keys=False)

@@ -1,0 +1,60 @@
+"""Engine registry (build step 40).
+
+The known engines as EngineSpec data plus detection helpers. Detection is a
+PATH / installed-package lookup only: nothing is installed, started, or
+contacted. Saint never switches engines; this package feeds the step 41
+recommender, which is advice only.
+"""
+from saint_observer.engines import base, basalt, llama_cpp, qwengine, sglang, vllm
+from saint_observer.engines.base import EngineSpec, detect, endpoints, parse_speed
+
+SPECS = (llama_cpp.SPEC, llama_cpp.CROSSOVER, qwengine.SPEC, basalt.SPEC,
+         vllm.SPEC, sglang.SPEC)
+
+_BY_NAME = dict((s.name, s) for s in SPECS)
+
+_SUPPORTS = {
+    "llama.cpp": llama_cpp.supports,
+    "llama.cpp-crossover": llama_cpp.supports,
+    "qwengine": qwengine.supports,
+    "basalt": basalt.supports,
+    "vllm": vllm.supports,
+    "sglang": sglang.supports,
+}
+
+_BUILDERS = {
+    "llama.cpp": llama_cpp.build_argv,
+    "llama.cpp-crossover": llama_cpp.build_argv,
+    "qwengine": qwengine.build_argv,
+    "basalt": basalt.build_argv,
+    "vllm": vllm.build_argv,
+    "sglang": sglang.build_argv,
+}
+
+
+def by_name(name):
+    """The EngineSpec for name, or ValueError for an unknown engine."""
+    try:
+        return _BY_NAME[name]
+    except KeyError:
+        raise ValueError("unknown engine %r (known: %s)"
+                         % (name, ", ".join(sorted(_BY_NAME))))
+
+
+def detect_all(which=None, find_spec=None):
+    """detect() every known engine. Read-only; no installs, no processes."""
+    return [base.detect(s, which=which, find_spec=find_spec) for s in SPECS]
+
+
+def supports(name, model_facts, machine=None):
+    """(verdict, reason) for engine name on this model and machine.
+    verdict is "yes", "no" or "unknown"."""
+    by_name(name)  # reject unknown names first
+    return _SUPPORTS[name](model_facts, machine)
+
+
+def build_argv(name, model_path, port=None, **kw):
+    """The launch command line for engine name, as data (or None with a
+    reason when the CLI is unverified). Never executed by Saint."""
+    by_name(name)
+    return _BUILDERS[name](model_path, port=port, **kw)
