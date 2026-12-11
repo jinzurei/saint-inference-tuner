@@ -70,6 +70,13 @@ public:
         params.n_outputs_max = output_limits.total;
         params.n_outputs_max_per_seq = output_limits.per_seq;
 
+        // with the drafter skipped, drop the spec types too: with draft-mtp
+        // still listed, need_n_rs_seq() sizes the target's recurrent-state
+        // rollback for drafting, which a server run with no -md/--spec-type does not have
+        if (spec_off) {
+            params.speculative.types.clear();
+        }
+
         llama_backend_init();
         llama_numa_init(params.numa);
 

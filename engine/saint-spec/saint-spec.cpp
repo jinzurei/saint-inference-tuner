@@ -9,6 +9,7 @@
 //   --saint-k N                   K for fixed mode (default 3)
 //   --saint-k-set 0,1,2,3,4,5,7   allowed K values in adaptive mode (clamped to --spec-draft-n-max)
 //   --saint-out PATH              JSON result (generated token ids, timings, K histogram, switch events)
+//   --saint-no-draft              do not load the -md draft model or create any MTP/draft context; force fixed K=0
 #include "arg.h"
 #include "common.h"
 #include "sampling.h"
@@ -34,6 +35,7 @@ int main(int argc, char ** argv) {
 
     std::string mode = "adaptive", out_path, kset_str = "0,1,2,3,4,5,7";
     int fixed_k = 3;
+    bool no_draft = false;
     std::vector<char *> rest = {argv[0]};
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
@@ -41,9 +43,11 @@ int main(int argc, char ** argv) {
         else if (a == "--saint-k" && i + 1 < argc) { fixed_k = std::atoi(argv[++i]); }
         else if (a == "--saint-k-set" && i + 1 < argc) { kset_str = argv[++i]; }
         else if (a == "--saint-out" && i + 1 < argc) { out_path = argv[++i]; }
+        else if (a == "--saint-no-draft") { no_draft = true; }
         else { rest.push_back(argv[i]); }
     }
     if (mode != "adaptive" && mode != "fixed") { std::fprintf(stderr, "--saint-mode must be adaptive or fixed\n"); return 1; }
+    if (no_draft) { mode = "fixed"; fixed_k = 0; }
     FILE * out = nullptr;
     if (!out_path.empty()) {
         out = std::fopen(out_path.c_str(), "wx");   // never overwrite
@@ -64,11 +68,18 @@ int main(int argc, char ** argv) {
     // fixed K=0 can never draft: skip the drafter entirely, so the target
     // graph, the output buffers and the prompt path match a plain
     // llama-server run with no -md
-    const bool spec_off = (mode == "fixed" && fixed_k == 0);
+    const bool spec_off = no_draft || (mode == "fixed" && fixed_k == 0);
 
     const auto output_limits = common_speculative_get_output_limits(params.n_batch, params.n_parallel, spec_off ? 0 : n_max_param);
     params.n_outputs_max = output_limits.total;
     params.n_outputs_max_per_seq = output_limits.per_seq;
+
+    // with the drafter skipped, drop the spec types too: with draft-mtp still
+    // listed, need_n_rs_seq() sizes the target's recurrent-state rollback for
+    // drafting, which a server run with no -md/--spec-type does not have
+    if (spec_off) {
+        params.speculative.types.clear();
+    }
 
     llama_backend_init();
     llama_numa_init(params.numa);
@@ -77,6 +88,16 @@ int main(int argc, char ** argv) {
     llama_model * model_tgt = llama_init_tgt->model();
     llama_context * ctx_tgt = llama_init_tgt->context();
     const llama_vocab * vocab = llama_model_get_vocab(model_tgt);
+
+    if (no_draft) {
+        LOG_INF("saint-spec: --saint-no-draft: no draft model loaded, K forced to 0\n");
+    }
+    LOG_INF("saint-spec ctx: n_ctx = %u, n_batch = %u, n_ubatch = %u, n_seq_max = %u, n_rs_seq = %u, flash_attn = %s, kv_unified = %s, swa_full = %s, n_threads = %d, n_threads_batch = %d\n",
+            llama_n_ctx(ctx_tgt), llama_n_batch(ctx_tgt), llama_n_ubatch(ctx_tgt), llama_n_seq_max(ctx_tgt), llama_n_rs_seq(ctx_tgt),
+            llama_flash_attn_type_name(params.flash_attn_type),
+            params.kv_unified ? "true" : "false", params.swa_full ? "true" : "false",
+            params.cpuparams.n_threads,
+            params.cpuparams_batch.n_threads == -1 ? params.cpuparams.n_threads : params.cpuparams_batch.n_threads);
 
     common_speculative_init_result_ptr spec_init;
     if (!spec_off) {
