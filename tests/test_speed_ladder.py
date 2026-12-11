@@ -4,8 +4,12 @@ import os
 import unittest
 
 SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src")
+ROOT = os.path.dirname(SRC)
 sys.path.insert(0, SRC)
-from saint_observer.speed_ladder import build_ladder, render_text, render_json, NO_ESTIMATE, LABEL_CHANGES
+from saint_observer.speed_ladder import (build_ladder, render_text, render_json,
+                                         estimate, as_estimate, from_profile_entry,
+                                         memory_fit, MIB, NO_ESTIMATE, LABEL_CHANGES,
+                                         BASIS_MEASURED_HERE, MEASURED_BASES)
 from saint_observer.ladder_defaults import laplace_current, laplace_upgrades, DEFAULT_SPEC
 
 
@@ -89,6 +93,290 @@ class TestSpeedLadder(unittest.TestCase):
         json_text = render_json(ladder)
         self.assertIsInstance(json_text, str)
         self.assertGreater(len(json_text), 0)
+
+
+CURRENT = {"prompt_tps": 100.0, "decode_tps": 30.0,
+           "basis": "measured on this machine"}
+
+
+class TestEstimateAndAsEstimate(unittest.TestCase):
+    def test_estimate_rejects_bad_values_and_ranges(self):
+        for bad in (True, "12", float("nan")):
+            with self.assertRaises(ValueError):
+                estimate(bad)
+        with self.assertRaises(ValueError):
+            estimate(0)
+        with self.assertRaises(ValueError):
+            estimate(10, low=11)
+        with self.assertRaises(ValueError):
+            estimate(10, high=9)
+        e = estimate(10)
+        self.assertEqual(e, {"value": 10.0, "low": 10.0, "high": 10.0})
+        e = estimate(10, low=8, high=12)
+        self.assertEqual((e["low"], e["high"]), (8.0, 12.0))
+
+    def test_as_estimate_accepts_number_and_both_dict_forms(self):
+        self.assertEqual(as_estimate(7.5, "x")["value"], 7.5)
+        e = as_estimate({"value": 7, "low": 6, "high": 8}, "x")
+        self.assertEqual((e["low"], e["value"], e["high"]), (6.0, 7.0, 8.0))
+        p = as_estimate({"value": 7, "lower": 6, "upper": 8}, "x")
+        self.assertEqual((p["low"], p["high"]), (6.0, 8.0))
+
+
+class TestFromProfileEntry(unittest.TestCase):
+    def test_maps_profile_figures_to_ladder_form(self):
+        entry = {"prompt_tps": {"value": 300, "lower": 290, "upper": 310},
+                 "decode_tps": {"value": 30, "lower": 29, "upper": 31},
+                 "rigor": "measured", "samples": 3, "identity": True}
+        cur = from_profile_entry(entry)
+        self.assertEqual(cur["basis"], BASIS_MEASURED_HERE)
+        self.assertIn("rigor measured", cur["note"])
+        self.assertIn("3 sample(s)", cur["note"])
+        self.assertIn("identity passed", cur["note"])
+
+    def test_missing_key_is_rejected(self):
+        with self.assertRaises(ValueError):
+            from_profile_entry({"prompt_tps": 300})
+
+
+class TestMemoryFit(unittest.TestCase):
+    def test_fit_verdicts(self):
+        self.assertEqual(memory_fit()["verdict"], "yes")
+        unk = memory_fit(needs_vram_bytes=MIB)
+        self.assertEqual(unk["verdict"], "unknown")
+        mem = {"free_vram_bytes": 5 * MIB, "free_ram_bytes": 5 * MIB}
+        self.assertEqual(memory_fit(needs_vram_bytes=10 * MIB, memory=mem)["verdict"], "no")
+        tight = memory_fit(needs_vram_bytes=10 * MIB,
+                           memory={"free_vram_bytes": 10 * MIB + 100 * MIB})
+        self.assertEqual(tight["verdict"], "tight")
+        ram_unk = memory_fit(needs_ram_bytes=MIB, memory={"free_vram_bytes": None})
+        self.assertEqual(ram_unk["verdict"], "unknown")
+        self.assertIn("RAM", ram_unk["detail"])
+
+
+class TestUpgradeBranches(unittest.TestCase):
+    def test_absolute_numbers_need_both_and_a_basis(self):
+        with self.assertRaises(ValueError):
+            build_ladder(CURRENT, [{"id": "x", "title": "X", "prompt_tps": 100}])
+        with self.assertRaises(ValueError):
+            build_ladder(CURRENT, [{"id": "x", "title": "X",
+                                    "prompt_tps": 100, "decode_tps": 30}])
+        rows = build_ladder(CURRENT, [{"id": "x", "title": "X", "prompt_tps": 100,
+                                       "decode_tps": 30, "basis": "cost model"}])["rows"]
+        row = next(r for r in rows if r.get("upgrade_id") == "x")
+        self.assertEqual(row["basis"], "cost model")
+        self.assertEqual(row["shown_as"], "estimate")
+
+    def test_missing_id_or_title_is_rejected(self):
+        with self.assertRaises(ValueError):
+            build_ladder(CURRENT, [{"title": "X", "factor_decode": (1, 1, 1)}])
+        with self.assertRaises(ValueError):
+            build_ladder(CURRENT, [{"id": "x", "factor_decode": (1, 1, 1)}])
+
+    def test_bad_basis_and_bad_factor_shape_are_rejected(self):
+        with self.assertRaises(ValueError):
+            build_ladder(CURRENT, [{"id": "x", "title": "X",
+                                    "factor_decode": (1, 1, 1), "basis": "bogus"}])
+        with self.assertRaises(ValueError):
+            build_ladder(CURRENT, [{"id": "x", "title": "X",
+                                    "factor_decode": (2, 1, 1)}])
+
+    def test_no_figures_gives_a_reason_row(self):
+        rows = build_ladder(CURRENT, [{"id": "x", "title": "X",
+                                       "no_estimate": "not measured yet"}])["rows"]
+        row = next(r for r in rows if r.get("upgrade_id") == "x")
+        self.assertEqual(row["shown_as"], NO_ESTIMATE)
+        self.assertEqual(row["no_estimate"], "not measured yet")
+        self.assertIsNone(row["decode_tps"])
+        self.assertIsNone(row["prompt_tps"])
+
+    def test_factor_without_a_current_estimate_gives_a_reason(self):
+        ladder = build_ladder(None, [{"id": "x", "title": "X",
+                                      "factor_decode": (1.1, 1.2, 1.3)}])
+        cur = ladder["rows"][0]
+        self.assertEqual(cur["kind"], "current")
+        self.assertEqual(cur["shown_as"], NO_ESTIMATE)
+        self.assertEqual(cur["no_estimate"], "no measured setup supplied")
+        row = next(r for r in ladder["rows"] if r.get("upgrade_id") == "x")
+        self.assertIn("current setup has no estimate", row["no_estimate"])
+
+    def test_omitted_factor_defaults_to_unchanged_with_a_note(self):
+        rows = build_ladder(CURRENT, [{"id": "x", "title": "X",
+                                       "factor_decode": (1.1, 1.2, 1.3)}])["rows"]
+        row = next(r for r in rows if r.get("upgrade_id") == "x")
+        self.assertAlmostEqual(row["decode_tps"]["value"], 36.0)
+        self.assertAlmostEqual(row["decode_tps"]["low"], 33.0)
+        self.assertAlmostEqual(row["decode_tps"]["high"], 39.0)
+        self.assertAlmostEqual(row["prompt_tps"]["value"], 100.0)
+        self.assertIn("prompt assumed unchanged", row["note"])
+        self.assertEqual(row["basis"], "cost model")
+
+
+class TestStackedRow(unittest.TestCase):
+    def test_stacked_multiplies_the_factor_ranges(self):
+        ups = [{"id": "a", "title": "A", "factor_decode": (1.1, 1.2, 1.3)},
+               {"id": "b", "title": "B", "factor_decode": (1.0, 1.5, 2.0)}]
+        st = next(r for r in build_ladder(CURRENT, ups)["rows"]
+                  if r["kind"] == "stacked")
+        self.assertAlmostEqual(st["decode_tps"]["value"], 30.0 * 1.2 * 1.5)
+        self.assertAlmostEqual(st["decode_tps"]["low"], 30.0 * 1.1 * 1.0)
+        self.assertAlmostEqual(st["decode_tps"]["high"], 30.0 * 1.3 * 2.0)
+        self.assertEqual(st["basis"], "cost model")
+        self.assertIn("unverified", st["note"])
+        self.assertFalse(st["changes_output"])
+        self.assertTrue(st["restart"])
+
+    def test_stacked_reason_when_fewer_than_two_factor_upgrades(self):
+        ups = [{"id": "a", "title": "A", "factor_decode": (1.1, 1.2, 1.3)}]
+        st = next(r for r in build_ladder(CURRENT, ups)["rows"]
+                  if r["kind"] == "stacked")
+        self.assertIn("fewer than two", st["no_estimate"])
+        self.assertEqual(st["shown_as"], NO_ESTIMATE)
+
+    def test_stacked_skips_output_changing_upgrades_unless_opted_in(self):
+        ups = [{"id": "a", "title": "A", "factor_decode": (1.1, 1.2, 1.3)},
+               {"id": "b", "title": "B", "factor_decode": (1.0, 1.5, 2.0),
+                "changes_output": True}]
+        hidden = build_ladder(CURRENT, ups, include_output_changing=False)
+        st = next(r for r in hidden["rows"] if r["kind"] == "stacked")
+        self.assertIn("fewer than two", st["no_estimate"])
+        shown = build_ladder(CURRENT, ups, include_output_changing=True)
+        st2 = next(r for r in shown["rows"] if r["kind"] == "stacked")
+        self.assertTrue(st2["changes_output"])
+        self.assertAlmostEqual(st2["decode_tps"]["value"], 30.0 * 1.2 * 1.5)
+
+    def test_non_stackable_upgrades_never_join_the_stack(self):
+        ups = [{"id": "a", "title": "A", "factor_decode": (1.1, 1.2, 1.3)},
+               {"id": "b", "title": "B", "factor_decode": (1.0, 1.5, 2.0),
+                "stackable": False}]
+        st = next(r for r in build_ladder(CURRENT, ups)["rows"]
+                  if r["kind"] == "stacked")
+        self.assertIn("fewer than two", st["no_estimate"])
+
+
+class TestEngineRowBranches(unittest.TestCase):
+    def test_engine_row_validation(self):
+        with self.assertRaises(ValueError):
+            build_ladder(CURRENT, (), engine_rows=[{"prompt_tps": 1, "decode_tps": 1,
+                                                    "basis": "cost model"}])
+        with self.assertRaises(ValueError):
+            build_ladder(CURRENT, (), engine_rows=[{"engine": "x", "prompt_tps": 1,
+                                                    "decode_tps": 1, "basis": "bogus"}])
+        with self.assertRaises(ValueError):
+            build_ladder(CURRENT, (), engine_rows=[{"engine": "x", "prompt_tps": 1,
+                                                    "decode_tps": 1}])
+
+    def test_engine_row_reasons_and_notes(self):
+        rows = build_ladder(CURRENT, (), engine_rows=[
+            {"engine": "x", "no_estimate": "no numbers yet"},
+            {"engine": "y"},
+            {"engine": "z", "installed": False, "prompt_tps": 90,
+             "decode_tps": 28, "basis": "published number"},
+        ])["rows"]
+        x = next(r for r in rows if r.get("engine") == "x")
+        self.assertEqual(x["no_estimate"], "no numbers yet")
+        self.assertEqual(x["shown_as"], NO_ESTIMATE)
+        y = next(r for r in rows if r.get("engine") == "y")
+        self.assertIn("no measured or published", y["no_estimate"])
+        z = next(r for r in rows if r.get("engine") == "z")
+        self.assertEqual(z["shown_as"], "estimate")
+        self.assertEqual(z["basis"], "published number")
+        self.assertIn("not installed", z["note"])
+        self.assertTrue(z["restart"])
+
+
+class TestEveryLevelShowsAnEstimate(unittest.TestCase):
+    def test_estimate_at_every_level_including_levels_without_an_engine_swap(self):
+        ladder = build_ladder(laplace_current(), laplace_upgrades(),
+                              include_output_changing=True)
+        kinds = [r["kind"] for r in ladder["rows"]]
+        self.assertEqual(kinds, ["current"] + ["upgrade"] * 5 + ["stacked"])
+        for row in ladder["rows"]:
+            has_number = isinstance(row["decode_tps"], dict) and \
+                "value" in row["decode_tps"] and isinstance(row["prompt_tps"], dict)
+            has_reason = isinstance(row["no_estimate"], str) and row["no_estimate"]
+            self.assertTrue(has_number or has_reason,
+                            "level %r shows neither an estimate nor a reason"
+                            % row["name"])
+        # the upgrade levels run on the current engine: no engine swap
+        for row in ladder["rows"]:
+            if row["kind"] == "upgrade":
+                self.assertIn("upgrade_id", row, row["name"])
+                self.assertIsInstance(row["restart"], bool)
+                self.assertIsInstance(row["changes_output"], bool)
+
+    def test_shown_as_measured_only_for_measured_bases(self):
+        ladder = build_ladder(laplace_current(), laplace_upgrades(),
+                              include_output_changing=False)
+        for row in ladder["rows"]:
+            if row["shown_as"] == "measured":
+                self.assertIn(row["basis"], MEASURED_BASES, row["name"])
+            elif row["shown_as"] == "estimate":
+                self.assertNotIn(row["basis"], MEASURED_BASES, row["name"])
+            else:
+                self.assertEqual(row["shown_as"], NO_ESTIMATE)
+
+
+class TestLaplaceWiring(unittest.TestCase):
+    def test_ngram_mod_is_the_default_output_safe_candidate(self):
+        ups = dict((u["id"], u) for u in laplace_upgrades())
+        ngram = ups[DEFAULT_SPEC]
+        self.assertFalse(ngram["changes_output"])
+        self.assertIn("DEFAULT", ngram["note"])
+        self.assertIn("output identical", ngram["note"])
+        # decode ratio 35.8 / 29.4 from the Dec 10 sweep on this machine
+        self.assertAlmostEqual(ngram["factor_decode"][1], 35.8 / 29.4)
+        self.assertAlmostEqual(ngram["factor_prompt"][1], 388.6 / 258.9)
+
+    def test_expert_cache_row_is_the_measured_direct_io_off_bar(self):
+        ups = dict((u["id"], u) for u in laplace_upgrades())
+        cache = ups["expert-cache-3gib"]
+        self.assertEqual(cache["decode_tps"], 39.1)
+        self.assertEqual(cache["prompt_tps"], 481.9)
+        self.assertEqual(cache["basis"], "measured on this machine")
+        self.assertFalse(cache["changes_output"])
+        self.assertIn("direct I/O off", cache["title"])
+        self.assertEqual(cache["needs_vram_bytes"], 3072 * (1 << 20))
+
+    def test_direct_io_stays_reverted_and_output_changing_rows_stay_opt_in(self):
+        ups = laplace_upgrades()
+        for u in ups:
+            text = (u.get("title") or "") + " " + (u.get("note") or "")
+            self.assertNotIn("direct I/O on", text)
+            if u.get("changes_output"):
+                self.assertIn(LABEL_CHANGES, u.get("note") or "", u["id"])
+        output_neutral = set(u["id"] for u in ups if not u["changes_output"])
+        self.assertEqual(output_neutral, {"ngram-mod", "expert-cache-3gib"})
+        opt_in = set(u["id"] for u in ups if u["changes_output"])
+        self.assertEqual(opt_in, {"mtp-drafting", "dflash2-drafting",
+                                  "ngram-mod-mtp-stack"})
+
+
+class TestRenderTextDetails(unittest.TestCase):
+    def test_render_shows_reasons_notes_memory_and_the_hidden_line(self):
+        ups = [{"id": "x", "title": "X", "needs_vram_bytes": MIB}]
+        ladder = build_ladder(CURRENT, ups, include_output_changing=False)
+        text = render_text(ladder)
+        self.assertIn("reason:", text)
+        self.assertIn(NO_ESTIMATE, text)
+        self.assertIn("memory:", text)  # VRAM need with no memory data
+        self.assertIn("include_output_changing=True", text)
+        self.assertIn(LABEL_CHANGES, text)
+        # every row name appears in the table body
+        for row in ladder["rows"]:
+            self.assertIn(row["name"][:28], text)
+
+
+class TestAdviceOnlySourceScan(unittest.TestCase):
+    def test_the_ladder_modules_never_apply_start_or_delete_anything(self):
+        from saint_observer import guardrails
+        base = os.path.join(ROOT, "src", "saint_observer")
+        for name in ("speed_ladder.py", "ladder_defaults.py"):
+            with open(os.path.join(base, name), encoding="utf-8") as f:
+                src = f.read()
+            self.assertEqual(guardrails.python_delete_calls(src), [], name)
+            for banned in ("subprocess", "os.system", "urllib", "socket"):
+                self.assertNotIn(banned, src, name)
 
 
 if __name__ == "__main__":

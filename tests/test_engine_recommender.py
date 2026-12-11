@@ -148,6 +148,166 @@ class TestAdviceOnly(unittest.TestCase):
         self.assertIn("starts", result["advice"])
         self.assertIn("switches", result["advice"])
 
+    def test_module_has_no_execution_or_delete_primitives(self):
+        # The recommendation is data and text only; the module source carries
+        # no way to apply a change, start a process, or delete a file.
+        from saint_observer import guardrails
+        base = os.path.join(SRC, "saint_observer")
+        for name in ("engine_recommender.py", "speed_ladder.py",
+                     "ladder_defaults.py"):
+            with open(os.path.join(base, name), encoding="utf-8") as f:
+                src = f.read()
+            self.assertEqual(guardrails.python_delete_calls(src), [], name)
+            for banned in ("subprocess", "os.system", "urllib", "socket"):
+                self.assertNotIn(banned, src, name)
+
+
+class TestFlatMachine(unittest.TestCase):
+    def test_flat_dict_and_profile_fingerprint_forms(self):
+        flat = engine_recommender._flat_machine(
+            {"gpu_name": "G", "vram_mb": 16384, "ram_mb": 65536})
+        self.assertEqual(flat, {"gpu_name": "G", "vram_mb": 16384,
+                                "ram_mb": 65536})
+        fp = engine_recommender._flat_machine(
+            {"gpu": {"name": "G", "vram_mib": 16311}, "ram_mib": 64000})
+        self.assertEqual(fp["gpu_name"], "G")
+        self.assertEqual(fp["vram_mb"], 16311)
+        self.assertEqual(fp["ram_mb"], 64000)
+
+    def test_non_dict_machine_is_rejected(self):
+        with self.assertRaises(ValueError):
+            engine_recommender._flat_machine(["not", "a", "dict"])
+        with self.assertRaises(ValueError):
+            _recommend(machine=None)
+
+    def test_model_must_be_a_dict(self):
+        with self.assertRaises(ValueError):
+            _recommend(model="Qwen4-35B-A3B-Q4_K_M.gguf")
+
+
+class TestModelFactsFromGguf(unittest.TestCase):
+    def test_injected_readers_supply_all_facts(self):
+        def fake_parse(path):
+            return {"metadata": {"general.basename": "Inkling-2-Mini",
+                                 "general.architecture": "inkling_loop",
+                                 "general.file_type": 19},
+                    "file_size": 1234}
+
+        def fake_unique(path):
+            return {"total": 1000, "expert": 400}
+
+        facts = engine_recommender.model_facts_from_gguf(
+            "/models/x.gguf", parse=fake_parse, unique=fake_unique)
+        self.assertEqual(facts["file_name"], "x.gguf")
+        self.assertEqual(facts["name"], "Inkling-2-Mini")
+        self.assertEqual(facts["architecture"], "inkling_loop")
+        self.assertEqual(facts["file_size"], 1234)
+        self.assertEqual(facts["unique_total_b"], 1000)
+        self.assertEqual(facts["unique_expert_b"], 400)
+        self.assertTrue(facts["looped"])  # _loop architecture
+
+
+class TestPriors(unittest.TestCase):
+    def test_prior_row_carries_basis_and_source(self):
+        priors = {"vllm": {"prompt_tps": 200, "decode_tps": 45,
+                           "basis": "published number",
+                           "source": "example.org/bench"}}
+        result = _recommend(priors=priors)
+        row = next(r for r in result["engine_rows"] if r["engine"] == "vllm")
+        self.assertEqual(row["basis"], "published number")
+        self.assertEqual(row["decode_tps"], 45)
+        self.assertIn("example.org/bench", row["note"])
+        # the ladder row for that engine is shown as an estimate
+        lrow = next(r for r in result["ladder"]["rows"]
+                    if r.get("engine") == "vllm")
+        self.assertEqual(lrow["shown_as"], "estimate")
+
+    def test_prior_with_a_bad_basis_is_rejected(self):
+        priors = {"vllm": {"prompt_tps": 200, "decode_tps": 45,
+                           "basis": "guess"}}
+        with self.assertRaises(ValueError):
+            _recommend(priors=priors)
+
+
+class TestMeasuredCurrent(unittest.TestCase):
+    def test_current_engine_row_is_the_only_measured_row(self):
+        measured = {"prompt_tps": 331.0, "decode_tps": 33.7}
+        result = _recommend(measured_current=measured)
+        cur = next(r for r in result["engine_rows"]
+                   if r["engine"] == "llama.cpp")
+        self.assertEqual(cur["basis"], "measured on this machine")
+        self.assertEqual(cur["decode_tps"], 33.7)
+        for r in result["engine_rows"]:
+            if r["engine"] != "llama.cpp":
+                self.assertNotEqual(r.get("basis"), "measured on this machine")
+        crow = result["ladder"]["rows"][0]
+        self.assertEqual(crow["kind"], "current")
+        self.assertEqual(crow["shown_as"], "measured")
+
+
+class TestTimingPlan(unittest.TestCase):
+    def test_plan_covers_installed_supported_unmeasured_engines_only(self):
+        det = dict(DETECTED)
+        det["llama.cpp-crossover"] = {"engine": "llama.cpp-crossover",
+                                      "installed": True, "install_hint": None}
+        result = _recommend(detected=det,
+                            measured_current={"prompt_tps": 331.0,
+                                              "decode_tps": 33.7})
+        names = [c["engine"] for c in result["timing_plan"]]
+        self.assertEqual(names, ["llama.cpp-crossover"])
+        plan = result["timing_plan"][0]
+        self.assertIsInstance(plan["launch_config"], list)
+        step_text = " ".join(plan["steps"])
+        self.assertIn("Saint never starts it", step_text)
+        self.assertIn("A/B speed check", step_text)
+        self.assertIn("identity check", step_text)
+
+    def test_plan_is_none_when_disabled_or_nothing_to_time(self):
+        result = _recommend(include_timing_plan=False)
+        self.assertIsNone(result["timing_plan"])
+
+
+class TestQwengineChangesOutput(unittest.TestCase):
+    def test_qwengine_on_a_24gb_card_is_a_changes_output_row(self):
+        big = {"gpu": {"name": "RTX 5090", "vram_mib": 32607},
+               "ram_mib": 131072}
+        result = _recommend(machine=big)
+        row = next(r for r in result["engine_rows"] if r["engine"] == "qwengine")
+        self.assertEqual(row["support"], "yes")
+        self.assertTrue(row["changes_output"])
+        self.assertEqual(row["memory_fit"]["verdict"], "unknown")
+        self.assertIn("NVFP4", row["memory_fit"]["detail"])
+        self.assertTrue(row["no_estimate"])  # not measured, no prior supplied
+        lrow = next(r for r in result["ladder"]["rows"]
+                    if r.get("engine") == "qwengine")
+        self.assertTrue(lrow["changes_output"])
+
+
+class TestUnknownSupportStaysARow(unittest.TestCase):
+    def test_unknown_verdict_keeps_the_engine_in_the_rows(self):
+        result = _recommend()
+        vllm = next(r for r in result["engine_rows"] if r["engine"] == "vllm")
+        self.assertEqual(vllm["support"], "unknown")  # GGUF support unknown
+        basalt = next(r for r in result["engine_rows"] if r["engine"] == "basalt")
+        self.assertEqual(basalt["support"], "unknown")
+        # sglang says no to GGUF, so it lands in not_supported instead
+        names = [x["engine"] for x in result["not_supported"]]
+        self.assertIn("sglang", names)
+
+
+class TestRenderTextSections(unittest.TestCase):
+    def test_render_lists_not_supported_not_installed_and_the_plan(self):
+        det = dict(DETECTED)
+        det["llama.cpp-crossover"] = {"engine": "llama.cpp-crossover",
+                                      "installed": True, "install_hint": None}
+        result = _recommend(detected=det)
+        text = result["text"]
+        self.assertIn("advice only", text)
+        self.assertIn("not supported here:", text)
+        self.assertIn("not installed", text)
+        self.assertIn("timing plan", text)
+        self.assertIn("llama.cpp-crossover", text)
+
 
 if __name__ == "__main__":
     unittest.main()
