@@ -120,7 +120,7 @@ Legend: [x] done and tested, [~] in progress or written but not yet fully tested
 **Speculation (Saint owns draft length)**
 - [x] 14 Draft-length sweep (run Dec 10; only ngram-mod kept output identical) and per-workload adaptive or off policy
 - [x] 15 DFlash2 + n-gram stacking (run Dec 10; stacked configs changed output)
-- [~] 22 saint-spec C++ engine (CLI and HTTP server build; identity fix 1 applied Dec 10: fixed K=0 now matches llama-server on code over 256 tokens but still diverges on prose at token 15 and long at token 25; 22 to 24 do not count yet)
+- [~] 22 saint-spec C++ engine (CLI and HTTP server build; identity fix 1 applied Dec 10: fixed K=0 now matches llama-server on code over 256 tokens but still diverges on prose at token 15 and long at token 25; 22 to 24 do not count yet; HTTP server smoke script bench/saint_spec_server_smoke/run_smoke.py with unit tests written by local Qwen4 via Hermes, not yet run on GPU)
 - [~] 23 Per-step K choice (credit qwengine speculation.h) (runs on GPU; blocked on 22 identity)
 - [~] 24 Live early stop (R5) (runs on GPU; blocked on 22 identity)
 - [ ] 25 Per-step drafter mixing
