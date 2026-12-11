@@ -9,7 +9,8 @@ mem = {}
 for line in open("/proc/meminfo"):
     k, v = line.split(":"); mem[k] = int(v.split()[0])
 machine = {"gpu_name": q[0], "vram_mb": int(q[1]), "ram_mb": mem["MemTotal"] // 1024}
-memory = {"free_vram_bytes": int(q[2]) * 1048576, "free_ram_bytes": mem["MemAvailable"] * 1024}
+memory = {"free_vram_bytes": int(q[2]) * 1048576, "free_ram_bytes": mem["MemAvailable"] * 1024,
+          "total_vram_bytes": int(q[1]) * 1048576}
 model = {"path": "/home/jin/models/qwen4/Qwen4-35B-A3B-Q4_K_M.gguf"}
 det = engines.detect_all()
 res = er.recommend(machine, model, detected=det, measured_current=laplace_current(), upgrades=laplace_upgrades(), memory=memory)

@@ -82,6 +82,7 @@ def detect(spec, which=None, find_spec=None):
 
     installed = bool(found_binaries or found_packages)
     return {
+        "name": spec.name,
         "engine": spec.name,
         "installed": installed,
         "source": "binary" if found_binaries else ("package" if found_packages else None),

@@ -28,20 +28,19 @@ def laplace_upgrades():
     RTX 5060 Ti 16 GB, Qwen4-35B-A3B Q4_K_M, -ngl 99 --n-cpu-moe 22 -fa on,
     Dec 10 2026. Ratios come from the Dec 10 spec sweep run on this machine.
     """
-    # ngram-mod: separate sweep, no drafting 29.4/258.9, ngram-mod 35.8/388.6
+    # ngram-mod: separate sweep, no drafting 29.4/258.9, ngram-mod 35.8/388.6.
+    # Drafting speeds decode only, so no prompt factor: the prompt estimate
+    # stays the current row's.
     ngram_decode_factor = 35.8 / 29.4
-    ngram_prompt_factor = 388.6 / 258.9
 
-    # ngram-mod + MTP stack measured in the same sweep
+    # ngram-mod + MTP stack measured in the same sweep (decode only)
     stack_decode_factor = 36.3 / 29.4
-    stack_prompt_factor = 337.6 / 258.9
 
     upgrades = [
         {
             "id": "ngram-mod",
             "title": "ngram-mod drafting",
             "factor_decode": (ngram_decode_factor, ngram_decode_factor, ngram_decode_factor),
-            "factor_prompt": (ngram_prompt_factor, ngram_prompt_factor, ngram_prompt_factor),
             "basis": "cost model",
             "restart": True,
             "changes_output": False,
@@ -82,7 +81,6 @@ def laplace_upgrades():
             "id": "ngram-mod-mtp-stack",
             "title": "ngram-mod + greedy MTP (measured stack)",
             "factor_decode": (stack_decode_factor, stack_decode_factor, stack_decode_factor),
-            "factor_prompt": (stack_prompt_factor, stack_prompt_factor, stack_prompt_factor),
             "basis": "cost model",
             "restart": True,
             "changes_output": True,

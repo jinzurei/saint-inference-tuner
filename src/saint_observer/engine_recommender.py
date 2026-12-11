@@ -41,12 +41,13 @@ def model_facts_from_gguf(path, parse=None, unique=None):
     ub = unique(path)
     ft = meta.get("general.file_type")
     loop = gguf_bytes.detect_looped(meta)
+    file_name = str(path).replace("\\", "/").rsplit("/", 1)[-1]
     return {
         "format": "gguf",
-        "file_name": str(path).replace("\\", "/").rsplit("/", 1)[-1],
+        "file_name": file_name,
         "name": meta.get("general.basename") or meta.get("general.name"),
         "architecture": meta.get("general.architecture"),
-        "quant": gguf_bytes.GGML_TYPE_NAME.get(ft, str(ft)),
+        "quant": gguf_bytes.quant_label(ft, file_name),
         "file_size": info["file_size"],
         "unique_total_b": ub["total"],
         "unique_expert_b": ub["expert"],
@@ -79,7 +80,10 @@ def _flat_machine(machine):
 
 
 def _fit_for(name, model, machine):
-    model_bytes = model.get("unique_total_b") or model.get("file_size")
+    # Real on-disk file bytes, each file counted once: never the mapped size
+    # the engine reports (a looped model can map tensors more than once) and
+    # never a doubled count, so the file size wins over the unique-byte sum.
+    model_bytes = model.get("file_size") or model.get("unique_total_b")
     if name in OFFLOAD_ENGINES:
         return engine_base.ram_offload_fit(model_bytes, machine.get("vram_mb"),
                                            machine.get("ram_mb"))
@@ -107,6 +111,10 @@ def _engine_row(name, det, verdict, reason, model, machine,
         row["prompt_tps"] = measured_current["prompt_tps"]
         row["decode_tps"] = measured_current["decode_tps"]
         row["basis"] = speed_ladder.BASIS_MEASURED_HERE
+        # Saint measured this setup running, so it fits by observation; the
+        # static VRAM+RAM check does not model mmap paging of CPU experts.
+        row["memory_fit"] = {"verdict": "yes",
+                             "detail": "observed running on this machine"}
         return row
     prior = (priors or {}).get(name)
     if prior:
@@ -200,7 +208,10 @@ def recommend(machine, model, detected=None, measured_current=None,
       lookups only).
     priors: {engine name: {"prompt_tps", "decode_tps", "basis", "source"?}}.
     memory: {"free_vram_bytes", "free_ram_bytes"} for the ladder's upgrade
-      fit rows, or None.
+      fit rows, or None. "total_vram_bytes" or "server_vram_bytes" (VRAM the
+      running model server holds) give the fit check a fairer basis than a
+      free-VRAM figure sampled while that server holds the card; the detail
+      line says which basis was used.
     """
     machine = _flat_machine(machine)
     if not isinstance(model, dict):

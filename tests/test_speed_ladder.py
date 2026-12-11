@@ -326,7 +326,8 @@ class TestLaplaceWiring(unittest.TestCase):
         self.assertIn("output identical", ngram["note"])
         # decode ratio 35.8 / 29.4 from the Dec 10 sweep on this machine
         self.assertAlmostEqual(ngram["factor_decode"][1], 35.8 / 29.4)
-        self.assertAlmostEqual(ngram["factor_prompt"][1], 388.6 / 258.9)
+        # drafting speeds decode only: no prompt factor
+        self.assertIsNone(ngram.get("factor_prompt"))
 
     def test_expert_cache_row_is_the_measured_direct_io_off_bar(self):
         ups = dict((u["id"], u) for u in laplace_upgrades())

@@ -90,9 +90,19 @@ class ArgvTests(unittest.TestCase):
         self.assertIn("--metrics", argv)
 
     def test_llama_argv_omits_unset_options(self):
-        argv = engines.build_argv("llama.cpp-crossover", "/models/m.gguf")
-        for flag in ("--n-cpu-moe", "--moe-cache-mib", "-lm"):
+        argv = engines.build_argv("llama.cpp", "/models/m.gguf")
+        for flag in ("--n-cpu-moe", "--moe-cache-mib", "--moe-cache-cpu-share",
+                     "-lm"):
             self.assertNotIn(flag, argv)
+
+    def test_crossover_argv_defaults_to_the_expert_cache_level(self):
+        argv = engines.build_argv("llama.cpp-crossover", "/models/m.gguf")
+        self.assertEqual(argv[argv.index("--moe-cache-mib") + 1], "3072")
+        self.assertEqual(argv[argv.index("--moe-cache-cpu-share") + 1], "0")
+        # explicit values still win over the defaults
+        argv = engines.build_argv("llama.cpp-crossover", "/models/m.gguf",
+                                  moe_cache_mib=1024)
+        self.assertEqual(argv[argv.index("--moe-cache-mib") + 1], "1024")
 
     def test_qwengine_argv_is_a_stock_weights_sketch(self):
         cfg = engines.build_argv("qwengine", "ignored.gguf")

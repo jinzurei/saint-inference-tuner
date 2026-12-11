@@ -43,6 +43,61 @@ GGML_TYPE_NAME = {
     40: "NVFP4", 41: "Q1_0", 42: "Q2_0", 43: "F8_E4M3",
 }
 
+# GGUF general.file_type values (llama.cpp llama_ftype): the quant class of
+# the whole file. This is a different enum from the per-tensor GGML types in
+# GGML_TYPE_NAME above; file_type 15 is MOSTLY_Q4_K_M, not Q8_K.
+GGUF_FILE_TYPE_NAME = {
+    0: "F32", 1: "F16", 2: "Q4_0", 3: "Q4_1",
+    7: "Q8_0", 8: "Q5_0", 9: "Q5_1",
+    10: "Q2_K", 11: "Q3_K_S", 12: "Q3_K_M", 13: "Q3_K_L",
+    14: "Q4_K_S", 15: "Q4_K_M", 16: "Q5_K_S", 17: "Q5_K_M", 18: "Q6_K",
+    19: "IQ2_XXS", 20: "IQ2_XS", 21: "Q2_K_S", 22: "IQ3_XS", 23: "IQ3_XXS",
+    24: "IQ1_S", 25: "IQ4_NL", 26: "IQ3_S", 27: "IQ2_S", 28: "IQ4_XS",
+    29: "IQ1_M", 30: "BF16", 36: "TQ1_0", 37: "TQ2_0", 40: "MXFP4",
+}
+
+_QUANT_TOKENS = sorted(set(GGUF_FILE_TYPE_NAME.values()) | set(GGML_TYPE_NAME.values()),
+                       key=len, reverse=True)
+_QUANT_TOKEN_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_")
+
+
+def quant_from_name(file_name):
+    """The quant token (Q4_K_M, Q8_0, ...) in a model file name, or None.
+
+    Matches whole tokens only: a token must be bounded by characters that are
+    not letters, digits or underscores, and longer tokens win so Q4_K_M never
+    reads as Q4_K.
+    """
+    if not file_name:
+        return None
+    stem = str(file_name).replace("\\", "/").rsplit("/", 1)[-1]
+    if stem.lower().endswith(".gguf"):
+        stem = stem[:-5]
+    upper = stem.upper()
+    for tok in _QUANT_TOKENS:
+        i = upper.find(tok)
+        while i != -1:
+            before = upper[i - 1] if i else "-"
+            j = i + len(tok)
+            after = upper[j] if j < len(upper) else "-"
+            if before not in _QUANT_TOKEN_CHARS and after not in _QUANT_TOKEN_CHARS:
+                return tok
+            i = upper.find(tok, i + 1)
+    return None
+
+
+def quant_label(file_type, file_name=None):
+    """The quant label for a GGUF file: the header file_type first (mapped
+    through GGUF_FILE_TYPE_NAME, never the GGML tensor enum), then the file
+    name. None when neither says anything."""
+    if isinstance(file_type, int) and not isinstance(file_type, bool) \
+            and file_type in GGUF_FILE_TYPE_NAME:
+        return GGUF_FILE_TYPE_NAME[file_type]
+    q = quant_from_name(file_name)
+    if q:
+        return q
+    return None if file_type is None else str(file_type)
+
 DEFAULT_ALIGNMENT = 32
 
 _CACHE_LOG_PATTERN = re.compile(

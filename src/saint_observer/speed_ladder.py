@@ -34,6 +34,10 @@ MIB = 1 << 20
 # default safety margin).
 TIGHT_MARGIN_BYTES = 512 * MIB
 
+# VRAM kept aside for the runtime when a fit check uses total VRAM instead of
+# the free figure (a running server can hold most of the card).
+VRAM_RESERVE_BYTES = TIGHT_MARGIN_BYTES
+
 KINDS = ("current", "upgrade", "stacked", "engine")
 
 
@@ -98,11 +102,37 @@ def _check_factor(factor, where):
     return (fl, fm, fh)
 
 
+def _usable_vram(memory):
+    """(bytes, basis note) for the VRAM a new level may use, or (None, None).
+
+    Basis order: free VRAM plus the memory the running model server holds
+    (Saint would replace that server, so its VRAM is available), then total
+    VRAM minus a reserve, then the free figure alone. A free figure sampled
+    while the server holds the card understates what a new level may use.
+    """
+    free_v = memory.get("free_vram_bytes")
+    server_v = memory.get("server_vram_bytes")
+    if free_v is not None and server_v:
+        return (free_v + server_v,
+                "%d MiB free plus %d MiB held by the model server Saint "
+                "would replace" % (free_v // MIB, server_v // MIB))
+    total_v = memory.get("total_vram_bytes")
+    if total_v:
+        return (total_v - VRAM_RESERVE_BYTES,
+                "%d MiB total minus a %d MiB reserve"
+                % (total_v // MIB, VRAM_RESERVE_BYTES // MIB))
+    if free_v is None:
+        return None, None
+    return free_v, "%d MiB free" % (free_v // MIB)
+
+
 def memory_fit(needs_vram_bytes=None, needs_ram_bytes=None, memory=None):
     """{"verdict": yes/no/tight/unknown, "detail": str} for one row.
 
-    memory: {"free_vram_bytes":..., "free_ram_bytes":...} or None. A row that
-    needs nothing extra fits by definition.
+    memory: {"free_vram_bytes", "free_ram_bytes"} plus optional
+    "total_vram_bytes" / "server_vram_bytes" (see _usable_vram), or None. A
+    row that needs nothing extra fits by definition. The detail names the
+    basis the VRAM check used.
     """
     needs_vram_bytes = needs_vram_bytes or 0
     needs_ram_bytes = needs_ram_bytes or 0
@@ -111,16 +141,16 @@ def memory_fit(needs_vram_bytes=None, needs_ram_bytes=None, memory=None):
     if memory is None:
         return {"verdict": "unknown",
                 "detail": "free VRAM/RAM not supplied, fit not checked"}
-    free_v = memory.get("free_vram_bytes")
     free_r = memory.get("free_ram_bytes")
     parts = []
     verdict = "yes"
     if needs_vram_bytes:
-        if free_v is None:
+        usable_v, basis = _usable_vram(memory)
+        if usable_v is None:
             return {"verdict": "unknown", "detail": "free VRAM not supplied"}
-        surplus = free_v - needs_vram_bytes
-        parts.append("VRAM: needs %d MiB, %d MiB free"
-                     % (needs_vram_bytes // MIB, free_v // MIB))
+        surplus = usable_v - needs_vram_bytes
+        parts.append("VRAM: needs %d MiB, %d MiB usable (%s)"
+                     % (needs_vram_bytes // MIB, usable_v // MIB, basis))
         if surplus < 0:
             verdict = "no"
         elif surplus < TIGHT_MARGIN_BYTES:
@@ -239,9 +269,19 @@ def _upgrade_row(up, cur, memory):
                 basis or "cost model", mem, **kw)
 
 
+def _implied_factors(est, base):
+    """The factor triple that takes the current-row estimate base to the
+    upgrade-row estimate est, componentwise."""
+    return (est["low"] / base["low"], est["value"] / base["value"],
+            est["high"] / base["high"])
+
+
 def _stacked_row(upgrades, rows, cur, memory, include_output_changing):
-    """All stackable factor upgrades at once: ranges multiply, basis stays
-    "cost model", and the note says the interaction is unverified."""
+    """All stackable upgrades at once: factor rows multiply their ranges;
+    rows with absolute numbers join as their implied factors against the
+    current row (multiplicative on decode; prefill changes only when a
+    component carries a prefill figure). The basis stays "cost model" and the
+    note says the interaction is unverified."""
     parts = []
     for up, row in zip(upgrades, rows):
         if row["kind"] != "upgrade" or row["no_estimate"] is not None:
@@ -250,10 +290,16 @@ def _stacked_row(upgrades, rows, cur, memory, include_output_changing):
             continue
         if not up.get("stackable", True):
             continue
-        if up.get("factor_prompt") is None and up.get("factor_decode") is None:
-            continue
-        fp = _check_factor(up.get("factor_prompt") or (1.0, 1.0, 1.0), "stack")
-        fd = _check_factor(up.get("factor_decode") or (1.0, 1.0, 1.0), "stack")
+        fp = up.get("factor_prompt")
+        fd = up.get("factor_decode")
+        if fp is None and fd is None:
+            # Absolute rows stack as implied factors vs the current row.
+            if cur["prompt_tps"] is None or row["prompt_tps"] is None:
+                continue
+            fp = _implied_factors(row["prompt_tps"], cur["prompt_tps"])
+            fd = _implied_factors(row["decode_tps"], cur["decode_tps"])
+        fp = _check_factor(fp or (1.0, 1.0, 1.0), "stack")
+        fd = _check_factor(fd or (1.0, 1.0, 1.0), "stack")
         parts.append((up, fp, fd))
     mem = memory_fit(
         sum(u.get("needs_vram_bytes") or 0 for u, _p, _d in parts),
@@ -262,8 +308,8 @@ def _stacked_row(upgrades, rows, cur, memory, include_output_changing):
     if len(parts) < 2:
         return _row("stacked upgrades", "stacked", None, None, None, mem,
                     False, True,
-                    no_estimate="fewer than two upgrades carry factor "
-                                "estimates, so there is nothing to stack")
+                    no_estimate="fewer than two upgrades carry an estimate "
+                                "that can stack, so there is nothing to stack")
     fp = (1.0, 1.0, 1.0)
     fd = (1.0, 1.0, 1.0)
     for _up, p, d in parts:
@@ -323,7 +369,9 @@ def build_ladder(current=None, upgrades=(), engine_rows=(), memory=None,
       "changes_output" (default False), "stackable" (default True),
       "needs_vram_bytes"/"needs_ram_bytes", "note", "no_estimate"}.
     engine_rows: rows from the step 41 recommender, each {"engine", ...}.
-    memory: {"free_vram_bytes", "free_ram_bytes"} for fit verdicts, or None.
+    memory: {"free_vram_bytes", "free_ram_bytes"} for fit verdicts, or None;
+      "total_vram_bytes" / "server_vram_bytes" pick the VRAM basis (see
+      memory_fit).
 
     "changes output" upgrades are hidden unless include_output_changing is
     True (they never join the stacked row either way unless opted in).
@@ -382,8 +430,12 @@ def render_text(ladder):
             lines.append(("  reason: " + r["no_estimate"]).rstrip())
         if r["note"]:
             lines.append(("  note: " + r["note"]).rstrip())
-        if r["memory_fit"]["verdict"] != "yes":
-            lines.append(("  memory: " + r["memory_fit"]["detail"]).rstrip())
+        detail = r["memory_fit"]["detail"]
+        # A checked row always shows its memory line, so the basis of the
+        # verdict (free figure, total minus reserve, or server-held VRAM) is
+        # visible even when the verdict is yes.
+        if r["memory_fit"]["verdict"] != "yes" or detail.startswith(("VRAM:", "RAM:")):
+            lines.append(("  memory: " + detail).rstrip())
     if ladder.get("changes_output_hidden"):
         lines.append('("changes output" rows are hidden; pass '
                      "include_output_changing=True to show them)")

@@ -22,9 +22,14 @@ _SUPPORTS = {
     "sglang": sglang.supports,
 }
 
+def _crossover_argv(model_path, port=None, **kw):
+    kw.setdefault("spec", llama_cpp.CROSSOVER)
+    return llama_cpp.build_argv(model_path, port=port, **kw)
+
+
 _BUILDERS = {
     "llama.cpp": llama_cpp.build_argv,
-    "llama.cpp-crossover": llama_cpp.build_argv,
+    "llama.cpp-crossover": _crossover_argv,
     "qwengine": qwengine.build_argv,
     "basalt": basalt.build_argv,
     "vllm": vllm.build_argv,
