@@ -1,0 +1,20 @@
+Repo: saint-inference-tuner (src/saint_observer, stdlib only, Python 3.9 syntax, unittest; run: python3 -m unittest discover -s tests). Read only the files you need: src/saint_observer/profile_store.py (style reference) and spec notes below.
+
+HARD RULES (absolute, no exceptions):
+- NO EDITING THE MODEL. No quantizing, converting, pruning, merging or re-saving weights. NVFP4 only as file hints.
+- No early loop exit or anything that changes output by default; output-changing options stay opt-in and labeled "changes output".
+- Delete-nothing rule, verbatim: "nothing under the project directories and nothing derived from measurements is ever deleted, and self-created scratch is not deleted either. Leave it in place and let /tmp reap itself on reboot. The rule stays absolute with zero cleanup actions." Never use "rm -rf" or any remove-if-exists guard step, even on nonexistent scratch paths; always create fresh uniquely named directories. No git clean, no git reset --hard, no branch deletion, no overwriting Jin's files. Code must contain no delete calls; tests/test_guardrails_update2.py and tests/test_apply.py fail on any. Tests use tempfile.mkdtemp without cleanup.
+- No sudo. No system package installs. No pip installs (standard library only).
+- Never touch swap, zram, sysctl, fstab, GRUB, monitors.lua, or boot settings. Never enable any service or model on boot.
+- Never read or touch ~/Projects/Project-Crosswalk.
+- No git push, no PRs, no commits, no posting. Only "git status" and "git diff". No secrets in output.
+- Do not start, stop or send requests to any llama-server or process. Do not use the GPU. Model files may be READ only (open "rb"), never written.
+- Create only the NEW files named below. Do not modify existing files.
+
+TASK step 7: src/saint_observer/gguf_bytes.py + tests/test_gguf_bytes.py
+- Read-only GGUF v3 header parser (magic GGUF, version, tensor count, KV metadata of all GGUF value types incl. arrays, tensor infos: name, dims, ggml type, offset; alignment from general.alignment default 32; data section start). Read only the header bytes needed (stream with f.read, never mmap the whole file). ggml type -> block size / bytes-per-block table for common types (F32, F16, BF16, Q4_0, Q4_1, Q5_0, Q5_1, Q8_0, Q2_K..Q6_K, Q8_K, IQ4_NL, IQ4_XS, MXFP4, NVFP4 if known; unknown types: size from offset gaps).
+- unique_bytes(path): sum of the UNION of tensor byte ranges (dedupe overlapping/identical ranges), plus per-kind split: expert tensors (names containing "_exps" or "ffn_*_exps"), other. Report file size too.
+- looped detection: architecture from general.architecture; looped if arch ends with "_loop" or metadata has keys "<arch>.loop.start/end/count" (also accept "loop_count"-style variants); return loop start/end/count when present. Also accept a caller-given "runtime loop" hint (some looped models, like Shokou1 Looped-Qwen4, loop via a runtime patch on a plain qwen4 file) and report it as source "runtime".
+- pressure(unique_bytes, mapped_bytes, mem_available): ratio vs unique bytes (never mapped). Duplicate-cache symptom: parse a llama.cpp log line where host expert cache size is about 2x or more the host buffer (example text: "8182.27 MiB for 28188.00 MiB") and flag it.
+- Tests build tiny synthetic GGUF files in mkdtemp (write with "xb"), covering arrays, alignment, overlapping ranges, looped metadata, unknown types.
+Then run the full suite; every test must pass. Print a short summary and anything unsure.
