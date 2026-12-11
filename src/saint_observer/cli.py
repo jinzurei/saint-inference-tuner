@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, route, export-results, describe. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, describe. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -185,6 +185,46 @@ def build_parser(prog=None):
                     help="skip the whole-file SHA-256 (a large file takes minutes to hash)")
     ga.add_argument("--json", action="store_true", help="print the result as JSON")
 
+    sn = sp.add_parser("snapshot", help="save, restore or verify a bit-exact disk prefix snapshot (llama-server slot cache)",
+                       description="Saves or restores a llama-server slot to a file in the server's --slot-save-path so a long "
+                                   "prompt does not have to be processed again. verify checks a saved file against the SHA-256 "
+                                   "in the manifest. speedup turns two measured times into a ratio. Never deletes anything.",
+                       formatter_class=_Fmt)
+    sn.add_argument("action", choices=("save", "restore", "verify", "speedup"))
+    sn.add_argument("--url", default="http://127.0.0.1:18080", help="llama-server base URL (default: 127.0.0.1:18080)")
+    sn.add_argument("--slot", type=int, default=0, help="slot id (default: 0)")
+    sn.add_argument("--filename", default=None, help="snapshot file name inside --slot-save-path")
+    sn.add_argument("--manifest", default=None, metavar="FILE", help="manifest JSON (verify)")
+    sn.add_argument("--slot-dir", default=None, metavar="DIR", help="server --slot-save-path directory (verify)")
+    sn.add_argument("--cold-ms", type=float, default=None, help="cold time to first token in ms (speedup)")
+    sn.add_argument("--warm-ms", type=float, default=None, help="restored time to first token in ms (speedup)")
+
+    rg = sp.add_parser("reasoning-guard", help="advice only: how much context is left after reasoning, with an overflow warning",
+                       description="Tracks reasoning tokens versus answer tokens against the context window and warns before "
+                                   "the answer would be cut off. Advice only; changes nothing.", formatter_class=_Fmt)
+    rg.add_argument("--n-ctx", type=int, required=True)
+    rg.add_argument("--prompt-tokens", type=int, default=0)
+    rg.add_argument("--reasoning-tokens", type=int, default=0)
+    rg.add_argument("--answer-tokens", type=int, default=0)
+    rg.add_argument("--reserve", type=int, default=512, help="answer tokens to keep free (default: 512)")
+    rg.add_argument("--json", action="store_true")
+
+    gu = sp.add_parser("gpu-unlock", help="opt-in, at your own risk: GPU power and clock commands with exact rollback (prints only)",
+                       description="Reads your GPU limits (read only) and prints power and clock commands plus the exact commands "
+                                   "to undo them. Saint never runs them and never uses sudo. Without --i-accept-the-risk it "
+                                   "shows only the warning.", formatter_class=_Fmt)
+    gu.add_argument("--i-accept-the-risk", dest="accept", action="store_true")
+    gu.add_argument("--power-limit", type=int, default=None, metavar="WATTS")
+    gu.add_argument("--lock-sm", type=int, default=None, metavar="MHZ")
+
+    be = sp.add_parser("bench-engines", help="compare head-to-head engine results (decode, prefill, identical output)",
+                       description="Reads a JSON file mapping engine name to a list of per-prompt run results (as written by "
+                                   "the engine runner) and prints a table against a baseline engine. Changes nothing.",
+                       formatter_class=_Fmt)
+    be.add_argument("--results", default=None, metavar="FILE")
+    be.add_argument("--baseline", default="llama-server")
+    be.add_argument("--list", action="store_true", help="list the engines the runner knows")
+
     rt = sp.add_parser("route", help="advice only: which warm server (short or long draft) should take a request",
                        description="Advice only. Given two warm local servers (one with a short draft length, one with a "
                                    "long draft length) it says which one a request should go to and why, in plain English. "
@@ -255,6 +295,71 @@ def _route_main(a, ap):
     return 0
 
 
+def _snapshot_main(a, ap):
+    from . import prefix_snapshot as ps
+    try:
+        if a.action == "speedup":
+            if a.cold_ms is None or a.warm_ms is None:
+                ap.error("speedup needs --cold-ms and --warm-ms")
+            print("Restored prefix is %.1fx faster to first token (%.0f ms cold, %.0f ms restored)."
+                  % (ps.ttft_speedup(a.cold_ms, a.warm_ms), a.cold_ms, a.warm_ms))
+            return 0
+        if not a.filename:
+            ap.error("--filename is required")
+        if a.action == "verify":
+            if not (a.manifest and a.slot_dir):
+                ap.error("verify needs --manifest and --slot-dir")
+            ok = ps.SnapshotManifest(a.manifest).verify(a.filename, a.slot_dir)
+            print("verified: SHA-256 matches" if ok else "MISMATCH: file differs from the manifest")
+            return 0 if ok else 1
+        fn = ps.save_snapshot if a.action == "save" else ps.restore_snapshot
+        print(json.dumps(fn(a.url, a.slot, a.filename), indent=2))
+        return 0
+    except (ValueError, OSError) as e:
+        print("snapshot: %s" % e, file=sys.stderr)
+        return 2
+
+
+def _reasoning_guard_main(a, ap):
+    from . import reasoning_guard as rgm
+    try:
+        t = rgm.ReasoningTracker(a.n_ctx, reserve_answer_tokens=a.reserve)
+        t.add_prompt(a.prompt_tokens); t.add_reasoning(a.reasoning_tokens); t.add_answer(a.answer_tokens)
+        res = t.check()
+    except ValueError as e:
+        print("reasoning-guard: %s" % e, file=sys.stderr)
+        return 2
+    print(json.dumps(res, indent=2) if a.json else rgm.render_text(res))
+    return 0
+
+
+def _gpu_unlock_main(a, ap):
+    from . import gpu_unlock
+    info = gpu_unlock.preflight()
+    try:
+        print(gpu_unlock.main_flow(a.accept, info, power_limit_w=a.power_limit, lock_sm_mhz=a.lock_sm))
+    except ValueError as e:
+        print("gpu-unlock: %s" % e, file=sys.stderr)
+        return 2
+    return 0
+
+
+def _bench_engines_main(a, ap):
+    from . import engine_runner as er
+    if a.list or not a.results:
+        for k, v in er.ENGINES.items():
+            print("%s: %s" % (k, v))
+        return 0
+    try:
+        with open(a.results) as f:
+            data = json.load(f)
+        print(er.compare_table(er.summarize(data), a.baseline))
+    except (ValueError, OSError, KeyError) as e:
+        print("bench-engines: %s" % e, file=sys.stderr)
+        return 2
+    return 0
+
+
 def _export_results_main(a, ap):
     """Build (and optionally write to a NEW file) a sanitized results bundle; nothing is uploaded."""
     from . import results_export
@@ -304,6 +409,14 @@ def main(argv=None):
         return _gguf_audit_main(a, ap)
     if cmd == "route":
         return _route_main(a, ap)
+    if cmd == "snapshot":
+        return _snapshot_main(a, ap)
+    if cmd == "reasoning-guard":
+        return _reasoning_guard_main(a, ap)
+    if cmd == "gpu-unlock":
+        return _gpu_unlock_main(a, ap)
+    if cmd == "bench-engines":
+        return _bench_engines_main(a, ap)
     if cmd == "export-results":
         return _export_results_main(a, ap)
     if cmd == "describe":
