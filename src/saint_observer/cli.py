@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, describe. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, bandwidth-pool, describe. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -61,6 +61,16 @@ ROUTE_EXAMPLES = """examples:
 EXPORT_EXAMPLES = """examples:
   saint-tuner export-results measurement.json
   saint-tuner export-results measurement.json --out results-2026-12-11.md --format md --private myhostname
+"""
+
+COLD_EXPERTS_EXAMPLES = """examples:
+  saint-tuner cold-experts --model ~/models/qwen4/Qwen4-35B-A3B-Q4_K_M.gguf
+  saint-tuner cold-experts --model model.gguf --vram-free-mib 4000 --ram-free-mib 40000 --json
+"""
+
+BANDWIDTH_POOL_EXAMPLES = """examples:
+  saint-tuner bandwidth-pool
+  saint-tuner bandwidth-pool --pcie-gen 4 --pcie-lanes 8 --vram-budget-mib 4000 --json
 """
 
 
@@ -266,6 +276,40 @@ def build_parser(prog=None):
     ex.add_argument("--private", action="append", default=[], metavar="TEXT",
                     help="extra text to redact, such as your hostname or user name (repeatable)")
 
+    ce = sp.add_parser("cold-experts", help="advice only: read-only MoE cold-expert plan for a GGUF file (cache tiers, alignment, pinning)",
+                       description="Advice only, strictly read-only. Parses a GGUF header and tensor-info block (never the "
+                                   "weights, never a write), finds the MoE expert tensors, reports per-layer expert bytes, "
+                                   "per-expert slice bytes and 4096-byte alignment, sizes an LRU hot-expert cache (VRAM and "
+                                   "RAM tiers) from your free memory, estimates the worst-case bytes streamed per token and "
+                                   "prints the cold-expert pread vs mmap trade-off plus hot bucket pinning hints. It never "
+                                   "changes an engine setting or edits the model. Exit code: 0 ok, 2 bad input.",
+                       epilog=_ex(COLD_EXPERTS_EXAMPLES, prog), formatter_class=_Fmt)
+    ce.add_argument("--model", required=True, metavar="PATH", help="the GGUF file to read (read-only)")
+    ce.add_argument("--vram-free-mib", type=float, default=0, metavar="N", help="free VRAM in MiB for the VRAM cache tier (default: 0)")
+    ce.add_argument("--ram-free-mib", type=float, default=0, metavar="N", help="free RAM in MiB for the RAM cache tier (default: 0)")
+    ce.add_argument("--json", action="store_true", help="print the plan as JSON")
+
+    bp = sp.add_parser("bandwidth-pool", help="advice only: pool PCIe, VRAM, DDR5 and NVMe bandwidth and pick the expert-layer split",
+                       description="Advice only. Computes decode tok/s upper bounds for streaming offloaded expert weights "
+                                   "over PCIe versus computing them on the CPU from DDR5 (only activations cross PCIe), "
+                                   "finds the expert-layer CPU/GPU split that maximizes the min-bottleneck throughput for "
+                                   "your VRAM budget, names the bottleneck link, and checks your CPU flags for AVX-512, "
+                                   "AVX-512 VNNI and AVX2 low-bit kernel paths. It never touches the GPU and never changes "
+                                   "a setting. Exit code: 0 ok, 2 bad input.",
+                       epilog=_ex(BANDWIDTH_POOL_EXAMPLES, prog), formatter_class=_Fmt)
+    bp.add_argument("--pcie-gen", type=int, default=4, metavar="N", help="PCIe generation 3, 4 or 5 (default: %(default)s)")
+    bp.add_argument("--pcie-lanes", type=int, default=8, metavar="N", help="PCIe lanes to the GPU (default: %(default)s)")
+    bp.add_argument("--vram-gbs", type=float, default=None, metavar="N", help="GPU VRAM bandwidth in GB/s (default: 448, GDDR7 on an RTX 5060 Ti)")
+    bp.add_argument("--ram-gbs", type=float, default=None, metavar="N", help="DDR5 bandwidth in GB/s (default: 2-channel 6000, 96 peak x 0.75 efficiency)")
+    bp.add_argument("--nvme-gbs", type=float, default=7.0, metavar="N", help="NVMe read bandwidth in GB/s (default: %(default)s)")
+    bp.add_argument("--expert-bytes-per-token", type=float, default=None, metavar="N",
+                    help="active expert weight bytes read per token across all MoE layers (default: 1.2e9)")
+    bp.add_argument("--expert-layer-mib", type=float, default=None, metavar="N", help="expert weight MiB per layer, all experts (default: 150)")
+    bp.add_argument("--n-moe-layers", type=int, default=None, metavar="N", help="number of MoE layers (default: 48)")
+    bp.add_argument("--vram-budget-mib", type=float, default=4000, metavar="N", help="VRAM MiB available for resident expert layers (default: %(default)s)")
+    bp.add_argument("--hidden-size", type=int, default=None, metavar="N", help="model hidden size (default: 2048)")
+    bp.add_argument("--json", action="store_true", help="print the plan as JSON")
+
     sp.add_parser("describe", help="print a JSON manifest describing this tool (for agents)",
                   description="Print a JSON manifest (schema_version 1) describing the whole tool: "
                               "subcommands and flags, environment variables, files written, exit codes "
@@ -397,6 +441,42 @@ def _export_results_main(a, ap):
     return 0
 
 
+def _cold_experts_main(a, ap):
+    """Print the read-only cold-expert plan (advice only); exit 0 ok, 2 bad input."""
+    from . import cold_expert_tuner as cet
+    try:
+        plan = cet.analyze(a.model, vram_free_mib=a.vram_free_mib,
+                           ram_free_mib=a.ram_free_mib)
+    except (ValueError, OSError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    print(cet.render_json(plan) if a.json else cet.render_text(plan))
+    return 0
+
+
+def _bandwidth_pool_main(a, ap):
+    """Print the bandwidth-pooling plan (advice only); exit 0 ok, 2 bad input."""
+    from . import bandwidth_pool as bp
+    kwargs = {}
+    for flag, key in (("vram_gbs", "vram_gbs"), ("ram_gbs", "ram_gbs"),
+                      ("expert_bytes_per_token", "expert_bytes_per_token"),
+                      ("expert_layer_mib", "expert_layer_mib"),
+                      ("n_moe_layers", "n_moe_layers"),
+                      ("hidden_size", "hidden_size")):
+        v = getattr(a, flag)
+        if v is not None:
+            kwargs[key] = v
+    try:
+        plan = bp.plan(pcie_gen=a.pcie_gen, pcie_lanes=a.pcie_lanes,
+                       nvme_gbs=a.nvme_gbs, vram_budget_mib=a.vram_budget_mib,
+                       **kwargs)
+    except ValueError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    print(bp.render_json(plan) if a.json else bp.render_text(plan))
+    return 0
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     ap = build_parser()
@@ -435,6 +515,10 @@ def main(argv=None):
         return _bench_engines_main(a, ap)
     if cmd == "export-results":
         return _export_results_main(a, ap)
+    if cmd == "cold-experts":
+        return _cold_experts_main(a, ap)
+    if cmd == "bandwidth-pool":
+        return _bandwidth_pool_main(a, ap)
     if cmd == "describe":
         from .describe import build_manifest
         print(json.dumps(build_manifest(ap), indent=2))
