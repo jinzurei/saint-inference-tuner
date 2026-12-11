@@ -73,9 +73,10 @@ public:
         llama_backend_init();
         llama_numa_init(params.numa);
 
-        auto llama_init_tgt = common_init_from_params(params);
-        model_tgt = llama_init_tgt->model();
-        ctx_tgt = llama_init_tgt->context();
+        // Keep the init result alive for the life of the loop: it owns the model and context.
+        init_tgt = common_init_from_params(params);
+        model_tgt = init_tgt->model();
+        ctx_tgt = init_tgt->context();
         vocab = llama_model_get_vocab(model_tgt);
 
         if (!spec_off) {
@@ -312,6 +313,7 @@ private:
     llama_context * ctx_tgt = nullptr;
     llama_context * ctx_dft = nullptr;
     const llama_vocab * vocab = nullptr;
+    common_init_result_ptr init_tgt; // owns model_tgt and ctx_tgt; declared first so it is destroyed last
     common_speculative_init_result_ptr spec_init;
     struct common_speculative * spec = nullptr;
     common_sampler_ptr smpl;
