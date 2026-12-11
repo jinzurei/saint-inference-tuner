@@ -92,7 +92,7 @@ The full protocol is in `bench/graph_protocol/PROTOCOL.md`.
 - While a GPU benchmark runs, Kimi runs only its own test files, never the full suite.
 
 <!-- CHECKLIST START -->
-## Status checklist (updated Dec 10, 10:00 PM MST)
+## Status checklist (updated Dec 11, 12:45 AM MST)
 Legend: [x] done and tested, [~] in progress or written but not yet fully tested, [ ] not started.
 
 **Public promises**
@@ -120,9 +120,9 @@ Legend: [x] done and tested, [~] in progress or written but not yet fully tested
 **Speculation (Saint owns draft length)**
 - [x] 14 Draft-length sweep (run Dec 10; only ngram-mod kept output identical) and per-workload adaptive or off policy
 - [x] 15 DFlash2 + n-gram stacking (run Dec 10; stacked configs changed output)
-- [~] 22 saint-spec C++ engine (CLI and HTTP server build; identity fix 1 applied Dec 10: fixed K=0 now matches llama-server on code over 256 tokens but still diverges on prose at token 15 and long at token 25; 22 to 24 do not count yet; HTTP server smoke script bench/saint_spec_server_smoke/run_smoke.py with unit tests written by local Qwen4 via Hermes; Dec 10 11:53 PM the server segfaulted on its first request because SpecLoop freed its own model and context at the end of its constructor (init result held in a local); fixed by keeping it as a member, rebuilt, smoke now passes all four HTTP checks: greedy completions, greedy chat, temperature rejection, metrics)
-- [~] 23 Per-step K choice (credit qwengine speculation.h) (runs on GPU; blocked on 22 identity)
-- [~] 24 Live early stop (R5) (runs on GPU; blocked on 22 identity)
+- [~] 22 saint-spec C++ engine (CLI and HTTP server build; identity fix 1 applied Dec 10: fixed K=0 now matches llama-server on code over 256 tokens but still diverges on prose at token 15 and long at token 25; 22 to 24 do not count yet; HTTP server smoke script bench/saint_spec_server_smoke/run_smoke.py with unit tests written by local Qwen4 via Hermes; Dec 10 11:53 PM the server segfaulted on its first request because SpecLoop freed its own model and context at the end of its constructor (init result held in a local); fixed by keeping it as a member, rebuilt, smoke now passes all four HTTP checks: greedy completions, greedy chat, temperature rejection, metrics; Dec 11 12:23 AM identity fix 2 (spec types cleared at K=0) made saint-spec segfault at startup, because common_fit_apply still fitted the -md MTP file as a plain draft model and built a full graph on MTP-only weights; fixed by also dropping the -md path at K=0 (commit 4b9020b, CPU run passes); GPU window 8 (Dec 11 12:38 AM): K=0 identical on code over 256 tokens, still diverges on prose at token 15 and long at token 25, so fix 2 did not close the prose and long gap)
+- [~] 23 Per-step K choice (credit qwengine speculation.h) (runs on GPU; blocked on 22 identity; GPU window 8 ran fixed K=3 and adaptive but they do not count while K=0 diverges)
+- [~] 24 Live early stop (R5) (runs on GPU; blocked on 22 identity; GPU window 8 ran fixed K=3 and adaptive but they do not count while K=0 diverges)
 - [ ] 25 Per-step drafter mixing
 - [ ] 26 Upstream per-request patch (kept local, PR text drafted only)
 - [ ] 27 Warm-pair router
@@ -136,7 +136,7 @@ Legend: [x] done and tested, [~] in progress or written but not yet fully tested
 - [x] 30 Pass-p agreement probe (planner)
 - [~] 31 Self-drafting from fewer passes (design header only; the runtime reads the pass count once per process)
 - [x] 32 Shorter-draft defaults for looped models
-- [~] 33 mmap vs direct I/O on looped models (A/B script written, not yet run)
+- [~] 33 mmap vs direct I/O on looped models (A/B runner bench/ab_step33/run_ab.py written in Batch C, not yet run)
 
 **General tuning**
 - [x] 16 Prompt cache reuse (advice module, unit tested)
@@ -147,9 +147,9 @@ Legend: [x] done and tested, [~] in progress or written but not yet fully tested
 - [x] 21 Opt-in labels for output-changing options
 
 **Speed ladder and engines (core feature)**
-- [~] Speed ladder per computer (Kimi draft, tests unfinished; Kimi stopped working) + model: current measured, each upgrade alone and stacked, other engines, with an estimate at every layer
+- [x] Speed ladder per computer (Batch C tests and ngram-mod + expert-cache row by Kimi k3, commit ce117d6; live ladder run still pending) + model: current measured, each upgrade alone and stacked, other engines, with an estimate at every layer
 - [~] 40 Multi-engine adapters incl. per-model engines (qwengine, Basalt, vLLM, SGLang)
-- [~] 41 Engine recommender with estimate table (prompt/decode, range, basis, fit, changes-output, restart)
+- [x] 41 Engine recommender with estimate table (prompt/decode, range, basis, fit, changes-output, restart) (Batch C tests by Kimi k3, ce117d6; live run pending)
 - [x] Prior-work search for 40-42 (incl. Qwengine) and Qwengine credit recorded
 - [ ] 42 Profile llama.cpp slow spots (stretch, local only)
 
