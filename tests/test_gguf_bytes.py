@@ -83,7 +83,10 @@ def _build_gguf(path, metadata, tensors, data_pad=0):
         f.write(b"\x00" * pad)
 
         data_size = max((t["offset"] + t["size"]) for t in tensors) if tensors else 0
-        f.write(b"\x00" * (data_size + data_pad))
+        total = data_size + data_pad
+        if total:                      # sparse: seek past the zeros, so a 390 MB fixture takes no space
+            f.seek(total - 1, 1)
+            f.write(b"\x00")
 
 
 class ParseHeader(unittest.TestCase):

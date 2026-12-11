@@ -22,7 +22,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime
 
-from . import adapters
+from . import adapters, memtruth
 from .branding import PRODUCT_NAME
 
 VERSION = "0.1.0"; SCHEMA = 1
@@ -482,6 +482,7 @@ def run(a):
     last_hash, last_os, last_regime, last_idle_eng = None, 0, 0, 0
     t_end = now() + a.duration if a.duration else None
     recent_busy = 0.0
+    mtruth = memtruth.MemTruth()      # looped memory pressure vs unique file bytes, header parsed once per file
     while not stop["v"] and (t_end is None or now() < t_end):
         t = now()
         try:
@@ -514,6 +515,9 @@ def run(a):
                       "zram": zram_level(int(mm[2]) if len(mm) >= 3 else None), "session_source": session_source(), "lab": int(lab_flag()), "engine_up": eng.get("up", False),
                       "contaminated": False, "profile": "unmeasured", "note": "v0.1 coarse label; load/prompt/drafter axes need request data"})
                 last_regime = t
+                if argv:
+                    mrec = mtruth.sample(argv, kv_file("/proc/meminfo", {"MemAvailable"}).get("MemAvailable"), memtruth.read_log_tail(LOG_FILE))
+                    if mrec: emit({"type": "memtruth", **mrec})
         except Exception as e:                                   # never die on a sampling error
             emit({"type": "note", "msg": "sample error", "err": repr(e)[:300]})
         time.sleep(max(0.2, min(1.0 if (t - recent_busy) < 30 else 2.0, a.interval)))
@@ -523,7 +527,8 @@ def once(a):
     set_adapter(adapters.load(a))
     ident, argv, pid = identity()
     print(json.dumps({"ident": ident, "engine": engine_sample() if ident["unit_active"] == "active" else {"up": False},
-                      "os": os_sample(pid, False), "game_running": game_running(), "session_source": session_source()}, indent=1)[:6000])
+                      "os": os_sample(pid, False), "game_running": game_running(),
+                      "memtruth": memtruth.MemTruth().sample(argv, kv_file("/proc/meminfo", {"MemAvailable"}).get("MemAvailable"), memtruth.read_log_tail(LOG_FILE)), "session_source": session_source()}, indent=1)[:6000])
 
 def report(a):
     d = a.date or datetime.now().strftime("%Y-%m-%d"); p = os.path.join(DATA, f"observer-{d}.jsonl")

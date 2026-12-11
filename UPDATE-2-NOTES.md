@@ -92,12 +92,12 @@ The full protocol is in `bench/graph_protocol/PROTOCOL.md`.
 - While a GPU benchmark runs, Kimi runs only its own test files, never the full suite.
 
 <!-- CHECKLIST START -->
-## Status checklist (updated Dec 10, 08:15 PM MST)
+## Status checklist (updated Dec 10, 08:48 PM MST)
 Legend: [x] done and tested, [~] in progress or written but not yet fully tested, [ ] not started.
 
 **Public promises**
-- [~] Looped-model memory pressure vs unique file bytes (step 7 calculator done and verified on real files; pressure wiring in the observer still to do)
-- [~] Short A/B speed check before keeping direct I/O, prompt and decode separate (steps 5 and 8 written; step 8 not yet live-tested)
+- [x] Looped-model memory pressure vs unique file bytes (memtruth.py wired into the observer run and once; checked on the real Qwen4 and Inkling-2-Mini files)
+- [x] Short A/B speed check before keeping direct I/O, prompt and decode separate (step 8 tried live Dec 10)
 - [x] Prometheus metrics-path fallback (step 3)
 - [x] Jackie credit, drafted only (step 9, awaiting Jin's approval)
 
@@ -110,7 +110,7 @@ Legend: [x] done and tested, [~] in progress or written but not yet fully tested
 - [x] 5 Speed check (anytime-valid A/B)
 - [x] 6 Output-identity check
 - [x] 7 GGUF unique bytes + looped detection
-- [~] 8 Direct I/O keep-or-revert (unit tests pass; not yet tried live)
+- [x] 8 Direct I/O keep-or-revert (live: 12 pairs, no clear win, revert)
 - [x] 9 Release-notes draft (kept outside the repo at ~/saint-update2-20261210-1905/drafts-update2/, since repo tests forbid docs/drafts)
 - [x] 10 Knob catalog (Kimi k3, reviewed against real --help)
 - [x] 11 Cost model (roofline, T(k), rank then confirm)
@@ -118,11 +118,11 @@ Legend: [x] done and tested, [~] in progress or written but not yet fully tested
 - [x] 13 Restart manager (Saint-started servers only, approval per restart)
 
 **Speculation (Saint owns draft length)**
-- [ ] 14 Draft-length sweep and per-workload adaptive or off policy
-- [ ] 15 DFlash2 + n-gram stacking
-- [ ] 22 saint-spec C++ engine skeleton
-- [ ] 23 Per-step K choice (credit qwengine speculation.h)
-- [ ] 24 Live early stop (R5)
+- [~] 14 Draft-length sweep (policy + sweep script written; sweep not yet run) and per-workload adaptive or off policy
+- [~] 15 DFlash2 + n-gram stacking (candidate builder written; not yet run)
+- [~] 22 saint-spec C++ engine skeleton (CLI built and policy test passes; GPU identity check pending; HTTP endpoint not started)
+- [~] 23 Per-step K choice (credit qwengine speculation.h) (in saint-spec, tested on CPU; GPU run pending)
+- [~] 24 Live early stop (R5) (session switch in saint-spec, tested on CPU; GPU run pending)
 - [ ] 25 Per-step drafter mixing
 - [ ] 26 Upstream per-request patch (kept local, PR text drafted only)
 - [ ] 27 Warm-pair router
@@ -139,12 +139,12 @@ Legend: [x] done and tested, [~] in progress or written but not yet fully tested
 - [ ] 33 mmap vs direct I/O on looped models
 
 **General tuning**
-- [ ] 16 Prompt cache reuse
-- [ ] 17 Batch / threads / flash attention
-- [ ] 18 NUMA and P-core placement
-- [ ] 19 Multi-GPU tensor split (simulated)
-- [ ] 20 NVFP4 file hints
-- [ ] 21 Opt-in labels for output-changing options
+- [x] 16 Prompt cache reuse (advice module, unit tested)
+- [x] 17 Batch / threads / flash attention (candidate grid, unit tested)
+- [x] 18 NUMA and P-core placement (sysfs detection, unit tested)
+- [x] 19 Multi-GPU tensor split (simulated, untested on hardware)
+- [x] 20 NVFP4 file hints (suggestion only)
+- [x] 21 Opt-in labels for output-changing options
 
 **Speed ladder and engines (core feature)**
 - [ ] Speed ladder per computer + model: current measured, each upgrade alone and stacked, other engines, with an estimate at every layer
@@ -158,6 +158,7 @@ Legend: [x] done and tested, [~] in progress or written but not yet fully tested
 - [x] Graph bar: base
 - [x] Graph bar: update1-control
 - [x] Graph bar: update1
+- [x] Graph bar: fair update1 (same layout as base, Dec 10)
 - [ ] Graph bar: update2
 - [ ] 34 Opt-in shared results export
 - [ ] 35 Adapter for fawn's engine (waits on knowing his engine)
@@ -168,7 +169,7 @@ Legend: [x] done and tested, [~] in progress or written but not yet fully tested
 <!-- CHECKLIST END -->
 
 
-## Measured so far (graph-v1, Laplace RTX 3060 12 GB, Dec 10, 7:34 to 8:10 PM MST)
+## Measured so far (graph-v1, Laplace RTX 5060 Ti 16 GB, Dec 10, 7:34 to 8:10 PM MST)
 | bar | build | decode tok/s, median of all | prompt tok/s, long prefill | same output every rep |
 |---|---|---|---|---|
 | base | stock b12977, --n-cpu-moe 22 | 33.7 | 331.0 | yes |
@@ -178,3 +179,20 @@ Legend: [x] done and tested, [~] in progress or written but not yet fully tested
 - Direct I/O makes update1 3.7x faster at decode than its own control, but update1 as configured is about 29% slower at decode than base, and base and update1 give different token output (two different builds). The update1 layout puts all experts on the CPU behind the cache, while base keeps 18 layers of experts on the GPU. A fairer update1 bar (direct I/O with --n-cpu-moe 22) still needs a GPU window, and so does the update2 bar.
 - Looped smoke tests (decode tok/s per run, greedy, deterministic in every case): looped Qwen4 with 1 pass: 11.0 (cold), 56.6, 57.3. With 2 passes: 13.0 (cold), 51.5, 53.1. Inkling-2-Mini IQ4_NL: 41.3, 43.3, 43.3. These are short smoke runs, not graph-v1 numbers.
 - Jin's qwen4.service and llm-swap-proxy.service were confirmed active again at 8:10 PM MST.
+
+
+## Phase 3 measured (Dec 10, 8:19 to 8:44 PM MST, graph-v1, Laplace RTX 5060 Ti 16 GB)
+Fair update1 used the same layout as base (-ngl 99 --n-cpu-moe 22 -fa on --cache-ram 0) on the crossover build, plus the 3072 MiB VRAM expert cache, which LLAMA_MOE_CACHE_DIRECT_IO needs to act (3072 was the largest of 3072/2048/1024 that loaded).
+
+| bar | decode tok/s, median of all | prompt tok/s, long prefill | same output every rep |
+|---|---|---|---|
+| base (stock b12977) | 33.7 | 331.0 | yes |
+| crossover build, no cache | 32.9 | 287.9 | yes |
+| crossover + 3 GiB cache, direct I/O off | 39.1 | 481.9 | yes |
+| crossover + 3 GiB cache, direct I/O on (fair update1) | 24.8 | 205.9 | yes |
+
+- On this layout the expert cache with direct I/O off is the fastest bar: +16% decode and +46% long-prefill speed over base. Direct I/O on is slower here.
+- Step 8 live A/B (12 interleaved pairs on the long prompt, 128 tokens): decode +5.0% median (95% interval -16.9% to +7.0%), prompt +2.6% (interval -21.8% to +3.1%). Verdict: no clear win, so revert. The output was identical in every run.
+- The graph and A/B runs disagree on the size of the direct I/O effect. The cause is not established.
+- Token output differs between builds on some prompts (the identity check compares within one build only).
+- Test fixture note: test_gguf_bytes wrote a 390 MB zero file into /tmp on every suite run (about 10 copies are now in /tmp, and Jin's tmpfs quota is full). The fixture is now sparse, and suites run with TMPDIR on disk under ~/saint-update2-20261210-1905/. Nothing in /tmp was removed.

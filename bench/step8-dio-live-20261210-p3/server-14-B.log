@@ -1,0 +1,36 @@
+0.00.051.794 I srv  llama_server: initializing ...
+0.00.051.805 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.052.440 W srv  server_setup: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+0.00.053.954 I srv    load_model: loading model '/home/jin/models/qwen4/Qwen4-35B-A3B-Q4_K_M.gguf'
+0.00.431.289 W llama_model_loader: tensor overrides to CPU are used with mmap enabled - consider using --load-mode none for better performance
+0.07.421.052 I cmn          init: llama threadpool init, n_threads = 8
+0.08.024.959 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 8192, kv_unified = 'false'
+0.08.025.115 W srv          init: --cache-idle-slots requires --cache-ram, disabling
+0.08.034.354 W srv          init: chat template supports preserving reasoning, it is enabled by default (may use more tokens, disable via --no-reasoning-preserve)
+0.08.034.423 I srv  server_run_i: model loaded
+0.08.034.676 I srv  server_on_li: listening on http://127.0.0.1:18193
+0.08.833.396 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 0, t_last = -1
+0.08.833.421 I slot launch_slot_: id  0 | task 0 | processing task, is_child = 0
+0.21.373.312 I slot print_timing: id  0 | task 0 | prompt processing, n_tokens =   2048, progress = 0.59, t =  12.54 s / 163.32 tokens per second
+0.26.593.967 I slot print_timing: id  0 | task 0 | prompt processing, n_tokens =   2949, progress = 0.85, t =  17.76 s / 166.04 tokens per second
+0.29.604.178 I slot print_timing: id  0 | task 0 | prompt processing, n_tokens =   3461, progress = 1.00, t =  20.77 s / 166.63 tokens per second
+0.34.497.273 I slot print_timing: id  0 | task 0 | n_gen =    100, tg =  22.51 t/s, tg_3s =  22.74 t/s
+0.35.561.968 I slot print_timing: id  0 | task 0 | prompt eval time =   21265.91 ms /  3465 tokens (    6.14 ms per token,   162.94 tokens per second)
+0.35.561.970 I slot print_timing: id  0 | task 0 |        eval time =    5462.60 ms /   128 tokens (   43.01 ms per token,    23.25 tokens per second)
+0.35.561.971 I slot print_timing: id  0 | task 0 |       total time =   26728.51 ms /  3593 tokens
+0.35.561.974 I slot print_timing: id  0 | task 0 |    graphs reused =        125
+0.35.561.975 I slot print_timing: id  0 | task 0 |   graph reallocs =          8    /     0        (same size) / (changed size)
+0.35.562.068 I slot      release: id  0 | task 0 | stop processing: n_tokens = 3592, truncated = 0
+0.35.564.693 I slot       select: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 1.000 (> 0.100 thold), f_keep = 0.965
+0.35.564.713 I slot launch_slot_: id  0 | task 132 | processing task, is_child = 0
+0.44.011.370 I slot print_timing: id  0 | task 132 | prompt processing, n_tokens =   2048, progress = 0.59, t =   8.45 s / 242.46 tokens per second
+0.47.698.542 I slot print_timing: id  0 | task 132 | prompt processing, n_tokens =   2949, progress = 0.85, t =  12.13 s / 243.04 tokens per second
+0.49.761.820 I slot print_timing: id  0 | task 132 | prompt processing, n_tokens =   3461, progress = 1.00, t =  14.20 s / 243.78 tokens per second
+0.53.546.871 I slot print_timing: id  0 | task 132 | n_gen =    100, tg =  28.42 t/s, tg_3s =  28.70 t/s
+0.54.519.734 I slot print_timing: id  0 | task 132 | prompt eval time =   14498.13 ms /  3465 tokens (    4.18 ms per token,   239.00 tokens per second)
+0.54.519.736 I slot print_timing: id  0 | task 132 |        eval time =    4456.88 ms /   128 tokens (   35.09 ms per token,    28.50 tokens per second)
+0.54.519.737 I slot print_timing: id  0 | task 132 |       total time =   18955.00 ms /  3593 tokens
+0.54.519.757 I slot print_timing: id  0 | task 132 |    graphs reused =        249
+0.54.519.758 I slot print_timing: id  0 | task 132 |   graph reallocs =         16    /     0        (same size) / (changed size)
+0.54.519.800 I slot      release: id  0 | task 132 | stop processing: n_tokens = 3592, truncated = 0
+0.54.520.879 I srv    operator(): operator(): cleaning up before exit...
