@@ -1,0 +1,9 @@
+u1-control pid 818542: LLAMA_MOE_CACHE_DIRECT_IO=0 /home/jin/models/qwen4/direct-io-crossover/llama.cpp-src/bld/bin/llama-server -m /home/jin/models/qwen4/Qwen4-35B-A3B-Q4_K_M.gguf -c 8192 -np 1 -ngl 99 -fa on --cache-ram 0 --host 127.0.0.1 --port 18192 --metrics --n-cpu-moe 22 --moe-cache-mib 3072 --moe-cache-cpu-share 0
+u1-control vram_mib_loaded 14900
+u1-control exit 0 vram_mib_after 15050 Fri Dec 11 05:03:48 AM MST 2026
+u2-dflash2-n8 pid 820966: LLAMA_MOE_CACHE_DIRECT_IO=0 /home/jin/models/qwen4/direct-io-crossover/llama.cpp-src/bld/bin/llama-server -m /home/jin/models/qwen4/Qwen4-35B-A3B-Q4_K_M.gguf -c 8192 -np 1 -ngl 99 -fa on --cache-ram 0 --host 127.0.0.1 --port 18192 --metrics --n-cpu-moe 22 --moe-cache-mib 2560 --moe-cache-cpu-share 0 -md /home/jin/models/qwen4/saint-addons-2026-12-05/Qwen4-35B-A3B-DFlash2-Q8_0.gguf --spec-type draft-dflash2 --spec-draft-n-max 8
+u2-dflash2-n8 vram_mib_loaded 15408
+u2-dflash2-n8 exit 0 vram_mib_after 15664 Fri Dec 11 05:09:19 AM MST 2026
+u2-kvq8-ncm22-c4096 pid 826371: LLAMA_MOE_CACHE_DIRECT_IO=0 /home/jin/models/qwen4/direct-io-crossover/llama.cpp-src/bld/bin/llama-server -m /home/jin/models/qwen4/Qwen4-35B-A3B-Q4_K_M.gguf -c 8192 -np 1 -ngl 99 -fa on --cache-ram 0 --host 127.0.0.1 --port 18192 --metrics --n-cpu-moe 22 --moe-cache-mib 4096 --moe-cache-cpu-share 0 -ctk q8_0 -ctv q8_0
+u2-kvq8-ncm22-c4096 vram_mib_loaded 15840
+u2-kvq8-ncm22-c4096 exit 1 vram_mib_after 15840 Fri Dec 11 05:09:45 AM MST 2026

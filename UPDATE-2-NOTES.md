@@ -92,7 +92,7 @@ The full protocol is in `bench/graph_protocol/PROTOCOL.md`.
 - While a GPU benchmark runs, Kimi runs only its own test files, never the full suite.
 
 <!-- CHECKLIST START -->
-## Status checklist (updated Dec 11, 04:24 AM MST)
+## Status checklist (updated Dec 11, 05:16 AM MST)
 Legend: [x] done and tested, [~] in progress or written but not yet fully tested, [ ] not started.
 
 **Public promises**
@@ -174,6 +174,10 @@ Legend: [x] done and tested, [~] in progress or written but not yet fully tested
 - [x] P17 read-only GGUF integrity auditor (saint-tuner gguf-audit) and opt-in thinking-budget hint
 - [x] P17 catalog +8 engines (lamq, Atomic Chat engines) with plain-English what/pros/cons/who
 - [ ] Roadmap (not built): red-warning opt-in GPU optimization layer (GPL-2.0 separate from the Apache 2.0 core), audited weight-level tuning, TritFabric-inspired disk prefix snapshots, bandwidth pooling and ternary kernels
+
+- [~] P21 GPU window 21 (05:01 to 05:10 MST): DFlash2 n-max 8 17.22 decode (slower, md5 mismatch, disqualified); KV q8_0 + cache 4096 crashed (CUDA alloc); ik_llama.cpp not built yet; same-window Update 1 control 37.22 / 472.0. No speedup over Update 1 yet.
+- [x] P21 cold-expert tuner (saint-tuner cold-experts, read-only GGUF expert sizing, 4 KB alignment, pread vs mmap, LRU hot cache, early-layer pinning hints; advice only)
+- [x] P21 bandwidth-pool planner (saint-tuner bandwidth-pool, PCIe + GDDR7 + DDR5 + NVMe budgets, activation vs weight streaming split, low-bit SIMD advisor; advice only)
 <!-- CHECKLIST END -->
 
 
@@ -284,3 +288,16 @@ Disk prefix snapshot (stock b12977, long prompt 3496 tokens, /slots save, erase,
 ik_llama.cpp (40d4ad0) has qwen4exp support in source; CUDA build was paused for clean CPU during Qwen4 drafting and the GPU window, resumed after; not benchmarked yet. Host RAM is 14 GiB, so -rtr (repack the 36 GB model into RAM) is not possible.
 Draft models on disk: mtp-Qwen4-35B-A3B-Q4_K_M.gguf (used above), saint-addons DFlash2 Q8_0 (not tested yet), /mnt/models/qwen-draft/Qwen3.5-0.8B-Q8_0.gguf (different family, vocab not checked).
 
+
+## P21 speedup campaign (2026-12-11 05:01 to 05:10 MST), GPU window 21
+
+All on Qwen4-35B-A3B-Q4_K_M.gguf, graph-v1 prompts, 2 reps, no weight edits, ik_llama.cpp build paused (SIGSTOP) during the window for clean CPU. Raw logs: bench/speedup-p21-20261211/.
+
+| config | decode median | long prefill | VRAM loaded | identical across reps | md5 matches same-window Update 1 control |
+|---|---|---|---|---|---|
+| Update 1 control (crossover cache 3072, direct I/O off), same window | 37.22 | 472.0 | 14900 MiB | yes | reference |
+| crossover cache 2560 + DFlash2 Q8_0 draft, n-max 8 | 17.22 | 457.6 | 15408 MiB | yes | no (0/6 prompts) |
+| crossover cache 4096 + KV q8_0 + n-cpu-moe 22 | crashed (CUDA resource allocation failed during the run) | | 15840 MiB | n/a | n/a |
+| ik_llama.cpp -fmoe | not run: CUDA build still compiling (about 38 percent) | | | | |
+
+DFlash2 draft acceptance was 12 to 36 percent (mean accepted length 1.9 to 3.5), so drafting cost more than it saved on this card, and its output did not match the base model's tokens, so it is disqualified from the lossless bar. The 3584 MiB KV q8_0 fallback did not run because the 4096 attempt loaded and then crashed mid-run (script fallback only triggers on load failure). None of the P21 configs beat Update 1; no new graph was made. The Update 2 bar still needs a real decode win (ik_llama.cpp once built, or a lossless K>0 path).
