@@ -10,6 +10,7 @@
 #include "log.h"
 #include "llama.h"
 #include "saint_policy.h"
+#include "prompt_split.h"
 
 #include <algorithm>
 #include <map>
@@ -179,15 +180,20 @@ public:
 
         const double t_enc_start = loop_now_s();
         {
-            common_batch batch_prompt(ctx_tgt);
-            // logits on the last prompt token inside the prompt batch: the
-            // shape llama-server uses (server-context.cpp sets output on the
-            // last prompt token), so the first sampled token matches it
-            for (size_t i = 0; i < inp.size(); ++i) batch_prompt.add(inp[i], (llama_pos) i, seq_id, i + 1 == inp.size());
-            llama_process(ctx_tgt, LLAMA_PROCESS_TYPE_DECODE, batch_prompt.get());
-            if (spec != nullptr && !common_speculative_process(spec, batch_prompt)) {
-                res.error = "failed to process speculative prompt";
-                return res;
+            // decode the prompt in the same chunks as stock llama-server so the recurrent-layer
+            // hidden states match (server-context.cpp lines ~4490-4515; see prompt_split.h)
+            const auto chunks = saint::prompt_chunks(inp.size(), llama_n_batch(ctx_tgt), llama_n_ubatch(ctx_tgt));
+            for (const auto & chunk : chunks) {
+                common_batch batch_prompt(ctx_tgt);
+                // logits on the last prompt token inside the prompt batch: the
+                // shape llama-server uses (server-context.cpp sets output on the
+                // last prompt token), so the first sampled token matches it
+                for (size_t i = chunk.first; i < chunk.second; ++i) batch_prompt.add(inp[i], (llama_pos) i, seq_id, i + 1 == inp.size());
+                llama_process(ctx_tgt, LLAMA_PROCESS_TYPE_DECODE, batch_prompt.get());
+                if (spec != nullptr && !common_speculative_process(spec, batch_prompt)) {
+                    res.error = "failed to process speculative prompt";
+                    return res;
+                }
             }
         }
         // the first generated token comes from the prompt batch's last logits
