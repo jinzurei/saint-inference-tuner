@@ -199,8 +199,20 @@ def _rigor_rank(entry):
     return RIGOR.index(r) if r in RIGOR else -1
 
 
+def identity_ok(entry):
+    """True only when the entry's identity check passed (True, or a result dict with identical True)."""
+    i = entry.get("identity")
+    if isinstance(i, bool):
+        return i
+    return isinstance(i, dict) and i.get("identical") is True
+
+
 def _winner(entries):
-    """Winning entry: highest rigor present, then highest decode_tps, then newest."""
+    """Winning entry among those that passed the identity check: highest rigor present, then highest
+    decode_tps, then newest. None when no entry passed (an output-changing entry never wins)."""
+    entries = [e for e in entries if identity_ok(e)]
+    if not entries:
+        return None
     top = max(_rigor_rank(e) for e in entries)
     pool = [e for e in entries if _rigor_rank(e) == top]
     return max(pool, key=lambda e: (e["decode_tps"]["value"], e.get("ts", 0.0)))
@@ -283,7 +295,10 @@ class ProfileStore:
             if isinstance(k, dict) and k.get("hash"):
                 groups.setdefault(k["hash"], []).append(e)
         if h in groups:
-            w = dict(_winner(groups[h]))
+            w = _winner(groups[h])
+            if w is None:
+                return None
+            w = dict(w)
             w["borrowed"] = False
             return w
         if target is None:
@@ -295,7 +310,8 @@ class ProfileStore:
                 continue
             if k.get("engine", {}) != target["engine"]:
                 continue
-            cands.append((k, es))
+            if _winner(es) is not None:
+                cands.append((k, es))
         if not cands:
             return None
 

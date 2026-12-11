@@ -1,0 +1,14 @@
+0.00.091.176 I srv  llama_server: initializing ...
+0.00.091.186 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.091.833 W srv  server_setup: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+0.00.093.361 I srv    load_model: loading model '/home/jin/models/qwen4/Qwen4-35B-A3B-Q4_K_M.gguf'
+0.00.368.793 W common_fit_params: failed to fit params to free device memory: n_gpu_layers already set by user to 99, abort
+0.00.478.106 W llama_model_loader: tensor overrides to CPU are used with mmap enabled - consider using --load-mode none for better performance
+0.07.651.998 E ggml_backend_cuda_buffer_type_alloc_buffer: allocating 8189.74 MiB on device 0: cudaMalloc failed: out of memory
+0.07.652.002 E ggml_backend_buft_alloc_buffer_n_default: failed to allocate CUDA0 buffer of size 8587567104
+0.07.653.333 E llama_init_from_model: failed to initialize the context: failed to allocate buffer for MoE cache
+0.07.653.341 E cmn  common_init_: failed to create context with model '/home/jin/models/qwen4/Qwen4-35B-A3B-Q4_K_M.gguf'
+0.07.653.345 E cmn  common_init_: failed to create context with model '/home/jin/models/qwen4/Qwen4-35B-A3B-Q4_K_M.gguf'
+0.07.653.362 E srv    load_model: failed to create_context with model '/home/jin/models/qwen4/Qwen4-35B-A3B-Q4_K_M.gguf'
+0.07.653.383 I srv    operator(): operator(): cleaning up before exit...
+0.07.654.032 E srv  server_run_i: exiting due to model loading error

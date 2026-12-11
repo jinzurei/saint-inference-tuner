@@ -1,0 +1,19 @@
+update1 rep0 code       prompt   279.6 t/s  decode  28.87 t/s  md5 92d8d117
+update1 rep0 math       prompt    26.4 t/s  decode  23.45 t/s  md5 4d954ff1
+update1 rep0 json       prompt    18.4 t/s  decode  24.26 t/s  md5 91bfbd3a
+update1 rep0 prose      prompt    20.5 t/s  decode  32.51 t/s  md5 42c752bf
+update1 rep0 agentic    prompt    23.1 t/s  decode  19.67 t/s  md5 6901a90a
+update1 rep0 long       prompt   156.7 t/s  decode  18.53 t/s  md5 a84a52ab
+update1 rep1 code       prompt    19.9 t/s  decode  23.55 t/s  md5 92d8d117
+update1 rep1 math       prompt    27.5 t/s  decode  24.17 t/s  md5 4d954ff1
+update1 rep1 json       prompt    18.2 t/s  decode  24.13 t/s  md5 91bfbd3a
+update1 rep1 prose      prompt    20.6 t/s  decode  32.88 t/s  md5 42c752bf
+update1 rep1 agentic    prompt    23.0 t/s  decode  19.72 t/s  md5 6901a90a
+update1 rep1 long       prompt   156.9 t/s  decode  18.57 t/s  md5 a84a52ab
+update1 rep2 code       prompt    19.9 t/s  decode  23.57 t/s  md5 92d8d117
+update1 rep2 math       prompt    27.4 t/s  decode  24.21 t/s  md5 4d954ff1
+update1 rep2 json       prompt    18.2 t/s  decode  24.11 t/s  md5 91bfbd3a
+update1 rep2 prose      prompt    20.5 t/s  decode  32.80 t/s  md5 42c752bf
+update1 rep2 agentic    prompt    23.1 t/s  decode  19.73 t/s  md5 6901a90a
+update1 rep2 long       prompt   156.9 t/s  decode  18.63 t/s  md5 a84a52ab
+{"decode_tps_median_all": 23.838475329894784, "prompt_tps_median_long": 156.8844211868132, "identity_across_reps": true}

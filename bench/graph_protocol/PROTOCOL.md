@@ -14,16 +14,22 @@ One fixed protocol for Jin's three-bar graph: **base model speed**, **update 1**
 - Recorded with every run: exact server command and env, llama.cpp build info from `/props`, nvidia-smi before and after (clock, temp, power, VRAM), host name, timestamps.
 - Laplace state: no game or other GPU process besides the server under test; Jin's own qwen4.service must be stopped by Jin (the bot never stops it).
 
-## Configs
+## Configs (revised 2026-12-10 7:30 PM MST, before any graph bar was measured)
+Every config uses the same layout: all layers on GPU, routed experts of 22 layers on CPU (`-ngl 99 --n-cpu-moe 22`), flash attention on, context 8192, `-np 1`, `--cache-ram 0`. Only the build and Saint's changes differ.
+
 | Label | What it is | Command |
 |---|---|---|
-| base | Stock llama-server defaults, Jin's release build b12977 | `llama-b12977/llama-server -m Q4_K_M -c 8192 -np 1 --host 127.0.0.1 --port 18190 --metrics` |
-| update1-control | Saint v0.1.0's regime setup, direct I/O off | crossover build 0c602eb6 (PR 33698): `-m Q4_K_M -c 8192 -np 1 -ngl 99 -cmoe -fa on --moe-cache-mib 8192 --moe-cache-cpu-share 0 --cache-ram 0 --metrics` with `LLAMA_MOE_CACHE_DIRECT_IO=0` |
-| update1 | The one setting Saint v0.1.0 applies, on that setup | same as update1-control with `LLAMA_MOE_CACHE_DIRECT_IO=1` |
-| update2 | Whatever Saint update 2 proposes and Jin approves | measured later with this harness, unchanged |
-| jin-daily (reference only) | Jin's running qwen4.service (MTP draft n-max 1, n-cpu-moe 22, 64K ctx) | not a graph bar; recorded for context |
+| base | Fair, common manual GPU setup on Jin's stock release build b12977, no Saint changes | `llama-b12977/llama-server -m Q4_K_M -c 8192 -np 1 -ngl 99 --n-cpu-moe 22 -fa on --cache-ram 0 --metrics` |
+| update1-control | Saint v0.1.0's setup (crossover build 0c602eb6 with PR 33698's MoE expert cache), direct I/O off. The expert cache is a VRAM buffer, so this layout keeps all routed experts on the host (-cmoe) and caches hot ones in 8 GiB of VRAM, as in the Dec 9 live verification; with --n-cpu-moe 22 the 8 GiB cache does not fit (cudaMalloc out of memory, logged in graph-baseline-20261210-gpu3) | `-m Q4_K_M -c 8192 -np 1 -ngl 99 -cmoe -fa on --cache-ram 0 --metrics` + `--moe-cache-mib 8192 --moe-cache-cpu-share 0`, env `LLAMA_MOE_CACHE_DIRECT_IO=0` |
+| update1 | The one setting Saint v0.1.0 applies | same as update1-control with `LLAMA_MOE_CACHE_DIRECT_IO=1` |
+| update2 | What Saint update 2 proposes and Jin approves | this harness, unchanged |
+| jin-daily (reference only) | Jin's qwen4.service (MTP draft n-max 1, n-cpu-moe 22, 64K ctx) | not a graph bar |
 
-update1-control is there so the graph can honestly attribute the update 1 gain to Saint's one change rather than to the different build and flags.
+update1-control is there so the graph credits the update 1 gain to Saint's one change rather than to the different build and flags.
+
+The b12977 release binary is started with the same LD_LIBRARY_PATH as Jin's qwen4.service (its bundled CUDA runtime); without it the CUDA backend does not load.
+
+Raw data kept, not a graph bar (invalid: launcher missing the CUDA runtime path, see the NOTE in that dir): "stock defaults, did not fit, CPU fallback". Plain `llama-server -m Q4_K_M -c 8192 -np 1` on b12977 logged "failed to fit params to free device memory" and ran on CPU at about 1.75-2.0 tok/s decode. That partial run (stopped after 4 prompts to keep the GPU window short) is in `bench/graph-baseline-20261210-gpu1/base/`.
 
 ## Run
 ```sh

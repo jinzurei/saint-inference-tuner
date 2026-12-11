@@ -2139,6 +2139,9 @@ def scan(source):
 # and is renamed onto the tailer's state file by that same save. No log, report, record or measurement file is ever
 # truncated or rewritten in place.
 ALLOWED = {
+    ("restart_manager.py", "RestartManager.__init__", "attr popen"): 1,
+    ("restart_manager.py", "RestartManager.start", "attr popen"): 1,
+    ("restart_manager.py", "RestartManager.start", "open write mode xb"): 1,
     ("apply.py", "Tty.ask", "open write mode w"): 1,
     ("apply.py", "write_new", "fdopen write mode w"): 1,
     ("apply.py", "rename_noreplace", "call renameat2"): 1,

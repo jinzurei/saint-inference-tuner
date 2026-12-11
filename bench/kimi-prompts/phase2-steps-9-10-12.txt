@@ -1,0 +1,27 @@
+Repo: saint-inference-tuner (src/saint_observer, stdlib only, Python 3.9 syntax: no "X | Y" types, no match; unittest). Read only what you need: src/saint_observer/profile_store.py and src/saint_observer/gguf_bytes.py for style. Real llama-server flag lists are in bench/kimi-prompts/ref/ (help output of Jin's two builds). Every flag name you use MUST appear in those files; check with grep, and note any flag that exists in only one build.
+
+HARD RULES (absolute, no exceptions):
+- NO EDITING THE MODEL. No quantizing, converting, pruning, merging or re-saving weights. NVFP4 only as file hints.
+- No early loop exit or anything that changes output by default; output-changing options stay opt-in and labeled "changes output".
+- Delete-nothing rule, verbatim: "nothing under the project directories and nothing derived from measurements is ever deleted, and self-created scratch is not deleted either. Leave it in place and let /tmp reap itself on reboot. The rule stays absolute with zero cleanup actions." Never use "rm -rf" or any remove-if-exists guard step, even on nonexistent scratch paths; always create fresh uniquely named directories. No git clean, no git reset --hard, no branch deletion, no overwriting Jin's files. Code must contain no delete calls; tests/test_guardrails_update2.py and tests/test_apply.py fail on any. Tests use tempfile.mkdtemp without cleanup.
+- No sudo. No system package installs. No pip installs (standard library only).
+- Never touch swap, zram, sysctl, fstab, GRUB, monitors.lua, or boot settings. Never enable any service or model on boot.
+- Never read or touch ~/Projects/Project-Crosswalk.
+- No git push, no PRs, no commits, no posting. Only "git status" and "git diff". No secrets in output.
+- Do not start, stop or send requests to any llama-server or process. Do not run nvidia-smi or use the GPU. A GPU benchmark is running right now: run ONLY your own new test files (python3 -m unittest tests.test_<name>), NOT the full suite.
+- Create only the NEW files named below. Do not modify existing files.
+
+Step 10: src/saint_observer/knobs.py + tests/test_knobs.py. A knob catalog. Each knob has: name, the llama-server flag(s) or request field, class ("per-token" for Saint's own engine only, "per-request", "restart"), label ("output-neutral" or "changes output"), value domain, and a one-line plain description. Include:
+- per-token (Saint engine only, no flag): verify width K (0..7), drafter choice (dflash2 / ngram / loop-pass self-draft, labeled "output-neutral, verified at full depth"), early stop.
+- per-request: cache_prompt, n_cache_reuse, id_slot.
+- restart: load mode (mmap / direct I/O env LLAMA_MOE_CACHE_DIRECT_IO / --no-mmap), --moe-cache-mib, --moe-cache-cpu-share (crossover build only), -cmoe/--cpu-moe, --n-cpu-moe, -t/-tb, --numa, -b/-ub, -fa, -ctk/-ctv (KV type, "changes output"), -ts/--split-mode, -md, --spec-type, --spec-draft-n-max, -c.
+- Flash attention: label "output-neutral, identity-checked" (numerics can differ; the identity check decides).
+- An opt-in gate: knobs_for(include_output_changing=False) hides "changes output" knobs unless asked. Step 21's labels build on this.
+- A function render_flags(knob_values) -> argv list, and validate(knob, value).
+- Test that every flag string in the catalog appears in at least one ref help file (read the files in the test).
+
+Step 12: src/saint_observer/headroom.py + tests/test_headroom.py. Memory headroom check before any speculation suggestion. Free VRAM after model + KV at the target context must cover draft weights + draft KV/compute buffer + verify batch buffer for max K, plus a safety margin (default 512 MiB). Known draft sizes: Qwen4 DFlash2 Q8_0 file 431124160 bytes (Jin's file), FP4 about 211-223 MiB. Inputs are numbers (caller measures them); KV bytes per token computed from n_layers, n_kv_heads, head_dim, kv type bytes. In memory-starved regimes (caller passes regime flags: direct I/O active, page-cache churn) return "not offered" with the reason. Known trap to cite in a docstring: "9792 MiB + MTP hard-OOM'd" on 16 GB. Return a dict with decision, numbers, and a plain reason.
+
+Step 9: docs/drafts/RELEASE_NOTES_update2_DRAFT.md (draft only; Jin approves before any publishing). Mark it DRAFT at the top. List the public commitments: looped-model memory pressure against unique file bytes, the short local A/B speed check before keeping direct I/O with prompt and decode shown separately, the Prometheus metrics-path fallback. Credit line exactly: "Thanks to Jackie (@FerretOutAi) for the looped-model report (27.53 GiB mapped vs a 16.42 GiB file) and the direct I/O A/B finding that shaped items 1 and 2." Do not claim anything is measured or finished; use "planned" wording. Do not mention fawn.
+
+When done, run only your three test files and print a short summary plus anything unsure.

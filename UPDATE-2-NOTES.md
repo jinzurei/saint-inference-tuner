@@ -59,3 +59,122 @@ Graph: base model speed vs update 1 (v0.1.0) vs update 2, same fixed benchmark p
 - No editing the model. No early loop exit. Output-changing options opt-in and labeled.
 - Safety sentence verbatim: "Changes no engine setting without your explicit approval each time; every change is logged and reversible." Switching into Saint's engine counts as one approved change.
 - Engine suggestions are advice only. Nothing deletes anything. Nothing public without Jin's approval.
+
+
+## Prior art to credit (added Dec 10, 7:40 PM MST)
+- Per-step draft length chosen from a cost model: qwengine (github.com/satellitedown/qwengine, Apache-2.0), `src/engine/speculation.h`, read at commit c1a62a3a. Each round it picks (source, k) to maximize (1 + sum of products of per-position acceptance) / L(1 + k), with the step latency L learned online and occasional k-1/k+1 probes. Saint's per-token draft length (step 23) and live early stop (step 24) follow the same idea and must credit qwengine in the docs and release notes. Saint's own part is doing it on llama.cpp with CPU/RAM offload on 12-16 GB cards, keeping the per-machine cost table in the profile store, asking for approval, and checking token identity.
+- Also credit: Basalt and Splash (verify width picked from measured cost), Cascade (utility test and set), PrismML #208 (per-request speculative fields), llama.cpp PR #33130 (shared-expert dedup), rigtune and PolyServe (measured engine and config selection).
+- Qwengine itself is an engine-recommender candidate (step 41) only with stock weights (Integral-Inference/Qwen4-35B-A3B-NVFP4) and only on cards with 24 GB or more. Its default abliterated weights are an edited model, so Saint never uses or recommends them.
+## Per-model engines (Jin, Dec 10, 8:02 PM MST)
+Jin is fine with per-model engines and wants Saint to be the absolute fastest. So steps 40 (adapters) and 41 (engine recommender) include model-specific engines such as qwengine for Qwen4-35B-A3B on cards with 24 GB or more. Saint picks the fastest engine for each computer AND each model, measured with the same A/B speed check. Rules: stock weights only (never edited or abliterated files), every output-changing setting (for example FP8 KV cache or FP8 dense layers) is labeled "changes output", and the advice is advice only. Saint never installs or switches an engine on its own.
+
+## Engine recommender output: estimate and show (Jin, Dec 10, 8:03 PM MST)
+For each candidate engine on the user's setup, step 41 prints a table with these columns: engine, estimated prompt tok/s, estimated decode tok/s, the range (low to high), the basis, whether it fits in memory (VRAM and RAM), and whether it changes output (for example FP8 KV cache or FP8 dense layers, labeled "changes output"). The basis is one of: "measured here" (Saint's own A/B speed check on this machine), "scaled from bandwidth" (the cost-model roofline from a known result on another card), or "community data" (with the source link and the hardware it came from). Estimates are labeled "estimate" and never shown as measured; a row only says "measured" after Saint timed it on this machine. Stock weights only.
+
+## Core feature: the speed ladder (Jin, Dec 10, 8:04 PM MST; this replaces the engine-only table above)
+For each computer + model pair, Saint shows estimates at every level, because users may want upgrades without swapping engines:
+1. Current setup, measured.
+2. Each Saint upgrade on the current engine, one at a time and stacked. Examples: direct I/O, draft-length tuning, DFlash2 + n-gram, shared-expert dedup, whole-layer residency, prompt cache, thread and batch tuning.
+3. Other engines, including per-model engines (for example qwengine on cards with 24 GB or more).
+Every row shows: estimated prompt tok/s and decode tok/s, the range (low to high), the basis ("measured here", "scaled from bandwidth" or "community data" with source), memory fit (VRAM and RAM), the "changes output" flag, and whether it needs a restart. "Estimate" and "measured" are always labeled clearly. Each item is approved separately and applied only on its own approval. Stock weights only. Builds on steps 11 (cost model), 5 (speed check), 6 (identity) and 41 (engine recommender); the ladder becomes the main view of the next update.
+
+
+## Graph benchmark protocol (graph-v1)
+The full protocol is in `bench/graph_protocol/PROTOCOL.md`.
+- Fixed: Qwen4-35B-A3B Q4_K_M (official ggml-org GGUF, sha256 064e8f1c...), one request at a time, ctx 8192, greedy, seed 1, 256 tokens, prompt cache off, 6 fixed prompts (code, math, json, prose, agentic, ~3.4k-token long prefill), 1 warm-up and then 3 reps. Prompt tok/s and decode tok/s are reported separately, and output is checked by md5 of the token IDs.
+- Every bar uses -ngl 99 -fa on --cache-ram 0. base: Jin's stock b12977 build with --n-cpu-moe 22 and no Saint changes. update1-control: Saint v0.1's setup (crossover build 0c602eb6, -cmoe plus an 8 GiB VRAM expert cache) with direct I/O off. update1: the same with direct I/O on (v0.1's one change). update2: whatever Saint update 2 proposes, measured with this same harness.
+- Raw data kept but not graphed: two invalid runs where the CUDA backend never loaded because Eros's launcher was missing the CUDA runtime library path (CPU fallback at ~1.8 tok/s).
+
+## Kimi model policy
+- Kimi Code CLI 2.9.1 runs on Laplace as `kimi -m <model> -p "<brief>"` (`--yolo` can't be combined with `-p`). Every brief carries the hard rules word for word and names only the files Kimi needs.
+- Use **k3** (kimi-code/k3, thinking on, effort high per config) for anything numeric, format-heavy or tied to llama.cpp behavior. Use kimi-for-coding-highspeed only for trivial tasks.
+- Eros reviews every Kimi output against real files and real llama.cpp behavior, not only Kimi's own tests. Step 7 on highspeed had real bugs (wrong ggml type IDs and sizes, 32-bit string lengths) that Eros fixed.
+- While a GPU benchmark runs, Kimi runs only its own test files, never the full suite.
+
+<!-- CHECKLIST START -->
+## Status checklist (updated Dec 10, 08:15 PM MST)
+Legend: [x] done and tested, [~] in progress or written but not yet fully tested, [ ] not started.
+
+**Public promises**
+- [~] Looped-model memory pressure vs unique file bytes (step 7 calculator done and verified on real files; pressure wiring in the observer still to do)
+- [~] Short A/B speed check before keeping direct I/O, prompt and decode separate (steps 5 and 8 written; step 8 not yet live-tested)
+- [x] Prometheus metrics-path fallback (step 3)
+- [x] Jackie credit, drafted only (step 9, awaiting Jin's approval)
+
+**Foundations**
+- [x] 1 Guardrails (no-delete test, refuse root, never on boot, README md5, safety sentence)
+- [x] 2 Profile store
+- [x] 2a Profile winner skips failed identity checks (code and tests written, full suite pending)
+- [x] 3 Metrics fallback
+- [x] 4 spec_decode counters (read-only)
+- [x] 5 Speed check (anytime-valid A/B)
+- [x] 6 Output-identity check
+- [x] 7 GGUF unique bytes + looped detection
+- [~] 8 Direct I/O keep-or-revert (unit tests pass; not yet tried live)
+- [x] 9 Release-notes draft (kept outside the repo at ~/saint-update2-20261210-1905/drafts-update2/, since repo tests forbid docs/drafts)
+- [x] 10 Knob catalog (Kimi k3, reviewed against real --help)
+- [x] 11 Cost model (roofline, T(k), rank then confirm)
+- [x] 12 Memory headroom check (Kimi k3; q8_0 KV size fixed by Eros)
+- [x] 13 Restart manager (Saint-started servers only, approval per restart)
+
+**Speculation (Saint owns draft length)**
+- [ ] 14 Draft-length sweep and per-workload adaptive or off policy
+- [ ] 15 DFlash2 + n-gram stacking
+- [ ] 22 saint-spec C++ engine skeleton
+- [ ] 23 Per-step K choice (credit qwengine speculation.h)
+- [ ] 24 Live early stop (R5)
+- [ ] 25 Per-step drafter mixing
+- [ ] 26 Upstream per-request patch (kept local, PR text drafted only)
+- [ ] 27 Warm-pair router
+
+**Looped models**
+- [x] Looped Qwen4 runtime built (Shokou1 patch on llama.cpp 59b71652); same weights as Jin's file (sha256 match)
+- [x] Inkling-2-Mini IQ4_NL downloaded (stock, ggml-org)
+- [x] Looped smoke tests (load, short greedy run, decode tok/s, determinism)
+- [ ] 28 saint-spec with #33130 dedup
+- [ ] 29 Whole-layer residency planner
+- [ ] 30 Pass-p agreement probe
+- [ ] 31 Self-drafting from fewer passes, verified at full depth
+- [ ] 32 Shorter-draft defaults for looped models
+- [ ] 33 mmap vs direct I/O on looped models
+
+**General tuning**
+- [ ] 16 Prompt cache reuse
+- [ ] 17 Batch / threads / flash attention
+- [ ] 18 NUMA and P-core placement
+- [ ] 19 Multi-GPU tensor split (simulated)
+- [ ] 20 NVFP4 file hints
+- [ ] 21 Opt-in labels for output-changing options
+
+**Speed ladder and engines (core feature)**
+- [ ] Speed ladder per computer + model: current measured, each upgrade alone and stacked, other engines, with an estimate at every layer
+- [ ] 40 Multi-engine adapters incl. per-model engines (qwengine, Basalt, vLLM, SGLang)
+- [ ] 41 Engine recommender with estimate table (prompt/decode, range, basis, fit, changes-output, restart)
+- [x] Prior-work search for 40-42 (incl. Qwengine) and Qwengine credit recorded
+- [ ] 42 Profile llama.cpp slow spots (stretch, local only)
+
+**Graph and release**
+- [x] Graph protocol graph-v1
+- [x] Graph bar: base
+- [x] Graph bar: update1-control
+- [x] Graph bar: update1
+- [ ] Graph bar: update2
+- [ ] 34 Opt-in shared results export
+- [ ] 35 Adapter for fawn's engine (waits on knowing his engine)
+- [ ] 36 Box CPU test pass over 1-35
+- [ ] 37 Laplace campaign P1-P6
+- [ ] 38 saint-race package
+- [ ] 39 DM draft to fawn (only after release; Jin sends)
+<!-- CHECKLIST END -->
+
+
+## Measured so far (graph-v1, Laplace RTX 3060 12 GB, Dec 10, 7:34 to 8:10 PM MST)
+| bar | build | decode tok/s, median of all | prompt tok/s, long prefill | same output every rep |
+|---|---|---|---|---|
+| base | stock b12977, --n-cpu-moe 22 | 33.7 | 331.0 | yes |
+| update1-control | crossover 0c602eb6, -cmoe + 8 GiB VRAM expert cache, direct I/O off | 6.5 | 63.2 | yes |
+| update1 | same, direct I/O on | 23.8 | 156.9 | yes |
+
+- Direct I/O makes update1 3.7x faster at decode than its own control, but update1 as configured is about 29% slower at decode than base, and base and update1 give different token output (two different builds). The update1 layout puts all experts on the CPU behind the cache, while base keeps 18 layers of experts on the GPU. A fairer update1 bar (direct I/O with --n-cpu-moe 22) still needs a GPU window, and so does the update2 bar.
+- Looped smoke tests (decode tok/s per run, greedy, deterministic in every case): looped Qwen4 with 1 pass: 11.0 (cold), 56.6, 57.3. With 2 passes: 13.0 (cold), 51.5, 53.1. Inkling-2-Mini IQ4_NL: 41.3, 43.3, 43.3. These are short smoke runs, not graph-v1 numbers.
+- Jin's qwen4.service and llm-swap-proxy.service were confirmed active again at 8:10 PM MST.

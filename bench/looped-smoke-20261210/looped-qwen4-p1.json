@@ -1,0 +1,27 @@
+{
+ "label": "looped-qwen4-passes1",
+ "runs": [
+  {
+   "run": 0,
+   "decode_tps": 10.957731853865601,
+   "prompt_tps": 5.635372928488142,
+   "tokens_md5": "2efce058feffff01e0972fa19be92a16",
+   "text": "from datetime import datetime\n\n\ndef parse_iso8601(date_string: str) -> datetime:\n    \"\"\"Parse an ISO 8601 date string into a datetime object.\n\n    Args:\n        date_string: An ISO 8601 formatted date string, e.g. '20"
+  },
+  {
+   "run": 1,
+   "decode_tps": 56.591062205254886,
+   "prompt_tps": 206.1791259254631,
+   "tokens_md5": "2efce058feffff01e0972fa19be92a16",
+   "text": "from datetime import datetime\n\n\ndef parse_iso8601(date_string: str) -> datetime:\n    \"\"\"Parse an ISO 8601 date string into a datetime object.\n\n    Args:\n        date_string: An ISO 8601 formatted date string, e.g. '20"
+  },
+  {
+   "run": 2,
+   "decode_tps": 57.308049870738515,
+   "prompt_tps": 233.99110833788313,
+   "tokens_md5": "2efce058feffff01e0972fa19be92a16",
+   "text": "from datetime import datetime\n\n\ndef parse_iso8601(date_string: str) -> datetime:\n    \"\"\"Parse an ISO 8601 date string into a datetime object.\n\n    Args:\n        date_string: An ISO 8601 formatted date string, e.g. '20"
+  }
+ ],
+ "deterministic": true
+}
