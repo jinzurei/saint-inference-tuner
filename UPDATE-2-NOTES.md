@@ -151,6 +151,7 @@ Legend: [x] done and tested, [~] in progress or written but not yet fully tested
 - [~] 40 Multi-engine adapters incl. per-model engines (qwengine, Basalt, vLLM, SGLang)
 - [~] 41 Engine recommender with estimate table (prompt/decode, range, basis, fit, changes-output, restart) (Batch C tests ce117d6; live run Dec 11 12:49 AM renders: qwengine not supported (16 GiB card), sglang not GGUF, vllm and basalt not installed, advice only; same open issues as the ladder line)
 - [~] Engine catalog, advice only: 17 general-purpose + 9 specialized/per-model semi-trusted engines from the Dec 11 research report, each with trust tier, hardware, formats, spec support, winning regime and source; qwengine guarded to untouched base weights via --model-dir only (Kimi k3 p13, unit tests)
+- [x] Kimi p14 (k3, commit f2e6fe3): GPU bandwidth roofline table (gpu_bandwidth.py), plain-English hints module (hints.py), catalog/recommender/ladder wiring, saint-spec --saint-dump-logits flag (CPU build and policy_test pass, not yet run on GPU); full suite 852 passed, 5 skipped; README line 7 md5 unchanged; zero removal commands
 - [~] Roofline ceiling estimate (bandwidth / active bytes per token, plus fraction reached) and draft break-even guard (drafting off below break-even acceptance) as pure functions with hand-computed tests (Kimi k3 p13); not yet wired to the CLI, no measured bandwidth source on this machine yet
 - [x] Prior-work search for 40-42 (incl. Qwengine) and Qwengine credit recorded
 - [ ] 42 Profile llama.cpp slow spots (stretch, local only)
@@ -161,7 +162,7 @@ Legend: [x] done and tested, [~] in progress or written but not yet fully tested
 - [x] Graph bar: update1-control
 - [x] Graph bar: update1
 - [x] Graph bar: fair update1 (same layout as base, Dec 10)
-- [ ] Graph bar: update2
+- [~] Graph bar: update2 (commit e838b54, graph-v1, GPU window p14: no-draft crossover cache 39.74 decode tok/s / 469.6 prompt tok/s, deterministic and md5-identical to the update1 control; --spec-type ngram-mod FAILED the identity check, non-deterministic across 3 reps, and was slower at 34.2 decode, so it is disqualified from the lossless Update 2 bar; bar stays open until saint-spec K=0 identity closes and stacked upgrades are measured)
 - [ ] 34 Opt-in shared results export
 - [ ] 35 Adapter for fawn's engine (waits on knowing his engine)
 - [ ] 36 Box CPU test pass over 1-35
