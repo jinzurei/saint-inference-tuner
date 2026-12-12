@@ -139,6 +139,10 @@ class ResidencyPlan(unittest.TestCase):
         self.assertEqual(plan["argv"][0], "-ot")
         self.assertIn(r"blk\.0\.ffn_", plan["argv"][1])
         self.assertTrue(plan["argv"][1].endswith("=CPU"))
+        # every comma-separated entry is a full <pattern>=CPU pair (llama.cpp -ot syntax)
+        for entry in plan["argv"][1].split(","):
+            self.assertTrue(entry.endswith("=CPU"), entry)
+            self.assertEqual(entry.count("="), 1, entry)
 
     def test_suffix_uses_n_cpu_moe(self):
         # loop core at the end; resident set is a contiguous suffix

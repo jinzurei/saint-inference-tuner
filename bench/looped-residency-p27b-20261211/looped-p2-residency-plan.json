@@ -1,0 +1,27 @@
+{
+ "label": "looped-p2-residency-plan",
+ "runs": [
+  {
+   "run": 0,
+   "decode_tps": 8.032327184480627,
+   "prompt_tps": 5.361781320236289,
+   "tokens_md5": "f2655de99835a9cb69c45d96c9d1c611",
+   "text": "from datetime import datetime, timezone\n\n\ndef parse_iso8601(date_string: str) -> datetime:\n    \"\"\"Parse an ISO 8601 date string into a datetime object.\n\n    Accepts formats like '2023-10-05' or '2023"
+  },
+  {
+   "run": 1,
+   "decode_tps": 44.637543149625046,
+   "prompt_tps": 21.174477696216826,
+   "tokens_md5": "f2655de99835a9cb69c45d96c9d1c611",
+   "text": "from datetime import datetime, timezone\n\n\ndef parse_iso8601(date_string: str) -> datetime:\n    \"\"\"Parse an ISO 8601 date string into a datetime object.\n\n    Accepts formats like '2023-10-05' or '2023"
+  },
+  {
+   "run": 2,
+   "decode_tps": 51.67110928849703,
+   "prompt_tps": 199.1935678586088,
+   "tokens_md5": "f2655de99835a9cb69c45d96c9d1c611",
+   "text": "from datetime import datetime, timezone\n\n\ndef parse_iso8601(date_string: str) -> datetime:\n    \"\"\"Parse an ISO 8601 date string into a datetime object.\n\n    Accepts formats like '2023-10-05' or '2023"
+  }
+ ],
+ "deterministic": true
+}

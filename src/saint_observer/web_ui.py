@@ -74,11 +74,25 @@ BENCHMARKS = {
          "note": "disqualified from the lossless bar: output mismatch "
                  "(0 of 6 prompts)"},
         {"bar": "update2-candidate-ik-llama",
-         "build": "ik_llama.cpp -fmoe",
-         "decode_tps": None, "long_prefill_tps": None,
-         "identical_output": None,
-         "source": "UPDATE-2-NOTES.md P21 window table (Dec 11)",
-         "note": "not run yet: CUDA build still compiling"},
+         "build": "ik_llama.cpp 40d4ad0, -ncmoe 14, KV q8_0 (P23 window)",
+         "decode_tps": 63.47, "long_prefill_tps": 1014.2,
+         "identical_output": False,
+         "source": "bench/speedup-p23-20261211/ikd-ncm14-kvq8/summary.json",
+         "note": "changes output: a different engine plus KV q8_0, so "
+                 "tokens can differ from stock llama.cpp; opt-in, 2 reps"},
+        {"bar": "engine-swap-nvfp4-llamacpp",
+         "build": "llama.cpp b12977, stock NVFP4, --n-cpu-moe 12 (P25)",
+         "decode_tps": 55.99, "long_prefill_tps": 1233.5,
+         "identical_output": False,
+         "source": "bench/speedup-p25-20261211/sb-nvfp4-ncm12/summary.json",
+         "note": "changes output: NVFP4 is a different quant file; 2 reps"},
+        {"bar": "engine-swap-nvfp4-ik-defer-ple",
+         "build": "ik_llama.cpp, stock NVFP4, --defer-ple -ncmoe 14 (P26)",
+         "decode_tps": 59.03, "long_prefill_tps": 1008.7,
+         "identical_output": False,
+         "source": "bench/speedup-p26-20261211/ik-nvfp4-dple-ncm14/summary.json",
+         "note": "changes output; fits a 10 GiB memory cap with "
+                 "--defer-ple (peak 8.93 GiB); 2 reps"},
     ],
     "note": "Only bars marked identical_output are candidates for the "
             "lossless Update 2 bar. Numbers from different windows are "

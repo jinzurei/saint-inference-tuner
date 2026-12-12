@@ -1,0 +1,72 @@
+[
+ {
+  "panel": 1,
+  "label": "Base stock llama.cpp b12977",
+  "decode_tps": 33.74685193641463,
+  "long_prefill_tps": 330.9846636130744,
+  "svgjs_tps": null,
+  "changes_output": false,
+  "source": "bench/graph-baseline-20261210-gpu3/base/summary.json",
+  "svgjs_source": null
+ },
+ {
+  "panel": 1,
+  "label": "Update 1 crossover + 3 GiB expert cache",
+  "decode_tps": 38.093152352615306,
+  "long_prefill_tps": 471.1344121899954,
+  "svgjs_tps": null,
+  "changes_output": false,
+  "source": "bench/speedup-p22-20261211/u1-control-scoped-nohigh/summary.json",
+  "svgjs_source": null
+ },
+ {
+  "panel": 1,
+  "label": "Update 2 ik_llama.cpp Q4_K_M -ncmoe 14, KV q8_0",
+  "decode_tps": 63.47163215889961,
+  "long_prefill_tps": 1014.1802146421089,
+  "svgjs_tps": null,
+  "changes_output": true,
+  "source": "bench/speedup-p23-20261211/ikd-ncm14-kvq8/summary.json",
+  "svgjs_source": null
+ },
+ {
+  "panel": 2,
+  "label": "ik_llama.cpp Q4_K_M -ncmoe 14, KV q8_0",
+  "decode_tps": 63.47163215889961,
+  "long_prefill_tps": 1014.1802146421089,
+  "svgjs_tps": 63.45952317357109,
+  "changes_output": true,
+  "source": "bench/speedup-p23-20261211/ikd-ncm14-kvq8/summary.json",
+  "svgjs_source": "bench/speedup-p25-20261211/ik-q4km-ncm14-kvq8-ref-b-svgjs/summary.json"
+ },
+ {
+  "panel": 2,
+  "label": "llama.cpp b12977 NVFP4 -ncmoe 12",
+  "decode_tps": 55.99089750754788,
+  "long_prefill_tps": 1233.5150806658387,
+  "svgjs_tps": 57.38875123255386,
+  "changes_output": true,
+  "source": "bench/speedup-p25-20261211/sb-nvfp4-ncm12/summary.json",
+  "svgjs_source": "bench/speedup-p25-20261211/sb-nvfp4-ncm12-svgjs/summary.json"
+ },
+ {
+  "panel": 2,
+  "label": "ik_llama.cpp NVFP4 --defer-ple -ncmoe 14",
+  "decode_tps": 59.0345382059905,
+  "long_prefill_tps": 1008.7113834571278,
+  "svgjs_tps": 59.10307050263294,
+  "changes_output": true,
+  "source": "bench/speedup-p26-20261211/ik-nvfp4-dple-ncm14/summary.json",
+  "svgjs_source": "bench/speedup-p26-20261211/ik-nvfp4-dple-ncm14-svgjs/summary.json"
+ },
+ {
+  "panel": 2,
+  "label": "NVFP4 -ncmoe 18 + DFlash2 n-max 4, p-min 0.5",
+  "decode_tps": 49.35639114498707,
+  "long_prefill_tps": 472.62780375239925,
+  "svgjs_tps": 69.42768983943066,
+  "changes_output": true,
+  "source": "bench/speedup-p25-20261211/sb-nvfp4-ncm18-df2-n4-pmin05/summary.json",
+  "svgjs_source": "bench/speedup-p25-20261211/sb-nvfp4-ncm18-df2-n4-pmin05-svgjs/summary.json"
+ }
+]

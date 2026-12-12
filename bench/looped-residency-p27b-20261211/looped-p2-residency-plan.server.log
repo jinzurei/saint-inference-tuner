@@ -1,0 +1,37 @@
+0.00.089.207 I srv  llama_server: initializing ...
+0.00.089.219 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.089.882 W srv  server_setup: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+0.00.091.517 I srv    load_model: loading model '/home/jin/models/qwen4/Qwen4-35B-A3B-Q4_K_M.gguf'
+0.00.310.887 W llama_model_loader: tensor overrides to CPU are used with mmap enabled - consider using --load-mode none for better performance
+0.07.176.277 I cmn          init: llama threadpool init, n_threads = 8
+0.11.053.654 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 2048, kv_unified = 'false'
+0.11.054.294 W srv          init: --cache-idle-slots requires --cache-ram, disabling
+0.11.066.502 W srv          init: chat template supports preserving reasoning, it is enabled by default (may use more tokens, disable via --no-reasoning-preserve)
+0.11.066.553 I srv  server_run_i: model loaded
+0.11.066.804 I srv  server_on_li: listening on http://127.0.0.1:18281
+0.12.685.209 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 0, t_last = -1
+0.12.685.235 I slot launch_slot_: id  0 | task 0 | processing task, is_child = 0
+0.17.669.214 I slot print_timing: id  0 | task 0 | prompt processing, n_tokens =     29, progress = 0.88, t =   4.98 s / 5.82 tokens per second
+0.26.683.242 I slot print_timing: id  0 | task 0 | prompt eval time =    6154.67 ms /    33 tokens (  186.51 ms per token,     5.36 tokens per second)
+0.26.683.245 I slot print_timing: id  0 | task 0 |        eval time =    7843.31 ms /    64 tokens (  124.50 ms per token,     8.03 tokens per second)
+0.26.683.245 I slot print_timing: id  0 | task 0 |       total time =   13997.98 ms /    97 tokens
+0.26.683.250 I slot print_timing: id  0 | task 0 |    graphs reused =         63
+0.26.683.251 I slot print_timing: id  0 | task 0 |   graph reallocs =          2    /     0        (same size) / (changed size)
+0.26.684.550 I slot      release: id  0 | task 0 | stop processing: n_tokens = 96, truncated = 0
+0.26.688.708 I slot       select: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 1.000 (> 0.100 thold), f_keep = 0.344
+0.26.688.993 I slot launch_slot_: id  0 | task 66 | processing task, is_child = 0
+0.29.658.862 I slot print_timing: id  0 | task 66 | prompt eval time =    1558.48 ms /    33 tokens (   47.23 ms per token,    21.17 tokens per second)
+0.29.658.890 I slot print_timing: id  0 | task 66 |        eval time =    1411.37 ms /    64 tokens (   22.40 ms per token,    44.64 tokens per second)
+0.29.658.891 I slot print_timing: id  0 | task 66 |       total time =    2969.85 ms /    97 tokens
+0.29.658.892 I slot print_timing: id  0 | task 66 |    graphs reused =        125
+0.29.658.892 I slot print_timing: id  0 | task 66 |   graph reallocs =          4    /     0        (same size) / (changed size)
+0.29.658.905 I slot      release: id  0 | task 66 | stop processing: n_tokens = 96, truncated = 0
+0.29.659.812 I slot       select: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 1.000 (> 0.100 thold), f_keep = 0.344
+0.29.659.834 I slot launch_slot_: id  0 | task 132 | processing task, is_child = 0
+0.31.044.775 I slot print_timing: id  0 | task 132 | prompt eval time =     165.67 ms /    33 tokens (    5.02 ms per token,   199.19 tokens per second)
+0.31.044.781 I slot print_timing: id  0 | task 132 |        eval time =    1219.25 ms /    64 tokens (   19.35 ms per token,    51.67 tokens per second)
+0.31.044.782 I slot print_timing: id  0 | task 132 |       total time =    1384.92 ms /    97 tokens
+0.31.044.783 I slot print_timing: id  0 | task 132 |    graphs reused =        187
+0.31.044.783 I slot print_timing: id  0 | task 132 |   graph reallocs =          6    /     0        (same size) / (changed size)
+0.31.044.801 I slot      release: id  0 | task 132 | stop processing: n_tokens = 96, truncated = 0
+0.31.074.282 I srv    operator(): operator(): cleaning up before exit...

@@ -1,0 +1,6 @@
+saint-race begin Fri Dec 11 05:13:09 PM MST 2026 reps=1 configs=base,nvfp4-ik-deferple-ncm14
+NVIDIA GeForce RTX 5060 Ti, 620.85.02, 16311 MiB, 638 MiB
+base done {"decode_tps_median_all": 27.85489069869189, "prompt_tps_median_long": 253.69963998080814, "identity_across_reps": true}
+nvfp4-ik-deferple-ncm14 done {"decode_tps_median_all": 59.848258658252114, "prompt_tps_median_long": 985.3771733751942, "identity_across_reps": true}
+skipped a config: file not set or not found ()
+saint-race end Fri Dec 11 05:17:00 PM MST 2026

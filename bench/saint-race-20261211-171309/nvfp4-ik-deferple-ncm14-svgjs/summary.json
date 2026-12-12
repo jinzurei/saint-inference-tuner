@@ -1,0 +1,18 @@
+{
+ "decode_tps_median": 56.94875151819309,
+ "reps": [
+  {
+   "rep": 0,
+   "wall_s": 18.366,
+   "prompt_n": 83,
+   "prompt_tps": 277.3637742860389,
+   "decode_n": 1024,
+   "decode_tps": 56.94875151819309,
+   "draft_n": null,
+   "draft_accepted": null,
+   "text_md5": "56cccf51345f06f6f0eaa7bd28c9b6d3"
+  }
+ ],
+ "acceptance": null,
+ "identical_across_reps": true
+}

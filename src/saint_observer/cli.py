@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, bandwidth-pool, roofline, find-models, start, ui, describe. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, bandwidth-pool, roofline, find-models, start, ui, findings, describe. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -71,6 +71,12 @@ COLD_EXPERTS_EXAMPLES = """examples:
 BANDWIDTH_POOL_EXAMPLES = """examples:
   saint-tuner bandwidth-pool
   saint-tuner bandwidth-pool --pcie-gen 4 --pcie-lanes 8 --vram-budget-mib 4000 --json
+"""
+
+FINDINGS_EXAMPLES = """examples:
+  saint-tuner findings
+  saint-tuner findings --json
+  saint-tuner findings --check /path/to/repo
 """
 
 ROOFLINE_EXAMPLES = """examples:
@@ -421,6 +427,18 @@ def build_parser(prog=None):
     ui.add_argument("--dirs", action="append", default=None, metavar="DIR",
                     help="extra folder to search for models; repeatable")
 
+    fi = sp.add_parser("findings", help="advice only: Update 2 verified Laplace numbers, the --defer-ple rule and TensorFold-inspired hints",
+                       description="Advice and recorded data only. Prints the Update 2 rows measured on Laplace (RTX 5060 Ti 16 GB, "
+                                   "Qwen4-35B-A3B): Base, Update 1 and Update 2 on the same Q4_K_M file, plus the engine-swap rows "
+                                   "on stock NVFP4 weights, each labeled when it changes output. Also prints the --defer-ple rule "
+                                   "for ik_llama.cpp with NVFP4 and TensorFold-inspired advice (expert-hit telemetry, next-layer "
+                                   "prefetch, layer-major prefill), each with plain-English what, pros, cons and who it suits. "
+                                   "It never starts, stops or changes anything. Exit code: 0 ok, 1 a bench file disagrees (--check).",
+                       epilog=_ex(FINDINGS_EXAMPLES, prog), formatter_class=_Fmt)
+    fi.add_argument("--json", action="store_true", help="print the findings as JSON")
+    fi.add_argument("--check", default=None, metavar="REPO_ROOT",
+                    help="compare the recorded numbers with the bench summary.json files under REPO_ROOT (read-only)")
+
     sp.add_parser("describe", help="print a JSON manifest describing this tool (for agents)",
                   description="Print a JSON manifest (schema_version 1) describing the whole tool: "
                               "subcommands and flags, environment variables, files written, exit codes "
@@ -565,6 +583,19 @@ def _cold_experts_main(a, ap):
     return 0
 
 
+def _findings_main(a, ap):
+    """Print the Update 2 findings (advice only); exit 0 ok, 1 when --check finds a mismatch."""
+    from . import update2_findings as uf
+    if a.check:
+        problems = uf.check_against_bench(a.check)
+        for p in problems:
+            print(p, file=sys.stderr)
+        if problems:
+            return 1
+    print(uf.as_json() if a.json else uf.render_text())
+    return 0
+
+
 def _roofline_main(a, ap):
     """Print the roofline ceiling and draft guard (advice only); exit 0 ok, 2 bad input."""
     from . import roofline_cmd as rc
@@ -672,6 +703,8 @@ def main(argv=None):
         return _bandwidth_pool_main(a, ap)
     if cmd == "roofline":
         return _roofline_main(a, ap)
+    if cmd == "findings":
+        return _findings_main(a, ap)
     if cmd == "find-models":
         return _find_models_main(a, ap)
     if cmd == "start":

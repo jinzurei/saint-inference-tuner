@@ -1,0 +1,27 @@
+{
+ "label": "looped-p2-ncm22-control",
+ "runs": [
+  {
+   "run": 0,
+   "decode_tps": 11.32816840778817,
+   "prompt_tps": 5.739839180142243,
+   "tokens_md5": "592958afd2e2890769b0aba54a190d53",
+   "text": "from datetime import datetime\n\n\ndef parse_iso_date(date_string: str) -> datetime:\n    \"\"\"Parse an ISO 8601 date string into a datetime object.\n\n    Args:\n        date_string: A date string such as '2023-10-05'.\n\n    Returns"
+  },
+  {
+   "run": 1,
+   "decode_tps": 50.02830967047226,
+   "prompt_tps": 180.23036717841168,
+   "tokens_md5": "592958afd2e2890769b0aba54a190d53",
+   "text": "from datetime import datetime\n\n\ndef parse_iso_date(date_string: str) -> datetime:\n    \"\"\"Parse an ISO 8601 date string into a datetime object.\n\n    Args:\n        date_string: A date string such as '2023-10-05'.\n\n    Returns"
+  },
+  {
+   "run": 2,
+   "decode_tps": 51.14719920372742,
+   "prompt_tps": 208.75374017117807,
+   "tokens_md5": "592958afd2e2890769b0aba54a190d53",
+   "text": "from datetime import datetime\n\n\ndef parse_iso_date(date_string: str) -> datetime:\n    \"\"\"Parse an ISO 8601 date string into a datetime object.\n\n    Args:\n        date_string: A date string such as '2023-10-05'.\n\n    Returns"
+  }
+ ],
+ "deterministic": true
+}

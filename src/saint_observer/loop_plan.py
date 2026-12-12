@@ -201,7 +201,10 @@ def residency_plan(layers, vram_budget_bytes, bytes_read_per_pass=None):
         argv = ["--n-cpu-moe", str(resident[0])]
         style = "--n-cpu-moe"
     elif resident:
-        pats = ",".join(r"blk\.%d\.ffn_.*_exps" % i for i in cpu) + "=CPU"
+        # llama.cpp parses -ot as <pattern>=<buffer type>,... so every
+        # pattern carries its own =CPU (P27 live check: one trailing =CPU
+        # after a comma list was rejected as an invalid -ot value).
+        pats = ",".join(r"blk\.%d\.ffn_.*_exps=CPU" % i for i in cpu)
         argv = ["-ot", pats]
         style = "-ot"
     else:

@@ -560,6 +560,11 @@ LAY.update({
 })
 
 
+# P27: --defer-ple and TensorFold-inspired advice hints (Update 2, advice only).
+LAY.update({ "hint:defer_ple": _lay("ik_llama.cpp's --defer-ple flag keeps the big NVFP4 n-gram table (called PLE) on disk and lets the kernel page it in and drop it, instead of copying the whole table into RAM.", "It fits under a 10 GiB memory cap, with a measured peak of 8.93 GiB on one Laplace run, needs no sudo, and leaves the output unchanged.", "It only matters for ik_llama.cpp with NVFP4 files that carry that table, disk reads can add latency on slow drives, and it was measured once on one machine.", "People on 16 GB or smaller RAM budgets running NVFP4 in ik_llama.cpp; skip it with other engines or quants."), "hint:expert_telemetry": _lay("Count which experts tokens route to so the hottest ones can stay in VRAM.", "It tells you where memory helps most and it is read-only, so it changes nothing about your run.", "It adds a small logging overhead, the advice only appears in Update 2, and the live cache is still Update 3 work.", "MoE users who offload experts to CPU or disk and want to know which ones to keep close."), "hint:next_layer_prefetch": _lay("Start reading the next layer's predicted experts from disk early, before the model asks for them.", "It is lossless and changes timing only, so the answers stay the same while reads happen sooner.", "It wastes reads when the forecast misses, it needs engine support, and a live version is Update 3 engine work.", "People streaming experts from SSD or Optane who want fewer stalls between layers."), "hint:layer_major_prefill": _lay("Process long prompts layer by layer so each expert is read once per layer, not once per token; TensorFold measured 147.7 to 51.0 MB per token on a phone.", "It is a big cut in bytes read during long prompts, which can mean faster warmup and less disk traffic.", "It needs engine support, the phone number may not carry over to a desktop GPU, and it has not been measured on Laplace.", "People with long prompts and experts offloaded to CPU or disk who want to reduce repeated reads.") })
+
+
+
 def lay(key):
     """The lay-terms entry for key ("engine:x", "method:y", "knob:z",
     "upgrade:w", "hint:h"), or None when the key has no entry."""

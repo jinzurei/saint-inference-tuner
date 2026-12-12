@@ -136,7 +136,9 @@ class TestRoutes(ServerFixture):
         assert by_bar["base"]["decode_tps"] == 33.7
         assert by_bar["update1-control-p21"]["decode_tps"] == 37.22
         assert by_bar["update2"]["decode_tps"] == 39.74
-        assert by_bar["update2-candidate-ik-llama"]["decode_tps"] is None
+        assert by_bar["update2-candidate-ik-llama"]["decode_tps"] == 63.47
+        assert by_bar["update2-candidate-ik-llama"]["identical_output"] is False
+        assert by_bar["engine-swap-nvfp4-llamacpp"]["long_prefill_tps"] == 1233.5
         assert d["sources"]                               # source files named
         assert any("UPDATE-2-NOTES.md" in s for s in d["sources"])
 
