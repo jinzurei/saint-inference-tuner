@@ -100,7 +100,7 @@ unknown OS (and does not recommend the feature there).
   may only warn here.
 - Unknown says "could not confirm support on this machine" and "will not
   recommend".
-- Plain sentences, no em or en dashes; no "mmap thrash".
+- Plain sentences, no em or en dashes; do not use the banned mmap wording.
 - Simulated platforms only where testing is mentioned; no claim of real
   Windows or macOS runs.
 - Advice only; no engine setting changes.
