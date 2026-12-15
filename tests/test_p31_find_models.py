@@ -4,6 +4,7 @@ streaming verdict instead of a flat too-big."""
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 from saint_observer import find_models as fm
 
@@ -73,10 +74,31 @@ class TestMoeStreamingVerdict(unittest.TestCase):
     def test_dense_too_big_stays_too_big(self):
         big = 3 * (1 << 30)
         root = _scan_tree([("big-dense.gguf", big)])
+        advice = ("dense model advice only; use llama.cpp -ngl N for "
+                  "dense CPU offload, not --n-cpu-moe")
         result = fm.scan(dirs=[root], home="/definitely-not-here-p31",
                          hardware=dict(HW),
-                         moe_check=lambda path: False)
-        self.assertEqual(result.models[0].fit["verdict"], "too-big")
+                         moe_check=lambda path: False,
+                         autofit_fn=lambda path, hardware: advice)
+        model = result.models[0]
+        self.assertEqual(model.fit["verdict"], "too-big")
+        self.assertIn("dense CPU offload", model.fit["reason"])
+        self.assertNotIn("streams from disk", model.fit["reason"])
+
+    def test_dense_autofit_verdict_returns_advice_without_moe_option(self):
+        facts = {"name": "big-dense.gguf", "other_bytes": 3 * (1 << 30),
+                 "layers": [{"index": 0, "expert_bytes": 0, "passes": 1}],
+                 "kv": {"layers": 32, "kv_heads": 4, "head_dim": 128,
+                        "guessed": False}}
+        with mock.patch("saint_observer.autofit.model_facts_from_gguf",
+                        return_value=facts), \
+                mock.patch("saint_observer.memory_cap.saved_setting_gib",
+                           return_value=None):
+            reason = fm._autofit_verdict("big-dense.gguf", dict(HW))
+        self.assertIn("-ngl N", reason)
+        self.assertIn("context with -c N", reason)
+        self.assertNotIn("use --n-cpu-moe", reason)
+        self.assertNotIn("p31d", reason)
 
     def test_moe_check_failure_falls_back_to_too_big(self):
         big = 3 * (1 << 30)

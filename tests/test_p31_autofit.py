@@ -304,9 +304,89 @@ class TestFactsFromGguf(unittest.TestCase):
                                  "offset": 0}],
                     "alignment": 32, "data_offset": 1000,
                     "file_size": 2024}
-        with self.assertRaises(ValueError):
-            autofit.model_facts_from_gguf("/x/dense.gguf",
-                                          parse=fake_parse)
+        # Dense model: no expert tensors. Returns facts dict instead of raising.
+        facts = autofit.model_facts_from_gguf("/x/dense.gguf",
+                                              parse=fake_parse)
+        self.assertIn("layers", facts)
+        self.assertEqual(len(facts["layers"]), 1)
+        self.assertEqual(facts["layers"][0]["expert_bytes"], 0)
+        # _merge_ranges computes tensor data size: 512 elements × 2 bytes (F32) = 1024
+        self.assertEqual(facts["other_bytes"], 1024)
+        self.assertEqual(facts["name"], "dense.gguf")
+
+    def test_dense_model_auto_fit_facts(self):
+        # Dense model facts flow through the planner without error.
+        def fake_parse(path):
+            return {"version": 3, "tensor_count": 1,
+                    "metadata": {"general.architecture": "llama"},
+                    "tensors": [{"name": "blk.0.ffn_gate.weight",
+                                 "dims": [512], "ggml_type": 1,
+                                 "offset": 0}],
+                    "alignment": 32, "data_offset": 1000,
+                    "file_size": 2024}
+        facts = autofit.model_facts_from_gguf("/x/dense.gguf",
+                                              parse=fake_parse)
+        # Single dummy layer with 0 expert bytes
+        self.assertEqual(len(facts["layers"]), 1)
+        self.assertEqual(facts["layers"][0]["expert_bytes"], 0)
+        # _merge_ranges computes tensor data size: 512 elements × 2 bytes (F32) = 1024
+        self.assertEqual(facts["other_bytes"], 1024)
+        # KV facts are populated from metadata
+        self.assertIn("kv", facts)
+
+
+def dense_facts():
+    """Dense model facts: single layer, 0 expert bytes, all bytes in other_bytes."""
+    return {"name": "dense.gguf", "file_bytes": 2024, "other_bytes": 2024,
+            "layers": [{"index": 0, "expert_bytes": 0, "passes": 1}],
+            "looped": False, "loop": {"start": None, "end": None, "count": None},
+            "kv": {"layers": 1, "kv_heads": 4, "head_dim": 128, "guessed": False}}
+
+
+class TestDenseModelAutoFit(unittest.TestCase):
+    def test_dense_plan_uses_advice_without_moe_estimates(self):
+        plan = autofit.plan(dense_facts(), VRAM_TOTAL_MIB, 14.0)
+        self.assertIsNone(plan["fits"])
+        self.assertIsNone(plan["top"])
+        self.assertEqual(plan["candidates"], [])
+        text = "\n".join(autofit.render_plan(plan))
+        self.assertIn("dense model advice only", text)
+        self.assertIn("fit is not assessed", text)
+        self.assertIn("no speedup is estimated or claimed", text)
+
+    def test_dense_advice_uses_actual_dense_options(self):
+        huge = {"name": "huge-dense.gguf", "file_bytes": int(95 * GIB),
+                "other_bytes": int(90 * GIB),
+                "layers": [{"index": 0, "expert_bytes": 0, "passes": 1}],
+                "looped": False, "loop": {"start": None, "end": None, "count": None},
+                "kv": {"layers": 96, "kv_heads": 4, "head_dim": 128, "guessed": False}}
+        plan = autofit.plan(huge, VRAM_TOTAL_MIB, 14.0,
+                            total_ram_mib=TOTAL_RAM_MIB)
+        text = "\n".join(autofit.render_plan(plan))
+        self.assertIn("smaller quant", text)
+        self.assertIn("has not checked whether a matching file exists", text)
+        self.assertIn("-ngl N", text)
+        self.assertIn("remaining dense layers run on the CPU", text)
+        self.assertIn("-c N", text)
+        self.assertNotIn("use --n-cpu-moe", text)
+        self.assertIn("--n-cpu-moe is for MoE models, not dense offload", text)
+        self.assertNotIn("expert layers", text)
+        self.assertNotIn("tok/s", text)
+        self.assertNotIn("p31d", text)
+
+    def test_dense_candidate_evaluation_is_rejected(self):
+        f = dense_facts()
+        spec = {"style": "--n-cpu-moe", "cpu_layers": [],
+                "n_cpu_moe": 0, "kv": "f16", "context": 8192,
+                "load_mode": "mmap", "batch": None}
+        with self.assertRaisesRegex(ValueError, "do not use MoE"):
+            autofit.evaluate(f, spec, VRAM_TOTAL_MIB, 14.0)
+
+    def test_dense_candidates_do_not_generate_moe_placements(self):
+        f = dense_facts()
+        fitting, rejected = autofit.candidates(f, VRAM_TOTAL_MIB, 14.0)
+        self.assertEqual(fitting, [])
+        self.assertEqual(rejected, [])
 
 
 if __name__ == "__main__":

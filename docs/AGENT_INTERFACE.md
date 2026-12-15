@@ -199,6 +199,14 @@ instead of a raw error. The by-hand steps are `mv -n` commands: move the applied
 changed while the question was open ends with "No setting was changed (at most the empty lock file apply.lock
 was created)." A terminal hangup (SIGHUP) exits 129 after the rollback has run.
 
+Input typed before the prompt is drawn is discarded before the prompt appears. On Linux and macOS that is the
+terminal driver call on the terminal the answer is read from. Windows has no terminal flush on a file handle, so
+Saint removes the key presses queued at the front of the console input buffer it opened and stops at the first
+record that is not a key press; that is best effort and Saint does not claim the buffer is empty. When the Windows
+drain cannot be built or cannot read the buffer, Saint falls back to the bounded C runtime key poll and says which
+mechanism ran. Windows and macOS are covered by simulated consoles only; Linux is the platform the tests actually
+run on. `saint-tuner os` prints this under the `typed_ahead_clear` line for the detected OS.
+
 ## Safety
 
 Saint changes no engine setting without your explicit approval each time; every change is logged and reversible. The observer, `check` and `report` never reconfigure

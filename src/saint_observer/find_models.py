@@ -632,7 +632,8 @@ def scan(dirs=None, home=None, max_depth=DEFAULT_MAX_DEPTH, hardware=None,
     a GGUF is a MoE model (default reads the header via gguf_is_moe);
     only consulted for GGUF files that would otherwise be "too-big".
     autofit_fn: (path, hardware) -> reason text or None for a too-big
-    MoE GGUF; the default builds the auto-fit plan from the GGUF header.
+    GGUF; the default builds MoE fit plans or dense advice from the GGUF
+    header.
     """
     if not isinstance(max_depth, int) or isinstance(max_depth, bool) \
             or max_depth < 1:
@@ -693,6 +694,15 @@ def scan(dirs=None, home=None, max_depth=DEFAULT_MAX_DEPTH, hardware=None,
                           "engines like llama.cpp can stream the expert "
                           "weights from disk (slow) while the rest stays "
                           "in memory" % size_human(item["size"]))
+        if verdict == "too-big" and item["format"] == "gguf" and not is_moe:
+            # Keep dense models out of the MoE streaming and placement
+            # planner. A returned string is advice, not a fit verdict.
+            try:
+                af_reason = autofit_fn(item["path"], hardware)
+            except Exception:           # a plan must never break a scan
+                af_reason = None
+            if af_reason:
+                reason = af_reason
         if verdict == "streams-from-disk" and item["format"] == "gguf":
             try:
                 af_reason = autofit_fn(item["path"], hardware)
@@ -754,7 +764,7 @@ _VERDICT_TEXT = {
 
 
 def _autofit_verdict(path, hardware):
-    """The auto-fit plan for a too-big MoE GGUF, or None.
+    """A MoE auto-fit plan or dense advice for a too-big GGUF, or None.
 
     Reads only the GGUF header (autofit.model_facts_from_gguf) and plans
     against the detected VRAM and the saved-or-recommended memory size.
@@ -772,6 +782,8 @@ def _autofit_verdict(path, hardware):
         plan = autofit.plan(facts, vram, cap, total_ram_mib=ram)
     except Exception:
         return None
+    if plan.get("dense_advice") is not None:
+        return "\n".join(autofit.render_plan(plan))
     if not plan.get("fits"):
         return None
     top = plan["top"]

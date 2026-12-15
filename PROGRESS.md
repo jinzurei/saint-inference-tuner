@@ -137,6 +137,14 @@ unknown OS (and does not recommend the feature there).
 ## Saint Update 2 item 42: local slow-spot review (2026-12-15)
 
 - Added `saint-tuner profile-slow` with optional `--json`. It reads matching existing measurement summaries under `bench/` only, prints each extracted decode-throughput value with its source file, and explicitly reports a topic as not measured when no matching value exists.
+
+## Saint Update 2: dense-model auto-fit path (2026-12-15)
+
+- Modified `src/saint_observer/autofit.py:model_facts_from_gguf`: dense models (no expert tensors) now return a facts dict with a single dummy layer (0 expert bytes) instead of raising ValueError, allowing the auto-fit planner to generate candidates (e.g. n-cpu-moe 0 = run fully on GPU).
+- Modified `src/saint_observer/find_models.py:scan`: dense models that are too-big now try `_autofit_verdict` for advice options; if they fit, verdict becomes `fits-with-autofit`, otherwise stays `too-big` with the `over_limit` message listing dense-specific fixes (smaller quant already on disk, CPU offload, context reduction).
+- Modified `src/saint_observer/autofit.py:_split_text`: for dense models (single layer with 0 expert bytes), uses "layer" instead of "expert layer" in the split text.
+- Updated `tests/test_p31_autofit.py`: `test_dense_file_refused` now verifies facts dict is returned instead of ValueError; added `test_dense_model_auto_fit_facts` and `TestDenseModelAutoFit` with 4 new tests covering dense plan fit, over-limit fixes, evaluate, and candidate generation.
+- Full suite: 1873 tests pass, 5 skipped, using the requested Python, this worktree's `src` on `PYTHONPATH`, and TMPDIR under `/home/jin/saint-update2-20261210-1905`. Dense-model path gives advice-only options (smaller quant, CPU offload, context reduction) without claiming unmeasured speedup or applying MoE expert streaming to dense models.
 - Covers NVFP4 MoE decode summaries, spec-sweep summaries, and `saint-spec-check` mode results. The advice distinguishes end-to-end throughput from kernel-level profiling and suggests no specific measured cause. The command starts no GPU, server, or model, writes no files, and opens nothing upstream.
 - Added fixture tests under a persistent test temp directory and a test comparing the command's NVFP4 value to the real `bench/speedup-p25-20261211/sb-nvfp4-ncm14/summary.json` value.
 - Focused tests passed (3 tests); full `unittest discover -s tests` passed using the requested Python, this worktree's `src` on `PYTHONPATH`, and TMPDIR at `.scratch-tmp-profile-slow-20261215-1307`. To honor the no-delete rule, test temp-directory cleanup was disabled and test `os.remove` calls were redirected to unique preserved names. Scratch was left in place.
@@ -165,3 +173,50 @@ unknown OS (and does not recommend the feature there).
 - Focused web UI tests passed (24). Full suite passed (1874 tests, 5 skipped).
 - Test scratch was created with `mkdtemp`, logged in `.scratch-temp-paths.log` and left in place. Windows and macOS were not tested on real machines; simulated platforms only.
 - Local commit remains.
+
+## Dense-model auto-fit advice correction (2026-12-15)
+
+- Dense facts now bypass MoE placement, speed estimation, and p31d calibration. The advice is limited to smaller quant (file existence not checked), llama.cpp `-ngl N` CPU offload, and context reduction with `-c N`; `--n-cpu-moe` is identified as MoE-only.
+- Too-big dense models keep that verdict while showing advice. Guided start and memory views do not present dense advice as a fit or a launch plan.
+- Full suite: 1872 passed, 5 skipped, with test cleanup disabled and TMPDIR under `/home/jin/saint-update2-20261210-1905`. Platform behavior tests are simulated only; Windows and macOS were not tested on real machines.
+- Advice only. No weights edited and no GPU, server, or model started. No README/CHANGELOG edit, version bump, push, or scratch cleanup.
+
+## Saint speed-levers advice command (2026-12-15)
+
+- Added `saint-tuner speed-levers` (optional `--json`) in `src/saint_observer/speed_levers.py`, wired in `cli.py` and `describe.py`. The command is advice only: it starts no GPU, server, model, or subprocess and changes no engine setting. It lists four plain-language levers (smaller packs, more tokens per check with better drafts or deeper drafting such as DFlash, fitting more of the model in VRAM, serving several requests at once), shows what each does, labels output impact (`changes output` for output-changing options, opt-in), and reports matching existing bench measurements when present. When no matching bench file exists it says "not measured" and never invents numbers. Recorded repo findings are shown separately only as recorded findings when no matching bench file is present.
+- Stock weights only. Smaller packs and other output-changing options are opt-in and labeled `changes output`. The safety sentence remains intact: `Changes no engine setting without your explicit approval each time; every change is logged and reversible.`
+- OS notes are plain language per lever: detected OS, Linux/Windows/macOS differences, and why a feature may not work or may only warn. Unknown OS detection says support could not be confirmed and does not recommend the feature. OS behavior is simulated platforms only; no real Windows or macOS machine was tested.
+- Tests: focused speed-levers and CLI tests passed (18 tests). Full suite passed with `PYTHONPATH=src` and `TMPDIR=/home/jin/saint-update2-20261210-1905/saint-speed-levers-suite-qdxrdjfj` (kept, logged in `.scratch-dirs.log`): 1871 tests, 5 skipped, OK.
+- No README, CHANGELOG, or UPDATE-2-NOTES edits. No version bump. No push. No Update 3 work and items 25, 26, 31 remain deferred. Scratch dirs left in place.
+
+## Saint Update 2 typed-ahead clearing per platform (2026-12-15)
+
+- Added `src/saint_observer/typed_ahead.py`, the one place that decides what happens to input typed
+  before the approval prompt. On Linux and macOS it is the terminal driver call (`tcflush` on the handle
+  the answer is read from) and a flush failure is reported, never swallowed. On Windows there is no
+  terminal flush on a file handle, so Saint peeks and drops the key events queued at the front of the
+  console input buffer behind the `CONIN$` handle it opened, stops at the first record that is not a key
+  press, and never removes mouse, focus, window size or menu events. The Windows CRT key poll stays as a
+  fallback when that drain cannot be built, and every result carries the mechanism that ran.
+- `apply_portable.Console.ask` draws the note above the prompt (never after it) and still reads the
+  answer after it; only the exact answer `y` approves, unchanged. On Linux, `apply.Tty.ask` is untouched
+  and its flush failure still declines.
+- `oslayer` gained the `typed_ahead_clear` feature, so `saint-tuner os` and the engine notes say in plain
+  language which OS was detected, how Linux, Windows and macOS differ, and why it may not work or may only
+  warn here. Unknown detection says support could not be confirmed and recommends nothing.
+- Windows typed-ahead clearing remains best effort. It removes only the key events it can see at the front
+  of a buffer it can read, it stops at the first non-key record, and it never claims the console buffer is
+  empty; it is not a guaranteed selective flush. macOS and Windows are covered by simulated consoles only,
+  no real Windows or macOS machine was used.
+- Tests: `tests/test_typed_ahead.py` (26 tests) on simulated Linux, macOS and Windows consoles, plus the
+  apply, portable flow, oslayer, wording, readme and guardrail files, all passed with this worktree's `src`
+  on `PYTHONPATH` and `TMPDIR` under `/home/jin/saint-update2-20261210-1905`.
+- No README or CHANGELOG edit, version bump, push, GPU/model process, or deletion. Approval rules and
+  engine settings unchanged. Local commit on this branch only.
+
+## Saint Update 2 feature integration (2026-12-15)
+
+- Integrated dense-model advice, speed-levers advice, and typed-ahead clearing while retaining the existing cliff-replay, profile-slow, time-to-answer, and web UI features. Dense advice uses `-ngl N` and does not recommend MoE-only `--n-cpu-moe`; output-changing speed options remain opt-in and labeled `changes output`.
+- Windows typed-ahead clearing remains best effort. Focused tests passed (77); full suite passed (1915 tests, 5 skipped) using the requested Python, this worktree's `src` on `PYTHONPATH`, and persistent scratch under `/home/jin/saint-update2-20261210-1905`.
+- Windows and macOS behavior was tested on simulated platforms only, not real machines. Scratch logs and directories were kept; no README, CHANGELOG, or UPDATE-2-NOTES changes, version bump, Update 3 work, push, or deletion.
+- Committed locally on this integration branch only.

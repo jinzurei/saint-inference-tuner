@@ -95,6 +95,17 @@ LAY_AUTOFIT = {
             "anyway."),
 }
 
+LAY_DENSE_AUTOFIT = {
+    "what": ("Advice for an oversized dense model: try a smaller quant, "
+             "CPU layers with llama.cpp -ngl, or a smaller context."),
+    "pros": ("Uses dense-model options without applying MoE placement "
+             "or speed estimates."),
+    "cons": ("Advice only; Saint does not check whether a smaller quant "
+             "file exists or estimate fit or speed."),
+    "who": ("Anyone considering a dense model that is too large for the "
+            "current fit check."),
+}
+
 
 # ---------------------------------------------------------------------------
 # Model facts
@@ -131,9 +142,9 @@ def model_facts_from_gguf(path, parse=None):
     Only the header and the tensor-info block are read (gguf_bytes,
     injectable via parse). Returns a facts dict: name, file_bytes,
     other_bytes (non-expert weights), layers (per physical layer expert
-    bytes and loop passes), loop info, and the KV shape. Raises ValueError
-    for a file without expert tensors (a dense model does not need this
-    planner).
+    bytes and loop passes), loop info, and the KV shape. Dense models get
+    a marker layer so callers can provide advice without using the MoE
+    placement planner.
     """
     from saint_observer import gguf_bytes
     parse = parse or gguf_bytes.parse_gguf
@@ -150,9 +161,19 @@ def model_facts_from_gguf(path, parse=None):
         else:
             other_ranges.append((start, end))
     if not per_layer:
-        raise ValueError("%s has no expert tensors; auto-fit is for MoE "
-                         "models (this one fits the usual way or not at "
-                         "all)" % os.path.basename(str(path)))
+        # Dense model: no expert tensors. The marker lets plan() select
+        # dense-specific advice rather than applying MoE placements.
+        return {
+            "name": os.path.basename(str(path)),
+            "path": str(path),
+            "file_bytes": info["file_size"],
+            "other_bytes": gguf_bytes._merge_ranges(other_ranges),
+            "layers": [{"index": 0, "expert_bytes": 0, "passes": 1}],
+            "looped": bool(loop["looped"]),
+            "loop": {"start": loop["start"], "end": loop["end"],
+                     "count": loop["count"]},
+            "kv": _kv_facts(meta),
+        }
     expert_layers = dict((idx, gguf_bytes._merge_ranges(rs))
                          for idx, rs in per_layer.items())
     n_phys = max(expert_layers) + 1
@@ -270,6 +291,23 @@ def _passes(facts):
                 for l in facts["layers"])
 
 
+def _is_dense_facts(facts):
+    layers = facts.get("layers") or []
+    return (len(layers) == 1
+            and layers[0].get("expert_bytes", 0) == 0)
+
+
+def _dense_advice():
+    return [
+        "Try a smaller quant for this model. This is advice only; Saint "
+        "has not checked whether a matching file exists.",
+        "For llama.cpp, use -ngl N to choose how many layers go on the "
+        "GPU; the remaining dense layers run on the CPU. --n-cpu-moe is "
+        "for MoE models, not dense offload.",
+        "Reduce context with -c N to reduce KV-cache memory.",
+    ]
+
+
 def _ncmoe_specs(facts):
     """One placement spec per --n-cpu-moe value (the first N layers on
     the CPU)."""
@@ -336,6 +374,9 @@ def evaluate(facts, spec, vram_total_mib, cap_gib, bandwidths=None,
     weighting the CPU expert reads (looped layers run again per token, so
     their bytes are read again)."""
     _check_facts(facts)
+    if _is_dense_facts(facts):
+        raise ValueError(
+            "dense model facts do not use MoE candidate evaluation")
     by_bytes = _layer_bytes(facts)
     passes = _passes(facts)
     for key in ("kv", "context", "load_mode"):
@@ -415,6 +456,8 @@ def candidates(facts, vram_total_mib, cap_gib, bandwidths=None,
     loop-aware -ot placements, across the KV types, contexts, load modes
     and batch sizes. Returns (fitting, rejected)."""
     _check_facts(facts)
+    if _is_dense_facts(facts):
+        return [], []
     contexts = []
     for c in ((requested_context or DEFAULT_CONTEXT),) + CONTEXT_CHOICES:
         if c not in contexts:
@@ -457,9 +500,17 @@ def candidates(facts, vram_total_mib, cap_gib, bandwidths=None,
     return fitting, rejected
 
 
-def _split_text(candidate):
+def _split_text(candidate, facts=None):
+    gpu_n = len(candidate["gpu_layers"])
+    cpu_n = len(candidate["cpu_layers"])
+    # If this is a dense model (single dummy layer with 0 expert bytes),
+    # do not describe as "expert layers".
+    if facts and facts.get("layers") and len(facts["layers"]) == 1 \
+            and facts["layers"][0].get("expert_bytes", 0) == 0:
+        return "%d layer%s on the GPU, %d on the CPU" % \
+            (gpu_n, "" if gpu_n == 1 else "s", cpu_n)
     return ("%d expert layers on the GPU, %d on the CPU"
-            % (len(candidate["gpu_layers"]), len(candidate["cpu_layers"])))
+            % (gpu_n, cpu_n))
 
 
 def plan(facts, vram_total_mib, cap_gib, bandwidths=None,
@@ -471,6 +522,24 @@ def plan(facts, vram_total_mib, cap_gib, bandwidths=None,
     Returns a dict with fits, top, candidates (up to keep), rejected
     count, the split text, notes and lay text. Advice only: nothing is
     launched and nothing is written."""
+    _check_facts(facts)
+    if _is_dense_facts(facts):
+        return {
+            "model": facts.get("name"),
+            "fits": None,
+            "top": None,
+            "candidates": [],
+            "n_fitting": 0,
+            "rejected": [],
+            "split": None,
+            "cap_gib": float(cap_gib),
+            "vram_total_mib": float(vram_total_mib),
+            "lay": dict(LAY_DENSE_AUTOFIT),
+            "approval": ("advice only; no engine setting is changed and "
+                         "no speedup is estimated or claimed"),
+            "notes": [],
+            "dense_advice": _dense_advice(),
+        }
     fitting, rejected = candidates(
         facts, vram_total_mib, cap_gib, bandwidths=bandwidths,
         requested_context=requested_context, active_share=active_share)
@@ -482,7 +551,7 @@ def plan(facts, vram_total_mib, cap_gib, bandwidths=None,
         "candidates": fitting[:keep],
         "n_fitting": len(fitting),
         "rejected": rejected,
-        "split": _split_text(top) if top else None,
+        "split": _split_text(top, facts) if top else None,
         "cap_gib": float(cap_gib),
         "vram_total_mib": float(vram_total_mib),
         "lay": dict(LAY_AUTOFIT),
@@ -596,6 +665,13 @@ def render_plan(plan_dict):
     speed (labeled), and the RAM and VRAM it will use."""
     lines = []
     name = plan_dict.get("model") or "this model"
+    if plan_dict.get("dense_advice") is not None:
+        lines.append("dense model advice only for %s" % name)
+        lines.append("  fit is not assessed with the MoE planner; no "
+                     "speedup is estimated or claimed")
+        for fix in plan_dict["dense_advice"]:
+            lines.append("  - " + fix)
+        return lines
     if not plan_dict.get("fits"):
         over = plan_dict.get("over_limit") or {}
         lines.append(over.get("message") or ("over the limit: %s does "

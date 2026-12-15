@@ -760,6 +760,9 @@ class MemoryIo:
                            total_ram_mib=snap["total_mib"])
         except Exception:
             return None
+        if plan.get("dense_advice") is not None:
+            return {"fits": False,
+                    "line": "\n".join(af.render_plan(plan))}
         if not plan.get("fits"):
             return {"fits": False,
                     "line": ("this model does not fit at the current "

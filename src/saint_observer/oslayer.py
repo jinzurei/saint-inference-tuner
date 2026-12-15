@@ -8,7 +8,7 @@ import sys
 FEATURE_IDS = ("systemd_memory_cap", "job_object_memory_cap", "hard_memory_cap",
                "proc_sys_readings", "cgroup_pressure", "zram", "direct_io", "optane_numa",
                "gpu_unlock", "basalt", "llama_cpp_cuda", "llama_cpp_metal", "mlx",
-               "systemd_dropin_settings", "cuda_server_engines")
+               "systemd_dropin_settings", "cuda_server_engines", "typed_ahead_clear")
 
 UNKNOWN_PHRASE = "Saint could not confirm support on this machine, so it will not recommend this."
 
@@ -155,6 +155,19 @@ def _features_for(os_name, chip, gpu):
             f[fid] = True
         else:
             f[fid] = False
+    # Input typed before the approval prompt: the terminal driver discards it on Linux and macOS.
+    # Windows has no terminal flush on a file handle, so Saint can only remove the key events it
+    # sees at the front of the console buffer it opened, which is best effort and warn only.
+    if unknown_os:
+        f["typed_ahead_clear"] = "unknown"
+    elif os_name == "linux":
+        f["typed_ahead_clear"] = True
+    elif os_name == "macos":
+        f["typed_ahead_clear"] = True
+    elif os_name == "windows":
+        f["typed_ahead_clear"] = False
+    else:
+        f["typed_ahead_clear"] = "unknown"
     return f
 
 
@@ -349,6 +362,21 @@ EXPLAIN = {
         "platforms only, not yet on a real macOS machine.",
         warn_on_os=("windows", "macos"),
         warn_text="So apply and rollback use the setting file path here, with your approval each time."),
+    "typed_ahead_clear": _entry(
+        "Input typed before the approval prompt",
+        "Linux discards what is queued on the controlling terminal before the prompt is drawn, through "
+        "the terminal driver, and only the exact answer y is read after that.",
+        "Windows has no terminal flush on a file handle: Saint removes the key presses queued at the "
+        "front of the console input buffer it opened and stops at the first record that is not a key "
+        "press, so mouse, focus and window size events are never removed. The C runtime key poll is "
+        "only a fallback, and it watches the handle behind stdin rather than the handle the answer is "
+        "read from.",
+        "macOS discards what is queued on /dev/tty before the prompt is drawn, the same terminal "
+        "driver call as Linux. Saint has not run this on a real macOS machine.",
+        warn_on_os=("windows",),
+        warn_text="So on Windows this is best effort: Saint removes the key presses it can see at "
+                  "the front of the buffer and never claims the console buffer is empty, so input "
+                  "typed before the prompt may still be read there."),
 }
 
 

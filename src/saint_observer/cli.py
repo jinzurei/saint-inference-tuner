@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, bandwidth-pool, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, cliff-replay, profile-slow, time-to-answer. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, bandwidth-pool, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, cliff-replay, profile-slow, time-to-answer, speed-levers. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -51,6 +51,11 @@ GPU_UNLOCK_EXAMPLES = """examples:
 IDLE_HARDWARE_EXAMPLES = """examples:
   saint-tuner idle-hardware
   saint-tuner idle-hardware --json
+"""
+
+SPEED_LEVERS_EXAMPLES = """examples:
+  saint-tuner speed-levers
+  saint-tuner speed-levers --json
 """
 
 OS_EXAMPLES = """examples:
@@ -641,6 +646,19 @@ def build_parser(prog=None):
     tta.add_argument("responses", nargs="+", help="saved completion response JSON file")
     tta.add_argument("--json", action="store_true", help="print the report as JSON")
 
+    sl = sp.add_parser(
+        "speed-levers",
+        help="advice only: four ways to get past about 350 tok/s with stock weights",
+        description=("Lists four speed levers in plain language: smaller packs, accepting more tokens "
+                     "per check with better drafts or deeper drafting such as DFlash, fitting more of "
+                     "the model in VRAM, and serving several requests at once. Each lever says whether "
+                     "it changes output and whether it is opt-in, shows existing measurements from "
+                     "matching bench files when present, or says a topic was not measured. Output-changing "
+                     "options are labeled changes output and stay opt-in. Advice only: starts no GPU, "
+                     "server or model and changes no engine setting."),
+        epilog=_ex(SPEED_LEVERS_EXAMPLES, prog), formatter_class=_Fmt)
+    sl.add_argument("--json", action="store_true", help="print the report as JSON")
+
     sp.add_parser("describe", help="print a JSON manifest describing this tool (for agents)",
                   description="Print a JSON manifest (schema_version 1) describing the whole tool: "
                               "subcommands and flags, environment variables, files written, exit codes "
@@ -945,6 +963,10 @@ def main(argv=None):
     if cmd == "time-to-answer":
         from . import time_to_answer_cmd
         return time_to_answer_cmd.cmd_time_to_answer(a)
+
+    if cmd == "speed-levers":
+        from . import speed_levers
+        return speed_levers.cmd_speed_levers(a)
     if cmd == "os":
         from . import oslayer
         if getattr(a, "json", False):

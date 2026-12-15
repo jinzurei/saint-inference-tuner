@@ -7,8 +7,9 @@ waits, like the "process" restart style on Linux. Everything else is the Linux a
 idle slots, eligibility from the engine log line, the exact diff, "Apply? [y/N]" every time, the baseline greedy hash
 twice, the rollback file, the apply log, the quality gate after the restart, automatic rollback on failure or
 interrupt, and rollback with its own approval. Nothing is deleted: a prior file is renamed aside to a dated name and
-never overwritten. No systemctl, launchctl or taskkill is ever run. fcntl, termios and msvcrt are imported only
-inside functions, never at import time.
+never overwritten. No systemctl, launchctl or taskkill is ever run. fcntl and msvcrt are imported only inside
+functions, never at import time, and the typed-ahead clearing for this console is typed_ahead.clear: termios on
+macOS, the console input buffer of the opened CONIN$ handle on Windows, where it is best effort.
 
 Simulated platforms only: tested with injected sensors, consoles and a fake engine, not yet run on a real Windows or
 macOS machine.
@@ -18,6 +19,7 @@ import time
 
 from . import apply as ap
 from . import osport
+from . import typed_ahead
 
 SETTING_DIR = "engine-settings"
 SETTING_NAME = "saint-direct-io.env"
@@ -46,28 +48,23 @@ class Console:
     def __init__(self, platform):
         self.platform = platform
         self.inp, self.outp = CONSOLE_PATHS[platform]
+        self.last_clear = None
         with open(self.inp, "r", encoding="utf-8"):     # OSError when there is no console
             pass
 
     def _flush_typed_ahead(self, inp):
-        """Discard input typed before the prompt is drawn, where the OS offers a way. Best effort."""
-        try:
-            if self.platform == "macos":
-                import termios
-                termios.tcflush(inp.fileno(), termios.TCIFLUSH)
-            else:
-                import msvcrt
-                while msvcrt.kbhit():
-                    msvcrt.getwch()
-        except (ImportError, OSError, ValueError):
-            pass
-        except Exception:                               # termios.error is not an OSError
-            pass
+        """Discard input typed before the prompt is drawn, on this platform. The result carries the
+        detected OS in plain language when clearing did not happen, and on Windows it always carries
+        the note that this is best effort, which Console.ask draws above the prompt."""
+        return typed_ahead.clear(self.platform, inp)
 
     def ask(self, text):
         try:
             with open(self.inp, "r", encoding="utf-8") as inp:
-                self._flush_typed_ahead(inp)
+                result = self._flush_typed_ahead(inp)
+                self.last_clear = result
+                if result.note:
+                    text = result.note + "\n" + text
                 with open(self.outp, "w", encoding="utf-8") as out:
                     out.write(text)
                     out.flush()

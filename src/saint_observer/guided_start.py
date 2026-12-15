@@ -415,9 +415,7 @@ def build_plan(dirs=None, model=None, expert=False, deps=None,
 
 def _autofit_action(chosen, hw, deps, add, notes, memory=None,
                     memory_cap_gib=None):
-    """The auto-fit plan action when the chosen GGUF is too big for the
-    old flat verdict (too-big or streams-from-disk): the planner splits
-    the expert layers instead of giving up. Advice only."""
+    """Advice for an oversized GGUF. Advice only."""
     if chosen.format != "gguf":
         return
     verdict = (chosen.fit or {}).get("verdict")
@@ -454,6 +452,8 @@ def _autofit_action(chosen, hw, deps, add, notes, memory=None,
                 notes.append("the auto-fit launch line could not be "
                              "sketched (%s)" % e)
         title = "Auto-fit plan: %s" % plan["split"]
+    elif plan.get("dense_advice") is not None:
+        title = "Dense model advice only"
     else:
         title = "Auto-fit: over the limit, with ways to make it fit"
     act = add("autofit", title,
