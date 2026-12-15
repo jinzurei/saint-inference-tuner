@@ -116,3 +116,12 @@ unknown OS (and does not recommend the feature there).
 - None for this brief. Local commit made on this branch only (not pushed).
 - Scratch dir `.scratch-tmp-os-explain-20261215-1222` left in place; nothing
   deleted.
+
+## Saint Update 2 portable apply gaps (2026-12-15)
+
+- Changed `src/saint_observer/apply_portable.py`: a partial Windows or macOS rollback file failure now reports the detected platform, the `engine-settings/saint-direct-io.env` path within the Saint state dir, existing kept renamed-aside paths, and no-clobber by-hand recovery commands. Files are not removed or overwritten.
+- Changed `src/saint_observer/describe.py`: `files_written` now documents the portable setting file, the Windows PowerShell or macOS shell launcher, and their kept renamed-aside forms. Existing Linux systemd entries remain.
+- Changed `tests/test_apply_portable_flow.py` and `tests/test_wording.py`: test partial-rollback undo commands for both simulated platforms and the portable manifest paths and descriptions.
+- Windows typed-ahead clearing remains best effort. The current CRT key polling is not a guaranteed selective flush of the opened `CONIN$` handle. The native console-buffer flush would discard all queued console events, not only typed-ahead keypresses, so it was not adopted without a safe way to limit what is cleared. No sudo is required by the existing behavior.
+- Tests: focused portable flow (28 tests) and wording/manifest (22 tests) passed. Full suite passed: 1832 tests, 5 skipped, using the requested Python, this worktree's `src` on `PYTHONPATH`, and TMPDIR under `/home/jin/saint-update2-20261210-1905`.
+- Windows and macOS behavior remains simulated only; no real machine was used. No README or CHANGELOG edit, version bump, push, GPU/model process, or deletion. Remaining: local commit on this branch.

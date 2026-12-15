@@ -114,6 +114,18 @@ class WordingTests(unittest.TestCase):
         pats = " ".join(f["path_pattern"] for f in m["files_written"])
         for word in ("saint-direct-io.conf", "rolled-back", "rollback-", "apply-log.jsonl"):
             self.assertIn(word, pats)
+        portable = {entry["path_pattern"]: entry for entry in m["files_written"]}
+        setting = portable["$SAINT_STATE_DIR/engine-settings/saint-direct-io.env"]
+        launcher = portable[
+            "$SAINT_STATE_DIR/engine-settings/saint-direct-io.ps1 (Windows) or "
+            "$SAINT_STATE_DIR/engine-settings/saint-direct-io.sh (macOS)"
+        ]
+        self.assertIn("Windows or macOS", setting["description"])
+        self.assertIn("Linux's systemd drop-in", setting["description"])
+        self.assertIn("exclusive creation", setting["description"])
+        self.assertIn("PowerShell launcher", launcher["description"])
+        self.assertIn("shell launcher", launcher["description"])
+        self.assertIn("Unknown OS support is not confirmed", launcher["description"])
         self.assertEqual({5, 6} - {e["code"] for e in m["exit_codes"]}, set())
         self.assertFalse(m["engine_adapters"][0]["read_only"])
 
