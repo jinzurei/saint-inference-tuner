@@ -28,9 +28,9 @@ def add_adapter_arguments(p):
     g.add_argument("--backend", default=None, metavar="URL",
                    help="server base URL (default: $SAINT_BACKEND or http://127.0.0.1:18080)")
     g.add_argument("--unit", default=None, metavar="UNIT",
-                   help="systemd user unit to watch and, for a journal log source, read (default: $SAINT_UNIT or qwen4.service)")
+                   help="Linux systemd user unit to watch; Windows services and macOS launchd are not inspected, so status only warns there (default: $SAINT_UNIT or qwen4.service)")
     g.add_argument("--log-source", default=None, metavar="SOURCE",
-                   help="where timing lines come from: 'journal' or 'file:PATH' (default: $SAINT_LOG_SOURCE, else the default log file)")
+                   help="timing source: Linux systemd journal or file:PATH; Windows and macOS have no systemd journal, so configure file:PATH there (default: $SAINT_LOG_SOURCE, else the default log file)")
     g.add_argument("--metrics-path", default=None, metavar="PATH",
                    help="metrics path, query string allowed (default: $SAINT_METRICS_PATH or /metrics)")
     g.add_argument("--extra-skip-path", action="append", default=None, metavar="PATH",
@@ -242,7 +242,10 @@ def build_parser(prog=None):
 
     ap_ = sp.add_parser("apply", help="propose the one evidence-backed setting and apply it only after your y",
                         description="Approval-gated apply of exactly one setting, LLAMA_MOE_CACHE_DIRECT_IO=1, as a "
-                                    "systemd user drop-in (saint-direct-io.conf, Environment= only). It proposes it "
+                                    "Linux systemd user drop-in (saint-direct-io.conf, Environment= only), or as a "
+                                    "state-folder setting and launcher on detected Windows or macOS. Saint explains "
+                                    "these OS paths in the approval prompt; unknown OS support is not confirmed, so "
+                                    "the setting is not recommended there. It proposes it "
                                     "only when the engine log shows direct I/O off at a ratio of at least 1.40 with "
                                     "the expert cache already configured, else prints 'no change proposed'. It shows "
                                     "the exact diff and asks y/N on the terminal (/dev/tty) every time; anything but "
@@ -257,10 +260,12 @@ def build_parser(prog=None):
 
     rb = sp.add_parser("rollback", help="undo an applied change after your y (renames aside, deletes nothing)",
                        description="Undo a change made by saint-tuner apply. It shows the reverse diff and asks y/N "
-                                   "on the terminal (/dev/tty); anything but y exits 2 with nothing written. The "
-                                   "drop-in is renamed aside to saint-direct-io.conf.rolled-back-<UTC> (kept, "
-                                   "ignored by systemd) and any prior same-named drop-in is rewritten from the "
-                                   "rollback file. Nothing is deleted.",
+                                   "on the detected platform's console; anything but y exits 2 with nothing written. "
+                                   "Linux uses a systemd drop-in; Windows and macOS use Saint's state-folder setting "
+                                   "and launcher files. The approval prompt explains those platform differences. "
+                                   "The applied file is renamed aside and kept, and a prior setting is restored from "
+                                   "the rollback record. Unknown OS support is not confirmed, so rollback is refused. "
+                                   "Nothing is deleted.",
                        epilog=_ex(apply.ROLLBACK_EXAMPLES, prog), formatter_class=_Fmt)
     add_adapter_arguments(rb)
     apply.add_rollback_arguments(rb)
@@ -612,9 +617,11 @@ def build_parser(prog=None):
     os_ = sp.add_parser("os", help="what Saint detected about this computer's OS, chip and GPU, and which features work here and why",
                         description="Detects the OS (including WSL), the CPU chip and the GPU backend "
                                     "(NVIDIA via nvidia-smi, Metal on Apple Silicon), then prints one "
-                                    "plain sentence block per feature: what the OS offers, why it is "
-                                    "available, warn only or unavailable here. Detection is read only; "
-                                    "nothing is changed or started. --json prints the sensor dict.",
+                                    "plain-language block per feature with the detected OS, Linux, Windows "
+                                    "and macOS differences, and why it is available, warn only, unavailable "
+                                    "or unconfirmed here. Unknown detection does not recommend the feature. "
+                                    "Detection is read only; nothing is changed or started. --json prints the "
+                                    "sensor dict and the same explanations in os_report.",
                         epilog=_ex(OS_EXAMPLES, prog), formatter_class=_Fmt)
     os_.add_argument("--json", action="store_true", help="print the sensor dict as JSON")
 
@@ -989,10 +996,11 @@ def main(argv=None):
         return speed_levers.cmd_speed_levers(a)
     if cmd == "os":
         from . import oslayer
+        sensor = oslayer.detect()
         if getattr(a, "json", False):
-            print(json.dumps(oslayer.detect(), indent=2))
+            print(json.dumps({**sensor, "os_report": oslayer.render_os_report(sensor)}, indent=2))
         else:
-            print(oslayer.render_os_report(oslayer.detect()))
+            print(oslayer.render_os_report(sensor))
         return 0
     if cmd == "idle-hardware":
         from . import idle_hardware

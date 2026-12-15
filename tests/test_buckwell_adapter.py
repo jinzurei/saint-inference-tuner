@@ -36,10 +36,10 @@ class TestBuckwellAdapter(unittest.TestCase):
                     buckwell.launch_command()
 
     def test_mac_and_unknown_os_do_not_offer_buckwell(self):
+        from saint_observer import oslayer
         for sensor, expected in (
-                (_sensor("macos", False), "Basalt does not run on macOS"),
-                (_sensor("unknown", "unknown"),
-                 "support could not be confirmed on an unknown OS")):
+                (_sensor("macos", False), "macOS: Basalt runs on NVIDIA Blackwell GPUs on Linux and Windows"),
+                (_sensor("unknown", "unknown"), oslayer.UNKNOWN_PHRASE)):
             with self.subTest(os=sensor["os"]):
                 available, reason = buckwell.availability(sensor)
                 self.assertFalse(available)
@@ -50,9 +50,10 @@ class TestBuckwellAdapter(unittest.TestCase):
                         buckwell.launch_plan(sensor)
 
     def test_unknown_os_is_not_treated_as_approved(self):
+        from saint_observer import oslayer
         available, reason = buckwell.availability(None)
         self.assertFalse(available)
-        self.assertIn("unknown OS", reason)
+        self.assertIn(oslayer.UNKNOWN_PHRASE, reason)
 
 
 if __name__ == "__main__":

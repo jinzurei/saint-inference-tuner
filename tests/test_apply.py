@@ -1638,8 +1638,12 @@ class GoLiveProofTests(Fixture):
                 mock.patch.object(apply, "_open_tty", return_value=FakeTty([])), \
                 mock.patch.object(apply.Run, "apply", side_effect=exc), contextlib.redirect_stderr(err):
             self.assertEqual(apply.main(a, "apply"), apply.EXIT_REFUSED)
-        self.assertEqual(err.getvalue().strip(), "saint-tuner apply: refused: the drop-in changed. No setting was "
-                         "changed (at most the empty lock file apply.lock was created).")
+        text = err.getvalue().strip()
+        self.assertTrue(text.startswith("saint-tuner apply: refused: the drop-in changed. No setting was "
+                                        "changed (at most the empty lock file apply.lock was created)."))
+        self.assertIn("OS notes (Saint detected: Linux)", text)
+        self.assertIn("Windows: There is no systemd here", text)
+        self.assertIn("macOS: There is no systemd here", text)
 
 
 

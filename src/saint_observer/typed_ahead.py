@@ -91,8 +91,8 @@ def _terminal_note(platform, detail):
 def unknown_note():
     """What Saint says when the OS is not one of the three: support could not be confirmed, and
     nothing about the feature is recommended."""
-    return ("Saint could not confirm support for clearing typed-ahead input on this machine, so "
-            "input typed before the prompt may still be read.")
+    from . import oslayer
+    return oslayer.UNKNOWN_PHRASE + " Input typed before the prompt may still be read."
 
 
 def clear(platform, inp, console=None, tcflush=None, poll=None):

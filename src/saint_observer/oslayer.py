@@ -8,12 +8,16 @@ import sys
 FEATURE_IDS = ("systemd_memory_cap", "job_object_memory_cap", "hard_memory_cap",
                "proc_sys_readings", "cgroup_pressure", "zram", "direct_io", "optane_numa",
                "gpu_unlock", "basalt", "llama_cpp_cuda", "llama_cpp_metal", "mlx",
-               "systemd_dropin_settings", "cuda_server_engines", "typed_ahead_clear")
+               "systemd_dropin_settings", "cuda_server_engines", "typed_ahead_clear",
+               "game_detection", "systemd_journal", "idle_hardware_probe",
+               "engine_unit_detection")
 
 UNKNOWN_PHRASE = "Saint could not confirm support on this machine, so it will not recommend this."
 
 LINUX_ONLY_IDS = ("systemd_memory_cap", "systemd_dropin_settings", "proc_sys_readings",
-                  "cgroup_pressure", "zram", "direct_io", "optane_numa")
+                  "cgroup_pressure", "zram", "direct_io", "optane_numa",
+                  "game_detection", "systemd_journal", "idle_hardware_probe",
+                  "engine_unit_detection")
 
 
 def _default_read_text(path):
@@ -168,6 +172,14 @@ def _features_for(os_name, chip, gpu):
         f["typed_ahead_clear"] = False
     else:
         f["typed_ahead_clear"] = "unknown"
+    if unknown_os:
+        f["game_detection"] = "unknown"
+        f["systemd_journal"] = "unknown"
+        f["idle_hardware_probe"] = "unknown"
+    else:
+        f["game_detection"] = os_name == "linux"
+        f["systemd_journal"] = os_name == "linux"
+        f["idle_hardware_probe"] = os_name == "linux"
     return f
 
 
@@ -233,7 +245,9 @@ def _os_phrase(sensor):
     if os_name == "macos":
         if sensor.get("chip") == "apple_silicon":
             return "Saint detected macOS on Apple Silicon."
-        return "Saint detected macOS on Intel."
+        if sensor.get("chip") == "intel_mac":
+            return "Saint detected macOS on Intel."
+        return "Saint detected macOS."
     if os_name == "windows":
         return "Saint detected Windows."
     if sensor.get("wsl"):
@@ -354,11 +368,11 @@ EXPLAIN = {
         "Linux settings are saved as systemd drop-ins and restored by rename.",
         "There is no systemd here, so Saint stores the approved setting in its own state folder instead of a "
         "systemd drop-in, cannot restart your engine for you, and asks you to restart it with the file loaded. "
-        "The measured effect is the same; the difference is who restarts. This was tested on simulated "
+        "The setting value is the same; the difference is who restarts. This path was tested on simulated "
         "platforms only, not yet on a real Windows machine.",
         "There is no systemd here, so Saint stores the approved setting in its own state folder instead of a "
         "systemd drop-in, cannot restart your engine for you, and asks you to restart it with the file loaded. "
-        "The measured effect is the same; the difference is who restarts. This was tested on simulated "
+        "The setting value is the same; the difference is who restarts. This path was tested on simulated "
         "platforms only, not yet on a real macOS machine.",
         warn_on_os=("windows", "macos"),
         warn_text="So apply and rollback use the setting file path here, with your approval each time."),
@@ -377,6 +391,38 @@ EXPLAIN = {
         warn_text="So on Windows this is best effort: Saint removes the key presses it can see at "
                   "the front of the buffer and never claims the console buffer is empty, so input "
                   "typed before the prompt may still be read there."),
+    "game_detection": _entry(
+        "Game detection",
+        "Linux can inspect /proc process command lines for known game names, but permissions and "
+        "process namespaces can hide a game.",
+        "Windows does not provide /proc, and Saint does not inspect Windows process APIs for games.",
+        "macOS does not provide /proc, and Saint does not inspect macOS process APIs for games.",
+        warn_on_os=("windows", "macos"),
+        warn_text="So game detection can only warn here; Saint reports no detected game and does not label gaming."),
+    "systemd_journal": _entry(
+        "Engine timing from the systemd journal",
+        "Linux can read timing lines from a systemd user journal with journalctl.",
+        "Windows has no systemd journal; Saint reads a configured engine log file instead.",
+        "macOS has no systemd journal; Saint reads a configured engine log file instead.",
+        warn_on_os=("windows", "macos"),
+        warn_text="So timing may be missing unless an engine log file is configured."),
+    "idle_hardware_probe": _entry(
+        "Idle hardware probe",
+        "Linux can inspect GPU devices through sysfs, accelerator devices through /sys/class/accel, "
+        "disks through lsblk, and NVIDIA details through nvidia-smi.",
+        "Windows exposes devices through Windows-specific APIs, which this Linux sysfs and lsblk probe "
+        "does not read.",
+        "macOS exposes Apple hardware through macOS-specific tools; its Apple Silicon GPU and Neural "
+        "Engine share unified memory, which this Linux probe does not inspect.",
+        warn_on_os=("windows", "macos"),
+        warn_text="So the probe can only warn here and will not recommend hardware it could not confirm."),
+    "engine_unit_detection": _entry(
+        "Engine service and unit detection",
+        "Linux can inspect the engine's systemd user unit and process details.",
+        "Windows manages services differently, and Saint does not inspect Windows services for the engine.",
+        "macOS uses launchd, and Saint does not inspect launchd jobs for the engine.",
+        warn_on_os=("windows", "macos"),
+        warn_text="So Saint cannot confirm the engine service state here and only warns."),
 }
 
 
@@ -411,6 +457,10 @@ def render_os_report(sensor):
              ""]
     for fid in FEATURE_IDS:
         lines.append(fid + ": " + _status_label(sensor, fid))
+        entry = EXPLAIN[fid]
+        lines.append("  Linux: " + entry["linux"])
+        lines.append("  Windows: " + entry["windows"])
+        lines.append("  macOS: " + entry["macos"])
         for sentence in EXPLAIN[fid]["explain"](fid, sensor):
             lines.append("  " + sentence)
     return "\n".join(lines)

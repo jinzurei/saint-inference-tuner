@@ -53,7 +53,8 @@ def lab_lock_file():
 GAME_RE = re.compile(r"\.minecraft|steamapps/common|gamescope|wine|proton|SteamLaunch|overwatch|lutris|heroic|\.exe( |$)", re.IGNORECASE)
 # The Linux-only readings the observer makes, explained per feature on other systems.
 OBSERVER_FEATURE_IDS = ("proc_sys_readings", "cgroup_pressure", "zram", "systemd_memory_cap",
-                        "systemd_dropin_settings")
+                        "systemd_dropin_settings", "game_detection", "systemd_journal",
+                        "engine_unit_detection")
 
 
 def set_adapter(adapter):
@@ -149,36 +150,16 @@ def game_running():
     return False
 
 def os_support_notes(sensor):
-    """Plain-language notes for the observer on a non-Linux OS: for each Linux-only reading, how Linux, Windows
-    and macOS differ and why it may not work or may only warn. Linux returns [] so its output is unchanged."""
+    """Plain-language notes for each OS-dependent observer feature, including Linux, Windows and macOS differences."""
     from . import oslayer
-    if not isinstance(sensor, dict) or sensor.get("os") == "linux":
+    if not isinstance(sensor, dict):
         return []
-    notes = oslayer.engine_notes(sensor, OBSERVER_FEATURE_IDS)
-    if sensor.get("os") == "unknown":
-        notes.insert(0, oslayer.UNKNOWN_PHRASE)
-    notes.append(
-        "game detection: Linux reads /proc to see whether a game is running. Windows and macOS do not expose "
-        "/proc, so Saint cannot detect a game here, reports game_running as false, and does not label gaming. "
-        "This is a warning only; nothing is changed.")
-    notes.append(
-        "systemd journal: journalctl is Linux only. Windows and macOS have no systemd journal, so Saint reads a "
-        "log file instead when one is set (--log-source file:PATH or QWEN4_LOG_FILE); otherwise timing lines may "
-        "be missing. This is a warning only; nothing is changed.")
-    return notes
+    return oslayer.engine_notes(sensor, OBSERVER_FEATURE_IDS)
 
 def os_sample(pid, gpu):
     from . import oslayer
     sensor = oslayer.detect()
-    notes = []
-    def _note(fid, label):
-        if not oslayer.available(sensor.get("features"), fid):
-            notes.append(f"{label}: not available on this OS ({oslayer.explain(fid, sensor)})")
-    _note("proc_sys_readings", "proc/sys readings")
-    _note("cgroup_pressure", "cgroup pressure")
-    _note("zram", "zram")
-    if sensor.get("os") != "linux":
-        notes.extend(os_support_notes(sensor))
+    notes = os_support_notes(sensor)
     mi = kv_file("/proc/meminfo", {"MemAvailable", "Cached", "SwapFree", "SwapTotal", "Dirty"})
     vm = kv_file("/proc/vmstat", {"pgmajfault", "pgfault", "pswpin", "pswpout", "workingset_refault_file", "workingset_refault_anon", "pgscan_direct", "allocstall_normal", "oom_kill"})
     mm = (rd("/sys/block/zram0/mm_stat") or "").split()
@@ -210,12 +191,11 @@ def os_sample(pid, gpu):
 # ---------------- engine adapter (read-only) ----------------
 def identity():
     from . import oslayer, osport
-    if osport.platform_name() != "linux":
-        note = ("systemd is Linux only, so Saint cannot read the engine's systemd user unit here. Windows uses "
-                "services and macOS uses launchd, and Saint does not read either. This is a warning only; "
-                "nothing is changed.")
-        if osport.platform_name() == "unknown":
-            note = oslayer.UNKNOWN_PHRASE + " " + note
+    platform = osport.platform_name()
+    if platform != "linux":
+        value = False if platform in ("windows", "macos") else "unknown"
+        sensor = {"os": platform, "features": {"engine_unit_detection": value}}
+        note = "\n".join(oslayer.engine_notes(sensor, ("engine_unit_detection",)))
         return ({"unit_active": "unknown", "main_pid": None, "unit_md5": None, "unit_enabled": None,
                  "key_flags": {}, "identity_hash": hashlib.sha1(b"non-linux").hexdigest()[:12],
                  "os_note": note}, None, None)
@@ -588,11 +568,15 @@ def run(a):
     tail, src_kind, src_where = make_tail()
     emit({"type": "note", "msg": "observer start", "version": VERSION, "interval": a.interval, "backend": BACKEND, "gpu_sampling": a.gpu, "log_file": LOG_FILE,
           "adapter": ADAPTER.name, "adapter_config": bool(ADAPTER.conf_file), "log_source": f"{src_kind}:{src_where}"})
-    from . import osport
-    if osport.platform_name() != "linux" and ADAPTER.log_source == "journal":
-        msg = (f"systemd's journal is Linux only, so Saint read the log file {src_where} instead."
-               if src_kind == "file" else adapters.JOURNAL_LINUX_ONLY)
-        emit({"type": "note", "msg": msg})
+    from . import oslayer, osport
+    platform = osport.platform_name()
+    if platform != "linux" and ADAPTER.log_source == "journal":
+        sensor = {"os": platform, "features": {
+            "systemd_journal": False if platform in ("windows", "macos") else "unknown"}}
+        notes = oslayer.engine_notes(sensor, ("systemd_journal",))
+        if src_kind == "file":
+            notes.append("Saint read the configured engine log file: " + str(src_where))
+        emit({"type": "note", "msg": "\n".join(notes)})
     last_hash, last_os, last_regime, last_idle_eng = None, 0, 0, 0
     t_end = now() + a.duration if a.duration else None
     recent_busy = 0.0

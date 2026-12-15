@@ -404,6 +404,14 @@ class Tty:
         # Input typed before the prompt starts being drawn is discarded; anything typed after it appears is kept. With
         # the flush after the prompt, a fast answer typed right after the prompt appeared could be thrown away.
         try:
+            from . import oslayer, osport
+            platform = osport.platform_name()
+            supported = platform in ("linux", "windows", "macos")
+            sensor = {"os": platform, "features": {
+                "systemd_dropin_settings": platform == "linux" if supported else "unknown",
+                "typed_ahead_clear": platform in ("linux", "macos") if supported else "unknown"}}
+            text = "\n".join(oslayer.engine_notes(
+                sensor, ("systemd_dropin_settings", "typed_ahead_clear"))) + "\n" + text
             with open(self.PATH, "r", encoding="utf-8") as inp:
                 flush_pending_input(inp.fileno())      # input typed before the prompt starts being drawn is not an answer
                 with open(self.PATH, "w", encoding="utf-8") as out:
@@ -1118,16 +1126,18 @@ def platform_route():
     return "unconfirmed", sensor
 
 
-def unconfirmed_text(command):
-    return (f"saint-tuner {command}: Saint could not confirm support for {command} on this machine. Missing "
-            "capability: systemd user drop-ins (Linux), and this OS is not Windows or macOS, where Saint keeps the "
-            "setting in its own state folder. Nothing was written.")
+def unconfirmed_text(command, sensor):
+    from . import oslayer
+    details = "\n".join(oslayer.engine_notes(sensor, ("systemd_dropin_settings",)))
+    return (f"saint-tuner {command}: {oslayer.UNKNOWN_PHRASE}\n{details}\n"
+            "Nothing was written.")
 
 
 def main(a, command):
+    from . import oslayer
     route, sensor = platform_route()
     if route == "unconfirmed":
-        _say_err(unconfirmed_text(command))
+        _say_err(unconfirmed_text(command, sensor))
         return EXIT_REFUSED
     ad = adapters.load(a)
     if route == "setting_file":
@@ -1135,21 +1145,27 @@ def main(a, command):
         tty = apply_portable.open_console(sensor["os"])
         if tty is None:
             where = " and ".join(dict.fromkeys(apply_portable.CONSOLE_PATHS[sensor["os"]]))
-            print(f"saint-tuner {command}: needs an interactive console ({where}); nothing was written.",
+            details = "\n".join(oslayer.engine_notes(
+                sensor, ("systemd_dropin_settings", "typed_ahead_clear")))
+            print(f"saint-tuner {command}: needs an interactive console ({where}); nothing was written.\n{details}",
                   file=sys.stderr)
             return EXIT_DECLINED
         r = apply_portable.PortableRun(ad, tty, sensor["os"], timeout=a.timeout)
     else:
         tty = _open_tty()
         if tty is None:
-            print(f"saint-tuner {command}: needs an interactive terminal (/dev/tty); nothing was written.",
+            details = "\n".join(oslayer.engine_notes(
+                sensor, ("systemd_dropin_settings", "typed_ahead_clear")))
+            print(f"saint-tuner {command}: needs an interactive terminal (/dev/tty); nothing was written.\n{details}",
                   file=sys.stderr)
             return EXIT_DECLINED
         r = Run(ad, tty, timeout=a.timeout)
     try:
         return r.apply() if command == "apply" else r.rollback(a.id)
     except Refused as e:
-        _say_err(f"saint-tuner {command}: refused: {e}. {e.note}")
+        details = "\n".join(oslayer.engine_notes(
+            sensor, ("systemd_dropin_settings", "typed_ahead_clear")))
+        _say_err(f"saint-tuner {command}: refused: {e}. {e.note}\n{details}")
         return EXIT_REFUSED
     except KeyboardInterrupt:
         _say_err(f"saint-tuner {command}: interrupted. See the apply log for what was logged.")
@@ -1159,5 +1175,7 @@ def main(a, command):
         _hard_exit(128 + e.signum)
         return 128 + e.signum                # reached only when _EXIT is replaced (tests)
     except OSError as e:
-        _say_err(f"saint-tuner {command}: failed: {e}. See the apply log for what was logged.")
+        details = "\n".join(oslayer.engine_notes(
+            sensor, ("systemd_dropin_settings", "typed_ahead_clear")))
+        _say_err(f"saint-tuner {command}: failed: {e}. See the apply log for what was logged.\n{details}")
         return EXIT_FAILED

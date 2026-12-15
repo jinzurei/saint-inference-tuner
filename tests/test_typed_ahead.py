@@ -105,8 +105,8 @@ class TerminalClearingTests(unittest.TestCase):
     def test_an_os_saint_could_not_confirm_says_so_and_recommends_nothing(self):
         result = ta.clear("plan9", Handle())
         self.assertEqual(result.state, ta.UNAVAILABLE)
-        self.assertIn("could not confirm support", result.note)
-        self.assertNotIn("recommend", result.note)
+        self.assertIn(oslayer.UNKNOWN_PHRASE, result.note)
+        self.assertNotIn("recommend typed-ahead", result.note.lower())
         self.assertNotIn("propose", result.note)
 
 
@@ -314,7 +314,8 @@ class OsExplanationTests(unittest.TestCase):
     def test_an_unknown_os_could_not_confirm_support_and_recommends_nothing(self):
         text = self.notes("Plan9", "x")
         self.assertIn("OS notes (Saint detected: unknown)", text)
-        self.assertIn("could not confirm support on this machine", text)
+        self.assertIn(oslayer.UNKNOWN_PHRASE, text)
+        self.assertIn(oslayer.UNKNOWN_PHRASE, ta.unknown_note())
         self.assertIn("will not recommend", text)
         self.assertNotIn("recommend typed-ahead", text.lower())
         self.assertNotIn("propose", text.lower())

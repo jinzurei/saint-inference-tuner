@@ -180,6 +180,14 @@ class PortableRun(ap.Run):
                 (f"If launchd starts your engine, add {ap.CHANGE_VAR} with the value {ap.CHANGE_VALUE} to "
                  "EnvironmentVariables in its plist instead, then restart it.")]
 
+    def approval_prompt(self, text):
+        from . import oslayer
+        features = {"systemd_dropin_settings": False,
+                    "typed_ahead_clear": self.platform == "macos"}
+        notes = oslayer.engine_notes({"os": self.platform, "features": features},
+                                     ("systemd_dropin_settings", "typed_ahead_clear"))
+        return "\n".join(notes) + "\n" + text
+
     def restart_hint(self):
         if self.platform == "windows":
             return (f"close the engine and start it again from a new PowerShell window that has not loaded "
@@ -273,7 +281,7 @@ class PortableRun(ap.Run):
                   "If output differs or the setting does not take effect, Saint reverts automatically.",
                   f"Rollback file: {rb_path}",
                   "Apply? [y/N] "]
-        if not ap.approved(self.tty.ask("\n".join(lines))):
+        if not ap.approved(self.tty.ask(self.approval_prompt("\n".join(lines)))):
             self.say("Not applied. Nothing was written.")
             return ap.EXIT_DECLINED
         try:
@@ -478,7 +486,7 @@ class PortableRun(ap.Run):
                          + (" and the earlier launcher is put back." if lrec.get("prior", {}).get("existed") else "."))
         lines.append(f"Then: {self.restart_hint()}. Saint cannot restart the engine on this OS.")
         lines.append("Roll back? [y/N] ")
-        if not ap.approved(self.tty.ask("\n".join(lines))):
+        if not ap.approved(self.tty.ask(self.approval_prompt("\n".join(lines)))):
             self.say("Not rolled back. Nothing was written.")
             return ap.EXIT_DECLINED
         with self.lock():

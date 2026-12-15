@@ -111,6 +111,7 @@ def check_timing(ad, log_spec=None, unit=None):
         kind, where = adapters.resolve_log_source(ad, spec=log_spec, unit=unit, default_file=observer.LOG_FILE)
     except ValueError as e:
         return _result("timing", False, str(e))
+    os_note = ""
     if kind == "file":
         try:
             size = os.path.getsize(where)
@@ -122,21 +123,24 @@ def check_timing(ad, log_spec=None, unit=None):
         n = _count_timing(ad, text.splitlines())
         src = f"log file {where} (last {min(size, TAIL_BYTES)} bytes)"
     else:
-        from . import osport
-        if osport.platform_name() != "linux":
-            detail = adapters.JOURNAL_LINUX_ONLY + f" (unit {where})"
-            if osport.platform_name() == "unknown":
-                from . import oslayer
-                detail = oslayer.UNKNOWN_PHRASE + " " + detail
+        from . import oslayer, osport
+        platform = osport.platform_name()
+        sensor = {"os": platform, "features": {
+            "systemd_journal": True if platform == "linux" else
+            False if platform in ("windows", "macos") else "unknown"}}
+        os_note = "\n" + "\n".join(oslayer.engine_notes(sensor, ("systemd_journal",)))
+        if platform != "linux":
+            detail = adapters.JOURNAL_LINUX_ONLY + f" (unit {where})" + os_note
             return _result("timing", False, detail)
         text = adapters.read_journal(where)
         if text is None:
-            return _result("timing", False, f"cannot read the journal for unit {where} (journalctl --user -u {where})")
+            return _result("timing", False,
+                           f"cannot read the journal for unit {where} (journalctl --user -u {where})" + os_note)
         n = _count_timing(ad, text.splitlines(), journal=True)
         src = f"journal of unit {where} (last 2000 lines)"
     if n == 0:
-        return _result("timing", False, "no timing lines found in " + src)
-    return _result("timing", True, f"{n} timing line(s) in {src}")
+        return _result("timing", False, "no timing lines found in " + src + os_note)
+    return _result("timing", True, f"{n} timing line(s) in {src}" + os_note)
 
 
 def run_check(ad, backend, log_spec=None, unit=None):

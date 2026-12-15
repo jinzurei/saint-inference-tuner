@@ -150,6 +150,7 @@ class TestRoutes(ServerFixture):
         assert 'id="cliff-replay-card"' in body
         assert "Acceptance failed" in body
         assert "did not warn earlier than the current zram thresholds" in body
+        assert "Saint could not confirm support on this machine, so it will not recommend this." in body
 
     def test_gpu_unlock_section_is_gated_and_marked(self):
         code, body = self.get("/")

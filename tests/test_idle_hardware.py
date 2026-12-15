@@ -90,7 +90,7 @@ class IdleHardwareTests(unittest.TestCase):
             self.assertFalse(it["recommended"])
             self.assertTrue(it["unavailable"])
             self.assertEqual(it["could_be_used_for"], "")
-            self.assertIn("could not confirm support", it["detail"])
+            self.assertIn(oslayer.UNKNOWN_PHRASE, it["detail"])
         self.assertIn("  Not recommended: unknown means unavailable.", rep["lines"])
 
     def test_windows_and_macos_explain_the_os_difference(self):
@@ -102,7 +102,13 @@ class IdleHardwareTests(unittest.TestCase):
                 self.assertFalse(it["recommended"])
                 self.assertIn("could not confirm", it["detail"])
         self.assertIn("unified memory", idle_hardware.build_report(None, MACOS, None)["os_note"])
-        self.assertIn("Linux sysfs", idle_hardware.build_report(None, WINDOWS, None)["os_note"])
+        self.assertIn("sysfs", idle_hardware.build_report(None, WINDOWS, None)["os_note"])
+        for rep in (idle_hardware.build_report(None, WINDOWS, None),
+                    idle_hardware.build_report(None, MACOS, None)):
+            text = "\n".join(rep["os_notes"])
+            self.assertIn("Linux:", text)
+            self.assertIn("Windows:", text)
+            self.assertIn("macOS:", text)
 
     def test_optane_in_swap_is_called_out_and_missing_lsblk_is_unknown(self):
         swapped = dict(OPTANE, in_swap=True)
@@ -175,10 +181,14 @@ class GpuUnlockGateTests(unittest.TestCase):
         self.assertEqual(gpu_unlock.os_gate(LINUX)["status"], "available")
         win = gpu_unlock.os_gate(WINDOWS)
         self.assertEqual(win["status"], "unavailable")
-        self.assertIn("Saint detected Windows.", win["lines"])
+        self.assertIn("    here: Saint detected Windows.", win["lines"])
         unk = gpu_unlock.os_gate(UNKNOWN)
         self.assertEqual(unk["status"], "unknown")
-        self.assertEqual(unk["lines"], [oslayer.UNKNOWN_PHRASE])
+        text = "\n".join(unk["lines"])
+        self.assertIn(oslayer.UNKNOWN_PHRASE, text)
+        self.assertIn("Linux:", text)
+        self.assertIn("Windows:", text)
+        self.assertIn("macOS:", text)
 
     def test_unknown_and_unsupported_show_no_commands_even_when_accepted(self):
         for sensor in (UNKNOWN, WINDOWS, MACOS, LINUX_NO_GPU):
@@ -231,7 +241,11 @@ class WebParityTests(unittest.TestCase):
             self.assertEqual(d["availability"]["status"], status)
             self.assertEqual(d["commands"], {"apply": [], "rollback": []})
         d = self._provider(UNKNOWN, GpuUnlockGateTests.INFO)
-        self.assertEqual(d["availability"]["lines"], [oslayer.UNKNOWN_PHRASE])
+        text = "\n".join(d["availability"]["lines"])
+        self.assertIn(oslayer.UNKNOWN_PHRASE, text)
+        self.assertIn("Linux:", text)
+        self.assertIn("Windows:", text)
+        self.assertIn("macOS:", text)
 
     def test_page_shows_red_warning_opt_in_commands_and_rollback(self):
         page = web_ui.PAGE

@@ -11,7 +11,7 @@ from unittest import mock
 SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src")
 sys.path.insert(0, SRC)
 
-from saint_observer import engine_recommender, guardrails
+from saint_observer import engine_recommender, guardrails, oslayer
 from saint_observer.engines import catalog
 
 REQUIRED = ("name", "scope", "tier", "hardware", "formats", "spec_decoding",
@@ -90,7 +90,7 @@ class TestAdviceOnly(unittest.TestCase):
         self.assertIn("qwengine", out["text"])
         self.assertIn("--model-dir", out["text"])
         self.assertNotIn("buckwell", out["text"])
-        self.assertIn("not recommended", out["buckwell_note"])
+        self.assertIn(oslayer.UNKNOWN_PHRASE, out["buckwell_note"])
 
     def test_buckwell_is_offered_only_when_basalt_is_available(self):
         sensor = {"os": "linux", "features": {"basalt": True}}

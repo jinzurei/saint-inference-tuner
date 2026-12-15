@@ -264,6 +264,9 @@ class RenderReportTests(unittest.TestCase):
                 self.assertIn(fid + ": not available", text, fid)
             else:
                 self.assertIn(fid + ": available", text, fid)
+            self.assertIn("  Linux:", text)
+            self.assertIn("  Windows:", text)
+            self.assertIn("  macOS:", text)
         self.assertNotIn("\u2014", text)
         self.assertNotIn("\u2013", text)
 
@@ -280,6 +283,7 @@ class RenderReportTests(unittest.TestCase):
         self.assertIn("Detected OS: unknown", text)
         for fid in oslayer.FEATURE_IDS:
             self.assertIn(fid + ": could not confirm", text, fid)
+        self.assertIn(oslayer.UNKNOWN_PHRASE, text)
 
 
 class OsSubcommandTests(unittest.TestCase):
@@ -298,6 +302,15 @@ class OsSubcommandTests(unittest.TestCase):
         self.assertIn("GPU backend:", p.stdout)
         self.assertNotIn("\u2014", p.stdout)
         self.assertNotIn("\u2013", p.stdout)
+
+    def test_os_json_keeps_sensor_and_includes_plain_language_report(self):
+        p = self.run_cli("os", "--json")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        payload = json.loads(p.stdout)
+        self.assertIn("features", payload)
+        self.assertIn("os_report", payload)
+        for system in ("Linux:", "Windows:", "macOS:"):
+            self.assertIn(system, payload["os_report"])
 
     def test_os_subcommand_json_flag(self):
         p = self.run_cli("os", "--json")

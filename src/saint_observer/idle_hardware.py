@@ -57,17 +57,15 @@ CAUTION = {
                "adds power draw and heat."),
 }
 
-OS_NOTES = {
-    "linux": ("Saint detected Linux, so it can read /sys/class/drm, /sys/class/accel, lsblk and "
-              "nvidia-smi (all read only)."),
-    "windows": ("Saint detected Windows. The idle hardware probe reads Linux sysfs and lsblk, so "
-                "Saint could not confirm this hardware here and will not recommend it. Windows "
-                "exposes it through other tools that Saint does not read yet."),
-    "macos": ("Saint detected macOS. The CPU, GPU and Neural Engine on Apple Silicon share one "
-              "chip and one pool of unified memory, and the Linux probe does not run here, so "
-              "Saint could not confirm an idle separate device and will not recommend one."),
-    "unknown": oslayer.UNKNOWN_PHRASE,
-}
+def _os_notes(sensor):
+    os_name = (sensor or {}).get("os", "unknown")
+    features = dict((sensor or {}).get("features") or {})
+    if "idle_hardware_probe" not in features:
+        features["idle_hardware_probe"] = (
+            True if os_name == "linux" else False if os_name in ("windows", "macos") else "unknown")
+    return oslayer.engine_notes({"os": os_name, "chip": (sensor or {}).get("chip"),
+                                 "wsl": (sensor or {}).get("wsl", False), "features": features},
+                                ("idle_hardware_probe",))
 
 
 def read_accel(sys_root="/sys", listdir=None, realpath=None, exists=None):
@@ -105,7 +103,7 @@ def _item(item_id, status, detail, os_name, extra_note=""):
         "could_be_used_for": USES[item_id] if detected else "",
         "caution": CAUTION[item_id] if detected else "",
         "speedup": NOT_MEASURED if detected else "",
-        "os_note": OS_NOTES.get(os_name, OS_NOTES["unknown"]),
+        "os_note": "\n".join(_os_notes({"os": os_name})),
         "advice_only": True,
     }
     if status == UNKNOWN:
@@ -124,9 +122,7 @@ def build_report(probe_result, sensor, accel=None):
     items = []
     if os_name != "linux" or not probe_result or not str(probe_result.get("platform", "linux")).startswith("linux"):
         for item_id in ITEM_IDS:
-            items.append(_item(item_id, UNKNOWN, oslayer.UNKNOWN_PHRASE if os_name == "unknown"
-                               else "Saint could not confirm support on this OS, so it will not recommend this.",
-                               os_name))
+            items.append(_item(item_id, UNKNOWN, oslayer.UNKNOWN_PHRASE, os_name))
     else:
         gpus = probe_result.get("gpus", []) or []
         disks = probe_result.get("disks", []) or []
@@ -150,7 +146,7 @@ def build_report(probe_result, sensor, accel=None):
         # NPU
         if accel is None:
             items.append(_item("npu", UNKNOWN,
-                               "Saint could not confirm support: this kernel does not list /sys/class/accel, "
+                               oslayer.UNKNOWN_PHRASE + " This kernel does not list /sys/class/accel, "
                                "so Saint cannot tell whether an NPU exists. It will not recommend this.",
                                os_name))
         elif accel:
@@ -188,9 +184,11 @@ def build_report(probe_result, sensor, accel=None):
         "started_nothing": True,
         "changed_nothing": True,
         "os": os_name,
-        "os_note": OS_NOTES.get(os_name, OS_NOTES["unknown"]),
+        "os_note": "\n".join(_os_notes(sensor or {"os": "unknown"})),
+        "os_notes": _os_notes(sensor or {"os": "unknown"}),
         "items": items,
-        "lines": render_lines({"os_note": OS_NOTES.get(os_name, OS_NOTES["unknown"]), "items": items}),
+        "lines": render_lines({"os_note": "\n".join(_os_notes(sensor or {"os": "unknown"})),
+                               "os_notes": _os_notes(sensor or {"os": "unknown"}), "items": items}),
     }
 
 
@@ -207,7 +205,7 @@ def report(probe_result=None, sensor=None, accel="read", sys_root="/sys"):
 
 def render_lines(rep):
     lines = ["Idle hardware (advice only: Saint started nothing and changed nothing)",
-             rep.get("os_note", "")]
+             *rep.get("os_notes", [rep.get("os_note", "")])]
     for it in rep.get("items", []):
         label = {DETECTED: "detected", NOT_DETECTED: "not detected",
                  UNKNOWN: "could not confirm"}[it["status"]]

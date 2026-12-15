@@ -1,7 +1,7 @@
 """Report-only listing of tensor metadata from a local GGUF header."""
 import json
 
-from . import gguf_bytes, osport
+from . import gguf_bytes, oslayer, osport
 
 
 SAFETY_SENTENCE = (
@@ -36,15 +36,15 @@ def os_explanation(platform):
             "unmounted, or permission-protected file can prevent reading on any of them."
         ),
     }
-    if platform == "unknown":
+    if platform not in details:
         return (
-            "OS detected: unknown. Support could not be confirmed on this machine, so "
-            "this feature is not recommended here. Linux uses ordinary file permissions "
+            "OS detected: unknown. " + oslayer.UNKNOWN_PHRASE + " Linux uses ordinary file permissions "
             "and mount access, Windows uses drive-letter paths and ACL permissions, and "
             "macOS uses POSIX permissions and may apply privacy controls. A missing, "
             "unmounted, or permission-protected file can prevent reading."
         )
-    return "OS detected: %s. %s" % (platform, details[platform])
+    detected = {"linux": "Linux", "windows": "Windows", "macos": "macOS"}[platform]
+    return "Saint detected %s. %s" % (detected, details[platform])
 
 
 def build_report(path=None, platform=None):

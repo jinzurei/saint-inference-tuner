@@ -114,17 +114,17 @@ class OnceCommandTests(unittest.TestCase):
                         observer.once(observer_args(adapter_config=write_adapter_conf(tmp)))
                     text = out.getvalue()
                     self.assertTrue(text.strip())
-                    if name == "linux":
-                        self.assertIn('"os_notes": []', text)
-                    else:
-                        self.assertIn(EXPECT[name], text)
+                    self.assertIn(EXPECT[name], text)
+                    self.assertIn("Linux:", text)
+                    self.assertIn("Windows:", text)
+                    self.assertIn("macOS:", text)
                     self.assertNotIn("\u2014", text)
                     self.assertNotIn("\u2013", text)
                     if name == "unknown":
                         self.assertIn(oslayer.UNKNOWN_PHRASE, text)
                     elif name != "linux":
-                        self.assertIn("game detection:", text)
-                        self.assertIn("systemd journal:", text)
+                        self.assertIn("Game detection:", text)
+                        self.assertIn("Engine timing from the systemd journal:", text)
 
 
 class RunCommandTests(unittest.TestCase):
@@ -144,16 +144,29 @@ class RunCommandTests(unittest.TestCase):
                     errors = [r for r in records if r.get("msg") == "sample error"]
                     self.assertEqual(errors, [])
                     self.assertTrue(any(r.get("type") == "os" for r in records))
-                    if name == "linux":
-                        os_record = next(r for r in records if r.get("type") == "os")
-                        self.assertIsInstance(os_record.get("os_notes"), list)
-                    else:
-                        self.assertIn(EXPECT[name], json.dumps(records))
+                    os_record = next(r for r in records if r.get("type") == "os")
+                    self.assertIsInstance(os_record.get("os_notes"), list)
+                    self.assertIn(EXPECT[name], json.dumps(records))
+                    self.assertIn("Linux:", json.dumps(records))
+                    self.assertIn("Windows:", json.dumps(records))
+                    self.assertIn("macOS:", json.dumps(records))
                     if name == "unknown":
                         self.assertIn(oslayer.UNKNOWN_PHRASE, json.dumps(records))
 
 
 class JournalFallbackTests(unittest.TestCase):
+    def test_linux_journal_explains_all_platforms(self):
+        line = ("prompt eval time =     100.00 ms /    10 tokens "
+                "(   10.00 ms per token,   100.00 tokens per second)\n")
+        ad = dataclasses.replace(adapters.default_adapter(), log_source="journal")
+        with simulated("linux"), \
+                mock.patch.object(adapters, "read_journal", return_value=line):
+            result = check.check_timing(ad)
+        self.assertTrue(result["passed"], result["detail"])
+        self.assertIn("Saint detected Linux.", result["detail"])
+        for system in ("Linux:", "Windows:", "macOS:"):
+            self.assertIn(system, result["detail"])
+
     def test_journal_source_uses_a_log_file_on_windows(self):
         with simulated("windows"), contextlib.nullcontext(kept_temp_dir()) as tmp:
             log = os.path.join(tmp, "qwen4.llama.log")
@@ -185,6 +198,8 @@ class JournalFallbackTests(unittest.TestCase):
                     timing = next(r for r in data["results"] if r["requirement"] == "timing")
                     self.assertFalse(timing["passed"])
                     self.assertIn("Linux only", timing["detail"])
+                    for system in ("Linux:", "Windows:", "macOS:"):
+                        self.assertIn(system, timing["detail"])
                     if name == "unknown":
                         self.assertIn(oslayer.UNKNOWN_PHRASE, timing["detail"])
 
@@ -288,8 +303,10 @@ class ApplyRollbackCommandTests(unittest.TestCase):
                         self.assertIsInstance(code, int)
                         if name == "unknown":
                             self.assertEqual(code, ap.EXIT_REFUSED)
-                            self.assertIn("could not confirm", err.getvalue())
-                            self.assertNotIn("recommend", err.getvalue().lower())
+                            self.assertIn(oslayer.UNKNOWN_PHRASE, err.getvalue())
+                            self.assertIn("Linux:", err.getvalue())
+                            self.assertIn("Windows:", err.getvalue())
+                            self.assertIn("macOS:", err.getvalue())
                         else:
                             self.assertEqual(code, ap.EXIT_DECLINED)
 
