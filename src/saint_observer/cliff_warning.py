@@ -283,18 +283,13 @@ def platform_note():
     from . import oslayer
     sensor = oslayer.detect()
     system = sensor.get("os")
-    if system == "windows":
-        name = "Windows"
-    elif system == "macos":
-        name = "macOS"
-    else:
-        return ("Saint could not confirm which operating system this is, so it could not "
-                "confirm support for the live zram cliff warning; nothing is watched and "
-                "no setting is changed. The offline replay, saint-tuner cliff-replay LOGFILE, "
-                "still works on a log file.")
-    return (name + " has no /sys/block/zram0/mm_stat, so the live zram cliff warning is not "
-            "supported here; nothing is watched and no setting is changed. The offline "
-            "replay, saint-tuner cliff-replay LOGFILE, still works on a log file.")
+    if system == "linux":
+        return None
+    notes = oslayer.engine_notes(sensor, ("zram",))
+    if system in ("windows", "macos"):
+        notes.insert(1, "The live zram warning is not supported here.")
+    notes.append("Offline replay, saint-tuner cliff-replay LOGFILE, reads a log file and works on all three systems.")
+    return "\n".join(notes)
 
 
 def cmd_cliff_replay(a):

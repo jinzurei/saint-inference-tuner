@@ -125,7 +125,8 @@ class WordingTests(unittest.TestCase):
         self.assertIn("exclusive creation", setting["description"])
         self.assertIn("PowerShell launcher", launcher["description"])
         self.assertIn("shell launcher", launcher["description"])
-        self.assertIn("Unknown OS support is not confirmed", launcher["description"])
+        self.assertIn("For unknown OS detection: Saint could not confirm support on this machine, so it will not recommend this.",
+                      launcher["description"])
         self.assertEqual({5, 6} - {e["code"] for e in m["exit_codes"]}, set())
         self.assertFalse(m["engine_adapters"][0]["read_only"])
 

@@ -45,10 +45,12 @@ class RouteTests(unittest.TestCase):
                 rc = ap.main(object(), command)
             text = err.getvalue()
             self.assertEqual(rc, ap.EXIT_REFUSED)
-            self.assertIn("could not confirm", text)
-            self.assertIn("Missing capability", text)
+            self.assertIn(oslayer.UNKNOWN_PHRASE, text)
+            self.assertIn("Linux:", text)
+            self.assertIn("Windows:", text)
+            self.assertIn("macOS:", text)
             self.assertIn("Nothing was written", text)
-            self.assertNotIn("recommend", text.lower())
+            self.assertNotIn("recommend it", text.lower())
             self.assertNotIn("propose", text.lower())
 
     def test_windows_without_console_writes_nothing(self):
@@ -60,7 +62,7 @@ class RouteTests(unittest.TestCase):
             rc = ap.main(mock.Mock(timeout=1.0, id=None), "apply")
         self.assertEqual(rc, ap.EXIT_DECLINED)
         self.assertIn("CONIN$", err.getvalue())
-        self.assertNotIn("/dev/tty", err.getvalue())
+        self.assertNotIn("needs an interactive terminal (/dev/tty)", err.getvalue())
 
 
 class ExplainTests(unittest.TestCase):

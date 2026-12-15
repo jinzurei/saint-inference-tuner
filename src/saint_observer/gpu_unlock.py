@@ -210,7 +210,7 @@ def os_gate(sensor):
     from . import oslayer
     feats = (sensor or {}).get("features") or {}
     value = feats.get("gpu_unlock", "unknown")
-    lines = list(oslayer.EXPLAIN["gpu_unlock"]["explain"]("gpu_unlock", sensor or {}))
+    lines = oslayer.engine_notes(sensor or {"os": "unknown", "features": {}}, ("gpu_unlock",))
     if value is True:
         status = "available"
     elif value is False:
@@ -249,10 +249,11 @@ def main_flow(argv_accept, info, sensor=None, **kw):
         A string of advisory text.
     """
     if sensor is not None:
+        from . import oslayer
         gate = os_gate(sensor)
         if gate["status"] != "available":
             head = ("gpu-unlock is not available here." if gate["status"] == "unavailable"
-                    else "Saint could not confirm support for gpu-unlock, so it will not recommend it.")
+                    else oslayer.UNKNOWN_PHRASE)
             return (
                 f"{WARNING_BANNER}\n\n{head}\n" + "\n".join(gate["lines"]) +
                 "\nNo commands are shown. Nothing was changed."

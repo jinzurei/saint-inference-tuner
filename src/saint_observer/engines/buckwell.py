@@ -22,21 +22,15 @@ _ADVICE = (
 
 def availability(os_sensor=None) -> tuple[bool, str]:
     """Return whether Basalt is confirmed available, and why otherwise."""
-    state, sentences = oslayer.engine_gate(os_sensor, "basalt")
+    state, _sentences = oslayer.engine_gate(os_sensor, "basalt")
     if state is True:
         return True, ""
-    os_name = (os_sensor or {}).get("os", "unknown")
-    if os_name == "macos":
-        explanation = "Basalt does not run on macOS, so Buckwell is not recommended."
-    elif os_name == "unknown":
-        explanation = (
-            "Basalt support could not be confirmed on an unknown OS, so "
-            "Buckwell is not recommended."
-        )
+    sensor = os_sensor if isinstance(os_sensor, dict) else {"os": "unknown", "features": {}}
+    if sensor.get("os") == "unknown":
+        explanation = oslayer.UNKNOWN_PHRASE
     else:
-        explanation = "Basalt is not available on this OS, so Buckwell is not recommended."
-    if sentences:
-        explanation += " " + " ".join(sentences)
+        explanation = "Basalt is not available here, so Buckwell is not recommended."
+    explanation += "\n" + "\n".join(oslayer.engine_notes(sensor, ("basalt",)))
     return False, explanation
 
 

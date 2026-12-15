@@ -276,20 +276,12 @@ def default_deps(dirs=None):
             draft_cost=value("draft_cost", float),
             draft_k=(roofline_cmd.DEFAULT_DRAFT_K if draft_k is None else draft_k),
             os_sensor=sensor)
-        os_name = sensor.get("os", "unknown")
-        if os_name == "unknown":
-            os_explanation = (
-                "Saint could not confirm support on this machine and will not recommend "
-                "an OS-specific backend. The roofline arithmetic itself is OS-independent "
-                "when you supply the required values. Linux and Windows can use CUDA with "
-                "an NVIDIA GPU; macOS uses Metal and has no CUDA.")
-        else:
-            os_explanation = (
-                "Detected OS: %s. The roofline arithmetic is OS-independent. For an "
-                "NVIDIA GPU, Linux and Windows can use CUDA, while macOS has no CUDA and "
-                "can use Metal on Apple Silicon; Intel Macs may not provide either "
-                "backend. The calculation does not check or start an engine; supply your "
-                "own bandwidth, bytes per token and optional measured speed." % os_name)
+        os_explanation = (
+            "The roofline arithmetic itself is OS-independent when you supply the required "
+            "values. The calculation does not check or start an engine; supply your own "
+            "bandwidth, bytes per token and optional measured speed.\n" +
+            "\n".join(oslayer.engine_notes(
+                sensor, ("llama_cpp_cuda", "llama_cpp_metal", "mlx"))))
         return {"result": result,
                 "text": roofline_cmd.render_text(result) + "\n\nOS notes: " + os_explanation,
                 "os_explanation": os_explanation,
@@ -301,19 +293,9 @@ def default_deps(dirs=None):
             raise ValueError("provide a local log path as ?logfile=PATH")
         samples = cliff_warning.parse_log(log_path)
         sensor = oslayer.detect()
-        os_name = sensor.get("os", "unknown")
-        if os_name == "unknown":
-            os_explanation = (
-                "Saint could not confirm support on this machine and will not recommend "
-                "the live zram warning. Linux exposes zram through /sys; Windows and "
-                "macOS do not provide this Linux interface. Offline log replay is "
-                "file-based and works on all three.")
-        else:
-            os_explanation = (
-                "Detected OS: %s. Linux can expose live zram readings through /sys; "
-                "Windows and macOS do not provide that Linux interface, so the live "
-                "warning may only be available on Linux. Offline replay reads a log file "
-                "and works on Linux, Windows and macOS." % os_name)
+        os_explanation = (
+            "Offline replay reads a log file and works on Linux, Windows and macOS.\n" +
+            "\n".join(oslayer.engine_notes(sensor, ("zram",))))
         return {
             "replay": cliff_warning.replay(samples),
             "advice_only": True,
@@ -994,7 +976,7 @@ input[type="range"] { width: 100%; }
     if (avail.status !== "available") {
       availHtml = "<p><b>" + (avail.status === "unavailable" ?
         "gpu-unlock is not available here." :
-        "Saint could not confirm support for gpu-unlock, so it will not recommend it.") + "</b></p>";
+        "Saint could not confirm support on this machine, so it will not recommend this.") + "</b></p>";
     }
     availBox.innerHTML = availHtml + "<p>" + (avail.lines || []).map(esc).join("<br>") + "</p>";
     var box = document.getElementById("gpu-commands");

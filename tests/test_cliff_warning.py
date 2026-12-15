@@ -268,7 +268,8 @@ class ReviewFixTests(unittest.TestCase):
         finally:
             m.sys.platform = orig
         self.assertIn("could not confirm", note)
-        self.assertNotIn("Windows", note)
+        self.assertIn("Windows:", note)
+        self.assertNotIn("Saint detected Windows", note)
 
 
 if __name__ == "__main__":

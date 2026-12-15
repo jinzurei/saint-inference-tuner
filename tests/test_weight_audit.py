@@ -65,7 +65,7 @@ class WeightAuditTests(unittest.TestCase):
         text = weight_audit.render_text(report)
         self.assertIn("Saint makes zero weight edits.", text)
         self.assertIn("changes output", text)
-        self.assertIn("OS detected: linux.", text)
+        self.assertIn("Saint detected Linux.", text)
         self.assertIn("Windows uses drive-letter paths and ACL permissions.", text)
         self.assertIn("macOS uses POSIX permissions", text)
 
@@ -75,15 +75,19 @@ class WeightAuditTests(unittest.TestCase):
         self.assertEqual(report["tensors"], [])
         self.assertNotIn("header", report)
         self.assertIn("No file was given", weight_audit.render_text(report))
-        self.assertIn("OS detected: windows.", report["os_explanation"])
+        self.assertIn("Saint detected Windows.", report["os_explanation"])
 
     def test_os_explanations_include_platform_and_unknown_warning(self):
         macos = weight_audit.build_report(platform="macos")
-        self.assertIn("OS detected: macos.", macos["os_explanation"])
+        self.assertIn("Saint detected macOS.", macos["os_explanation"])
         self.assertIn("privacy controls", macos["os_explanation"])
         report = weight_audit.build_report(platform="unknown")
-        self.assertIn("Support could not be confirmed", report["os_explanation"])
-        self.assertIn("not recommended", report["os_explanation"])
+        self.assertIn("OS detected: unknown.", report["os_explanation"])
+        self.assertIn("Saint could not confirm support on this machine, so it will not recommend this.",
+                      report["os_explanation"])
+        self.assertIn("Linux uses", report["os_explanation"])
+        self.assertIn("Windows uses", report["os_explanation"])
+        self.assertIn("macOS uses", report["os_explanation"])
 
     def test_cli_json_and_report_only_usage(self):
         output = io.StringIO()

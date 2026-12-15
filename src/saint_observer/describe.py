@@ -38,12 +38,12 @@ ENVIRONMENT = [
      "meaning": "File where the log file tailer saves its read offset between runs. With no saved offset the first run starts at the end of the log."},
     {"name": "SAINT_BACKEND", "default": "http://127.0.0.1:18080",
      "meaning": "Engine URL used for the read-only health, slots and metrics reads (also the default for check --backend)."},
-    {"name": "SAINT_UNIT", "default": "qwen4.service",
-     "meaning": "systemd user unit of the engine to watch (adapter setting: flag --unit, then this variable, then the adapter config file)."},
+    {"name": "SAINT_UNIT", "default": "qwen4.service (Linux systemd only)",
+     "meaning": "Linux systemd user unit of the engine to watch (adapter setting: flag --unit, then this variable, then the adapter config file). Windows services and macOS launchd are not inspected, so engine status only warns there."},
     {"name": "SAINT_ADAPTER_CONF", "default": "unset; file $XDG_CONFIG_HOME/saint-inference-tuner/adapter.conf",
-     "meaning": "Path of the local adapter config file (INI, section [adapter] plus optional [metric_map]). Same as --adapter-config. A missing default file is ignored; a missing explicit file or a malformed file is an error."},
+     "meaning": "Path of the local adapter config file (INI, section [adapter] plus optional [metric_map]). Same as --adapter-config. Linux uses the XDG path shown; Windows path syntax and ACLs or macOS privacy permissions can block access. A missing default file is ignored; a missing explicit file or a malformed file is an error."},
     {"name": "SAINT_LOG_SOURCE", "default": "unset (the log file named by QWEN4_LOG_FILE)",
-     "meaning": "Where timing lines come from: 'journal' or 'file:PATH'."},
+     "meaning": "Where timing lines come from: Linux can use the systemd journal or file:PATH; Windows and macOS have no systemd journal, so use file:PATH there or timing may be missing."},
     {"name": "SAINT_METRICS_PATH", "default": "/metrics",
      "meaning": "Metrics path, which may include a query string."},
     {"name": "SAINT_EXTRA_SKIP_PATHS", "default": "unset",
@@ -52,24 +52,24 @@ ENVIRONMENT = [
      "meaning": "Optional local JSON file {\"<raw name or prefix*>\": \"<recorded name or *>\"} that overrides or extends the metric-name map (it wins over the adapter config file)."},
     {"name": "QWEN4_LOG_FILE", "default": "$HOME/models/qwen4/logs/qwen4.llama.log",
      "meaning": "llama-server --log-file path that the observer tails (also used by bin/archive-qwen4-log.sh)."},
-    {"name": "SAINT_SESSIONS_DIR", "default": "$HOME/.local/state/llm-swap/sessions",
-     "meaning": "Directory of per-session marker files used for the session_source label."},
+    {"name": "SAINT_SESSIONS_DIR", "default": "$HOME/.local/state/llm-swap/sessions (Linux marker path)",
+     "meaning": "Directory of per-session marker files used for the session_source label. Windows and macOS do not use this Linux llm-swap marker path by default; set this to a compatible marker directory or session_source stays none."},
     {"name": "SAINT_SESSION_LABELS", "default": "unset; file $XDG_CONFIG_HOME/saint-inference-tuner/session-labels.conf",
-     "meaning": "Optional local INI file (section [session_labels]) mapping raw session names to labels."},
+     "meaning": "Optional local INI file (section [session_labels]) mapping raw session names to labels. Linux uses the XDG path shown; Windows ACLs and macOS privacy permissions can block access."},
     {"name": "SAINT_LAB_LOCK_FILE", "default": "unset (lab flag is 0)",
      "meaning": "Path of a lock file whose existence sets the lab flag to 1."},
-    {"name": "XDG_CONFIG_HOME", "default": "$HOME/.config",
-     "meaning": "Base directory for the local config files (rotate-logs.conf, session-labels.conf) and, for apply and rollback, of the systemd user unit directory ($XDG_CONFIG_HOME/systemd/user)."},
-    {"name": "SAINT_STATE_DIR", "default": "$XDG_STATE_HOME/saint-inference-tuner/apply (default $HOME/.local/state/saint-inference-tuner/apply)",
-     "meaning": "apply and rollback: directory of the rollback files and the apply log."},
-    {"name": "XDG_STATE_HOME", "default": "$HOME/.local/state",
-     "meaning": "Base directory of the default SAINT_STATE_DIR."},
+    {"name": "XDG_CONFIG_HOME", "default": "$HOME/.config (Linux)",
+     "meaning": "Linux base directory for local config files and the systemd user unit directory. Windows uses Windows paths and ACLs, while macOS uses POSIX paths and may require privacy access; these systems do not use systemd."},
+    {"name": "SAINT_STATE_DIR", "default": "Linux: $XDG_STATE_HOME/saint-inference-tuner/apply; Windows: %APPDATA%/saint/state; macOS: $HOME/Library/Application Support/saint/state",
+     "meaning": "apply and rollback: directory of the rollback files and the apply log. These are platform-specific defaults; Windows ACLs or macOS privacy permissions can block access."},
+    {"name": "XDG_STATE_HOME", "default": "$HOME/.local/state (Linux)",
+     "meaning": "Linux base directory of the default SAINT_STATE_DIR. Windows and macOS use their platform-specific state directories instead."},
     {"name": "SAINT_LOG_DIR", "default": "$HOME/models/qwen4/logs",
      "meaning": "rotate-logs: directory holding the live log and the .prev files."},
     {"name": "SAINT_ARCHIVE_DIRS", "default": "none",
      "meaning": "rotate-logs: colon-separated archive target directories."},
     {"name": "SAINT_ROTATE_CONFIG", "default": "unset; file $XDG_CONFIG_HOME/saint-inference-tuner/rotate-logs.conf",
-     "meaning": "rotate-logs: optional local INI config (section [rotate-logs])."},
+     "meaning": "rotate-logs: optional local INI config (section [rotate-logs]). Windows path syntax and ACLs or macOS privacy permissions can block access."},
     {"name": "SAINT_REMOVE_VERIFIED", "default": "off",
      "meaning": "rotate-logs: 1/true/yes/on opts in to removing verified local copies (a verified move)."},
     {"name": "SAINT_LOCAL_LOG_ALERT_MIB", "default": "512",
@@ -103,7 +103,7 @@ FILES_WRITTEN = [
      "description": "Verified archive copy in each reachable archive target; never overwrites."},
     {"path_pattern": "$XDG_CONFIG_HOME/systemd/user/<unit>.d/saint-direct-io.conf",
      "written_by": "apply", "schema_version": None,
-     "description": "systemd user drop-in with one line, Environment=LLAMA_MOE_CACHE_DIRECT_IO=1, plus a comment with the apply id. Put in place after an explicit y by a no-overwrite rename of a staged file; never written in apply_restart = process mode."},
+     "description": "On detected Linux, a systemd user drop-in with one line, Environment=LLAMA_MOE_CACHE_DIRECT_IO=1, plus a comment with the apply id. Windows and macOS have no systemd and use Saint's state-folder setting file and launcher instead. Unknown OS: Saint could not confirm support on this machine, so it will not recommend this. Put in place after an explicit y by a no-overwrite rename of a staged file; never written in apply_restart = process mode."},
     {"path_pattern": "$XDG_CONFIG_HOME/systemd/user/<unit>.d/saint-direct-io.conf.(staged|spare|ready)-<apply id>",
      "written_by": "apply, rollback", "schema_version": None,
      "description": "Inert probe files that prove the file system can rename without overwriting. None ends in .conf, so systemd ignores them. They are kept and named in the output; nothing is deleted."},
@@ -115,13 +115,13 @@ FILES_WRITTEN = [
      "description": "The applied drop-in, renamed aside on rollback. systemd ignores the name, so the unit returns to the snapshot; the file is kept."},
     {"path_pattern": "$SAINT_STATE_DIR/engine-settings/saint-direct-io.env",
      "written_by": "apply", "schema_version": None,
-     "description": "On detected Windows or macOS, the environment setting file used instead of Linux's systemd drop-in; it contains LLAMA_MOE_CACHE_DIRECT_IO=1 and an apply-id comment. A prior file is renamed aside and kept. Unknown OS support is not confirmed, so apply does not recommend this path. A file step may fail if the filesystem or permissions prevent exclusive creation or a no-overwrite rename."},
+     "description": "On detected Windows or macOS, the environment setting file used instead of Linux's systemd drop-in; it contains LLAMA_MOE_CACHE_DIRECT_IO=1 and an apply-id comment. Windows and macOS cannot use systemd, so Saint asks you to restart the engine from a shell that loads this file. Linux uses the systemd drop-in. For unknown OS detection: Saint could not confirm support on this machine, so it will not recommend this. A prior file is renamed aside and kept. A file step may fail if the filesystem or permissions prevent exclusive creation or a no-overwrite rename."},
     {"path_pattern": "$SAINT_STATE_DIR/engine-settings/saint-direct-io.ps1 (Windows) or $SAINT_STATE_DIR/engine-settings/saint-direct-io.sh (macOS)",
      "written_by": "apply", "schema_version": None,
-     "description": "On detected Windows, the PowerShell launcher sets LLAMA_MOE_CACHE_DIRECT_IO=1; on detected macOS, the shell launcher exports it. Linux instead uses its systemd drop-in. Unknown OS support is not confirmed, so apply does not recommend these launchers. Prior launcher files are renamed aside and kept; creation can fail if the filesystem or permissions prevent an exclusive write."},
+     "description": "On detected Windows, the PowerShell launcher sets LLAMA_MOE_CACHE_DIRECT_IO=1; on detected macOS, the shell launcher exports it. Linux instead uses its systemd drop-in because Windows and macOS have no systemd. For unknown OS detection: Saint could not confirm support on this machine, so it will not recommend this. Prior launcher files are renamed aside and kept; creation can fail if the filesystem or permissions prevent an exclusive write."},
     {"path_pattern": "$SAINT_STATE_DIR/engine-settings/{saint-direct-io.env,saint-direct-io.ps1,saint-direct-io.sh}.(replaced|rolled-back)-<UTC>",
      "written_by": "apply, rollback (including automatic rollback)", "schema_version": None,
-     "description": "Prior files and the applied portable setting or launcher are renamed aside and kept, never overwritten or deleted. This applies when Windows or macOS is detected; Linux uses the systemd drop-in paths above, and unknown OS support is not confirmed."},
+     "description": "Prior files and the applied portable setting or launcher are renamed aside and kept, never overwritten or deleted. Windows and macOS use these state-folder files because they have no systemd; detected Linux uses the systemd drop-in paths above. For unknown OS detection: Saint could not confirm support on this machine, so it will not recommend this."},
     {"path_pattern": "$SAINT_STATE_DIR/rollback-<UTC yyyymmddThhmmssZ>-<unit>.json",
      "written_by": "apply", "schema_version": 1,
      "description": "Snapshot written before any other write (mode 0600, created exclusively, never modified): unit, mode, drop-in path, prior text and sha256, applied text and sha256, baseline output hash, the engine's logged ratio."},
@@ -193,12 +193,12 @@ ADAPTER_CONFIG_KEYS = [
     {"name": "slots_path", "default": "/slots", "meaning": "Path of the slots GET (only counters and flags are kept)."},
     {"name": "metrics_path", "default": "/metrics", "meaning": "Path of the metrics GET, query string allowed. Flag --metrics-path, env SAINT_METRICS_PATH."},
     {"name": "extra_skip_paths", "default": "none", "meaning": "Comma-separated paths never requested, added to the built-in skip list. Flag --extra-skip-path (repeatable), env SAINT_EXTRA_SKIP_PATHS. Lists from every source are joined."},
-    {"name": "log_source", "default": "the default log file", "meaning": "'journal' or 'file:PATH'. Flag --log-source, env SAINT_LOG_SOURCE."},
+    {"name": "log_source", "default": "the default log file", "meaning": "Linux can read the systemd journal or a file; Windows and macOS have no systemd journal and need file:PATH. Flag --log-source, env SAINT_LOG_SOURCE."},
     {"name": "timing_pattern", "default": "none", "meaning": "Extra regular expression for timing lines, with named groups from: " + ", ".join(adapters.TIMING_GROUPS) + "."},
     {"name": "timing_builtin", "default": "true", "meaning": "Also use the built-in llama.cpp timing-line formats."},
     {"name": "required_metrics", "default": ", ".join(adapters.DEFAULT_REQUIRED_METRICS), "meaning": "Recorded metric names that check expects to find (comma-separated; empty means none)."},
     {"name": "apply", "default": "disabled", "meaning": "'enabled' lets saint-tuner apply propose and, after an explicit y each time, apply its one setting. Config file only (no flag or environment variable)."},
-    {"name": "apply_restart", "default": "user", "meaning": "user: apply prints the daemon-reload and restart commands and waits; saint: apply runs them after y, only on an active unit; process: no unit, apply writes no drop-in and asks you to restart the engine with the setting."},
+    {"name": "apply_restart", "default": "user", "meaning": "Linux user: prints daemon-reload and restart commands and waits; Linux saint: runs them after y, only on an active unit. Windows and macOS use the state-folder setting and ask you to restart the engine from a shell that loads it. Process mode writes no drop-in and asks you to restart with the setting."},
     {"name": "[metric_map]", "default": "llamacpp:* = *", "meaning": "Section of 'raw name or prefix* = recorded name or *' lines, added to the defaults."},
 ]
 
@@ -207,15 +207,19 @@ def engine_adapters():
     ad = adapters.default_adapter()
     return [{
         "id": ad.name, "name": ad.title, "read_only": False,
-        "writes": "Only saint-tuner apply and rollback write, each time after an explicit y: one systemd user drop-in "
-                  "(Environment=LLAMA_MOE_CACHE_DIRECT_IO=1), a rollback file and an apply log. Every change is "
-                  "logged and reversible; nothing is deleted.",
+        "writes": "Only saint-tuner apply and rollback write, each time after an explicit y: on Linux, one systemd "
+                  "user drop-in (Environment=LLAMA_MOE_CACHE_DIRECT_IO=1); on Windows and macOS, the same setting "
+                  "in Saint's state folder with a PowerShell or shell launcher because those systems have no systemd. "
+                  "Unknown OS: Saint could not confirm support on this machine, so it will not recommend this. "
+                  "Every change is logged and reversible; nothing is deleted.",
         "verification": dict(ad.verification),
         "request_paths": list(ad.request_paths()), "skip_paths": list(ad.skip_paths),
         "timing_source": "file",
         "description": "One generalized llama.cpp-compatible adapter. Reads the health, slots (counters and flags only) "
                        "and metrics paths, timing lines from a log file or the journal, and the systemd user unit and "
-                       "process identity. The observer and check never send inference requests and never request a "
+                       "process identity on Linux. Windows services and macOS launchd are not inspected, so unit "
+                       "status only warns there; Windows and macOS have no systemd journal and need a log file for "
+                       "timing. The observer and check never send inference requests and never request a "
                        "skip-listed path; only apply sends its fixed test prompt to /completion, after an explicit y. "
                        "Every setting has a llama-server default and can be changed with a flag, an environment "
                        "variable or the local adapter config file.",

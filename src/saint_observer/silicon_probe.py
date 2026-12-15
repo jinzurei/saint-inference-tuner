@@ -478,13 +478,21 @@ def probe(sys_root="/sys", proc_root="/proc", runner=None, platform=None):
     if runner is None:
         runner = default_runner
     notes = []
-    if not platform.startswith("linux"):
+    platform_label = str(platform).lower()
+    if not platform_label.startswith("linux"):
+        from . import oslayer
+        os_name = {"win32": "windows", "windows": "windows",
+                   "darwin": "macos"}.get(platform_label, "unknown")
+        notes = oslayer.engine_notes(
+            {"os": os_name, "features": {"idle_hardware_probe": (
+                False if os_name in ("windows", "macos") else "unknown")}},
+            ("idle_hardware_probe",))
         return {
             "platform": platform,
             "disks": [],
             "swaps": [],
             "gpus": [],
-            "notes": ["hardware probe only runs on Linux"],
+            "notes": notes,
         }
     # Disks
     lsblk_out = runner(["lsblk", "-d", "-b", "-J", "-o", "NAME,MODEL,SIZE,ROTA,TRAN"])

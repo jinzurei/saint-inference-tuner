@@ -66,6 +66,14 @@ class HelpTests(unittest.TestCase):
         p = run_cli("report", "--help", cwd=self.tmp.name)
         self.assertIn("(default: data)", " ".join(p.stdout.split()))
 
+    def test_adapter_help_explains_unit_and_journal_os_limits(self):
+        p = run_cli("check", "--help", cwd=self.tmp.name)
+        text = " ".join(p.stdout.split())
+        self.assertIn("Linux systemd user unit", text)
+        self.assertIn("Windows services and macOS launchd are not inspected", text)
+        self.assertIn("Windows and macOS have no systemd journal", text)
+        self.assertIn("configure file:PATH there", text)
+
     def test_version(self):
         p = run_cli("--version", cwd=self.tmp.name)
         self.assertEqual(p.returncode, 0, p.stderr)
@@ -119,10 +127,19 @@ class DescribeTests(unittest.TestCase):
 
     def test_describe_environment_and_adapters(self):
         m, _ = self.manifest()
+        env = {entry["name"]: entry for entry in m["environment"]}
         names = {e["name"] for e in m["environment"]}
         for n in ("SAINT_UNIT", "SAINT_SESSIONS_DIR", "SAINT_LAB_LOCK_FILE", "SAINT_SESSION_LABELS",
                   "XDG_CONFIG_HOME", "SAINT_DATA_DIR", "QWEN4_LOG_FILE"):
             self.assertIn(n, names)
+        self.assertIn("Windows services and macOS launchd are not inspected",
+                      env["SAINT_UNIT"]["meaning"])
+        self.assertIn("Windows and macOS have no systemd journal",
+                      env["SAINT_LOG_SOURCE"]["meaning"])
+        self.assertIn("platform-specific defaults",
+                      env["SAINT_STATE_DIR"]["meaning"])
+        self.assertIn("session_source stays none",
+                      env["SAINT_SESSIONS_DIR"]["meaning"])
         self.assertEqual([a["id"] for a in m["engine_adapters"]], ["llama-server-compatible"])
         ad = m["engine_adapters"][0]
         self.assertEqual(set(ad["verification"]), {"status", "date"})

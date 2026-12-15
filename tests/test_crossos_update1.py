@@ -118,16 +118,20 @@ class ObserverSamplePerOSTests(unittest.TestCase):
             with mock.patch.object(oslayer, "detect", _fake_sensor_macos):
                 out = observer.os_sample(None, False)
         self.assertIsInstance(out, dict)
-        notes = out.get("os_notes", [])
-        self.assertTrue(any("not available on this OS" in n for n in notes))
+        notes = "\n".join(out.get("os_notes", []))
+        self.assertIn("Linux:", notes)
+        self.assertIn("Windows:", notes)
+        self.assertIn("macOS:", notes)
 
     def test_windows_no_proc_sys(self):
         with mock.patch("sys.platform", "win32"):
             with mock.patch.object(oslayer, "detect", _fake_sensor_windows):
                 out = observer.os_sample(None, False)
         self.assertIsInstance(out, dict)
-        notes = out.get("os_notes", [])
-        self.assertTrue(any("not available on this OS" in n for n in notes))
+        notes = "\n".join(out.get("os_notes", []))
+        self.assertIn("Linux:", notes)
+        self.assertIn("Windows:", notes)
+        self.assertIn("macOS:", notes)
 
 
 # --------------------------------------------------------------------------- FileLock never deletes
