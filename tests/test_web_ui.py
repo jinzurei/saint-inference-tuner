@@ -5,6 +5,7 @@ fake data providers, and shut down after each test. Any test log fixture
 is kept in a logged persistent scratch directory.
 """
 import ast
+import io
 import json
 import os
 import re
@@ -20,7 +21,7 @@ from unittest.mock import patch
 SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src")
 sys.path.insert(0, SRC)
 
-from saint_observer import web_ui
+from saint_observer import cli, web_ui
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -318,18 +319,47 @@ class TestBinding(unittest.TestCase):
         finally:
             server.server_close()
 
-    def test_refuses_non_local_hosts(self):
+    def test_refuses_non_local_without_the_flag(self):
         for host in ("0.0.0.0", "192.168.1.10", "example.invalid"):
             with self.assertRaises(ValueError):
                 web_ui.make_server(host, 0, deps=FAKE_DEPS)
 
-    def test_loopback_names_are_the_only_allowed_hosts(self):
+    def test_allow_non_local_flag_permits_binding_and_prints_warning(self):
+        bound_server = type("BoundServer", (), {})()
+        with patch.object(web_ui.http.server, "ThreadingHTTPServer",
+                          return_value=bound_server) as bind:
+            self.assertIs(web_ui.make_server(
+                "0.0.0.0", 0, deps=FAKE_DEPS,
+                allow_non_local=True), bound_server)
+        self.assertEqual(bind.call_args.args[0], ("0.0.0.0", 0))
+
+        class FakeServer:
+            server_address = ("0.0.0.0", 8765)
+
+            def serve_forever(self, poll_interval):
+                raise KeyboardInterrupt
+
+            def server_close(self):
+                pass
+
+        args = cli.build_parser().parse_args(
+            ["ui", "--host", "0.0.0.0", "--allow-non-local"])
+        out, err = io.StringIO(), io.StringIO()
+        with patch.object(web_ui, "default_deps", return_value=FAKE_DEPS), \
+                patch.object(web_ui, "make_server", return_value=FakeServer()) \
+                as make_server:
+            self.assertEqual(web_ui.serve(args, out=out, err=err), 0)
+        self.assertTrue(make_server.call_args.kwargs["allow_non_local"])
+        self.assertIn(
+            "WARNING: the UI is listening on a non-local address (0.0.0.0). "
+            "Anyone who can reach it can read the pages it serves.",
+            err.getvalue())
+
+    def test_loopback_names_are_allowed(self):
         assert web_ui.is_local_host("127.0.0.1")
         assert web_ui.is_local_host("localhost")
         assert web_ui.is_local_host("::1")
         assert not web_ui.is_local_host("0.0.0.0")
-        with self.assertRaises(ValueError):
-            web_ui.make_server("0.0.0.0", 0, deps=FAKE_DEPS)
 
 
 class TestDefaultAdvisoryProviders(unittest.TestCase):

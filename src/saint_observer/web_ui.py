@@ -1303,17 +1303,18 @@ def _make_handler(deps):
     return Handler
 
 
-def make_server(host="127.0.0.1", port=DEFAULT_PORT, deps=None):
+def make_server(host="127.0.0.1", port=DEFAULT_PORT, deps=None,
+                allow_non_local=False):
     """Create (but do not start) the UI server.
 
-    Binds loopback only; anything else is a ValueError before a socket is
-    opened. deps is the dict from
+    Binds loopback only unless allow_non_local is set; anything else is a
+    ValueError before a socket is opened. deps is the dict from
     default_deps(), or a test's fakes with the same keys.
     """
-    if not is_local_host(host):
+    if not is_local_host(host) and not allow_non_local:
         raise ValueError(
-            "refusing to bind %r: the Saint UI binds only to loopback "
-            "(127.0.0.1, localhost or ::1)" % (host,))
+            "refusing to bind %r: the Saint UI binds 127.0.0.1 (or "
+            "localhost / ::1) unless you pass --allow-non-local" % (host,))
     if deps is None:
         deps = default_deps()
     server = http.server.ThreadingHTTPServer((host, port),
@@ -1331,7 +1332,10 @@ def serve(args, out=None, err=None):
     port = getattr(args, "port", DEFAULT_PORT)
     dirs = getattr(args, "dirs", None)
     try:
-        server = make_server(host, port, deps=default_deps(dirs))
+        server = make_server(host, port, deps=default_deps(dirs),
+                             allow_non_local=getattr(args,
+                                                     "allow_non_local",
+                                                     False))
     except ValueError as e:
         print("error: %s" % e, file=err)
         return 2
@@ -1339,6 +1343,10 @@ def serve(args, out=None, err=None):
         print("error: could not bind %s:%s (%s)" % (host, port, e),
               file=err)
         return 2
+    if not is_local_host(host):
+        print("WARNING: the UI is listening on a non-local address (%s). "
+              "Anyone who can reach it can read the pages it serves."
+              % host, file=err)
     url = "http://%s:%d/" % (host if ":" not in host else "[%s]" % host,
                              server.server_address[1])
     print("Saint UI listening on %s (Ctrl-C to stop). Manual start; "

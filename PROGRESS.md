@@ -150,3 +150,11 @@ unknown OS (and does not recommend the feature there).
 - Focused web UI tests passed (23). Full suite passed (1873 tests, 5 skipped). OS behavior was simulated; Windows and macOS were not tested on real machines.
 - Test scratch directories were created with `mkdtemp`, logged in `.scratch-temp-paths.log` and left in place. No README or CHANGELOG edit, version bump, push, GPU/server/model process or deletion.
 - Local commit remains.
+
+## Saint Update 2 web bind flag restoration (2026-12-15)
+
+- Restored `saint-tuner ui --allow-non-local`: loopback remains the default, other hosts are refused unless the flag is passed, and an allowed non-loopback bind prints the existing warning.
+- Kept the profile-slow, roofline and cliff-replay sections and routes.
+- Focused web UI tests passed (24). Full suite passed (1874 tests, 5 skipped).
+- Test scratch was created with `mkdtemp`, logged in `.scratch-temp-paths.log` and left in place. Windows and macOS were not tested on real machines; simulated platforms only.
+- Local commit remains.
