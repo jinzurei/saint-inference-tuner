@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, bandwidth-pool, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, bandwidth-pool, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -48,6 +48,11 @@ GPU_UNLOCK_EXAMPLES = """examples:
   saint-tuner gpu-unlock
   saint-tuner gpu-unlock --i-accept-the-risk --power-limit 160
 """
+IDLE_HARDWARE_EXAMPLES = """examples:
+  saint-tuner idle-hardware
+  saint-tuner idle-hardware --json
+"""
+
 OS_EXAMPLES = """examples:
   saint-tuner os
   saint-tuner os --json
@@ -590,6 +595,16 @@ def build_parser(prog=None):
                         epilog=_ex(OS_EXAMPLES, prog), formatter_class=_Fmt)
     os_.add_argument("--json", action="store_true", help="print the sensor dict as JSON")
 
+    ih = sp.add_parser("idle-hardware", help="advice only: is an idle iGPU, NPU, Optane drive or second GPU here, and what could it be used for",
+                       description="Read-only report of whether an idle integrated GPU, an NPU, an Optane "
+                                   "drive or a second discrete GPU was detected, and what each could be used "
+                                   "for. Advice only: it starts nothing, changes no setting and claims no "
+                                   "speedup (none is measured). Where support could not be confirmed, "
+                                   "including unknown or non-Linux systems, it says so and does not recommend "
+                                   "the feature. --json prints the report as JSON.",
+                       epilog=_ex(IDLE_HARDWARE_EXAMPLES, prog), formatter_class=_Fmt)
+    ih.add_argument("--json", action="store_true", help="print the report as JSON")
+
     sp.add_parser("describe", help="print a JSON manifest describing this tool (for agents)",
                   description="Print a JSON manifest (schema_version 1) describing the whole tool: "
                               "subcommands and flags, environment variables, files written, exit codes "
@@ -674,10 +689,10 @@ def _reasoning_guard_main(a, ap):
 
 
 def _gpu_unlock_main(a, ap):
-    from . import gpu_unlock
+    from . import gpu_unlock, oslayer
     info = gpu_unlock.preflight()
     try:
-        print(gpu_unlock.main_flow(a.accept, info, power_limit_w=a.power_limit, lock_sm_mhz=a.lock_sm))
+        print(gpu_unlock.main_flow(a.accept, info, sensor=oslayer.detect(), power_limit_w=a.power_limit, lock_sm_mhz=a.lock_sm))
     except ValueError as e:
         print("gpu-unlock: %s" % e, file=sys.stderr)
         return 2
@@ -881,6 +896,11 @@ def main(argv=None):
             print(json.dumps(oslayer.detect(), indent=2))
         else:
             print(oslayer.render_os_report(oslayer.detect()))
+        return 0
+    if cmd == "idle-hardware":
+        from . import idle_hardware
+        rep = idle_hardware.report()
+        print(json.dumps(rep, indent=2) if getattr(a, "json", False) else idle_hardware.render_text(rep))
         return 0
     if cmd == "diagnose":
         from . import diagnose
