@@ -141,3 +141,13 @@ unknown OS (and does not recommend the feature there).
 - Added fixture tests under a persistent test temp directory and a test comparing the command's NVFP4 value to the real `bench/speedup-p25-20261211/sb-nvfp4-ncm14/summary.json` value.
 - Focused tests passed (3 tests); full `unittest discover -s tests` passed using the requested Python, this worktree's `src` on `PYTHONPATH`, and TMPDIR at `.scratch-tmp-profile-slow-20261215-1307`. To honor the no-delete rule, test temp-directory cleanup was disabled and test `os.remove` calls were redirected to unique preserved names. Scratch was left in place.
 - No new profile was run; this work only analyzed existing measurements. Windows and macOS remain simulated platforms only, with no real-machine testing. No benchmark files, README, or CHANGELOG were changed; no version bump, upstream action, push, GPU/model process, or deletion. Local commit remains.
+
+## Saint Update 2 weight audit command (2026-12-15)
+
+- Added `saint-tuner weight-audit [PATH] [--json]`. With a GGUF path, it reads the header and reports tensor names, types, dimensions, and byte sizes. Without a path, it shows usage only and reports no model facts.
+- The command is report-only: it does not edit, rewrite, quantize, or save a model, and states that Saint makes zero weight edits. Any future weight edit is described as opt-in and labeled "changes output".
+- Added plain-language file access differences for Linux, Windows, macOS, and unknown OS detection. Windows and macOS checks are simulated only, not tested on real machines.
+- Added synthetic GGUF fixture tests, no-change verification, JSON and no-path checks, and invalid-file coverage.
+- Focused rerun passed (5 tests). The first full-suite retry again received SIGHUP at `test_apply.PromptCannotBeBypassedTests.test_an_answer_typed_right_after_the_prompt_appears_is_read_not_flushed`. A subsequent full-suite run in a separate session installed a SIGHUP handler for the runner and passed all 1,871 tests (5 skipped).
+- To honor the no-delete rule, the full-suite harness redirected deletion and temp-directory cleanup calls to uniquely named retained paths. Product log rotation and its tests were unchanged and ran in this suite; test-created scratch and moved-aside files were retained. This is not a real-machine Windows or macOS test.
+- Full-suite output and all scratch paths remain in the worktree-root logs; no scratch logs are included in the commit.
