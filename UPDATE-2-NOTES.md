@@ -443,3 +443,5 @@ Window safety: both windows ran under one flock, stopped llm-swap-proxy and qwen
 - Full suite on omarchy 1327 passed, 5 skipped; box 1326 passed, 6 skipped. README line 7 md5 8a06796ca325bdee3c76ed18866efabb unchanged. Nothing deleted, nothing written to /tmp, no sudo, no push.
 - Still open: step 33 (needs a reboot to free /tmp), step 35 (fawn's repo), 23/24 speed wins (drafting is not faster here), 25/26/31 (Update 3), DM to fawn after release (Jin sends).
 - [ ] 32 Cliff early warning (zram approach rate), report-only; proposal in UPDATE-2-PROPOSAL-cliff-warning.md; accept only if log replay warns earlier than current zram thresholds without excess false alarms
+- [x] 43 OS and capability sensor (oslayer.py, saint-tuner os), unknown means unavailable, per-feature OS explanations; unit-tested on simulated platforms
+- [~] 44 Update 1 commands on Windows and macOS via osport.py; apply and rollback refuse with a per-feature explanation on non-Linux (systemd drop-in is Linux-only); unit-tested on simulated platforms only, not run on a real Windows or macOS machine

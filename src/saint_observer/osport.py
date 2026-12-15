@@ -1,0 +1,422 @@
+"""osport: the platform port layer (step 2 of the cross-OS work). Every OS call lives here and is
+injectable for tests (module level functions read sys.platform / os.environ at call time, and each
+reader takes optional override arguments). Nothing here deletes anything: the only writes are an
+exclusive create (O_EXCL), an append, and os.replace of a Saint-owned fresh temp file onto a
+Saint-owned path. Linux behaviour is unchanged: on Linux the same values are read from the same
+places Saint already reads them (/proc/meminfo, $SAINT_STATE_DIR, renameat2 with RENAME_NOREPLACE).
+
+Simulated platforms only: the Windows and macOS paths below have been unit tested with monkeypatched
+readers, not yet run on a real Windows or macOS machine.
+"""
+import errno
+import os
+import subprocess
+import sys
+
+RENAME_NOREPLACE = 1          # linux renameat2 flag value, named so the scan sees the constant
+AT_FDCWD = -100
+
+_APP_NAME = "saint"
+
+
+def platform_name():
+    """'linux', 'windows', 'macos' or 'unknown', from sys.platform at call time (tests monkeypatch it)."""
+    p = (sys.platform or "").lower()
+    if p.startswith("linux"):
+        return "linux"
+    if p == "win32" or p.startswith("win"):
+        return "windows"
+    if p == "darwin":
+        return "macos"
+    return "unknown"
+
+
+def _read(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def _run(argv, timeout=5.0):
+    """subprocess.run with a timeout, returning stdout or None. Never raises on a missing binary."""
+    try:
+        r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if r.returncode != 0:
+        return None
+    return r.stdout
+
+
+def _which(name):
+    for d in os.environ.get("PATH", os.defpath).split(os.pathsep):
+        p = os.path.join(d, name)
+        if os.path.isfile(p) and os.access(p, os.X_OK):
+            return p
+    return None
+
+
+def _meminfo_linux_with(rt=None):
+    """total, available, swap_total, swap_used in bytes from /proc/meminfo. rt is an injectable
+    text reader (defaults to _read); tests pass a fake reader so nothing real is touched."""
+    rt = rt or _read
+    txt = rt("/proc/meminfo")
+    if txt is None:
+        return ({"total": None, "available": None, "swap_total": None, "swap_used": None},
+                ["total", "available", "swap_total", "swap_used"])
+    kb = {}
+    for line in txt.splitlines():
+        parts = line.split()
+        if len(parts) >= 2:
+            try:
+                kb[parts[0].rstrip(":")] = int(parts[1]) * 1024
+            except ValueError:
+                pass
+    out = {"total": kb.get("MemTotal"), "available": kb.get("MemAvailable"),
+           "swap_total": kb.get("SwapTotal")}
+    if out["swap_total"] is not None:
+        out["swap_used"] = out["swap_total"] - kb.get("SwapFree", 0)
+    else:
+        out["swap_used"] = None
+    missing = [k for k in ("total", "available", "swap_total", "swap_used") if out[k] is None]
+    return out, missing
+
+
+def _meminfo_linux():
+    """Convenience wrapper reading the real /proc/meminfo (kept for manual inspection)."""
+    return _meminfo_linux_with(_read)
+
+
+def _meminfo_macos_with(rn=None):
+    """total from sysctl hw.memsize, available from vm_stat, swap from vm.swapusage. rn is an
+    injectable command runner (defaults to _run, which has a timeout)."""
+    rn = rn or _run
+    missing = []
+    out = {"total": None, "available": None, "swap_total": None, "swap_used": None}
+    page_size = 4096
+    txt = rn(["sysctl", "-n", "hw.memsize"])
+    if txt:
+        try:
+            out["total"] = int(txt.strip())
+        except ValueError:
+            missing.append("total")
+    ps = rn(["vm_stat"])
+    if ps:
+        vals = {}
+        for line in ps.splitlines():
+            if ":" in line:
+                k, _, v = line.partition(":")
+                digits = "".join(c for c in v if c.isdigit() or c == ".")
+                if digits:
+                    try:
+                        vals[k.strip()] = int(float(digits.strip()))
+                    except ValueError:
+                        pass
+        ptxt = rn(["sysctl", "-n", "hw.pagesize"])
+        if ptxt:
+            try:
+                page_size = int(ptxt.strip())
+            except ValueError:
+                pass
+        free = vals.get("Pages free", 0)
+        inactive = vals.get("Pages inactive", 0)
+        speculative = vals.get("Pages speculative", 0)
+        purgeable = vals.get("Pages purgeable", 0)
+        out["available"] = (free + inactive + speculative + purgeable) * page_size
+    else:
+        missing.append("available")
+    sw = rn(["sysctl", "-n", "vm.swapusage"])
+    if sw:
+        import re as _re
+        pairs = _re.findall(r"(total|used)\s*=\s*(\d+(?:\.\d+)?)([KMGT]?)[BM]", sw)
+        for name, num, unit in pairs:
+            mult = {"": 1, "K": 1024, "M": 1024 ** 2, "G": 1024 ** 3}.get(unit.upper(), 1)
+            try:
+                b = int(float(num) * mult)
+            except ValueError:
+                continue
+            if name == "total":
+                out["swap_total"] = b
+            elif name == "used":
+                out["swap_used"] = b
+    if out["swap_total"] is None:
+        missing.append("swap_total")
+    if out["available"] is None:
+        missing.append("available")
+    if out["total"] is None:
+        missing.append("total")
+    if out["swap_used"] is None:
+        missing.append("swap_used")
+    return out, missing
+
+
+def _meminfo_macos():
+    """Convenience wrapper reading real macOS sysctl/vm_stat (kept for manual inspection)."""
+    return _meminfo_macos_with(_run)
+
+
+def _meminfo_windows(ctypes=None):
+    """GlobalMemoryStatusEx via ctypes (loaded lazily so the module imports anywhere).
+    ctypes is injectable for tests; defaults to importing the real ctypes."""
+    if ctypes is None:
+        import ctypes as _ct
+    else:
+        _ct = ctypes
+
+    class MEMORYSTATUSEX(_ct.Structure):
+        _fields_ = [("dwLength", _ct.c_ulong),
+                    ("dwMemoryLoad", _ct.c_ulong),
+                    ("ullTotalPhys", _ct.c_ulonglong),
+                    ("ullAvailPhys", _ct.c_ulonglong),
+                    ("ullTotalPageFile", _ct.c_ulonglong),
+                    ("ullAvailPageFile", _ct.c_ulonglong),
+                    ("ullTotalVirtual", _ct.c_ulonglong),
+                    ("ullAvailVirtual", _ct.c_ulonglong),
+                    ("ullAvailExtendedVirtual", _ct.c_ulonglong)]
+
+    missing = []
+    try:
+        dll = _ct.WinDLL("kernel32", use_last_error=True)
+    except (OSError, AttributeError) as e:
+        return ({"total": None, "available": None, "swap_total": None, "swap_used": None},
+                ["total", "available", "swap_total", "swap_used"] + [repr(e)])
+    st = MEMORYSTATUSEX()
+    st.dwLength = _ct.sizeof(MEMORYSTATUSEX)
+    if not dll.GlobalMemoryStatusEx(_ct.byref(st)):
+        return ({"total": None, "available": None, "swap_total": None, "swap_used": None},
+                ["total", "available", "swap_total", "swap_used"])
+    # commit level: page file accounting, the Windows notion of swap
+    swap_total = st.ullTotalPageFile - st.ullTotalPhys if st.ullTotalPageFile >= st.ullTotalPhys else 0
+    swap_used = swap_total - (st.ullAvailPageFile - st.ullAvailPhys) if st.ullAvailPageFile <= st.ullAvailPhys else st.ullTotalPageFile - st.ullAvailPageFile - swap_total
+    if swap_total <= 0:
+        missing.append("swap_total")
+    out = {"total": st.ullTotalPhys, "available": st.ullAvailPhys,
+           "swap_total": swap_total if swap_total > 0 else None,
+           "swap_used": swap_used if swap_total > 0 else None}
+    if st.ullAvailPhys == 0:
+        missing.append("available")
+    if st.ullTotalPhys == 0:
+        missing.append("total")
+    if out["swap_used"] is None and "swap_used" not in missing:
+        missing.append("swap_used")
+    return out, missing
+
+
+def memory_info(read_text=None, run=None, ctypes=None, platform=None):
+    """{"total", "available", "swap_total", "swap_used"} in bytes plus "source" and "missing".
+
+    Linux reads /proc/meminfo; macOS runs sysctl/vm_stat with a timeout; Windows calls
+    GlobalMemoryStatusEx through ctypes. read_text/run/ctypes are injectable for tests.
+    """
+    plat = platform or platform_name()
+    rt = read_text or _read
+    rn = run or _run
+    if plat == "linux":
+        out, missing = _meminfo_linux_with(rt)
+        return {**out, "source": "/proc/meminfo", "missing": missing}
+    if plat == "macos":
+        out, missing = _meminfo_macos_with(rn)
+        return {**out, "source": "sysctl/vm_stat", "missing": missing}
+    if plat == "windows":
+        if ctypes is not None:
+            out, missing = _meminfo_windows(ctypes=ctypes)
+            return {**out, "source": "GlobalMemoryStatusEx", "missing": missing}
+        out, missing = _meminfo_windows()
+        return {**out, "source": "GlobalMemoryStatusEx", "missing": missing}
+    return {"total": None, "available": None, "swap_total": None, "swap_used": None,
+            "source": None, "missing": ["total", "available", "swap_total", "swap_used"]}
+
+
+def _state_dir_linux():
+    base = os.environ.get("XDG_STATE_HOME") or os.path.join(os.path.expanduser("~"), ".local", "state")
+    return os.path.join(base, "saint-inference-tuner", "apply")
+
+
+def state_dir(platform=None):
+    """$SAINT_STATE_DIR when set (same override statelog.py uses), else XDG on Linux,
+    ~/Library/Application Support/saint on macOS, %APPDATA%\\saint on Windows."""
+    p = os.environ.get("SAINT_STATE_DIR")
+    if p:
+        return p
+    plat = platform or platform_name()
+    if plat == "macos":
+        return os.path.join(os.path.expanduser("~"), "Library", "Application Support", _APP_NAME, "state")
+    if plat == "windows":
+        base = os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Roaming")
+        return os.path.join(base, _APP_NAME, "state")
+    if plat == "linux":
+        return _state_dir_linux()
+    return _state_dir_linux()
+
+
+def config_dir(platform=None):
+    """$XDG_CONFIG_HOME/saint on Linux, ~/Library/Application Support/saint on macOS, %APPDATA%\\saint on Windows."""
+    p = os.environ.get("SAINT_CONFIG_DIR")
+    if p:
+        return p
+    plat = platform or platform_name()
+    if plat == "macos":
+        return os.path.join(os.path.expanduser("~"), "Library", "Application Support", _APP_NAME)
+    if plat == "windows":
+        base = os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Roaming")
+        return os.path.join(base, _APP_NAME)
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
+    return os.path.join(base, _APP_NAME)
+
+
+def log_dir(platform=None):
+    """$SAINT_LOG_DIR when set, else a per-OS logs directory next to the state directory."""
+    p = os.environ.get("SAINT_LOG_DIR")
+    if p:
+        return p
+    plat = platform or platform_name()
+    if plat == "macos":
+        return os.path.join(os.path.expanduser("~"), "Library", "Logs", _APP_NAME)
+    if plat == "windows":
+        base = os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Local")
+        return os.path.join(base, _APP_NAME, "logs")
+    base = os.environ.get("XDG_STATE_HOME") or os.path.join(os.path.expanduser("~"), ".local", "state")
+    return os.path.join(base, "saint-inference-tuner", "logs")
+
+
+class FileLock:
+    """Exclusive lock on a lock file. POSIX: fcntl.flock. Windows: msvcrt.locking.
+
+    The lock file itself is opened O_RDWR | O_CREAT and never written to (only flock'ed or locked),
+    so it can never truncate or append content. path and the lock/unlock callables are injectable
+    for tests (lock_fn/unlock_fn), so a test can simulate Windows without fcntl or a missing
+    module without touching the real filesystem lock primitives.
+    """
+
+    def __init__(self, path, lock_fn=None, unlock_fn=None):
+        self.path = path
+        self._fd = None
+        self._lock_fn = lock_fn
+        self._unlock_fn = unlock_fn
+
+    def _resolve(self):
+        if self._lock_fn is not None and self._unlock_fn is not None:
+            return self._lock_fn, self._unlock_fn
+        try:
+            import fcntl
+            return (lambda fd: fcntl.flock(fd, fcntl.LOCK_EX),
+                    lambda fd: fcntl.flock(fd, fcntl.LOCK_UN))
+        except ImportError:
+            import msvcrt
+            return (lambda fd: msvcrt.locking(fd, msvcrt.LK_LOCK, 1),
+                    lambda fd: msvcrt.locking(fd, msvcrt.LK_UNLCK, 1))
+
+    def __enter__(self):
+        os.makedirs(os.path.dirname(self.path) or ".", exist_ok=True)
+        self._fd = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o600)
+        lock_fn, self._unlock_fn = self._resolve()
+        lock_fn(self._fd)
+        return self
+
+    def __exit__(self, *exc):
+        try:
+            lock_fn, unlock_fn = self._resolve()
+            unlock_fn(self._fd)
+        except (ImportError, OSError):
+            pass
+        os.close(self._fd)
+        self._fd = None
+        return False
+
+
+def atomic_write_new(path, data):
+    """Create path with O_CREAT | O_EXCL and write data (bytes or str). Never overwrites: an
+    existing destination makes the open fail with FileExistsError before anything is written."""
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    blob = data.encode("utf-8") if isinstance(data, str) else data
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        while blob:
+            n = os.write(fd, blob)
+            blob = blob[n:]
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    return path
+
+
+def atomic_replace(src, dst):
+    """os.replace(src, dst): the only way a Saint file changes content in place, and only ever
+    from a Saint-owned fresh temp file. dst is overwritten atomically; src ceases to exist
+    (it was a temp Saint just wrote)."""
+    os.replace(src, dst)
+    return dst
+
+
+def _renameat2_available():
+    try:
+        import ctypes
+    except ImportError:
+        return False
+    try:
+        libc = ctypes.CDLL(None, use_errno=True)
+    except OSError:
+        return False
+    if not hasattr(libc, "renameat2"):
+        return False
+    return True
+
+
+def rename_noreplace(src, dst):
+    """Move src to dst without ever overwriting an existing dst.
+
+    Linux: renameat2 with RENAME_NOREPLACE. Elsewhere (or when renameat2 is missing): open dst
+    with O_CREAT | O_EXCL and copy src into it, keeping src in place, so an existing dst makes the
+    open fail instead of being clobbered.
+    """
+    if os.path.exists(dst):
+        raise FileExistsError(errno.EEXIST, "destination exists, refusing to overwrite", dst)
+    if platform_name() == "linux" and _renameat2_available():
+        import ctypes
+        libc = ctypes.CDLL(None, use_errno=True)
+        r = libc.renameat2(AT_FDCWD, os.fsencode(src), AT_FDCWD, os.fsencode(dst), RENAME_NOREPLACE)
+        if r == 0:
+            return dst
+        err = ctypes.get_errno()
+        if err == errno.EEXIST:
+            raise FileExistsError(errno.EEXIST, "destination exists, refusing to overwrite", dst)
+        raise OSError(err, os.strerror(err), src)
+    # portable fallback: O_EXCL create plus copy, source stays in place
+    with open(src, "rb") as f:
+        blob = f.read()
+    atomic_write_new(dst, blob)
+    return dst
+
+
+def _tty():
+    try:
+        return open("/dev/tty", "w+")
+    except OSError:
+        return None
+
+
+def ask_yes_no(prompt, stream_in=None, stream_out=None):
+    """Yes/No question. POSIX keeps the existing /dev/tty behaviour when /dev/tty exists; Windows
+    (and any platform without /dev/tty) reads from stdin, needing no termios. Returns True/False.
+    stream_in/stream_out are injectable for tests."""
+    out = stream_out or sys.stdout
+    if platform_name() != "windows":
+        tty = _tty()
+        if tty is not None:
+            try:
+                tty.write(prompt)
+                tty.flush()
+                answer = tty.readline()
+            finally:
+                tty.close()
+            return answer.strip().lower() in ("y", "yes")
+    out.write(prompt)
+    out.flush()
+    sin = stream_in or sys.stdin
+    try:
+        answer = sin.readline()
+    except (EOFError, KeyboardInterrupt):
+        return False
+    return answer.strip().lower() in ("y", "yes")

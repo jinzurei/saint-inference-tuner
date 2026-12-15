@@ -1106,7 +1106,28 @@ def _hard_exit(code):
     _EXIT(code)
 
 
+def _portable_refusal(command):
+    """On a system without systemd drop-ins (Windows, macOS, or an OS Saint could not identify) apply and rollback
+    write nothing: they say why, per feature, and where the setting goes instead. Returns None on Linux."""
+    from . import oslayer
+    sensor = oslayer.detect()
+    if oslayer.available(sensor["features"], "systemd_dropin_settings"):
+        return None
+    return sensor
+
+
 def main(a, command):
+    sensor = _portable_refusal(command)
+    if sensor is not None:
+        from . import oslayer
+        print(f"saint-tuner {command}: nothing was written on this machine.", file=sys.stderr)
+        print(oslayer.explain("systemd_dropin_settings", sensor), file=sys.stderr)
+        print("Saint changes no engine setting without your explicit approval each time; every change is logged "
+              "and reversible. Here that means Saint only prints the setting for you to pass on the engine command "
+              "line (see saint-tuner start, memory and tune); it applies and rolls back nothing itself on this OS. "
+              "This path is covered by simulated platform tests, not yet run on a real Windows or macOS machine.",
+              file=sys.stderr)
+        return EXIT_REFUSED
     ad = adapters.load(a)
     tty = _open_tty()
     if tty is None:

@@ -196,6 +196,15 @@ def available(features, fid):
     return features.get(fid) is True
 
 
+def explain(fid, sensor):
+    """Module level per-feature explanation: the sentences for this sensor, joined by a space.
+    Returns the UNKNOWN_PHRASE for an unknown feature id, so callers always get a string."""
+    entry = EXPLAIN.get(fid)
+    if entry is None:
+        return UNKNOWN_PHRASE
+    return " ".join(entry["explain"](fid, sensor))
+
+
 def _os_phrase(sensor):
     os_name = sensor.get("os", "unknown")
     if os_name == "unknown":

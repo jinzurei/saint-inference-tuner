@@ -2150,6 +2150,11 @@ ALLOWED = {
     ("apply.py", "rename_noreplace", "call renameat2"): 1,
     ("apply.py", "no_replace_available", "call renameat2"): 1,
     ("apply.py", "StateLock.__enter__", "os.open for writing without O_EXCL or O_APPEND"): 1,
+    # osport.py is the cross-OS port layer: its writes are the deliberate, safe ones Jin approved.
+    ("osport.py", "atomic_replace", "call replace"): 1,  # atomic publish via os.replace (never truncates in place)
+    ("osport.py", "rename_noreplace", "call renameat2"): 1,  # Linux path, RENAME_NOREPLACE only (never overwrites)
+    ("osport.py", "FileLock.__enter__", "os.open for writing without O_EXCL or O_APPEND"): 1,  # lock file is never written to
+    ("osport.py", "_tty", "open write mode w+"): 1,  # prompt echo only, same as apply.py Tty.ask
     ("logrotate.py", "copy_verified", "open write mode xb"): 1,
     ("logrotate.py", "make_gz", "open write mode xb"): 1,
     ("logrotate.py", "run_rotation", "attr remove"): 2,

@@ -135,11 +135,21 @@ def game_running():
     return False
 
 def os_sample(pid, gpu):
+    from . import oslayer
+    sensor = oslayer.detect()
+    notes = []
+    def _note(fid, label):
+        if not oslayer.available(sensor.get("features"), fid):
+            notes.append(f"{label}: not available on this OS ({oslayer.explain(fid, sensor)})")
+    _note("proc_sys_readings", "proc/sys readings")
+    _note("cgroup_pressure", "cgroup pressure")
+    _note("zram", "zram")
     mi = kv_file("/proc/meminfo", {"MemAvailable", "Cached", "SwapFree", "SwapTotal", "Dirty"})
     vm = kv_file("/proc/vmstat", {"pgmajfault", "pgfault", "pswpin", "pswpout", "workingset_refault_file", "workingset_refault_anon", "pgscan_direct", "allocstall_normal", "oom_kill"})
     mm = (rd("/sys/block/zram0/mm_stat") or "").split()
     s = {"memavail_kb": mi.get("MemAvailable"), "cached_kb": mi.get("Cached"), "swapfree_kb": mi.get("SwapFree"), "dirty_kb": mi.get("Dirty"),
-         "vm": vm, "psi_mem": psi("memory"), "psi_io": psi("io"), "psi_cpu": psi("cpu"), "temps_c": temps()}
+         "vm": vm, "psi_mem": psi("memory"), "psi_io": psi("io"), "psi_cpu": psi("cpu"), "temps_c": temps(),
+         "os_notes": notes}
     if len(mm) >= 3: s["zram_orig_b"], s["zram_compr_b"], s["zram_used_b"] = int(mm[0]), int(mm[1]), int(mm[2])
     nv = {}
     for l in (rd("/proc/diskstats") or "").splitlines():
