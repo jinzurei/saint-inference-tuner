@@ -302,7 +302,7 @@ def render_md(rep):
     else:
         out.append("- none")
     cf = rep.get("cliff_findings") or {}
-    out += ["", "## 4b. Cliff findings (compressed pool over 85% of the memory used in it; findings only)",
+    out += ["", "## 4b. Cliff findings (zram approach rate and page cache drain rate; report only, no action taken)",
             "- zram-cliff findings: %d" % cf.get("n", 0)]
     for s in cf.get("samples", [])[:5]:
         out.append("  - at %s: used %s B, mem_used %s B"

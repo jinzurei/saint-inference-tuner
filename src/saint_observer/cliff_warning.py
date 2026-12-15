@@ -273,28 +273,32 @@ def parse_log(path):
 
 
 def platform_note():
-    """Non-Linux explanation for the cliff warning, or None on Linux.
+    """Non-Linux explanation for the live cliff warning, or None on Linux.
 
-    On Windows or macOS the zram interface this reads does not exist, so support could
-    not be confirmed and nothing is watched.
+    The live sampler reads /sys/block/zram0/mm_stat, which exists only on Linux. The
+    offline replay (cliff-replay LOGFILE) reads a log file and works on every OS.
     """
     if sys.platform.startswith("linux"):
         return None
-    if sys.platform == "darwin":
-        return ("macOS has no /sys/block/zram0/mm_stat, so the zram cliff warning is not "
-                "supported here. Support could not be confirmed; nothing is watched and "
-                "no setting is changed.")
-    return ("Windows has no /sys/block/zram0/mm_stat, so the zram cliff warning is not "
-            "supported here. Support could not be confirmed; nothing is watched and "
-            "no setting is changed.")
+    from . import oslayer
+    sensor = oslayer.detect()
+    system = sensor.get("os")
+    if system == "windows":
+        name = "Windows"
+    elif system == "macos":
+        name = "macOS"
+    else:
+        return ("Saint could not confirm which operating system this is, so it could not "
+                "confirm support for the live zram cliff warning; nothing is watched and "
+                "no setting is changed. The offline replay, saint-tuner cliff-replay LOGFILE, "
+                "still works on a log file.")
+    return (name + " has no /sys/block/zram0/mm_stat, so the live zram cliff warning is not "
+            "supported here; nothing is watched and no setting is changed. The offline "
+            "replay, saint-tuner cliff-replay LOGFILE, still works on a log file.")
 
 
 def cmd_cliff_replay(a):
     """saint-tuner cliff-replay LOGFILE: parse a log read-only and print the replay result."""
-    note = platform_note()
-    if note:
-        print(note)
-        return 0
     path = getattr(a, "logfile", None)
     if not path:
         print("cliff-replay needs a log file: saint-tuner cliff-replay LOGFILE. "

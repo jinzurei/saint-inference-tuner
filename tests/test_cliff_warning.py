@@ -217,11 +217,11 @@ class PlatformSkipTests(unittest.TestCase):
             m.sys.platform = "win32"
             note = m.platform_note()
             self.assertIsNotNone(note)
-            self.assertIn("could not be confirmed", note)
+            self.assertIn("not supported here", note)
             self.assertIn("Windows", note)
             line = m.observer_finding_line()
             self.assertIsNotNone(line)
-            self.assertIn("could not be confirmed", line)
+            self.assertIn("not supported here", line)
         finally:
             m.sys.platform = orig
 
@@ -231,6 +231,44 @@ class PlatformSkipTests(unittest.TestCase):
             self.skipTest("not linux")
         self.assertIsNone(m.platform_note())
         self.assertIsNone(m.observer_finding_line())
+
+
+class ReviewFixTests(unittest.TestCase):
+    """Review fixes: offline replay runs on every OS; unknown OS is not called Windows."""
+
+    def test_replay_runs_on_simulated_windows(self):
+        import io, json, os, tempfile
+        from contextlib import redirect_stdout
+        import saint_observer.cliff_warning as m
+        d = tempfile.mkdtemp(prefix="cliff-review-", dir=os.environ.get("TMPDIR"))
+        path = os.path.join(d, "log.jsonl")
+        with open(path, "w") as f:
+            for i in range(6):
+                f.write(json.dumps({"ts": i * 10, "zram_used_bytes": 1e9 + i * 2e9, "page_cache_bytes": 8e9 - i * 1e9}) + "\n")
+        orig = m.sys.platform
+        buf = io.StringIO()
+        try:
+            m.sys.platform = "win32"
+            with redirect_stdout(buf):
+                rc = m.cmd_cliff_replay(types.SimpleNamespace(logfile=path, json=True))
+        finally:
+            m.sys.platform = orig
+        self.assertEqual(rc, 0)
+        self.assertIn("episodes", json.loads(buf.getvalue()))
+
+    def test_unknown_os_note_does_not_claim_windows(self):
+        from unittest import mock
+        import saint_observer.cliff_warning as m
+        from saint_observer import oslayer
+        orig = m.sys.platform
+        try:
+            m.sys.platform = "sunos5"
+            with mock.patch.object(oslayer, "detect", lambda *a, **k: {"os": "unknown"}):
+                note = m.platform_note()
+        finally:
+            m.sys.platform = orig
+        self.assertIn("could not confirm", note)
+        self.assertNotIn("Windows", note)
 
 
 if __name__ == "__main__":

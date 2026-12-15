@@ -552,6 +552,7 @@ def run(a):
                 f = cliff_finding()
                 if f is not None:
                     ZRAM_WARNED_AT[t] = True
+                    f["zram_used_b"], f["zram_memused_b"] = u, mu
                     emit(f)
             if eng.get("busy") or t - last_idle_eng >= 15:
                 emit({"type": "engine", **eng}); last_idle_eng = t
