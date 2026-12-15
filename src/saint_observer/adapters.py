@@ -60,6 +60,10 @@ INFERENCE_PATHS = ("/completion", "/completions", "/chat/completions", "/infill"
                    "/v1/completions", "/v1/chat/completions", "/v1/embeddings", "/tokenize", "/detokenize",
                    "/apply-template")
 
+# The systemd journal is a Linux facility. Windows and macOS read a log file instead.
+JOURNAL_LINUX_ONLY = ("systemd's journalctl is Linux only. On Windows and macOS, set log_source = file:PATH "
+                      "(or QWEN4_LOG_FILE) so Saint reads the engine log file; the journal cannot be read here.")
+
 EXIT_CHECK_FAILED = 4
 ADAPTER_ID = "llama-server-compatible"
 DEFAULT_BACKEND = "http://127.0.0.1:18080"
