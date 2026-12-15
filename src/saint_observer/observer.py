@@ -51,6 +51,9 @@ def lab_lock_file():
     """Path whose existence sets the lab flag (SAINT_LAB_LOCK_FILE). None when unset."""
     return os.environ.get("SAINT_LAB_LOCK_FILE") or None
 GAME_RE = re.compile(r"\.minecraft|steamapps/common|gamescope|wine|proton|SteamLaunch|overwatch|lutris|heroic|\.exe( |$)", re.IGNORECASE)
+# The Linux-only readings the observer makes, explained per feature on other systems.
+OBSERVER_FEATURE_IDS = ("proc_sys_readings", "cgroup_pressure", "zram", "systemd_memory_cap",
+                        "systemd_dropin_settings")
 
 
 def set_adapter(adapter):
@@ -115,7 +118,13 @@ def srv_pid():
     return (pid if pid > 0 else None), d.get("ActiveState", "unknown")
 
 def cgroup_dir():
-    uid = os.getuid()
+    from . import osport
+    if osport.platform_name() != "linux":
+        return None
+    try:
+        uid = os.getuid()
+    except AttributeError:
+        return None
     return f"/sys/fs/cgroup/user.slice/user-{uid}.slice/user@{uid}.service/app.slice/{UNIT}"
 
 def temps():
@@ -130,10 +139,33 @@ def temps():
     return out
 
 def game_running():
-    for pid in filter(str.isdigit, os.listdir("/proc")):
+    try:
+        names = os.listdir("/proc")
+    except OSError:
+        return False
+    for pid in filter(str.isdigit, names):
         c = rd(f"/proc/{pid}/cmdline", 2048)
         if c and GAME_RE.search(c.replace("\0", " ")): return True
     return False
+
+def os_support_notes(sensor):
+    """Plain-language notes for the observer on a non-Linux OS: for each Linux-only reading, how Linux, Windows
+    and macOS differ and why it may not work or may only warn. Linux returns [] so its output is unchanged."""
+    from . import oslayer
+    if not isinstance(sensor, dict) or sensor.get("os") == "linux":
+        return []
+    notes = oslayer.engine_notes(sensor, OBSERVER_FEATURE_IDS)
+    if sensor.get("os") == "unknown":
+        notes.insert(0, oslayer.UNKNOWN_PHRASE)
+    notes.append(
+        "game detection: Linux reads /proc to see whether a game is running. Windows and macOS do not expose "
+        "/proc, so Saint cannot detect a game here, reports game_running as false, and does not label gaming. "
+        "This is a warning only; nothing is changed.")
+    notes.append(
+        "systemd journal: journalctl is Linux only. Windows and macOS have no systemd journal, so Saint reads a "
+        "log file instead when one is set (--log-source file:PATH or QWEN4_LOG_FILE); otherwise timing lines may "
+        "be missing. This is a warning only; nothing is changed.")
+    return notes
 
 def os_sample(pid, gpu):
     from . import oslayer
@@ -145,6 +177,8 @@ def os_sample(pid, gpu):
     _note("proc_sys_readings", "proc/sys readings")
     _note("cgroup_pressure", "cgroup pressure")
     _note("zram", "zram")
+    if sensor.get("os") != "linux":
+        notes.extend(os_support_notes(sensor))
     mi = kv_file("/proc/meminfo", {"MemAvailable", "Cached", "SwapFree", "SwapTotal", "Dirty"})
     vm = kv_file("/proc/vmstat", {"pgmajfault", "pgfault", "pswpin", "pswpout", "workingset_refault_file", "workingset_refault_anon", "pgscan_direct", "allocstall_normal", "oom_kill"})
     mm = (rd("/sys/block/zram0/mm_stat") or "").split()
@@ -164,7 +198,7 @@ def os_sample(pid, gpu):
         if len(stat) > 9: s["srv_majflt"] = int(stat[9])
         cg = cgroup_dir()
         for k, f in (("cg_mem_cur_b", "memory.current"), ("cg_swap_cur_b", "memory.swap.current")):
-            v = rd(f"{cg}/{f}")
+            v = rd(f"{cg}/{f}") if cg else None
             if v and v.strip().isdigit(): s[k] = int(v)
         if gpu:
             q = sh(["nvidia-smi", "--query-gpu=utilization.gpu,memory.used,temperature.gpu,clocks.sm", "--format=csv,noheader,nounits"], 4).strip().split(",")
@@ -175,8 +209,21 @@ def os_sample(pid, gpu):
 
 # ---------------- engine adapter (read-only) ----------------
 def identity():
+    from . import oslayer, osport
+    if osport.platform_name() != "linux":
+        note = ("systemd is Linux only, so Saint cannot read the engine's systemd user unit here. Windows uses "
+                "services and macOS uses launchd, and Saint does not read either. This is a warning only; "
+                "nothing is changed.")
+        if osport.platform_name() == "unknown":
+            note = oslayer.UNKNOWN_PHRASE + " " + note
+        return ({"unit_active": "unknown", "main_pid": None, "unit_md5": None, "unit_enabled": None,
+                 "key_flags": {}, "identity_hash": hashlib.sha1(b"non-linux").hexdigest()[:12],
+                 "os_note": note}, None, None)
     pid, state = srv_pid()
-    md5 = hashlib.md5(open(UNIT_FILE, "rb").read()).hexdigest() if os.path.exists(UNIT_FILE) else None
+    md5 = None
+    if os.path.exists(UNIT_FILE):
+        with open(UNIT_FILE, "rb") as f:
+            md5 = hashlib.md5(f.read()).hexdigest()
     argv = None
     if pid:
         c = rd(f"/proc/{pid}/cmdline")
@@ -423,6 +470,10 @@ def make_tail(adapter=None):
     """Timing-line tailer for the adapter's configured log source (else the default log file)."""
     ad = adapter or ADAPTER
     kind, where = adapters.resolve_log_source(ad, unit=ad.unit, default_file=LOG_FILE)
+    if kind == "journal":
+        from . import osport
+        if osport.platform_name() != "linux" and LOG_FILE and os.path.exists(LOG_FILE):
+            return LogTail(LOG_FILE, ad, state_path=tail_state_file()), "file", LOG_FILE
     return (JournalTail(where, ad) if kind == "journal" else LogTail(where, ad, state_path=tail_state_file())), kind, where
 
 # ---------------- regime (v0.1: coarse; thresholds are ASSUMED starting points, not fitted) ----------------
@@ -537,6 +588,11 @@ def run(a):
     tail, src_kind, src_where = make_tail()
     emit({"type": "note", "msg": "observer start", "version": VERSION, "interval": a.interval, "backend": BACKEND, "gpu_sampling": a.gpu, "log_file": LOG_FILE,
           "adapter": ADAPTER.name, "adapter_config": bool(ADAPTER.conf_file), "log_source": f"{src_kind}:{src_where}"})
+    from . import osport
+    if osport.platform_name() != "linux" and ADAPTER.log_source == "journal":
+        msg = (f"systemd's journal is Linux only, so Saint read the log file {src_where} instead."
+               if src_kind == "file" else adapters.JOURNAL_LINUX_ONLY)
+        emit({"type": "note", "msg": msg})
     last_hash, last_os, last_regime, last_idle_eng = None, 0, 0, 0
     t_end = now() + a.duration if a.duration else None
     recent_busy = 0.0
@@ -602,9 +658,12 @@ def once(a):
     ckb = kv_file("/proc/meminfo", {"Cached"}).get("Cached")
     ZRAM_BUF.append((now(), u, ckb * 1024.0 if ckb is not None else None, None))
     f = cliff_finding()
-    print(json.dumps({"ident": ident, "engine": engine_sample() if ident["unit_active"] == "active" else {"up": False},
-                      "os": os_sample(pid, False), "game_running": game_running(),
-                      "memtruth": memtruth.MemTruth().sample(argv, kv_file("/proc/meminfo", {"MemAvailable"}).get("MemAvailable"), memtruth.read_log_tail(LOG_FILE)), "session_source": session_source()}, indent=1)[:6000])
+    payload = {"ident": ident, "engine": engine_sample() if ident["unit_active"] == "active" else {"up": False},
+               "os": os_sample(pid, False), "game_running": game_running(),
+               "memtruth": memtruth.MemTruth().sample(argv, kv_file("/proc/meminfo", {"MemAvailable"}).get("MemAvailable"), memtruth.read_log_tail(LOG_FILE)), "session_source": session_source()}
+    text = json.dumps(payload, indent=1)
+    from . import osport
+    print(text[:6000] if osport.platform_name() == "linux" else text)
     if f is not None:
         print(json.dumps(f))
 

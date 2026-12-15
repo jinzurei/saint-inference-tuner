@@ -122,6 +122,13 @@ def check_timing(ad, log_spec=None, unit=None):
         n = _count_timing(ad, text.splitlines())
         src = f"log file {where} (last {min(size, TAIL_BYTES)} bytes)"
     else:
+        from . import osport
+        if osport.platform_name() != "linux":
+            detail = adapters.JOURNAL_LINUX_ONLY + f" (unit {where})"
+            if osport.platform_name() == "unknown":
+                from . import oslayer
+                detail = oslayer.UNKNOWN_PHRASE + " " + detail
+            return _result("timing", False, detail)
         text = adapters.read_journal(where)
         if text is None:
             return _result("timing", False, f"cannot read the journal for unit {where} (journalctl --user -u {where})")
