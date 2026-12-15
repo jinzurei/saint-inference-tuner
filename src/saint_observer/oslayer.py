@@ -1,0 +1,358 @@
+"""OS layer detection (step 1 of the cross-OS work): what Saint can say about this computer's
+OS, chip and GPU, and which features work here and why. Every probe goes through injected
+callables (platform_system, machine, env, which, read_text, run) so tests can simulate any OS
+without touching the real machine. Nothing is deleted, nothing is started, nothing is written."""
+import os
+import sys
+
+FEATURE_IDS = ("systemd_memory_cap", "job_object_memory_cap", "hard_memory_cap",
+               "proc_sys_readings", "cgroup_pressure", "zram", "direct_io", "optane_numa",
+               "gpu_unlock", "basalt", "llama_cpp_cuda", "llama_cpp_metal", "mlx",
+               "systemd_dropin_settings")
+
+UNKNOWN_PHRASE = "Saint could not confirm support on this machine, so it will not recommend this."
+
+LINUX_ONLY_IDS = ("systemd_memory_cap", "systemd_dropin_settings", "proc_sys_readings",
+                  "cgroup_pressure", "zram", "direct_io", "optane_numa")
+
+
+def _default_read_text(path):
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as f:
+            return f.read()
+    except Exception:
+        return None
+
+
+def _default_run(argv):
+    try:
+        import subprocess
+        return subprocess.run(argv, capture_output=True, text=True, timeout=10)
+    except Exception:
+        return None
+
+
+def _default_which(name):
+    import shutil
+    try:
+        return shutil.which(name)
+    except Exception:
+        return None
+
+
+def _normalize_arch(machine):
+    m = (machine or "").strip().lower()
+    if not m:
+        return "unknown"
+    if m in ("amd64", "x64"):
+        return "x86_64"
+    if m in ("aarch64", "armv8", "armv8l"):
+        return "arm64"
+    return m
+
+
+def _detect_os(platform_system):
+    s = (platform_system or "").strip().lower()
+    if s == "linux":
+        return "linux"
+    if s == "windows":
+        return "windows"
+    if s == "darwin":
+        return "macos"
+    return "unknown"
+
+
+def _chip_for(os_name, arch):
+    if os_name == "macos":
+        if arch == "arm64":
+            return "apple_silicon"
+        if arch == "x86_64":
+            return "intel_mac"
+        return "unknown"
+    if arch in ("x86_64", "arm64"):
+        return arch
+    return "unknown"
+
+
+def _gpu_backend(os_name, chip, which, run):
+    try:
+        path = which("nvidia-smi")
+    except Exception:
+        path = None
+    if path:
+        try:
+            res = run(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"])
+        except Exception:
+            res = None
+        if res is None:
+            return "unknown"
+        rc = getattr(res, "returncode", None)
+        out = getattr(res, "stdout", "") or ""
+        if rc != 0:
+            return "unknown"
+        return "cuda" if out.strip() else "none"
+    if os_name == "macos" and chip == "apple_silicon":
+        return "metal"
+    if os_name == "macos":
+        return "none"
+    if os_name in ("linux", "windows"):
+        return "none"
+    return "unknown"
+
+
+def _features_for(os_name, chip, gpu):
+    f = {}
+    unknown_os = os_name == "unknown"
+    for fid in LINUX_ONLY_IDS:
+        if unknown_os:
+            f[fid] = "unknown"
+        elif os_name == "linux":
+            f[fid] = True
+        else:
+            f[fid] = False
+    if unknown_os:
+        f["job_object_memory_cap"] = "unknown"
+    elif os_name == "windows":
+        f["job_object_memory_cap"] = True
+    else:
+        f["job_object_memory_cap"] = False
+    if unknown_os:
+        f["hard_memory_cap"] = "unknown"
+    elif os_name == "macos":
+        f["hard_memory_cap"] = False
+    else:
+        f["hard_memory_cap"] = True
+    if unknown_os or gpu == "unknown":
+        f["llama_cpp_cuda"] = "unknown"
+    elif gpu == "cuda" and os_name in ("linux", "windows"):
+        f["llama_cpp_cuda"] = True
+    else:
+        f["llama_cpp_cuda"] = False
+    if unknown_os or gpu == "unknown":
+        f["gpu_unlock"] = "unknown"
+    elif os_name == "linux" and gpu == "cuda":
+        f["gpu_unlock"] = True
+    else:
+        f["gpu_unlock"] = False
+    if unknown_os or gpu == "unknown":
+        f["basalt"] = "unknown"
+    elif os_name in ("linux", "windows") and gpu == "cuda":
+        f["basalt"] = True
+    else:
+        f["basalt"] = False
+    for fid in ("llama_cpp_metal", "mlx"):
+        if unknown_os:
+            f[fid] = "unknown"
+        elif os_name == "macos" and chip == "apple_silicon":
+            f[fid] = True
+        else:
+            f[fid] = False
+    return f
+
+
+def detect(platform_system=None, machine=None, env=None, which=None, read_text=None, run=None):
+    """Return the sensor dict: os, wsl, arch, chip, gpu_backend, unified_memory and features."""
+    import platform
+    if platform_system is None:
+        try:
+            platform_system = {"linux": "Linux", "win32": "Windows", "cygwin": "Windows", "darwin": "Darwin"}.get(
+                sys.platform, "Linux" if sys.platform.startswith("linux") else None)
+        except Exception:
+            platform_system = None
+    if machine is None:
+        try:
+            machine = platform.machine()
+        except Exception:
+            machine = None
+    if env is None:
+        env = os.environ
+    if which is None:
+        which = _default_which
+    if read_text is None:
+        read_text = _default_read_text
+    if run is None:
+        run = _default_run
+
+    os_name = _detect_os(platform_system)
+    arch = _normalize_arch(machine)
+    wsl = False
+    if os_name == "linux":
+        try:
+            version = read_text("/proc/version")
+        except Exception:
+            version = None
+        wsl = bool(version) and "microsoft" in version.lower()
+    chip = _chip_for(os_name, arch)
+    gpu = _gpu_backend(os_name, chip, which, run)
+    unified = os_name == "macos" and chip == "apple_silicon"
+    return {"os": os_name, "wsl": wsl, "arch": arch, "chip": chip, "gpu_backend": gpu,
+            "unified_memory": unified, "features": _features_for(os_name, chip, gpu)}
+
+
+def available(features, fid):
+    """Fail safe: True ONLY when the feature value is True."""
+    if not isinstance(features, dict):
+        return False
+    return features.get(fid) is True
+
+
+def _os_phrase(sensor):
+    os_name = sensor.get("os", "unknown")
+    if os_name == "unknown":
+        return UNKNOWN_PHRASE
+    if os_name == "macos":
+        if sensor.get("chip") == "apple_silicon":
+            return "Saint detected macOS on Apple Silicon."
+        return "Saint detected macOS on Intel."
+    if os_name == "windows":
+        return "Saint detected Windows."
+    if sensor.get("wsl"):
+        return "Saint detected Linux under WSL."
+    return "Saint detected Linux."
+
+
+def _status_sentence(entry, sensor, value):
+    if value is True:
+        return "That is why it is available here."
+    if value is False:
+        if sensor.get("os") in entry.get("warn_on_os", ()):
+            return entry.get("warn_text", "Saint can only warn about this here.")
+        return "That is why it is not available here."
+    return UNKNOWN_PHRASE
+
+
+def _compose(fid, sensor):
+    entry = EXPLAIN.get(fid)
+    if entry is None:
+        return [UNKNOWN_PHRASE]
+    value = (sensor.get("features") or {}).get(fid, "unknown")
+    os_name = sensor.get("os", "unknown")
+    if os_name == "unknown" or value == "unknown":
+        return [UNKNOWN_PHRASE]
+    return [_os_phrase(sensor), entry[os_name], _status_sentence(entry, sensor, value)]
+
+
+def _entry(title, linux, windows, macos, warn_on_os=(), warn_text=None):
+    entry = {"title": title, "linux": linux, "windows": windows, "macos": macos,
+             "warn_on_os": tuple(warn_on_os)}
+    if warn_text is not None:
+        entry["warn_text"] = warn_text
+
+    def explain(fid, sensor):
+        return _compose(fid, sensor)
+
+    entry["explain"] = explain
+    return entry
+
+
+EXPLAIN = {
+    "systemd_memory_cap": _entry(
+        "Memory cap through systemd",
+        "Linux caps the engine through systemd unit settings, such as MemoryMax in a drop-in.",
+        "Windows has no systemd, so there is no systemd cap here.",
+        "macOS has no systemd, so there is no systemd cap here."),
+    "job_object_memory_cap": _entry(
+        "Memory cap through a Windows job object",
+        "Job objects are a Windows mechanism, so this path is Windows only.",
+        "Windows can cap a process with a job object, but Saint has not run this on Windows yet.",
+        "macOS has no job objects."),
+    "hard_memory_cap": _entry(
+        "Hard memory cap",
+        "Linux enforces the cap through systemd, so Saint can set a hard ceiling there.",
+        "Windows can cap a process with a job object, but Saint has not run this on Windows yet.",
+        "macOS has no equivalent hard cap for a process.",
+        warn_on_os=("macos",),
+        warn_text=("Saint can only warn here, not cap, and can advise about the GPU wired memory "
+                   "limit (iogpu.wired_limit_mb).")),
+    "proc_sys_readings": _entry(
+        "Readings from /proc and /sys",
+        "Linux exposes readings through /proc and /sys.",
+        "Windows gives fewer readings through its own memory APIs.",
+        "macOS gives fewer readings through its own memory APIs."),
+    "cgroup_pressure": _entry(
+        "Memory pressure from cgroups",
+        "Linux reports memory pressure through cgroup files.",
+        "Windows has no cgroup pressure files.",
+        "macOS has no cgroup pressure files."),
+    "zram": _entry(
+        "Compressed swap (zram)",
+        "Linux can use zram, a compressed swap device in RAM.",
+        "Windows has no zram.",
+        "macOS has no zram."),
+    "direct_io": _entry(
+        "Direct I/O",
+        "Linux supports direct I/O that bypasses the page cache.",
+        "Windows uses its own caching model, without this direct I/O path.",
+        "macOS handles caching through its own system, without this direct I/O path."),
+    "optane_numa": _entry(
+        "Optane and NUMA placement",
+        "Linux exposes Optane and NUMA topology for placement advice.",
+        "Windows does not expose this topology the same way.",
+        "macOS has no Optane or NUMA placement path here."),
+    "gpu_unlock": _entry(
+        "GPU unlock",
+        "gpu-unlock runs only on Linux with an NVIDIA GPU.",
+        "gpu-unlock is Linux only, so it is not available here.",
+        "gpu-unlock is Linux only, so it is not available here."),
+    "basalt": _entry(
+        "Basalt",
+        "Basalt runs on NVIDIA Blackwell GPUs on Linux.",
+        "Basalt runs on NVIDIA Blackwell GPUs on Linux and Windows.",
+        "Basalt runs on NVIDIA Blackwell GPUs on Linux and Windows, not on Apple or Metal."),
+    "llama_cpp_cuda": _entry(
+        "llama.cpp with CUDA",
+        "llama.cpp builds with CUDA run on NVIDIA GPUs.",
+        "llama.cpp builds with CUDA also run on NVIDIA GPUs on Windows.",
+        "macOS has no CUDA; llama.cpp uses Metal there."),
+    "llama_cpp_metal": _entry(
+        "llama.cpp with Metal",
+        "Metal is Apple only, so this path is not available here.",
+        "Metal is Apple only, so this path is not available here.",
+        "On a Mac, Saint would tune llama.cpp with Metal."),
+    "mlx": _entry(
+        "MLX",
+        "MLX is Apple only, so this path is not available here.",
+        "MLX is Apple only, so this path is not available here.",
+        "On a Mac, MLX is advice only today, not a tested adapter."),
+    "systemd_dropin_settings": _entry(
+        "Settings saved as systemd drop-ins",
+        "Linux settings are saved as systemd drop-ins and restored by rename.",
+        "Windows has no systemd drop-ins.",
+        "macOS has no systemd drop-ins."),
+}
+
+
+def _status_label(sensor, fid):
+    value = (sensor.get("features") or {}).get(fid, "unknown")
+    if value is True:
+        return "available"
+    if value is False:
+        entry = EXPLAIN.get(fid)
+        if entry and sensor.get("os") in entry.get("warn_on_os", ()):
+            return "warn only"
+        return "not available"
+    return "could not confirm"
+
+
+def _os_label(sensor):
+    os_name = sensor.get("os", "unknown")
+    if os_name == "macos":
+        return "macOS on Apple Silicon" if sensor.get("chip") == "apple_silicon" else "macOS on Intel"
+    if os_name == "windows":
+        return "Windows"
+    if os_name == "linux":
+        return "Linux under WSL" if sensor.get("wsl") else "Linux"
+    return "unknown"
+
+
+def render_os_report(sensor):
+    """Plain text lines: detected OS, chip, GPU backend, then one block per feature."""
+    lines = ["Detected OS: " + _os_label(sensor),
+             "Chip: " + (sensor.get("chip") or "unknown"),
+             "GPU backend: " + (sensor.get("gpu_backend") or "unknown"),
+             ""]
+    for fid in FEATURE_IDS:
+        lines.append(fid + ": " + _status_label(sensor, fid))
+        for sentence in EXPLAIN[fid]["explain"](fid, sensor):
+            lines.append("  " + sentence)
+    return "\n".join(lines)

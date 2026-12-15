@@ -156,12 +156,12 @@ FILES_WRITTEN = [
 
 EXIT_CODES = [
     {"code": 0, "subcommands": ["run", "once", "check", "report", "rotate-logs", "apply", "rollback", "describe",
-                                "find-models", "start", "ui", "memory", "diagnose", "tune", "basalt"],
+                                "find-models", "start", "ui", "memory", "diagnose", "tune", "basalt", "os"],
      "meaning": "Success. rotate-logs: run completed and the threshold was not exceeded. apply: applied and verified, or 'no change proposed'. rollback: rolled back, or nothing to roll back. Also used for --help and --version."},
     {"code": 1, "subcommands": ["report"],
      "meaning": "report: no observer data for the requested date."},
     {"code": 2, "subcommands": ["run", "once", "check", "report", "rotate-logs", "apply", "rollback", "describe",
-                                "find-models", "start", "ui", "memory", "diagnose", "tune", "basalt"],
+                                "find-models", "start", "ui", "memory", "diagnose", "tune", "basalt", "os"],
      "meaning": "Usage error (unknown command or option, missing required option, invalid value). apply and rollback: not approved (any answer but y, end of input, or no terminal); nothing was written. start --apply: not approved (no --yes and no terminal); nothing was written. memory --set/--reset: not approved or no terminal; nothing was written. tune basalt --apply and basalt set/reset: not approved or no terminal; nothing was written."},
     {"code": 3, "subcommands": ["rotate-logs"],
      "meaning": "Local logs are above the alert threshold; nothing was deleted."},

@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, bandwidth-pool, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, bandwidth-pool, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -47,6 +47,10 @@ REASONING_GUARD_EXAMPLES = """examples:
 GPU_UNLOCK_EXAMPLES = """examples:
   saint-tuner gpu-unlock
   saint-tuner gpu-unlock --i-accept-the-risk --power-limit 160
+"""
+OS_EXAMPLES = """examples:
+  saint-tuner os
+  saint-tuner os --json
 """
 BENCH_ENGINES_EXAMPLES = """examples:
   saint-tuner bench-engines --list
@@ -577,6 +581,15 @@ def build_parser(prog=None):
                     help="save without a terminal question (set and reset)")
     ba.add_argument("--json", action="store_true", help="print the show table as JSON")
 
+    os_ = sp.add_parser("os", help="what Saint detected about this computer's OS, chip and GPU, and which features work here and why",
+                        description="Detects the OS (including WSL), the CPU chip and the GPU backend "
+                                    "(NVIDIA via nvidia-smi, Metal on Apple Silicon), then prints one "
+                                    "plain sentence block per feature: what the OS offers, why it is "
+                                    "available, warn only or unavailable here. Detection is read only; "
+                                    "nothing is changed or started. --json prints the sensor dict.",
+                        epilog=_ex(OS_EXAMPLES, prog), formatter_class=_Fmt)
+    os_.add_argument("--json", action="store_true", help="print the sensor dict as JSON")
+
     sp.add_parser("describe", help="print a JSON manifest describing this tool (for agents)",
                   description="Print a JSON manifest (schema_version 1) describing the whole tool: "
                               "subcommands and flags, environment variables, files written, exit codes "
@@ -862,6 +875,13 @@ def main(argv=None):
     if cmd == "memory":
         from . import memory_cap
         return memory_cap.cmd_memory(a)
+    if cmd == "os":
+        from . import oslayer
+        if getattr(a, "json", False):
+            print(json.dumps(oslayer.detect(), indent=2))
+        else:
+            print(oslayer.render_os_report(oslayer.detect()))
+        return 0
     if cmd == "diagnose":
         from . import diagnose
         return diagnose.cmd_diagnose(a)

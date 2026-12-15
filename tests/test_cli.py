@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src")
-SUBCOMMANDS = ("run", "once", "check", "report", "rotate-logs", "apply", "rollback", "gguf-audit", "snapshot", "reasoning-guard", "gpu-unlock", "bench-engines", "route", "export-results", "cold-experts", "bandwidth-pool", "roofline", "find-models", "start", "ui", "findings", "memory", "diagnose", "tune", "basalt", "describe")
+SUBCOMMANDS = ("run", "once", "check", "report", "rotate-logs", "apply", "rollback", "gguf-audit", "snapshot", "reasoning-guard", "gpu-unlock", "bench-engines", "route", "export-results", "cold-experts", "bandwidth-pool", "roofline", "find-models", "start", "ui", "findings", "memory", "diagnose", "tune", "basalt", "os", "describe")
 TOP_FIELDS = ("schema_version", "program", "version", "subcommands", "environment",
               "files_written", "exit_codes", "engine_adapters", "safety")
 
