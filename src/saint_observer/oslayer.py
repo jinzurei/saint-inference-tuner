@@ -339,8 +339,16 @@ EXPLAIN = {
     "systemd_dropin_settings": _entry(
         "Settings saved as systemd drop-ins",
         "Linux settings are saved as systemd drop-ins and restored by rename.",
-        "Windows has no systemd drop-ins.",
-        "macOS has no systemd drop-ins."),
+        "There is no systemd here, so Saint stores the approved setting in its own state folder instead of a "
+        "systemd drop-in, cannot restart your engine for you, and asks you to restart it with the file loaded. "
+        "The measured effect is the same; the difference is who restarts. This was tested on simulated "
+        "platforms only, not yet on a real Windows machine.",
+        "There is no systemd here, so Saint stores the approved setting in its own state folder instead of a "
+        "systemd drop-in, cannot restart your engine for you, and asks you to restart it with the file loaded. "
+        "The measured effect is the same; the difference is who restarts. This was tested on simulated "
+        "platforms only, not yet on a real macOS machine.",
+        warn_on_os=("windows", "macos"),
+        warn_text="So apply and rollback use the setting file path here, with your approval each time."),
 }
 
 
