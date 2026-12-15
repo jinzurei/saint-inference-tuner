@@ -7,13 +7,16 @@ from saint_observer import oslayer
 
 BUCKWELL_ENGINE_ID = "buckwell"
 BUCKWELL_LAUNCH_ENV = "SAINT_BUCKWELL_BIN"
-BUCKWELL_STATUS = "public MIT patch on Basalt; not built or tested by Saint"
+BUCKWELL_STATUS = (
+    "public MIT patch on Basalt; built locally; not live GPU tested by Saint"
+)
 OUTPUT_LABEL = "changes output"
-TRUST_TIER = "semi-trusted, not built or tested by Saint"
+TRUST_TIER = "semi-trusted, built locally; not live GPU tested by Saint"
 
 _ADVICE = (
     "Buckwell is a public MIT patch on Basalt "
-    "(https://github.com/fawnster/buckwell-v1), not built or tested by Saint. "
+    "(https://github.com/fawnster/buckwell-v1), built locally but not live "
+    "GPU tested by Saint. "
     "Opt-in, advice only, changes output. Reported by the author on a laptop "
     "RTX 5070 Ti (383 tok/s Full tier vs 238 stock Basalt), not measured by "
     "Saint."

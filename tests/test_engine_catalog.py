@@ -116,7 +116,9 @@ class TestBuckwellStub(unittest.TestCase):
         self.assertIn("Public MIT patch on Basalt", row["note"])
         self.assertIn("changes output", row["note"].lower())
         self.assertEqual(row["label"], "changes output")
-        self.assertEqual(row["tier"], "semi-trusted, not built or tested by Saint")
+        self.assertEqual(
+            row["tier"],
+            "semi-trusted, built locally; not live GPU tested by Saint")
         self.assertIn("advice only", row["note"])
         self.assertIn("opt-in", row["note"])
         for tier in ("Full tier 8/8", "Balanced (changes output)",
