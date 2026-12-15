@@ -141,3 +141,12 @@ unknown OS (and does not recommend the feature there).
 - Added fixture tests under a persistent test temp directory and a test comparing the command's NVFP4 value to the real `bench/speedup-p25-20261211/sb-nvfp4-ncm14/summary.json` value.
 - Focused tests passed (3 tests); full `unittest discover -s tests` passed using the requested Python, this worktree's `src` on `PYTHONPATH`, and TMPDIR at `.scratch-tmp-profile-slow-20261215-1307`. To honor the no-delete rule, test temp-directory cleanup was disabled and test `os.remove` calls were redirected to unique preserved names. Scratch was left in place.
 - No new profile was run; this work only analyzed existing measurements. Windows and macOS remain simulated platforms only, with no real-machine testing. No benchmark files, README, or CHANGELOG were changed; no version bump, upstream action, push, GPU/model process, or deletion. Local commit remains.
+
+## Saint Update 2 web coverage (2026-12-15)
+
+- Added read-only GET routes and page sections for profile-slow, roofline and cliff-replay. They reuse the existing report, arithmetic and replay modules; no GPU, server benchmark or model is started, and missing inputs remain unknown.
+- Cliff replay reads a user-selected log path. The real-log replay did not warn earlier than the current zram thresholds, so acceptance remains failed and the approach-rate early warning is not recommended. OS notes explain the Linux-only live zram interface and offline replay across Linux, Windows and macOS.
+- The UI remains manual-start and zero external resources, and now refuses non-loopback binds.
+- Focused web UI tests passed (23). Full suite passed (1873 tests, 5 skipped). OS behavior was simulated; Windows and macOS were not tested on real machines.
+- Test scratch directories were created with `mkdtemp`, logged in `.scratch-temp-paths.log` and left in place. No README or CHANGELOG edit, version bump, push, GPU/server/model process or deletion.
+- Local commit remains.

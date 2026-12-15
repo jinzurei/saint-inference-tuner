@@ -1,23 +1,58 @@
 """Tests for saint_observer.web_ui (Phase 22).
 
 The server is started on 127.0.0.1 port 0 in a thread, against injected
-fake data providers, and shut down after each test. Nothing is written
-or deleted anywhere.
+fake data providers, and shut down after each test. Any test log fixture
+is kept in a logged persistent scratch directory.
 """
 import ast
 import json
 import os
 import re
 import sys
+import tempfile
 import threading
 import unittest
 import urllib.error
 import urllib.request
+from urllib.parse import quote
+from unittest.mock import patch
 
 SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src")
 sys.path.insert(0, SRC)
 
 from saint_observer import web_ui
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def new_logged_tempdir(prefix):
+    path = tempfile.mkdtemp(prefix=prefix, dir=os.environ["TMPDIR"])
+    with open(os.path.join(ROOT, ".scratch-temp-paths.log"), "a",
+              encoding="utf-8") as log:
+        log.write(path + "\n")
+    return path
+
+
+def fake_cliff_replay(log_path):
+    if not log_path:
+        raise ValueError("provide a local log path as ?logfile=PATH")
+    from saint_observer import cliff_warning
+    replay = cliff_warning.replay(cliff_warning.parse_log(log_path))
+    return {
+        "replay": replay,
+        "advice_only": True,
+        "report_only": True,
+        "real_log_acceptance": {
+            "status": "failed",
+            "note": "The real-log replay did not warn earlier than the current zram thresholds.",
+        },
+        "os_notes": ["Simulated Linux: live zram sampling uses Linux system files."],
+        "os_explanation": (
+            "Detected OS: Linux. Linux can expose live zram readings through /sys; "
+            "Windows and macOS do not provide that Linux interface. Offline replay "
+            "reads a log file and works on all three."),
+    }
+
 
 FAKE_LAY = {"what": "A fake step for the tests.",
             "pros": "It is quick and harmless.",
@@ -44,6 +79,13 @@ FAKE_DEPS = {
                      "rollback": ["sudo nvidia-smi -pl 150"]},
         "lay": dict(FAKE_LAY), "prints_only": True},
     "export": lambda m: web_ui.default_deps()["export"](m),
+    "profile_slow": lambda: {
+        "report": {"report_only": True, "new_profile_run": False},
+        "text": "No new profile was run.", "advice_only": True},
+    "roofline": lambda query: {
+        "result": {"inputs": query}, "text": "advice only; no supplied values",
+        "advice_only": True},
+    "cliff_replay": fake_cliff_replay,
 }
 
 # Attribute calls that must never appear in the new modules.
@@ -102,6 +144,11 @@ class TestRoutes(ServerFixture):
         assert "#d4af37" in body
         assert "prefers-color-scheme" in body
         assert "theme-toggle" in body
+        assert 'id="profile-slow-card"' in body
+        assert 'id="roofline-card"' in body
+        assert 'id="cliff-replay-card"' in body
+        assert "Acceptance failed" in body
+        assert "did not warn earlier than the current zram thresholds" in body
 
     def test_gpu_unlock_section_is_gated_and_marked(self):
         code, body = self.get("/")
@@ -142,6 +189,44 @@ class TestRoutes(ServerFixture):
         assert d["sources"]                               # source files named
         assert any("UPDATE-2-NOTES.md" in s for s in d["sources"])
 
+    def test_profile_slow_read_only_route(self):
+        code, body = self.get("/api/profile-slow")
+        d = json.loads(body)
+        assert code == 200 and d["ok"] is True
+        assert d["advice_only"] is True
+        assert d["report"]["new_profile_run"] is False
+        assert "No new profile was run." in d["text"]
+
+    def test_roofline_route_uses_only_supplied_inputs(self):
+        code, body = self.get(
+            "/api/roofline?active_gib=2.5&bandwidth_gbs=448&measured_tps=40")
+        d = json.loads(body)
+        assert code == 200 and d["ok"] is True
+        assert d["advice_only"] is True
+        assert d["result"]["inputs"] == {
+            "active_gib": ["2.5"], "bandwidth_gbs": ["448"],
+            "measured_tps": ["40"]}
+        assert "no supplied values" in d["text"]
+
+    def test_cliff_replay_route_is_read_only_and_marks_failed_acceptance(self):
+        root = new_logged_tempdir("saint-web-cliff-")
+        log_path = os.path.join(root, "samples.json")
+        with open(log_path, "w", encoding="utf-8") as f:
+            json.dump([], f)
+        code, body = self.get("/api/cliff-replay?logfile=" + quote(log_path))
+        d = json.loads(body)
+        assert code == 200 and d["ok"] is True
+        assert d["report_only"] is True
+        assert d["replay"]["episodes"] == 0
+        assert d["real_log_acceptance"]["status"] == "failed"
+        assert "did not warn earlier" in d["real_log_acceptance"]["note"]
+        assert "Windows and macOS" in d["os_explanation"]
+
+    def test_cliff_replay_requires_log_path(self):
+        code, body = self.get("/api/cliff-replay")
+        assert code == 400
+        assert "local log path" in json.loads(body)["error"]
+
     def test_gpu_unlock_json(self):
         code, body = self.get("/api/gpu-unlock")
         d = json.loads(body)
@@ -167,6 +252,10 @@ class TestRoutes(ServerFixture):
         assert code == 405
         code, _ = self.get("/api/export-results")
         assert code == 405
+        for path in ("/api/profile-slow", "/api/roofline",
+                     "/api/cliff-replay"):
+            code, _ = self.post(path, "{}")
+            assert code == 405
         req = urllib.request.Request(self.base + "/", method="DELETE")
         try:
             with urllib.request.urlopen(req, timeout=10) as r:
@@ -229,18 +318,78 @@ class TestBinding(unittest.TestCase):
         finally:
             server.server_close()
 
-    def test_refuses_non_local_without_the_flag(self):
+    def test_refuses_non_local_hosts(self):
         for host in ("0.0.0.0", "192.168.1.10", "example.invalid"):
             with self.assertRaises(ValueError):
                 web_ui.make_server(host, 0, deps=FAKE_DEPS)
 
-    def test_allow_non_local_flag_permits_it(self):
-        # No socket is bound to a public address in the test: the flag is
-        # what make_server checks, so validate the gate logic directly.
+    def test_loopback_names_are_the_only_allowed_hosts(self):
         assert web_ui.is_local_host("127.0.0.1")
         assert web_ui.is_local_host("localhost")
         assert web_ui.is_local_host("::1")
         assert not web_ui.is_local_host("0.0.0.0")
+        with self.assertRaises(ValueError):
+            web_ui.make_server("0.0.0.0", 0, deps=FAKE_DEPS)
+
+
+class TestDefaultAdvisoryProviders(unittest.TestCase):
+    def test_existing_modules_supply_advisory_data_and_os_notes(self):
+        from saint_observer import oslayer
+        sensor = oslayer.detect(
+            platform_system="Linux", machine="x86_64", which=lambda name: None,
+            read_text=lambda path: None, run=lambda argv: None)
+        with patch("saint_observer.oslayer.detect", return_value=sensor):
+            deps = web_ui.default_deps()
+            profile = deps["profile_slow"]()
+            roof = deps["roofline"]({})
+
+        assert profile["advice_only"] is True
+        assert profile["report"]["new_profile_run"] is False
+        assert "no new profile was run" in profile["text"].lower()
+        assert roof["result"]["ceiling"] is None
+        assert "ceiling: unknown" in roof["text"]
+        assert "Linux:" in roof["text"]
+        assert "Windows:" in roof["text"]
+        assert "macOS:" in roof["text"]
+        assert "supply your own bandwidth" in roof["os_explanation"]
+
+    def test_cliff_provider_replays_existing_log_without_acceptance_claim(self):
+        from saint_observer import oslayer
+        root = new_logged_tempdir("saint-web-cliff-provider-")
+        log_path = os.path.join(root, "samples.json")
+        with open(log_path, "w", encoding="utf-8") as f:
+            json.dump([], f)
+        sensor = oslayer.detect(
+            platform_system="Linux", machine="x86_64", which=lambda name: None,
+            read_text=lambda path: None, run=lambda argv: None)
+        with patch("saint_observer.oslayer.detect", return_value=sensor):
+            result = web_ui.default_deps()["cliff_replay"](log_path)
+
+        assert result["replay"]["episodes"] == 0
+        assert result["real_log_acceptance"]["status"] == "failed"
+        assert "Linux:" in "\n".join(result["os_notes"])
+        assert "Windows:" in "\n".join(result["os_notes"])
+        assert "macOS:" in "\n".join(result["os_notes"])
+
+    def test_unknown_os_does_not_recommend_os_specific_support(self):
+        from saint_observer import oslayer
+        sensor = oslayer.detect(
+            platform_system="unknown", machine="unknown",
+            which=lambda name: None, read_text=lambda path: None,
+            run=lambda argv: None)
+        root = new_logged_tempdir("saint-web-cliff-unknown-")
+        log_path = os.path.join(root, "samples.json")
+        with open(log_path, "w", encoding="utf-8") as f:
+            json.dump([], f)
+        with patch("saint_observer.oslayer.detect", return_value=sensor):
+            deps = web_ui.default_deps()
+            roof = deps["roofline"]({})
+            cliff = deps["cliff_replay"](log_path)
+
+        assert "could not confirm support" in roof["os_explanation"]
+        assert "will not recommend" in roof["os_explanation"]
+        assert "could not confirm support" in cliff["os_explanation"]
+        assert "will not recommend" in cliff["os_explanation"]
 
 
 class TestNoForbiddenCalls(unittest.TestCase):

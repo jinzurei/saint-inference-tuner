@@ -133,7 +133,7 @@ START_EXAMPLES = """examples:
 
 UI_EXAMPLES = """examples:
   saint-tuner ui
-  saint-tuner ui --port 9000 --no-browser
+  saint-tuner ui --port 9000
   saint-tuner ui --open
 """
 
@@ -459,9 +459,9 @@ def build_parser(prog=None):
                                    "your hardware and models, the guided plan, the memory size slider, the "
                                    "Basalt knob controls, the "
                                    "measured base vs update 1 "
-                                   "vs update 2 table, the gpu-unlock advisor (commands revealed only after a "
-                                   "checkbox) and a sanitize-and-preview export. It binds 127.0.0.1 unless you "
-                                   "pass --allow-non-local, serves no file from disk, never deletes "
+                                   "vs update 2 table, profile-slow, roofline, cliff-replay, the gpu-unlock "
+                                   "advisor (commands revealed only after a checkbox) and a sanitize-and-preview "
+                                   "export. It binds loopback only, serves no file from disk, never deletes "
                                    "anything, and never runs a printed command; the only writes it can make "
                                    "are the memory size setting and the Basalt knob settings, and only "
                                    "after your confirm in the page. "
@@ -469,16 +469,13 @@ def build_parser(prog=None):
                                    "enabled on boot. Stop with Ctrl-C. Exit code: 0 ok, 2 bad input.",
                        epilog=_ex(UI_EXAMPLES, prog), formatter_class=_Fmt)
     ui.add_argument("--host", default="127.0.0.1", metavar="HOST",
-                    help="address to bind (default: %(default)s; only 127.0.0.1, localhost or ::1 "
-                         "unless --allow-non-local)")
+                    help="loopback address to bind (default: %(default)s; 127.0.0.1, localhost or ::1)")
     ui.add_argument("--port", type=int, default=8765, metavar="N",
                     help="port to listen on (default: %(default)s)")
     ui.add_argument("--no-browser", action="store_true",
                     help="do not open a browser (this is the default)")
     ui.add_argument("--open", dest="launch_browser", action="store_true",
                     help="open the UI in your browser after it starts")
-    ui.add_argument("--allow-non-local", action="store_true",
-                    help="allow binding a non-loopback --host (prints a warning)")
     ui.add_argument("--dirs", action="append", default=None, metavar="DIR",
                     help="extra folder to search for models; repeatable")
 
