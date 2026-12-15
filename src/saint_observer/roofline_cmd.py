@@ -6,7 +6,7 @@ Pure arithmetic advice -- no I/O, no GPU queries, no network.
 import json
 import math
 
-from saint_observer import speed_ladder, draft_policy, gpu_bandwidth
+from saint_observer import speed_ladder, draft_policy, gpu_bandwidth, oslayer
 
 ROOFLINE_LAY = {
     "what": (
@@ -53,6 +53,7 @@ def analyze(
     draft_cost=None,
     draft_k=DEFAULT_DRAFT_K,
     measured_hardware=None,
+    os_sensor=None,
 ):
     """Return a dict with roofline ceiling, fraction reached, and draft guard.
 
@@ -146,8 +147,12 @@ def analyze(
         if measured_hardware else None,
     }
 
+    os_notes = oslayer.engine_notes(os_sensor, ("llama_cpp_cuda", "llama_cpp_metal")) \
+        if os_sensor is not None else None
+
     return {
         "advice_only": True,
+        "os_notes": os_notes,
         "model": model,
         "inputs": inputs,
         "ceiling": ceiling,
@@ -198,6 +203,10 @@ def render_text(result):
             lines.append(
                 f"  {entry['gpu']}: {entry['bandwidth_gbs']:.1f} GB/s ({entry['basis']})"
             )
+
+    if result.get("os_notes"):
+        lines.append("")
+        lines.extend(result["os_notes"])
 
     lines.append("")
     lay = result["lay"]

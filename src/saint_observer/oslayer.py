@@ -8,7 +8,7 @@ import sys
 FEATURE_IDS = ("systemd_memory_cap", "job_object_memory_cap", "hard_memory_cap",
                "proc_sys_readings", "cgroup_pressure", "zram", "direct_io", "optane_numa",
                "gpu_unlock", "basalt", "llama_cpp_cuda", "llama_cpp_metal", "mlx",
-               "systemd_dropin_settings")
+               "systemd_dropin_settings", "cuda_server_engines")
 
 UNKNOWN_PHRASE = "Saint could not confirm support on this machine, so it will not recommend this."
 
@@ -140,6 +140,14 @@ def _features_for(os_name, chip, gpu):
         f["basalt"] = True
     else:
         f["basalt"] = False
+    # qwengine, vLLM and SGLang need an NVIDIA CUDA GPU. Linux is where they are built and
+    # tested; Windows support is not confirmed, so Saint treats them as not available there.
+    if unknown_os or gpu == "unknown":
+        f["cuda_server_engines"] = "unknown"
+    elif os_name == "linux" and gpu == "cuda":
+        f["cuda_server_engines"] = True
+    else:
+        f["cuda_server_engines"] = False
     for fid in ("llama_cpp_metal", "mlx"):
         if unknown_os:
             f[fid] = "unknown"
@@ -323,6 +331,11 @@ EXPLAIN = {
         "MLX is Apple only, so this path is not available here.",
         "MLX is Apple only, so this path is not available here.",
         "On a Mac, MLX is advice only today, not a tested adapter."),
+    "cuda_server_engines": _entry(
+        "CUDA server engines (qwengine, vLLM, SGLang)",
+        "These engines need an NVIDIA CUDA GPU, and Linux is where they are built and tested.",
+        "These engines are Linux first, and Saint could not confirm they run natively on Windows.",
+        "macOS has no CUDA, so these engines do not run there."),
     "systemd_dropin_settings": _entry(
         "Settings saved as systemd drop-ins",
         "Linux settings are saved as systemd drop-ins and restored by rename.",
@@ -365,3 +378,45 @@ def render_os_report(sensor):
         for sentence in EXPLAIN[fid]["explain"](fid, sensor):
             lines.append("  " + sentence)
     return "\n".join(lines)
+
+
+# Engine name to the oslayer feature that gates it. None means the engine runs on the CPU
+# anywhere, so only its GPU acceleration is explained, never gated.
+ENGINE_FEATURE = {"llama.cpp": None, "llama.cpp-crossover": None, "basalt": "basalt",
+                  "qwengine": "cuda_server_engines", "vllm": "cuda_server_engines",
+                  "sglang": "cuda_server_engines"}
+
+# Features that explain the GPU side of a command that mentions hardware or engines.
+ENGINE_NOTE_IDS = ("llama_cpp_cuda", "llama_cpp_metal", "mlx", "basalt", "cuda_server_engines")
+
+
+def engine_gate(sensor, engine):
+    """(state, sentences) for an engine on this OS. state is True, False, "unknown" or None
+    (None: the engine is not gated by the OS). Unknown means Saint could not confirm support,
+    so callers must not recommend the engine."""
+    fid = ENGINE_FEATURE.get(engine)
+    if fid is None:
+        return None, []
+    if not isinstance(sensor, dict):
+        return "unknown", [UNKNOWN_PHRASE]
+    value = (sensor.get("features") or {}).get(fid, "unknown")
+    if value is not True and value is not False:
+        value = "unknown"
+    return value, EXPLAIN[fid]["explain"](fid, sensor)
+
+
+def engine_notes(sensor, ids=ENGINE_NOTE_IDS):
+    """Plain text lines: the detected OS, then each hardware or engine feature with how Linux,
+    Windows and macOS differ and why it may not work here."""
+    if not isinstance(sensor, dict):
+        sensor = {"os": "unknown", "features": {}}
+    lines = ["OS notes (Saint detected: %s)" % _os_label(sensor)]
+    for fid in ids:
+        entry = EXPLAIN[fid]
+        lines.append("  %s: %s" % (entry["title"], _status_label(sensor, fid)))
+        lines.append("    Linux: " + entry["linux"])
+        lines.append("    Windows: " + entry["windows"])
+        lines.append("    macOS: " + entry["macos"])
+        for sentence in entry["explain"](fid, sensor):
+            lines.append("    here: " + sentence)
+    return lines

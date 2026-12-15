@@ -8,7 +8,7 @@ suffix is picked instead).
 """
 import argparse, json, os, subprocess, sys, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src"))
-from saint_observer import engines, engine_recommender as er, gpu_bandwidth as gbw, speed_ladder as sl
+from saint_observer import engines, engine_recommender as er, gpu_bandwidth as gbw, oslayer, speed_ladder as sl
 from saint_observer.ladder_defaults import laplace_current, laplace_upgrades
 
 DEFAULT_MODEL = "/home/jin/models/qwen4/Qwen4-35B-A3B-Q4_K_M.gguf"
@@ -67,7 +67,8 @@ def main(argv=None):
                 if bpt is not None else None)
     res = er.recommend(machine, model, detected=det, measured_current=laplace_current(),
                        upgrades=laplace_upgrades(), memory=memory,
-                       bytes_per_token=bpt, measured_bandwidth_bytes_per_s=mbw)
+                       bytes_per_token=bpt, measured_bandwidth_bytes_per_s=mbw,
+                       os_sensor=oslayer.detect())
     lad = sl.build_ladder(laplace_current(), laplace_upgrades(), memory=memory,
                           roofline=roofline)
     with open(os.path.join(out, "machine.json"), "x") as f:
