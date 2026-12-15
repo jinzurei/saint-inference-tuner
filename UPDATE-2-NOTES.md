@@ -445,3 +445,4 @@ Window safety: both windows ran under one flock, stopped llm-swap-proxy and qwen
 - [ ] 32 Cliff early warning (zram approach rate), report-only; proposal in UPDATE-2-PROPOSAL-cliff-warning.md; accept only if log replay warns earlier than current zram thresholds without excess false alarms
 - [x] 43 OS and capability sensor (oslayer.py, saint-tuner os), unknown means unavailable, per-feature OS explanations; unit-tested on simulated platforms
 - [~] 44 Update 1 commands on Windows and macOS via osport.py; apply and rollback refuse with a per-feature explanation on non-Linux (systemd drop-in is Linux-only); unit-tested on simulated platforms only, not run on a real Windows or macOS machine
+- [~] 44b apply and rollback on Windows and macOS persist the approved setting in the state dir with approval, logging and rollback; Saint cannot restart the engine there so the user does; simulated platforms only, not yet run on a real Windows or macOS machine

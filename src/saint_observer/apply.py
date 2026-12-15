@@ -57,7 +57,7 @@ from datetime import datetime, timezone
 
 try:
     import fcntl
-except ImportError:             # not Linux or macOS; apply needs a terminal and a lock, so it refuses there
+except ImportError:             # Windows: apply_portable uses osport.FileLock and the console instead
     fcntl = None
 try:
     import termios
@@ -1106,35 +1106,46 @@ def _hard_exit(code):
     _EXIT(code)
 
 
-def _portable_refusal(command):
-    """On a system without systemd drop-ins (Windows, macOS, or an OS Saint could not identify) apply and rollback
-    write nothing: they say why, per feature, and where the setting goes instead. Returns None on Linux."""
+def platform_route():
+    """Which apply path this machine takes, from the OS sensor: ('systemd', sensor) when systemd user drop-ins are
+    available (Linux, unchanged), ('setting_file', sensor) on Windows and macOS, else ('unconfirmed', sensor)."""
     from . import oslayer
     sensor = oslayer.detect()
     if oslayer.available(sensor["features"], "systemd_dropin_settings"):
-        return None
-    return sensor
+        return "systemd", sensor
+    if sensor.get("os") in ("windows", "macos"):
+        return "setting_file", sensor
+    return "unconfirmed", sensor
+
+
+def unconfirmed_text(command):
+    return (f"saint-tuner {command}: Saint could not confirm support for {command} on this machine. Missing "
+            "capability: systemd user drop-ins (Linux), and this OS is not Windows or macOS, where Saint keeps the "
+            "setting in its own state folder. Nothing was written.")
 
 
 def main(a, command):
-    sensor = _portable_refusal(command)
-    if sensor is not None:
-        from . import oslayer
-        print(f"saint-tuner {command}: nothing was written on this machine.", file=sys.stderr)
-        print(oslayer.explain("systemd_dropin_settings", sensor), file=sys.stderr)
-        print("Saint changes no engine setting without your explicit approval each time; every change is logged "
-              "and reversible. Here that means Saint only prints the setting for you to pass on the engine command "
-              "line (see saint-tuner start, memory and tune); it applies and rolls back nothing itself on this OS. "
-              "This path is covered by simulated platform tests, not yet run on a real Windows or macOS machine.",
-              file=sys.stderr)
+    route, sensor = platform_route()
+    if route == "unconfirmed":
+        _say_err(unconfirmed_text(command))
         return EXIT_REFUSED
     ad = adapters.load(a)
-    tty = _open_tty()
-    if tty is None:
-        print(f"saint-tuner {command}: needs an interactive terminal (/dev/tty); nothing was written.",
-              file=sys.stderr)
-        return EXIT_DECLINED
-    r = Run(ad, tty, timeout=a.timeout)
+    if route == "setting_file":
+        from . import apply_portable
+        tty = apply_portable.open_console(sensor["os"])
+        if tty is None:
+            where = " and ".join(dict.fromkeys(apply_portable.CONSOLE_PATHS[sensor["os"]]))
+            print(f"saint-tuner {command}: needs an interactive console ({where}); nothing was written.",
+                  file=sys.stderr)
+            return EXIT_DECLINED
+        r = apply_portable.PortableRun(ad, tty, sensor["os"], timeout=a.timeout)
+    else:
+        tty = _open_tty()
+        if tty is None:
+            print(f"saint-tuner {command}: needs an interactive terminal (/dev/tty); nothing was written.",
+                  file=sys.stderr)
+            return EXIT_DECLINED
+        r = Run(ad, tty, timeout=a.timeout)
     try:
         return r.apply() if command == "apply" else r.rollback(a.id)
     except Refused as e:

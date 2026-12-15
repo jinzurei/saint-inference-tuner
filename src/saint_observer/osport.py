@@ -390,6 +390,35 @@ def rename_noreplace(src, dst):
     return dst
 
 
+RENAME_EXCL = 0x00000004     # macOS renamex_np flag: fail with EEXIST instead of replacing
+
+
+def move_noreplace(src, dst):
+    """Move src to dst (src no longer exists afterwards) without ever overwriting an existing dst and without
+    copying. Linux: renameat2 with RENAME_NOREPLACE. macOS: renamex_np with RENAME_EXCL. Windows: os.rename, which
+    refuses an existing destination there. Any other system refuses with ENOSYS. Used by the apply setting file
+    path, where a copy that leaves src in place would leave the old setting live."""
+    if os.path.lexists(dst):
+        raise FileExistsError(errno.EEXIST, "destination exists, refusing to overwrite", dst)
+    if sys.platform.startswith("linux") and _renameat2_available():
+        return rename_noreplace(src, dst)
+    if sys.platform == "darwin":
+        import ctypes
+        libc = ctypes.CDLL(None, use_errno=True)
+        fn = getattr(libc, "renamex_np", None)
+        if fn is not None:
+            if fn(os.fsencode(src), os.fsencode(dst), RENAME_EXCL) == 0:
+                return dst
+            err = ctypes.get_errno()
+            if err == errno.EEXIST:
+                raise FileExistsError(errno.EEXIST, "destination exists, refusing to overwrite", dst)
+            raise OSError(err, os.strerror(err), src)
+    if os.name == "nt":
+        os.rename(src, dst)          # on Windows os.rename never replaces an existing destination
+        return dst
+    raise OSError(errno.ENOSYS, "this system has no rename that refuses to overwrite, refusing to rename", src)
+
+
 def _tty():
     try:
         return open("/dev/tty", "w+")
