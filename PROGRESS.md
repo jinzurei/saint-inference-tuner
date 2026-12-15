@@ -148,3 +148,20 @@ unknown OS (and does not recommend the feature there).
 - The command only reads saved files. It sends no request, starts no server or model, changes no engine settings, and writes no report files. Added persistent `mkdtemp` fixture tests, including a check that the printed total matches the existing module on the same response.
 - Full suite passed: 1870 tests, 5 skipped. Windows and macOS remain simulated platforms only; this feature does not use OS-specific behavior.
 - No README, CHANGELOG, or UPDATE-2-NOTES changes, no version bump, no push, no GPU/model process, and no deletion.
+
+## Saint Update 2 web coverage (2026-12-15)
+
+- Added read-only GET routes and page sections for profile-slow, roofline and cliff-replay. They reuse the existing report, arithmetic and replay modules; no GPU, server benchmark or model is started, and missing inputs remain unknown.
+- Cliff replay reads a user-selected log path. The real-log replay did not warn earlier than the current zram thresholds, so acceptance remains failed and the approach-rate early warning is not recommended. OS notes explain the Linux-only live zram interface and offline replay across Linux, Windows and macOS.
+- The UI remains manual-start and zero external resources, and now refuses non-loopback binds.
+- Focused web UI tests passed (23). Full suite passed (1873 tests, 5 skipped). OS behavior was simulated; Windows and macOS were not tested on real machines.
+- Test scratch directories were created with `mkdtemp`, logged in `.scratch-temp-paths.log` and left in place. No README or CHANGELOG edit, version bump, push, GPU/server/model process or deletion.
+- Local commit remains.
+
+## Saint Update 2 web bind flag restoration (2026-12-15)
+
+- Restored `saint-tuner ui --allow-non-local`: loopback remains the default, other hosts are refused unless the flag is passed, and an allowed non-loopback bind prints the existing warning.
+- Kept the profile-slow, roofline and cliff-replay sections and routes.
+- Focused web UI tests passed (24). Full suite passed (1874 tests, 5 skipped).
+- Test scratch was created with `mkdtemp`, logged in `.scratch-temp-paths.log` and left in place. Windows and macOS were not tested on real machines; simulated platforms only.
+- Local commit remains.

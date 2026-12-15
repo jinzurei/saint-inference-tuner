@@ -1,10 +1,8 @@
 """Zero-dependency local web UI for Saint (Phase 22).
 
 A single-page Angel / Saint themed UI served by the Python standard
-library only (http.server). It binds 127.0.0.1 by default and refuses
-any non-local host unless the caller passes allow_non_local=True (the
---allow-non-local flag), in which case a warning is printed by the CLI.
-It is never enabled on boot: the UI is manual-start only.
+library only (http.server). It binds to loopback only and is never
+enabled on boot: the UI is manual-start only.
 
 Routes (JSON APIs under /api/):
   GET  /                          the single-page app
@@ -12,6 +10,9 @@ Routes (JSON APIs under /api/):
   GET  /api/plan                  the guided-start plan (advice only)
   GET  /api/os                    the detected OS and per-feature OS notes
   GET  /api/benchmarks            the measured Base vs U1 vs U2 table
+  GET  /api/profile-slow          read-only review of existing slow-spot measurements
+  GET  /api/roofline              supplied-input roofline calculation (advice only)
+  GET  /api/cliff-replay           replay a user-selected log file (read-only)
   GET  /api/memory                the memory size setting: the bar
                                   segments, recommended / safe max /
                                   hard ceiling, the saved setting and
@@ -59,6 +60,7 @@ on reboot. The rule stays absolute with zero cleanup actions."
 import http.server
 import json
 import sys
+from urllib.parse import parse_qs, urlsplit
 
 MAX_BODY = 1024 * 1024          # POST body cap: 1 MiB
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
@@ -232,6 +234,104 @@ def default_deps(dirs=None):
     def os_json():
         return os_panel_payload()
 
+    def profile_slow_json():
+        from . import profile_slow
+        report = profile_slow.build_report()
+        return {"report": report, "text": profile_slow.render_text(report),
+                "advice_only": True}
+
+    def roofline_json(query):
+        from . import oslayer, roofline_cmd
+
+        def value(name, convert=str):
+            values = query.get(name, [])
+            if len(values) > 1:
+                raise ValueError("use only one %s value" % name)
+            if not values:
+                return None
+            try:
+                return convert(values[0])
+            except ValueError:
+                raise ValueError("%s must be a valid %s" %
+                                 (name, "number" if convert is float else "integer"))
+
+        allowed = {"model", "active_gib", "bandwidth_gbs", "gpu",
+                   "measured_tps", "acceptance", "draft_cost", "draft_k"}
+        unknown = set(query) - allowed
+        if unknown:
+            raise ValueError("unknown roofline input: %s" % sorted(unknown)[0])
+        model = value("model")
+        gpu = value("gpu")
+        draft_k = value("draft_k", int)
+        if draft_k is not None and draft_k < 1:
+            raise ValueError("draft_k must be a positive integer")
+        sensor = oslayer.detect()
+        result = roofline_cmd.analyze(
+            model=model,
+            active_gib=value("active_gib", float),
+            bandwidth_gbs=value("bandwidth_gbs", float),
+            gpu=gpu,
+            measured_tps=value("measured_tps", float),
+            acceptance=value("acceptance", float),
+            draft_cost=value("draft_cost", float),
+            draft_k=(roofline_cmd.DEFAULT_DRAFT_K if draft_k is None else draft_k),
+            os_sensor=sensor)
+        os_name = sensor.get("os", "unknown")
+        if os_name == "unknown":
+            os_explanation = (
+                "Saint could not confirm support on this machine and will not recommend "
+                "an OS-specific backend. The roofline arithmetic itself is OS-independent "
+                "when you supply the required values. Linux and Windows can use CUDA with "
+                "an NVIDIA GPU; macOS uses Metal and has no CUDA.")
+        else:
+            os_explanation = (
+                "Detected OS: %s. The roofline arithmetic is OS-independent. For an "
+                "NVIDIA GPU, Linux and Windows can use CUDA, while macOS has no CUDA and "
+                "can use Metal on Apple Silicon; Intel Macs may not provide either "
+                "backend. The calculation does not check or start an engine; supply your "
+                "own bandwidth, bytes per token and optional measured speed." % os_name)
+        return {"result": result,
+                "text": roofline_cmd.render_text(result) + "\n\nOS notes: " + os_explanation,
+                "os_explanation": os_explanation,
+                "advice_only": True}
+
+    def cliff_replay_json(log_path):
+        from . import cliff_warning, oslayer
+        if not log_path:
+            raise ValueError("provide a local log path as ?logfile=PATH")
+        samples = cliff_warning.parse_log(log_path)
+        sensor = oslayer.detect()
+        os_name = sensor.get("os", "unknown")
+        if os_name == "unknown":
+            os_explanation = (
+                "Saint could not confirm support on this machine and will not recommend "
+                "the live zram warning. Linux exposes zram through /sys; Windows and "
+                "macOS do not provide this Linux interface. Offline log replay is "
+                "file-based and works on all three.")
+        else:
+            os_explanation = (
+                "Detected OS: %s. Linux can expose live zram readings through /sys; "
+                "Windows and macOS do not provide that Linux interface, so the live "
+                "warning may only be available on Linux. Offline replay reads a log file "
+                "and works on Linux, Windows and macOS." % os_name)
+        return {
+            "replay": cliff_warning.replay(samples),
+            "advice_only": True,
+            "report_only": True,
+            "log_path": log_path,
+            "real_log_acceptance": {
+                "status": "failed",
+                "note": ("The real-log replay did not warn earlier than the current "
+                         "zram thresholds. Acceptance failed; Saint does not recommend "
+                         "the approach-rate early warning."),
+            },
+            "os_notes": oslayer.engine_notes(sensor, ("zram",)),
+            "os_explanation": os_explanation,
+            "offline_replay_note": (
+                "Offline replay reads the selected log and works on Linux, Windows "
+                "and macOS. Live zram sampling is Linux-only."),
+        }
+
     def gpu_unlock_json():
         from . import gpu_unlock, oslayer
         sensor = oslayer.detect()
@@ -308,6 +408,8 @@ def default_deps(dirs=None):
 
     return {"find_models": find_models_json, "plan": plan_json,
             "os": os_json,
+            "profile_slow": profile_slow_json, "roofline": roofline_json,
+            "cliff_replay": cliff_replay_json,
             "gpu_unlock": gpu_unlock_json, "export": export_bundle,
             "idle_hardware": idle_hardware_json,
             "memory": memory_json, "memory_save": memory_save,
@@ -472,6 +574,39 @@ input[type="range"] { width: 100%; }
 <section class="card" id="bench-card">
   <h2>Benchmarks: base vs update 1 vs update 2</h2>
   <div id="bench">loading...</div>
+</section>
+
+<section class="card" id="profile-slow-card">
+  <h2>Slow-spot review (existing measurements only)</h2>
+  <p class="muted">Reads existing local bench summaries. It starts no profiler, GPU, server or model, creates no files, and does not infer a cause when measurements are missing.</p>
+  <div id="profile-slow">loading...</div>
+</section>
+
+<section class="card" id="roofline-card">
+  <h2>Roofline and drafting break-even (advice only)</h2>
+  <p class="muted">Enter values you already know. Blank inputs stay unknown. A spec-sheet GPU lookup is labeled as an estimate, not a measurement. Saint does not start a GPU, server or model.</p>
+  <form id="roofline-form">
+    <label>Active weight GiB per token <input name="active_gib" type="number" step="any"></label>
+    <label>Memory bandwidth GB/s <input name="bandwidth_gbs" type="number" step="any"></label>
+    <label>GPU name for spec-sheet lookup <input name="gpu" type="text"></label>
+    <label>Your measured decode tok/s <input name="measured_tps" type="number" step="any"></label>
+    <label>Draft acceptance <input name="acceptance" type="number" step="any" min="0" max="1"></label>
+    <label>Draft cost <input name="draft_cost" type="number" step="any"></label>
+    <label>Draft tokens per round <input name="draft_k" type="number" step="1" min="1" value="3"></label>
+    <button type="submit">calculate advice</button>
+  </form>
+  <div id="roofline">loading...</div>
+</section>
+
+<section class="card" id="cliff-replay-card">
+  <h2>Cliff log replay (report only, not accepted)</h2>
+  <p class="danger">The real-log replay did not warn earlier than the current zram thresholds. Acceptance failed. Saint does not recommend the approach-rate early warning.</p>
+  <p class="muted">Select a local log path to replay its existing samples. The log is read only; nothing is written. The replay itself is offline.</p>
+  <form id="cliff-replay-form">
+    <label>Local log path <input name="logfile" type="text" required></label>
+    <button type="submit">replay log</button>
+  </form>
+  <div id="cliff-replay">No log replay requested.</div>
 </section>
 
 <section class="card" id="gpu-card">
@@ -815,6 +950,41 @@ input[type="range"] { width: 100%; }
     return out;
   });
 
+  getJSON("/api/profile-slow", "profile-slow", function (d) {
+    if (!d.ok) { return "<p>could not load: " + esc(d.error) + "</p>"; }
+    return "<pre>" + esc(d.text || "") + "</pre>";
+  });
+
+  function runRoofline(query) {
+    var target = document.getElementById("roofline");
+    target.textContent = "calculating advice...";
+    var suffix = query.toString();
+    fetch("/api/roofline" + (suffix ? "?" + suffix : ""))
+      .then(function (r) { return r.json(); }).then(function (d) {
+        target.textContent = d.ok ? d.text : "could not calculate: " + d.error;
+      }).catch(function (e) { target.textContent = "request failed: " + e; });
+  }
+  runRoofline(new URLSearchParams());
+  document.getElementById("roofline-form").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var query = new URLSearchParams();
+    Array.prototype.forEach.call(ev.target.elements, function (field) {
+      if (field.name && field.value !== "") { query.set(field.name, field.value); }
+    });
+    runRoofline(query);
+  });
+
+  document.getElementById("cliff-replay-form").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var path = ev.target.elements.logfile.value;
+    var target = document.getElementById("cliff-replay");
+    target.textContent = "replaying read-only log...";
+    fetch("/api/cliff-replay?logfile=" + encodeURIComponent(path))
+      .then(function (r) { return r.json(); }).then(function (d) {
+        target.textContent = d.ok ? JSON.stringify(d, null, 2) : "could not replay: " + d.error;
+      }).catch(function (e) { target.textContent = "request failed: " + e; });
+  });
+
   getJSON("/api/gpu-unlock", "gpu-warning", function (d) {
     document.getElementById("gpu-ownership").innerHTML =
       "<p><b>" + esc(d.ownership.saint_code) + "</b></p><p>" + esc(d.ownership.external) + "</p>";
@@ -891,7 +1061,7 @@ input[type="range"] { width: 100%; }
 
 
 def is_local_host(host):
-    """True for the loopback names Saint binds without an extra flag."""
+    """True for the loopback names Saint may bind."""
     return host in LOCAL_HOSTS
 
 
@@ -940,8 +1110,26 @@ def _make_handler(deps):
                        else {"data": data})
             self._json(200, out)
 
+        def _feature_call(self, name, *args):
+            try:
+                data = deps[name](*args)
+            except ValueError as e:
+                self._error(400, str(e))
+                return
+            except OSError as e:
+                self._error(400, str(e))
+                return
+            except Exception as e:
+                self._error(500, "%s failed: %s" % (name, e))
+                return
+            out = {"ok": True}
+            out.update(data if isinstance(data, dict)
+                       else {"data": data})
+            self._json(200, out)
+
         def do_GET(self):
-            path = self.path.split("?", 1)[0].split("#", 1)[0]
+            parsed = urlsplit(self.path)
+            path = parsed.path
             if path == "/":
                 self._send(200, PAGE, "text/html; charset=utf-8")
             elif path == "/api/hardware-and-models":
@@ -953,6 +1141,13 @@ def _make_handler(deps):
             elif path == "/api/benchmarks":
                 self._json(200, dict({"ok": True}, **BENCHMARKS,
                                      advice_rows=ADVICE_ROWS))
+            elif path == "/api/profile-slow":
+                self._feature_call("profile_slow")
+            elif path == "/api/roofline":
+                self._feature_call("roofline", parse_qs(parsed.query))
+            elif path == "/api/cliff-replay":
+                self._feature_call("cliff_replay",
+                                   parse_qs(parsed.query).get("logfile", [None])[0])
             elif path == "/api/gpu-unlock":
                 self._call("gpu_unlock")
             elif path == "/api/idle-hardware":
@@ -970,7 +1165,8 @@ def _make_handler(deps):
             path = self.path.split("?", 1)[0].split("#", 1)[0]
             if path in ("/", "/api/hardware-and-models", "/api/plan",
                         "/api/os", "/api/benchmarks", "/api/gpu-unlock",
-                        "/api/idle-hardware"):
+                        "/api/idle-hardware", "/api/profile-slow",
+                        "/api/roofline", "/api/cliff-replay"):
                 self._error(405, "this route is read-only (GET)")
                 return
             if path == "/api/memory":
