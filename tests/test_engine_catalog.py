@@ -6,6 +6,7 @@ checks; nothing is installed, started, downloaded, or contacted.
 import os
 import sys
 import unittest
+from unittest import mock
 
 SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src")
 sys.path.insert(0, SRC)
@@ -22,10 +23,11 @@ class TestCatalogCounts(unittest.TestCase):
         # The report's section 3 tables: 17 general-purpose engines and 9
         # specialized or per-model engines (wrappers, the legacy ExLlamaV2
         # row and the unverified watch-list row folded out, as the module
-        # docstring records).
+        # docstring records). Item 35 adds the Buckwell patch row to
+        # the specialized list, so the counts are 20 + 15 = 35.
         self.assertEqual(len(catalog.GENERAL_ENGINES), 20)
-        self.assertEqual(len(catalog.SPECIALIZED_ENGINES), 14)
-        self.assertEqual(len(catalog.CATALOG), 34)
+        self.assertEqual(len(catalog.SPECIALIZED_ENGINES), 15)
+        self.assertEqual(len(catalog.CATALOG), 35)
 
     def test_names_are_unique_and_scoped(self):
         names = [r["name"] for r in catalog.CATALOG]
@@ -83,8 +85,21 @@ class TestAdviceOnly(unittest.TestCase):
         self.assertIn("never installs", out["advice"])
         self.assertEqual(len(out["general"]), 20)
         self.assertEqual(len(out["specialized"]), 14)
+        self.assertIn("20 general-purpose + 14 specialized/per-model",
+                      out["text"])
         self.assertIn("qwengine", out["text"])
         self.assertIn("--model-dir", out["text"])
+        self.assertNotIn("buckwell", out["text"])
+        self.assertIn("not recommended", out["buckwell_note"])
+
+    def test_buckwell_is_offered_only_when_basalt_is_available(self):
+        sensor = {"os": "linux", "features": {"basalt": True}}
+        out = engine_recommender.semi_trusted_catalog(sensor)
+        self.assertIn("buckwell", out["text"])
+        self.assertIn("20 general-purpose + 15 specialized/per-model",
+                      out["text"])
+        self.assertTrue(any(row["name"] == "buckwell"
+                            for row in out["specialized"]))
 
     def test_the_module_has_no_execution_or_delete_primitives(self):
         path = os.path.join(SRC, "saint_observer", "engines", "catalog.py")
@@ -94,6 +109,29 @@ class TestAdviceOnly(unittest.TestCase):
         for banned in ("subprocess", "os.system", "urllib", "socket"):
             self.assertNotIn(banned, src)
 
+
+class TestBuckwellStub(unittest.TestCase):
+    def test_the_row_is_public_mit_patch_and_opt_in(self):
+        row = catalog.by_name("buckwell")
+        self.assertIn("Public MIT patch on Basalt", row["note"])
+        self.assertIn("changes output", row["note"].lower())
+        self.assertEqual(row["label"], "changes output")
+        self.assertEqual(row["tier"], "semi-trusted, not built or tested by Saint")
+        self.assertIn("advice only", row["note"])
+        self.assertIn("opt-in", row["note"])
+        for tier in ("Full tier 8/8", "Balanced (changes output)",
+                     "Fast (changes output)"):
+            self.assertIn(tier, row["spec_decoding"])
+        self.assertEqual(
+            row["wins_when"],
+            "reported by the author on a laptop RTX 5070 Ti "
+            "(383 tok/s Full tier vs 238 stock Basalt), not measured by Saint")
+
+    def test_launch_refuses_without_a_binary(self):
+        from saint_observer.engines import buckwell
+        with mock.patch.dict(os.environ, {}, clear=True):
+            with self.assertRaises(RuntimeError):
+                buckwell.launch_command(binary="")
 
 if __name__ == "__main__":
     unittest.main()

@@ -151,9 +151,9 @@ def advice_rows(machine, model, available_files=None,
                 include_swift=False):
     """Verified evidence rows for this machine and model (advice only).
 
-    Each row carries its label ("verified" with the run folder, or
-    "estimated" with its basis), the exact "changes output" wording where
-    it applies, and plain-English what, pros, cons and who. Conditions:
+    Each row carries an output label and an evidence label ("verified" with
+    the run folder, or "estimated" with its basis), plus plain-English what,
+    pros, cons and who. Conditions:
 
       1. a dense model with a same-family smaller model on disk gets the
          llama.cpp draft recommendation (verified 2.08x for the Qwen3-8B
@@ -206,6 +206,7 @@ def advice_rows(machine, model, available_files=None,
             "title": "Speed up %s with the same-family draft %s"
                      % (name, draft),
             "label": label,
+            "output_label": ("lossless" if is_verified else "advice only"),
             "command": command,
             "numbers": numbers,
             "output_note": output_note,
@@ -224,6 +225,7 @@ def advice_rows(machine, model, available_files=None,
             "title": "%s: already near optimal, no tuning needed"
                      % name,
             "label": "verified",
+            "output_label": "advice only",
             "numbers": ("verified: stock auto-fit %.1f tok/s, Saint "
                         "offload tuning %.1f tok/s (%.2fx); source %s"
                         % (evidence["stock_autofit_tps"],
@@ -258,6 +260,7 @@ def advice_rows(machine, model, available_files=None,
                 "title": "Run %s on the Basalt engine (Blackwell) with a "
                          "verified .basalt pack" % name,
                 "label": "verified",
+                "output_label": "changes output",
                 "changes_output": True,
                 "numbers": ("verified (Dec 14 post-reboot runs; the "
                             "history rows were measured Dec 12 before "
@@ -283,6 +286,7 @@ def advice_rows(machine, model, available_files=None,
             "id": "moe-cache-mib-warning",
             "title": "Do not turn on --moe-cache-mib on this card",
             "label": "verified",
+            "output_label": "advice only",
             "numbers": ("verified (P29 runs): %s; cache hit rate %.0f%%, "
                         "about %.1f GiB of PCIe uploads per run; source %s"
                         % (numbers, neg["cache_hit_pct"],
@@ -608,10 +612,21 @@ def semi_trusted_catalog(os_sensor=None):
     with the OS notes (which OS was detected and how Linux, Windows and macOS
     differ for the hardware and engines the catalog names).
     """
-    text = engine_catalog.catalog_text()
+    from saint_observer.engines import buckwell
+    available, buckwell_note = buckwell.availability(os_sensor)
+    catalog_rows = [
+        row for row in engine_catalog.CATALOG
+        if row["name"] != "buckwell" or available
+    ]
+    text = engine_catalog.catalog_text(catalog_rows)
     out = {"advice": engine_catalog.ADVICE_ONLY,
-           "general": engine_catalog.GENERAL_ENGINES,
-           "specialized": engine_catalog.SPECIALIZED_ENGINES}
+           "general": tuple(row for row in catalog_rows
+                            if row["scope"] == engine_catalog.GENERAL),
+           "specialized": tuple(row for row in catalog_rows
+                                if row["scope"] == engine_catalog.SPECIALIZED)}
+    if not available:
+        out["buckwell_note"] = buckwell_note
+        text += "\n\nBuckwell not recommended: " + buckwell_note
     if os_sensor is not None:
         notes = oslayer.engine_notes(os_sensor)
         out["os_notes"] = notes
@@ -651,9 +666,9 @@ def render_text(result):
         lines.append("")
         lines.append("advice rows (each labeled verified or estimated):")
         for row in result["advice_rows"]:
-            head = "  %s [%s]" % (row["title"], row["label"])
-            if row.get("changes_output"):
-                head += " (changes output)"
+            head = "  %s [%s; %s]" % (
+                row["title"], row["label"],
+                row.get("output_label", "changes output"))
             lines.append(head)
             if row.get("command"):
                 lines.append("    command (you run it, Saint never does): "

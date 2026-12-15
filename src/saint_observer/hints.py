@@ -176,6 +176,11 @@ LAY = {
         "Strong low-bit quality per byte, and CPU-only or CPU-heavy MoE decode is its home ground, per the Dec 11 2026 research pass.",
         "Not consistently faster in hybrid GPU runs, per the same pass. Mostly one lead developer. " + _NOT_MEASURED + ".",
         "Suits CPU-heavy setups and tight memory budgets. Skip it when the GPU already does the heavy lifting well."),
+    "engine:buckwell": _lay(
+        "Buckwell is fawn's public MIT patch on Basalt at github.com/fawnster/buckwell-v1.",
+        "Its Full, Balanced, and Fast tiers are opt-in advice only; reported by the author on a laptop RTX 5070 Ti (383 tok/s Full tier vs 238 stock Basalt), not measured by Saint.",
+        "It changes output, is not built or tested by Saint, and is only offered when Basalt is available on this OS. Full 8/8 repacks dense weights at load; Balanced and Fast can skip experts; Fast also relaxes draft verification.",
+        "Blackwell users who explicitly opt in to an untested Basalt patch and accept output changes."),
     "engine:tensorrt-llm": _lay(
         "NVIDIA's own datacenter-grade inference engine.",
         "Deep NVIDIA tuning, including NVFP4 on RTX 5090 via source builds, per the Dec 11 2026 research pass.",

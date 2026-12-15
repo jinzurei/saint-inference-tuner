@@ -1,0 +1,59 @@
+import os
+import unittest
+from unittest import mock
+
+from saint_observer.engines import buckwell
+
+
+def _sensor(os_name, basalt):
+    return {"os": os_name, "features": {"basalt": basalt}}
+
+
+class TestBuckwellAdapter(unittest.TestCase):
+    def test_requires_a_configured_binary_path(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            with self.assertRaisesRegex(RuntimeError, "SAINT_BUCKWELL_BIN"):
+                buckwell.launch_command()
+
+    def test_command_is_only_returned_as_an_approved_opt_in_plan(self):
+        with mock.patch.dict(os.environ, {"SAINT_BUCKWELL_BIN": "/opt/buckwell"}):
+            with mock.patch("saint_observer.engines.buckwell.os.path.isfile",
+                            return_value=True):
+                plan = buckwell.launch_plan(_sensor("linux", True))
+        self.assertEqual(plan["argv"], ["/opt/buckwell", "--spec-type", "buckwell"])
+        self.assertEqual(plan["label"], "changes output")
+        self.assertTrue(plan["opt_in"])
+        self.assertTrue(plan["advice_only"])
+        self.assertIn("explicit y/N approval each time", plan["approval"])
+        self.assertIn("Saint never starts it", plan["approval"])
+
+    def test_refuses_a_configured_path_without_a_binary_file(self):
+        with mock.patch.dict(os.environ,
+                             {"SAINT_BUCKWELL_BIN": "/missing/buckwell"}):
+            with mock.patch("saint_observer.engines.buckwell.os.path.isfile",
+                            return_value=False):
+                with self.assertRaisesRegex(RuntimeError, "does not exist"):
+                    buckwell.launch_command()
+
+    def test_mac_and_unknown_os_do_not_offer_buckwell(self):
+        for sensor, expected in (
+                (_sensor("macos", False), "Basalt does not run on macOS"),
+                (_sensor("unknown", "unknown"),
+                 "support could not be confirmed on an unknown OS")):
+            with self.subTest(os=sensor["os"]):
+                available, reason = buckwell.availability(sensor)
+                self.assertFalse(available)
+                self.assertIn(expected, reason)
+                with mock.patch.dict(os.environ,
+                                     {"SAINT_BUCKWELL_BIN": "/opt/buckwell"}):
+                    with self.assertRaisesRegex(RuntimeError, expected):
+                        buckwell.launch_plan(sensor)
+
+    def test_unknown_os_is_not_treated_as_approved(self):
+        available, reason = buckwell.availability(None)
+        self.assertFalse(available)
+        self.assertIn("unknown OS", reason)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -125,3 +125,11 @@ unknown OS (and does not recommend the feature there).
 - Windows typed-ahead clearing remains best effort. The current CRT key polling is not a guaranteed selective flush of the opened `CONIN$` handle. The native console-buffer flush would discard all queued console events, not only typed-ahead keypresses, so it was not adopted without a safe way to limit what is cleared. No sudo is required by the existing behavior.
 - Tests: focused portable flow (28 tests) and wording/manifest (22 tests) passed. Full suite passed: 1832 tests, 5 skipped, using the requested Python, this worktree's `src` on `PYTHONPATH`, and TMPDIR under `/home/jin/saint-update2-20261210-1905`.
 - Windows and macOS behavior remains simulated only; no real machine was used. No README or CHANGELOG edit, version bump, push, GPU/model process, or deletion. Remaining: local commit on this branch.
+
+## Saint Update 2 Buckwell completion (2026-12-15)
+
+- Added the Buckwell adapter test and an advice-only, opt-in launch plan. It requires `SAINT_BUCKWELL_BIN`, returns command data only behind the explicit approval instruction, and is offered only when `oslayer` confirms Basalt on the OS. macOS and unknown OS cases explain why Buckwell is not recommended.
+- Corrected Buckwell catalog and hints to describe fawn's public MIT patch on Basalt, not built or tested by Saint. The trust tier, output-changing labels, tier details, and author-reported RTX 5070 Ti figures are explicit.
+- Added output labels for recommender advice rows, findings, and catalog rows, and tests for each row source and rendered measured top-1 percentages. Checklist items 23, 24, 33, and 35 updated without changing later checklist entries.
+- Full suite: 1870 passed, 5 skipped, 211 subtests passed. The PTY hangup test was run with the pytest parent ignoring SIGHUP only during that case, so the harness did not terminate the full test process; the PTY child still exercised its hangup behavior.
+- No README or CHANGELOG edit, version bump, push, GPU/model process, or deletion. Local commit follows on this branch only.

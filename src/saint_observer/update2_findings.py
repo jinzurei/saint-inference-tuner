@@ -197,6 +197,12 @@ VERIFIED_LAPLACE_ROWS = [
     },
 ]
 
+for _finding_row in VERIFIED_LAPLACE_ROWS:
+    _finding_row["label"] = (
+        "changes output" if _finding_row.get("changes_output", True)
+        else "lossless"
+    )
+
 
 def _row_by_id(row_id):
     for row in VERIFIED_LAPLACE_ROWS:
@@ -657,6 +663,9 @@ BASALT_ROWS = [
     },
 ]
 
+for _finding_row in BASALT_ROWS:
+    _finding_row["label"] = "changes output"
+
 # P31-3: the measured ceiling for the memory size setting on Laplace.
 BASALT_MAX_CAP_NOTE = (
     "the most RAM Saint can give on Laplace is 14 GiB (tested safe at "
@@ -706,6 +715,9 @@ NEAR_OPTIMAL_ROWS = [
     },
 ]
 
+for _finding_row in NEAR_OPTIMAL_ROWS:
+    _finding_row["label"] = "advice only"
+
 # P31: the --moe-cache-mib negative finding, verified (P29 runs). Saint
 # never recommends the flag as a speed option on this hardware class.
 MOE_CACHE_MIB_ROWS = {
@@ -725,6 +737,9 @@ MOE_CACHE_MIB_ROWS = {
                 "it as a speed option on cards with 16 GB or less VRAM, "
                 "tight RAM and a PCIe x8 or narrower link"),
 }
+
+for _finding_row in MOE_CACHE_MIB_ROWS["rows"]:
+    _finding_row["label"] = "changes output"
 
 
 # P31-4: the verified auto-fit evidence for oversized models (run folder
@@ -792,6 +807,13 @@ INKLING_AUTOFIT_ROW = {
                             "(the weights are identical either way); the "
                             "KV q8_0 rows change output and are labeled"),
 }
+
+INKLING_AUTOFIT_ROW["label"] = "changes output"
+for _finding_row in INKLING_AUTOFIT_ROW["rows"]:
+    _finding_row["label"] = (
+        "changes output" if "changes output" in (_finding_row.get("note") or "")
+        else "lossless"
+    )
 
 
 # P31-7: the Basalt knob sweep findings table. Seeded only from measured
@@ -1787,6 +1809,10 @@ BASALT_KNOB_SWEEP_ROWS = [{'config': 'A1-nvfp4-adapt-2-256-070',
   'gain_frac': None,
   'recommended': False,
   'conc': None}]
+
+for _finding_row in BASALT_KNOB_SWEEP_ROWS:
+    if _finding_row.get("label") == "baseline":
+        _finding_row["label"] = "advice only"
 
 
 def near_optimal_verdict(stock_tps, tuned_tps, tolerance=0.05):

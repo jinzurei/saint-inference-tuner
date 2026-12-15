@@ -101,7 +101,8 @@ class TestRecommenderOs(unittest.TestCase):
         self.assertNotIn("os_notes", plain)
         with_os = er.semi_trusted_catalog(_sensor("Linux"))
         self.assertIn("OS notes", with_os["text"])
-        self.assertTrue(with_os["text"].startswith(plain["text"]))
+        self.assertIn("buckwell", with_os["text"])
+        self.assertIn("Buckwell not recommended", plain["text"])
 
 
 class TestRooflineAndBenchList(unittest.TestCase):

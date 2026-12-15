@@ -8,7 +8,8 @@ an endorsement; the numbers behind each row live in the report, not here.
 
 Counts match the report: 17 general-purpose engines plus 9 specialized or
 per-model engines, plus the P17 additions from the Atomic Chat and
-LookAtMyQuant READMEs (3 general, 5 specialized: 20 + 14 = 34). Report rows folded out, with the reason:
+LookAtMyQuant READMEs and the Buckwell patch (20 general + 15 specialized).
+Report rows folded out, with the reason:
   - Ollama and LM Studio are wrappers around llama.cpp / mlx-lm, not engines
     of their own (the report labels both "wrapper").
   - ExLlamaV2 is legacy; the report points at its successor ExLlamaV3.
@@ -50,7 +51,8 @@ def _row(name, scope, tier, hardware, formats, spec_decoding, wins_when,
          source, note=None):
     row = {"name": name, "scope": scope, "tier": tier, "hardware": hardware,
            "formats": formats, "spec_decoding": spec_decoding,
-           "wins_when": wins_when, "source": source}
+           "wins_when": wins_when, "source": source,
+           "label": "changes output"}
     if note:
         row["note"] = note
     return row
@@ -357,6 +359,18 @@ SPECIALIZED_ENGINES = (
         "Need tiered memory footprints (3.5 GB to 18.6 GB peak) for large MoE models with disk-streaming expert splits",
         "https://github.com/ShinMegamiBoson/lookatmyquant",
         note="Checkpoints are not current GGUF so output changes; published speeds are from M5 Max and H100, not measured on this machine"),
+    _row(
+        "buckwell",
+        SPECIALIZED,
+        "semi-trusted, not built or tested by Saint",
+        "NVIDIA Blackwell",
+        "patch on Basalt; MIT license; upstream https://github.com/fawnster/buckwell-v1",
+        "Full tier 8/8 default repacks dense weights at load (changes output); Balanced (changes output) and Fast (changes output) can skip experts; Fast also relaxes draft verification so it is not lossless",
+        "reported by the author on a laptop RTX 5070 Ti (383 tok/s Full tier vs 238 stock Basalt), not measured by Saint",
+        "https://github.com/fawnster/buckwell-v1",
+        note="Public MIT patch on Basalt; not built or tested by Saint; opt-in and labeled changes output; "
+             "advice only; launch refused unless a buckwell binary path is configured; "
+             "gated by oslayer (Basalt must be available on this OS)"),
 )
 
 CATALOG = GENERAL_ENGINES + SPECIALIZED_ENGINES
@@ -394,16 +408,19 @@ def catalog_json(catalog=CATALOG):
 
 
 def catalog_text(catalog=CATALOG):
+    catalog = list(catalog)
     lines = []
     lines.append(ADVICE_ONLY)
     lines.append(
         "semi-trusted engine catalog (Dec 11 2026 research pass): "
         "%d general-purpose + %d specialized/per-model engines"
-        % (len(GENERAL_ENGINES), len(SPECIALIZED_ENGINES))
+        % (sum(row["scope"] == GENERAL for row in catalog),
+           sum(row["scope"] == SPECIALIZED for row in catalog))
     )
     for row in catalog:
         lines.append("")
         lines.append("%s [%s, %s]" % (row["name"], row.get("scope", ""), row.get("tier", "")))
+        lines.append("  label: %s" % row.get("label", "changes output"))
         lines.append("  hardware: %s" % row.get("hardware", ""))
         lines.append("  weight formats: %s" % row.get("formats", ""))
         lines.append("  speculative decoding: %s" % row.get("spec_decoding", ""))
