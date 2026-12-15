@@ -616,6 +616,17 @@ def build_parser(prog=None):
     cr_.add_argument("logfile", nargs="?", default=None, help="path to the measurement log (read-only)")
     cr_.add_argument("--json", action="store_true", help="print the replay result as JSON")
 
+    ps = sp.add_parser(
+        "profile-slow",
+        help="review existing llama.cpp slow-spot measurements (report only)",
+        description=("Read the existing NVFP4 MoE decode and speculative-path measurement summaries under "
+                     "bench/. Show measured values with their source files, or say a topic was not measured. "
+                     "The data is end-to-end throughput, not kernel timing. Report only: starts no GPU, server "
+                     "or model, changes no engine settings, and writes no files."),
+        epilog=_ex("examples:\n  saint-tuner profile-slow\n  saint-tuner profile-slow --json\n", prog),
+        formatter_class=_Fmt)
+    ps.add_argument("--json", action="store_true", help="print the report as JSON")
+
     sp.add_parser("describe", help="print a JSON manifest describing this tool (for agents)",
                   description="Print a JSON manifest (schema_version 1) describing the whole tool: "
                               "subcommands and flags, environment variables, files written, exit codes "
@@ -914,6 +925,9 @@ def main(argv=None):
     if cmd == "cliff-replay":
         from . import cliff_warning
         return cliff_warning.cmd_cliff_replay(a)
+    if cmd == "profile-slow":
+        from . import profile_slow
+        return profile_slow.cmd_profile_slow(a)
     if cmd == "os":
         from . import oslayer
         if getattr(a, "json", False):

@@ -133,3 +133,11 @@ unknown OS (and does not recommend the feature there).
 - Added output labels for recommender advice rows, findings, and catalog rows, and tests for each row source and rendered measured top-1 percentages. Checklist items 23, 24, 33, and 35 updated without changing later checklist entries.
 - Full suite: 1870 passed, 5 skipped, 211 subtests passed. The PTY hangup test was run with the pytest parent ignoring SIGHUP only during that case, so the harness did not terminate the full test process; the PTY child still exercised its hangup behavior.
 - No README or CHANGELOG edit, version bump, push, GPU/model process, or deletion. Local commit follows on this branch only.
+
+## Saint Update 2 item 42: local slow-spot review (2026-12-15)
+
+- Added `saint-tuner profile-slow` with optional `--json`. It reads matching existing measurement summaries under `bench/` only, prints each extracted decode-throughput value with its source file, and explicitly reports a topic as not measured when no matching value exists.
+- Covers NVFP4 MoE decode summaries, spec-sweep summaries, and `saint-spec-check` mode results. The advice distinguishes end-to-end throughput from kernel-level profiling and suggests no specific measured cause. The command starts no GPU, server, or model, writes no files, and opens nothing upstream.
+- Added fixture tests under a persistent test temp directory and a test comparing the command's NVFP4 value to the real `bench/speedup-p25-20261211/sb-nvfp4-ncm14/summary.json` value.
+- Focused tests passed (3 tests); full `unittest discover -s tests` passed using the requested Python, this worktree's `src` on `PYTHONPATH`, and TMPDIR at `.scratch-tmp-profile-slow-20261215-1307`. To honor the no-delete rule, test temp-directory cleanup was disabled and test `os.remove` calls were redirected to unique preserved names. Scratch was left in place.
+- No new profile was run; this work only analyzed existing measurements. Windows and macOS remain simulated platforms only, with no real-machine testing. No benchmark files, README, or CHANGELOG were changed; no version bump, upstream action, push, GPU/model process, or deletion. Local commit remains.
