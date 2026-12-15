@@ -16,7 +16,9 @@ check; it is text, never executed.
 All inputs are plain dicts so tests inject them; this module never queries a
 GPU, a network, or a running server on its own.
 """
-from saint_observer import engines, gguf_bytes, gpu_bandwidth, hints, ladder_defaults, speed_ladder, upgrade_stacker
+import re
+
+from saint_observer import engines, gguf_bytes, gpu_bandwidth, hints, ladder_defaults, speed_ladder, time_to_answer, upgrade_stacker
 from saint_observer.engines import base as engine_base
 from saint_observer.engines import catalog as engine_catalog
 
@@ -25,8 +27,9 @@ ADVICE_ONLY = ("advice only: Saint never installs, starts, or switches an "
                "time")
 
 # Engines whose rows are labeled "changes output": qwengine runs the stock
-# NVFP4 file, whose numerics differ from the GGUF the user runs today.
-CHANGES_OUTPUT_ENGINES = ("qwengine",)
+# NVFP4 file and Basalt serves its own .basalt packs, whose numerics both
+# differ from the GGUF the user runs today.
+CHANGES_OUTPUT_ENGINES = ("qwengine", "basalt")
 
 # Engines that can spill weights to host RAM llama.cpp-style.
 OFFLOAD_ENGINES = ("llama.cpp", "llama.cpp-crossover")
@@ -72,12 +75,221 @@ def _flat_machine(machine):
         raise ValueError("machine must be a dict, got %r" % (machine,))
     if "gpu" in machine or "cpu" in machine:  # a profile_store fingerprint
         gpu = machine.get("gpu") or {}
-        return {"gpu_name": gpu.get("name"),
+        flat = {"gpu_name": gpu.get("name"),
                 "vram_mb": _first_number(gpu, "vram_mb", "vram_mib"),
                 "ram_mb": _first_number(machine, "ram_mb", "ram_mib")}
-    return {"gpu_name": machine.get("gpu_name"),
-            "vram_mb": _first_number(machine, "vram_mb", "vram_mib"),
-            "ram_mb": _first_number(machine, "ram_mb", "ram_mib")}
+        extra_src = gpu
+    else:
+        flat = {"gpu_name": machine.get("gpu_name"),
+                "vram_mb": _first_number(machine, "vram_mb", "vram_mib"),
+                "ram_mb": _first_number(machine, "ram_mb", "ram_mib")}
+        extra_src = machine
+    # Extended probe facts ride along only when they were actually read,
+    # so the flat shape stays stable for callers that never had them.
+    for key in ("compute_cap", "gpu_arch", "pcie_gen", "pcie_width"):
+        if extra_src.get(key) is not None:
+            flat[key] = extra_src[key]
+    if machine.get("platform") is not None:
+        flat["platform"] = machine["platform"]
+    return flat
+
+
+_MODEL_NAME_RE = re.compile(
+    r"^(?P<family>[A-Za-z]+[0-9]*)-(?P<size>[0-9]+(?:\.[0-9]+)?)B"
+    r"(?:-A(?P<active>[0-9]+(?:\.[0-9]+)?)B)?")
+
+
+def parse_model_name(name):
+    """(family, size_b, is_moe) from a model file or label name, or None.
+
+    "Qwen3-8B-Q4_K_M.gguf" -> ("qwen3", 8.0, False);
+    "Qwen3-30B-A3B-Q3_K_S.gguf" -> ("qwen3", 30.0, True). The -A<n>B
+    suffix marks a Mixture-of-Experts model.
+    """
+    base = re.sub(r"\.[A-Za-z0-9]+$", "", str(name or "").strip())
+    m = _MODEL_NAME_RE.match(base)
+    if not m:
+        return None
+    return (m.group("family").lower(), float(m.group("size")),
+            m.group("active") is not None)
+
+
+def same_family_draft(model_name, available_files):
+    """The smallest same-family smaller dense model among available_files.
+
+    Returns the draft's name, or None. The main model must be dense (a
+    MoE main model gets no draft advice here: the verified pair is dense).
+    """
+    main = parse_model_name(model_name)
+    if main is None or main[2]:
+        return None
+    family, size, _ = main
+    best = None
+    for cand in available_files or ():
+        parsed = parse_model_name(cand)
+        if parsed is None or parsed[2]:
+            continue
+        cfam, csize, _ = parsed
+        if cfam == family and 0 < csize < size:
+            if best is None or csize < parse_model_name(best)[1]:
+                best = cand
+    return best
+
+
+def _cc_major(machine):
+    cc = (machine or {}).get("compute_cap")
+    if cc is None:
+        return None
+    try:
+        return int(str(cc).strip().split(".", 1)[0])
+    except ValueError:
+        return None
+
+
+def advice_rows(machine, model, available_files=None,
+                include_swift=False):
+    """Verified evidence rows for this machine and model (advice only).
+
+    Each row carries its label ("verified" with the run folder, or
+    "estimated" with its basis), the exact "changes output" wording where
+    it applies, and plain-English what, pros, cons and who. Conditions:
+
+      1. a dense model with a same-family smaller model on disk gets the
+         llama.cpp draft recommendation (verified 2.08x for the Qwen3-8B
+         plus Qwen3-0.6B pair, estimated otherwise);
+      2. Qwen3-30B-A3B gets the "already near optimal" verdict (verified);
+      3. Qwen4-35B-A3B on a compute capability 12.x GPU gets the Basalt
+         pack recommendation (verified, changes output);
+      4. cards with 16 GB or less VRAM and PCIe x8 or narrower get the
+         --moe-cache-mib warning (verified negative).
+
+    The Swift pack (a different model, changes output) is opt-in and
+    never a default: it joins the Basalt pack list only when the caller
+    passes include_swift=True (the user opted in).
+    """
+    from saint_observer import update2_findings as uf
+    rows = []
+    machine = machine or {}
+    model = model or {}
+    name = model.get("file_name") or model.get("name") or ""
+
+    # 1. same-family draft
+    draft = same_family_draft(name, available_files)
+    if draft is not None:
+        main = parse_model_name(name)
+        dmain = parse_model_name(draft)
+        verified_pair = uf.QWEN3_DRAFT_ROW
+        is_verified = main[0] == "qwen3" and main[1] == 8.0 \
+            and dmain[1] == 0.6
+        command = ("llama-server -m %s -md %s --temp 0 --top-k 1"
+                   % (name, draft))
+        if is_verified:
+            numbers = ("verified: %.1f tok/s versus %.1f stock (%.2fx), "
+                       "%s; source %s"
+                       % (verified_pair["draft_tps"],
+                          verified_pair["stock_tps"],
+                          verified_pair["speedup_x"],
+                          verified_pair["output"],
+                          verified_pair["source"]))
+            label = "verified"
+            output_note = verified_pair["output"]
+        else:
+            numbers = ("estimated: the same setup was verified at 2.08x "
+                       "for Qwen3-8B plus Qwen3-0.6B on this machine (P30 "
+                       "run M1); this pair is not measured")
+            label = "estimated"
+            output_note = ("output-identical to stock with greedy "
+                           "settings")
+        rows.append({
+            "id": "same-family-draft",
+            "title": "Speed up %s with the same-family draft %s"
+                     % (name, draft),
+            "label": label,
+            "command": command,
+            "numbers": numbers,
+            "output_note": output_note,
+            "lay": hints.lay("hint:qwen3_draft"),
+        })
+
+    # 2. already near optimal
+    parsed = parse_model_name(name)
+    if parsed is not None and parsed[0] == "qwen3" and parsed[1] == 30.0 \
+            and parsed[2]:
+        evidence = uf.NEAR_OPTIMAL_ROWS[0]
+        verdict = uf.near_optimal_verdict(evidence["stock_autofit_tps"],
+                                          evidence["saint_tuned_tps"])
+        rows.append({
+            "id": "already-near-optimal",
+            "title": "%s: already near optimal, no tuning needed"
+                     % name,
+            "label": "verified",
+            "numbers": ("verified: stock auto-fit %.1f tok/s, Saint "
+                        "offload tuning %.1f tok/s (%.2fx); source %s"
+                        % (evidence["stock_autofit_tps"],
+                           evidence["saint_tuned_tps"], evidence["ratio"],
+                           evidence["source"])),
+            "verdict": verdict["verdict"],
+            "lay": hints.lay("hint:near_optimal"),
+        })
+
+    # 3. Basalt for Qwen4-35B-A3B on Blackwell
+    if parsed is not None and parsed[0] == "qwen4" and parsed[1] == 35.0 \
+            and parsed[2]:
+        major = _cc_major(machine)
+        platform = str(machine.get("platform") or "linux")
+        if major == 12 and platform.startswith("linux"):
+            pack_lines = []
+            for brow in uf.BASALT_ROWS:
+                if brow.get("opt_in") and not include_swift:
+                    continue    # the Swift pack shows only on opt-in
+                line = "%s: SVG+JS %s tok/s" % (brow["title"],
+                                                brow["svgjs_tps"])
+                if brow.get("top1_pct") is not None:
+                    line += ", top-1 %.1f%%" % brow["top1_pct"]
+                if brow.get("tta_median_s") is not None:
+                    line += ", time to answer %s s median" \
+                        % brow["tta_median_s"]
+                if brow.get("opt_in"):
+                    line += " (opt-in; different model, changes output)"
+                pack_lines.append(line)
+            rows.append({
+                "id": "basalt-packs",
+                "title": "Run %s on the Basalt engine (Blackwell) with a "
+                         "verified .basalt pack" % name,
+                "label": "verified",
+                "changes_output": True,
+                "numbers": ("verified (Dec 14 post-reboot runs; the "
+                            "history rows were measured Dec 12 before "
+                            "the reboot): " + "; ".join(pack_lines)
+                            + "; " + uf.BASALT_QUALITY_NOTE),
+                "lay": hints.lay("hint:basalt_packs"),
+            })
+
+    # 4. --moe-cache-mib warning
+    vram = machine.get("vram_mb")
+    width = machine.get("pcie_width")
+    if vram is not None and vram <= 16384 and \
+            (width is None or width <= 8):
+        neg = uf.MOE_CACHE_MIB_ROWS
+        numbers = "; ".join(
+            "%s %.1f -> %.1f tok/s" % (r["engine"], r["stock_tps"],
+                                       r["best_with_flag_tps"])
+            for r in neg["rows"])
+        if width is None:
+            numbers += "; PCIe link width unknown, warning shown because "
+            "the VRAM size alone puts this card in the measured class"
+        rows.append({
+            "id": "moe-cache-mib-warning",
+            "title": "Do not turn on --moe-cache-mib on this card",
+            "label": "verified",
+            "numbers": ("verified (P29 runs): %s; cache hit rate %.0f%%, "
+                        "about %.1f GiB of PCIe uploads per run; source %s"
+                        % (numbers, neg["cache_hit_pct"],
+                           neg["pcie_uploads_gib"], neg["source"])),
+            "warning": neg["verdict"],
+            "lay": hints.lay("hint:moe_cache_mib_warn"),
+        })
+    return rows
 
 
 def _fit_for(name, model, machine):
@@ -127,6 +339,8 @@ def _engine_row(name, det, verdict, reason, model, machine,
         row["prompt_tps"] = measured_current["prompt_tps"]
         row["decode_tps"] = measured_current["decode_tps"]
         row["basis"] = speed_ladder.BASIS_MEASURED_HERE
+        if measured_current.get("tta_seconds") is not None:
+            row["tta_seconds"] = measured_current["tta_seconds"]
         # Saint measured this setup running, so it fits by observation; the
         # static VRAM+RAM check does not model mmap paging of CPU experts.
         row["memory_fit"] = {"verdict": "yes",
@@ -141,6 +355,8 @@ def _engine_row(name, det, verdict, reason, model, machine,
         row["prompt_tps"] = meas["prompt_tps"]
         row["decode_tps"] = meas["decode_tps"]
         row["basis"] = meas["basis"]
+        if meas.get("tta_seconds") is not None:
+            row["tta_seconds"] = meas["tta_seconds"]
         row["memory_fit"] = {"verdict": "yes",
                              "detail": ("observed running on this machine as "
                                         "the measured %s ladder level"
@@ -158,6 +374,8 @@ def _engine_row(name, det, verdict, reason, model, machine,
         row["prompt_tps"] = prior["prompt_tps"]
         row["decode_tps"] = prior["decode_tps"]
         row["basis"] = basis
+        if prior.get("tta_seconds") is not None:
+            row["tta_seconds"] = prior["tta_seconds"]
         src = prior.get("source")
         row["note"] = ((row["note"] + "; ") if row["note"] else "") + \
             ("source: " + src if src else "caller-supplied prior")
@@ -232,7 +450,8 @@ def recommend(machine, model, detected=None, measured_current=None,
               priors=None, current_engine="llama.cpp", upgrades=(),
               memory=None, include_output_changing=False,
               include_timing_plan=True, bytes_per_token=None,
-              measured_bandwidth_bytes_per_s=None, draft_guard=None):
+              measured_bandwidth_bytes_per_s=None, draft_guard=None,
+              available_files=None):
     """The engine estimate table plus the speed ladder, as data and text.
 
     machine: {"gpu_name", "vram_mb", "ram_mb"} (a flat dict or a
@@ -261,6 +480,8 @@ def recommend(machine, model, detected=None, measured_current=None,
       measured).
     draft_guard: None or a draft_policy.break_even_guard verdict dict; when
       supplied the ladder prints the drafting on/off verdict (advice only).
+    available_files: names of the model files found on disk; enables the
+      same-family draft advice row.
     """
     machine = _flat_machine(machine)
     if not isinstance(model, dict):
@@ -323,17 +544,35 @@ def recommend(machine, model, detected=None, measured_current=None,
 
     combos = [upgrade_stacker.stackable_combinations(r["engine"])
               for r in rows]
+    def _num(x):
+        if isinstance(x, dict) and isinstance(x.get("value"),
+                                            (int, float)):
+            return x["value"]
+        return x if isinstance(x, (int, float)) and \
+            not isinstance(x, bool) else None
+    ranked = time_to_answer.ranked(
+        [{"name": r["engine"],
+          "tta_seconds": _num(r.get("tta_seconds")),
+          "tok_per_s": _num(r.get("decode_tps"))} for r in rows
+         if _num(r.get("decode_tps")) is not None or
+         _num(r.get("tta_seconds")) is not None])
+    label_by_name = dict((r["name"], r["rank_label"]) for r in ranked)
+    for row in rows:
+        row["rank_label"] = label_by_name.get(row["engine"])
     out = {
         "advice": advice,
         "machine": machine,
         "model": {k: model.get(k) for k in ("file_name", "architecture",
                                             "quant", "file_size", "looped")},
         "engine_rows": rows,
+        "ranked": ranked,
         "not_supported": not_supported,
         "not_installed": not_installed,
         "ladder": ladder,
         "timing_plan": plan,
         "stackable_upgrades": combos,
+        "advice_rows": advice_rows(machine, model,
+                                   available_files=available_files),
     }
     out["text"] = render_text(out)
     return out
@@ -369,6 +608,39 @@ def render_text(result):
                     ", looped" if mo.get("looped") else ""))
     lines.append("")
     lines.append(speed_ladder.render_text(result["ladder"]))
+    ranked = result.get("ranked") or []
+    if ranked:
+        lines.append("")
+        lines.append("ranking (what ranked each row is labeled):")
+        for r in ranked:
+            parts = ["  %s" % r["name"]]
+            if r.get("tta_seconds") is not None:
+                parts.append("time to answer %.2f s" % r["tta_seconds"])
+            if r.get("tok_per_s") is not None:
+                parts.append("%s tok/s" % r["tok_per_s"])
+            parts.append(r["rank_label"])
+            lines.append(": ".join([parts[0], ", ".join(parts[1:])]))
+    if result.get("advice_rows"):
+        lines.append("")
+        lines.append("advice rows (each labeled verified or estimated):")
+        for row in result["advice_rows"]:
+            head = "  %s [%s]" % (row["title"], row["label"])
+            if row.get("changes_output"):
+                head += " (changes output)"
+            lines.append(head)
+            if row.get("command"):
+                lines.append("    command (you run it, Saint never does): "
+                             "%s" % row["command"])
+            if row.get("numbers"):
+                lines.append("    numbers: %s" % row["numbers"])
+            if row.get("output_note"):
+                lines.append("    %s" % row["output_note"])
+            if row.get("warning"):
+                lines.append("    warning: %s" % row["warning"])
+            lay = row.get("lay") or {}
+            for field in ("what", "pros", "cons", "who"):
+                if lay.get(field):
+                    lines.append("    %s: %s" % (field, lay[field]))
     if result["not_supported"]:
         lines.append("")
         lines.append("not supported here:")

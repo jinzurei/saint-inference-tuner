@@ -56,6 +56,7 @@ MODEL_EXTENSIONS = {
     ".exl2": "exl2",
     ".onnx": "onnx",
     ".ggml": "ggml",
+    ".basalt": "basalt",
 }
 # .bin is a model file only inside a known model cache layout.
 CACHE_SOURCES = ("ollama", "lm-studio", "huggingface")
@@ -170,10 +171,52 @@ FORMAT_LAY = {
                 "often full precision, so it is large.",
         "who": "People training or inspecting models with PyTorch.",
     },
+    "basalt": {
+        "what": "A Basalt weight pack (.basalt), the packed model format "
+                "of the Basalt engine for NVIDIA Blackwell cards.",
+        "pros": "Runs with the Basalt engine on a Blackwell GPU with no "
+                "conversion step, and the pack registry in Saint knows "
+                "the published checksum for the known packs.",
+        "cons": "Only the Basalt engine reads it, only on Blackwell "
+                "(compute capability 12.x) on Linux, and its numerics "
+                "differ from the GGUF of the same model, so output "
+                "changes.",
+        "who": "People with a Blackwell card who chose a Basalt pack of "
+               "their model on purpose and accept the output change.",
+    },
 }
 
 VERDICTS = ("fits-gpu", "fits-with-cpu-offload", "fits-ram-only",
-            "too-big", "unknown")
+            "too-big", "streams-from-disk", "fits-with-autofit",
+            "unknown")
+
+
+def gguf_is_moe(path, parse=None):
+    """True when the GGUF header marks the model as Mixture-of-Experts.
+
+    Read-only: only the header and tensor-info block are read (via
+    gguf_bytes.parse_gguf, injectable). Any read problem means "cannot
+    tell", reported as False by default; callers treat False as unknown.
+    """
+    try:
+        if parse is None:
+            from . import gguf_bytes
+            parse = gguf_bytes.parse_gguf
+        info = parse(path)
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    meta = info.get("metadata") or {}
+    for key, value in meta.items():
+        if str(key).endswith(".expert_count"):
+            try:
+                if int(value) > 0:
+                    return True
+            except (TypeError, ValueError):
+                pass
+    for tensor in info.get("tensors") or ():
+        if "_exps" in str(tensor.get("name", "")):
+            return True
+    return False
 
 _SHARD_RE = re.compile(r"^(?P<prefix>.+)-(?P<index>\d{5})-of-"
                        r"(?P<total>\d{5})(?P<ext>\.gguf)$")
@@ -240,18 +283,28 @@ def _meminfo(path):
     return out
 
 
-def detect_hardware(nvidia_smi=None, meminfo_path="/proc/meminfo"):
-    """GPU and RAM facts for the fit verdicts.
+def detect_hardware(nvidia_smi=None, meminfo_path="/proc/meminfo",
+                    tmpfs_fn=None):
+    """GPU and RAM facts for the fit verdicts and the hardware header.
 
     nvidia_smi is a callable taking the query argv and returning stdout
     text or None (the default runs nvidia-smi read-only with a timeout);
     tests inject a fake. RAM comes from /proc/meminfo (path injectable).
+    tmpfs_fn returns the bytes held by tmpfs/ramfs mounts (the default is
+    the read-only silicon_probe probe); None or an error means "unknown".
     Nothing here raises for a missing GPU or an unreadable meminfo.
     """
     hw = {"gpu_name": None, "vram_total_mib": None, "vram_free_mib": None,
-          "ram_total_mib": None, "ram_free_mib": None, "notes": []}
+          "compute_cap": None, "gpu_arch": None,
+          "power_limit_w": None, "power_default_limit_w": None,
+          "pcie_gen": None, "pcie_width": None,
+          "ram_total_mib": None, "ram_free_mib": None,
+          "tmpfs_ram_bytes": None, "notes": []}
     run = nvidia_smi if nvidia_smi is not None else _default_nvidia_smi
-    argv = ["nvidia-smi", "--query-gpu=name,memory.total,memory.free",
+    argv = ["nvidia-smi",
+            "--query-gpu=name,memory.total,memory.free,compute_cap,"
+            "power.limit,power.default_limit,pcie.link.gen.current,"
+            "pcie.link.width.current",
             "--format=csv,noheader,nounits"]
     try:
         out = run(argv)
@@ -269,6 +322,26 @@ def detect_hardware(nvidia_smi=None, meminfo_path="/proc/meminfo"):
             except ValueError:
                 hw["notes"].append("nvidia-smi answered but its numbers "
                                    "could not be read")
+            if len(fields) >= 4 and fields[3]:
+                hw["compute_cap"] = fields[3]
+                try:
+                    from . import silicon_probe
+                    hw["gpu_arch"] = silicon_probe.arch_name(fields[3])
+                except ImportError:
+                    hw["gpu_arch"] = None
+            def _fnum(idx):
+                if len(fields) > idx and fields[idx]:
+                    try:
+                        return float(fields[idx])
+                    except ValueError:
+                        return None
+                return None
+            hw["power_limit_w"] = _fnum(4)
+            hw["power_default_limit_w"] = _fnum(5)
+            gen = _fnum(6)
+            width = _fnum(7)
+            hw["pcie_gen"] = int(gen) if gen is not None else None
+            hw["pcie_width"] = int(width) if width is not None else None
         else:
             hw["notes"].append("nvidia-smi answered in a format Saint "
                                "did not understand")
@@ -281,6 +354,15 @@ def detect_hardware(nvidia_smi=None, meminfo_path="/proc/meminfo"):
     if hw["ram_total_mib"] is None:
         hw["notes"].append("RAM size could not be read from %s"
                            % meminfo_path)
+    if tmpfs_fn is None:
+        def tmpfs_fn():
+            from . import silicon_probe
+            info = silicon_probe.tmpfs_probe()
+            return None if info is None else info["used_bytes"]
+    try:
+        hw["tmpfs_ram_bytes"] = tmpfs_fn()
+    except Exception:           # a probe must never break a scan
+        hw["tmpfs_ram_bytes"] = None
     return hw
 
 
@@ -336,6 +418,7 @@ class FoundModel:
     parts: list = field(default_factory=list)
     fit: dict = field(default_factory=dict)
     lay: dict = field(default_factory=dict)
+    pack: dict = field(default_factory=dict)
 
     def to_dict(self):
         return {
@@ -348,6 +431,7 @@ class FoundModel:
             "parts": list(self.parts),
             "fit": dict(self.fit),
             "lay": dict(self.lay),
+            "pack": dict(self.pack),
         }
 
 
@@ -532,14 +616,19 @@ def _group_shards(found):
     return out
 
 
-def scan(dirs=None, home=None, max_depth=DEFAULT_MAX_DEPTH, hardware=None):
+def scan(dirs=None, home=None, max_depth=DEFAULT_MAX_DEPTH, hardware=None,
+         moe_check=None, autofit_fn=None):
     """Find the local models on this PC. Read-only; never raises for a
     missing or unreadable folder.
 
     dirs: extra folders to search (source "custom"). home: the home
     directory the default locations are derived from (defaults to the
     current user's). hardware: a detect_hardware() dict; None detects
-    the hardware now.
+    the hardware now. moe_check: a callable (path) -> bool saying whether
+    a GGUF is a MoE model (default reads the header via gguf_is_moe);
+    only consulted for GGUF files that would otherwise be "too-big".
+    autofit_fn: (path, hardware) -> reason text or None for a too-big
+    MoE GGUF; the default builds the auto-fit plan from the GGUF header.
     """
     if not isinstance(max_depth, int) or isinstance(max_depth, bool) \
             or max_depth < 1:
@@ -547,6 +636,10 @@ def scan(dirs=None, home=None, max_depth=DEFAULT_MAX_DEPTH, hardware=None):
                          % (max_depth,))
     if hardware is None:
         hardware = detect_hardware()
+    if moe_check is None:
+        moe_check = gguf_is_moe
+    if autofit_fn is None:
+        autofit_fn = _autofit_verdict
     notes = []
     found = []
     seen_dirs = set()
@@ -575,6 +668,38 @@ def scan(dirs=None, home=None, max_depth=DEFAULT_MAX_DEPTH, hardware=None):
             continue
         seen_paths.add(real)
         verdict, reason = fit_verdict(item["size"], hardware)
+        if item["format"] == "basalt":
+            # A Basalt pack is not held whole in memory: the engine
+            # streams experts from RAM and SSD by design, so the file
+            # size alone says nothing about fit.
+            verdict = "unknown"
+            reason = ("about %s; Basalt streams experts from RAM and "
+                      "SSD by design on a Blackwell card (compute "
+                      "capability 12.x), so the file size is not the "
+                      "fit limit" % size_human(item["size"]))
+        if verdict == "too-big" and item["format"] == "gguf":
+            try:
+                is_moe = bool(moe_check(item["path"]))
+            except Exception:           # a header read must never break a scan
+                is_moe = False
+            if is_moe:
+                verdict = "streams-from-disk"
+                reason = ("about %s, more than this PC can hold in VRAM "
+                          "and RAM combined, but it is a MoE model: "
+                          "engines like llama.cpp can stream the expert "
+                          "weights from disk (slow) while the rest stays "
+                          "in memory" % size_human(item["size"]))
+        if verdict == "streams-from-disk" and item["format"] == "gguf":
+            try:
+                af_reason = autofit_fn(item["path"], hardware)
+            except Exception:           # a plan must never break a scan
+                af_reason = None
+            if af_reason:
+                verdict = "fits-with-autofit"
+                reason = af_reason
+        pack = {}
+        if item["format"] == "basalt":
+            pack = _basalt_pack_info(item["path"])
         models.append(FoundModel(
             path=item["path"],
             size_bytes=item["size"],
@@ -584,10 +709,32 @@ def scan(dirs=None, home=None, max_depth=DEFAULT_MAX_DEPTH, hardware=None):
             parts=item.get("parts") or [item["path"]],
             fit={"verdict": verdict, "reason": reason},
             lay=_lay(item["format"]),
+            pack=pack,
         ))
     models.sort(key=lambda m: -m.size_bytes)
     return ScanResult(models=models, notes=notes, searched=searched,
                       hardware=hardware)
+
+
+def _basalt_pack_info(path):
+    """What Saint's pack registry knows about a .basalt file by name.
+
+    The checksum is never computed here (hashing a large pack is slow and
+    only happens on explicit request), so the status is "not checked".
+    """
+    try:
+        from .engines import basalt as _basalt
+        pack = _basalt.pack_for_file(path)
+    except ImportError:
+        pack = None
+    if pack is None:
+        return {"known": False, "sha256_status": "not checked",
+                "note": "not one of the packs in Saint's registry"}
+    return {"known": True, "id": pack["id"], "hf_repo": pack["hf_repo"],
+            "top1_pct": pack["top1_pct"],
+            "sha256_status": "not checked",
+            "note": "known pack from %s; checksum not checked "
+                    "(run a verify on purpose to check it)" % pack["hf_repo"]}
 
 
 _VERDICT_TEXT = {
@@ -595,8 +742,96 @@ _VERDICT_TEXT = {
     "fits-with-cpu-offload": "fits with some work on the CPU",
     "fits-ram-only": "fits in RAM (CPU only)",
     "too-big": "too big for this PC",
+    "streams-from-disk": "too big to hold, but its experts can stream "
+                         "from disk (slow)",
+    "fits-with-autofit": "fits with auto-fit",
     "unknown": "fit unknown",
 }
+
+
+def _autofit_verdict(path, hardware):
+    """The auto-fit plan for a too-big MoE GGUF, or None.
+
+    Reads only the GGUF header (autofit.model_facts_from_gguf) and plans
+    against the detected VRAM and the saved-or-recommended memory size.
+    Any read or planning problem means None: the caller keeps the
+    streams-from-disk verdict. Never raises."""
+    try:
+        from . import autofit, memory_cap
+        facts = autofit.model_facts_from_gguf(path)
+        vram = _first_number(hardware, "vram_total_mib", "vram_mib")
+        ram = _first_number(hardware, "ram_total_mib", "ram_mib")
+        if vram is None or ram is None:
+            return None
+        saved = memory_cap.saved_setting_gib()
+        cap, _ = memory_cap.memory_cap_gib(ram, saved=saved)
+        plan = autofit.plan(facts, vram, cap, total_ram_mib=ram)
+    except Exception:
+        return None
+    if not plan.get("fits"):
+        return None
+    top = plan["top"]
+    kv_note = ("; the %s KV cache option changes output"
+               % top["kv"]) if top.get("kv_label") else ""
+    return ("fits with auto-fit at %s GiB, split %s%s (estimated, "
+            "calibrated from the verified p31d run; measured before any "
+            "launch)"
+            % (_fmt_gib(plan.get("needed_cap_gib") or plan["cap_gib"]),
+               plan["split"], kv_note))
+
+
+def _fmt_gib(gib):
+    return "%g" % round(float(gib), 2)
+
+
+def hardware_lines(hw):
+    """The shared hardware header lines (GPU, RAM, tmpfs) from a
+    detect_hardware dict. Only facts that were actually read appear."""
+    lines = []
+    gpu = hw.get("gpu_name") or "no NVIDIA GPU data"
+    gpu_bits = []
+    vram = hw.get("vram_total_mib")
+    if vram:
+        gpu_bits.append("%.1f GiB VRAM" % (vram / 1024.0))
+    arch = hw.get("gpu_arch")
+    cc = hw.get("compute_cap")
+    if arch and cc:
+        gpu_bits.append("%s (compute capability %s, sm_%s)"
+                        % (arch, cc, str(cc).replace(".", "")))
+    elif cc:
+        gpu_bits.append("compute capability %s" % cc)
+    limit = hw.get("power_limit_w")
+    default = hw.get("power_default_limit_w")
+    if limit is not None and default is not None:
+        gpu_bits.append("power limit %.0f W (default %.0f W)"
+                        % (limit, default))
+    elif limit is not None:
+        gpu_bits.append("power limit %.0f W" % limit)
+    if hw.get("pcie_gen") and hw.get("pcie_width"):
+        gpu_bits.append("PCIe gen %d x%d" % (hw["pcie_gen"],
+                                             hw["pcie_width"]))
+    lines.append("GPU: %s%s" % (gpu, ", " + ", ".join(gpu_bits)
+                                if gpu_bits else ""))
+    ram = hw.get("ram_total_mib")
+    avail = hw.get("ram_free_mib")
+    if ram and avail is not None:
+        lines.append("RAM: %.1f GiB total, %.1f GiB available"
+                     % (ram / 1024.0, avail / 1024.0))
+    elif ram:
+        lines.append("RAM: %.1f GiB" % (ram / 1024.0))
+    else:
+        lines.append("RAM: unknown")
+    tmpfs = hw.get("tmpfs_ram_bytes")
+    try:
+        from . import silicon_probe
+        threshold = silicon_probe.TMPFS_NOTE_MIN_BYTES
+        if tmpfs is not None and tmpfs >= threshold:
+            lines.append("RAM disk: " +
+                         silicon_probe.TMPFS_EXPLANATION.format(
+                             gib=tmpfs / float(1 << 30)))
+    except ImportError:
+        pass
+    return lines
 
 
 def render_text(result, color=None):
@@ -604,14 +839,8 @@ def render_text(result, color=None):
     d = result.to_dict() if hasattr(result, "to_dict") else result
     hw = d["hardware"]
     lines = [theme.halo("Saint found your models", color=color), ""]
-    gpu = hw.get("gpu_name") or "no NVIDIA GPU data"
-    vram = hw.get("vram_total_mib")
-    ram = hw.get("ram_total_mib")
     lines.append(theme.section("Your hardware", color=color))
-    lines.append("GPU: %s%s" % (gpu, ", %.1f GiB VRAM" % (vram / 1024.0)
-                                if vram else ""))
-    lines.append("RAM: %s" % ("%.1f GiB" % (ram / 1024.0)
-                              if ram else "unknown"))
+    lines.extend(hardware_lines(hw))
     lines.append("")
     lines.append(theme.section("Models found: %d" % len(d["models"]),
                                color=color))
@@ -627,6 +856,11 @@ def render_text(result, color=None):
         lines.append("  fit: %s - %s" % (_VERDICT_TEXT.get(m["fit"]["verdict"],
                                                            m["fit"]["verdict"]),
                                          m["fit"]["reason"]))
+        if m.get("pack"):
+            pack = m["pack"]
+            lines.append("  pack: %s (sha256 %s)"
+                         % (pack.get("note", ""), pack.get("sha256_status",
+                                                           "not checked")))
         lines.extend(theme.lay_lines(m["lay"]))
         lines.append("")
     if d["notes"]:

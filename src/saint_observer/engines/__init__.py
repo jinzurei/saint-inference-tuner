@@ -47,8 +47,17 @@ def by_name(name):
 
 
 def detect_all(which=None, find_spec=None):
-    """detect() every known engine. Read-only; no installs, no processes."""
-    return [base.detect(s, which=which, find_spec=find_spec) for s in SPECS]
+    """detect() every known engine. Read-only; no installs, no processes.
+
+    Basalt additionally scans its build dirs ($SAINT_BASALT_DIRS); every
+    other engine is a PATH / package lookup via base.detect."""
+    out = []
+    for s in SPECS:
+        if s.name == "basalt":
+            out.append(basalt.detect(which=which, find_spec=find_spec))
+        else:
+            out.append(base.detect(s, which=which, find_spec=find_spec))
+    return out
 
 
 def supports(name, model_facts, machine=None):

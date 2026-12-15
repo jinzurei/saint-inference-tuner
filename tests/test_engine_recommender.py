@@ -337,11 +337,13 @@ class TestUnknownSupportStaysARow(unittest.TestCase):
         result = _recommend()
         vllm = next(r for r in result["engine_rows"] if r["engine"] == "vllm")
         self.assertEqual(vllm["support"], "unknown")  # GGUF support unknown
-        basalt = next(r for r in result["engine_rows"] if r["engine"] == "basalt")
-        self.assertEqual(basalt["support"], "unknown")
-        # sglang says no to GGUF, so it lands in not_supported instead
+        # sglang and basalt say no to GGUF, so they land in not_supported
         names = [x["engine"] for x in result["not_supported"]]
         self.assertIn("sglang", names)
+        self.assertIn("basalt", names)
+        entry = next(x for x in result["not_supported"]
+                     if x["engine"] == "basalt")
+        self.assertIn(".basalt", entry["reason"])
 
 
 class TestRenderTextSections(unittest.TestCase):

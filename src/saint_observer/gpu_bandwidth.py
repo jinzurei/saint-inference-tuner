@@ -13,10 +13,46 @@ wins and is labeled "measured".
 The GB/s figures are decimal (1 GB = 1e9 bytes), the unit spec sheets use.
 This module never queries a GPU; the caller passes the name string.
 """
+import json
 import re
 
 SPEC_SHEET = "spec-sheet ceiling"
 MEASURED = "measured"
+MEASURED_SUPPLIED = "measured (supplied by you)"
+
+# Keys a measured-hardware JSON file may carry, all in decimal GB/s.
+MEASURED_HARDWARE_KEYS = ("bandwidth_gbs", "ram_gbs", "pcie_gbs",
+                          "vram_gbs", "nvme_gbs")
+
+
+def read_measured_hardware(path):
+    """Read a small measured-hardware JSON file into a validated dict.
+
+    The file is a plain JSON object with any of MEASURED_HARDWARE_KEYS as
+    positive numbers (decimal GB/s), for example the numbers a benchmark
+    printed. Anything else is a ValueError; the file is only read.
+    """
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError) as e:
+        raise ValueError("could not read measured-hardware file %s: %s"
+                         % (path, e))
+    if not isinstance(data, dict):
+        raise ValueError("measured-hardware file %s must hold a JSON "
+                         "object, got %s" % (path, type(data).__name__))
+    out = {}
+    for key, value in data.items():
+        if key not in MEASURED_HARDWARE_KEYS:
+            raise ValueError("measured-hardware file %s: unknown key %r "
+                             "(known: %s)" % (path, key,
+                                              ", ".join(MEASURED_HARDWARE_KEYS)))
+        if isinstance(value, bool) or not isinstance(value, (int, float)) \
+                or value != value or value <= 0:
+            raise ValueError("measured-hardware file %s: %s must be a "
+                             "positive number, got %r" % (path, key, value))
+        out[key] = float(value)
+    return out
 
 # (model number, is Ti, is laptop, display name, spec-sheet GB/s decimal).
 # Laptop and desktop variants of one model differ, so they are separate

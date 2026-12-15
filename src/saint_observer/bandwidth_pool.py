@@ -72,9 +72,10 @@ BANDWIDTH_POOL_LAY = {
         "ternary or 2-bit kernels fast before you try them."
     ),
     "cons": (
-        "All figures are roofline upper bounds from spec-sheet "
-        "bandwidths, not measurements; real decode is slower, and the "
-        "planner does not model CPU compute time, only memory traffic."
+        "All figures are roofline upper bounds, real decode is slower, "
+        "and the planner does not model CPU compute time, only memory "
+        "traffic. Each link is labeled spec sheet or measured; pass your "
+        "own measured bandwidths to replace the spec-sheet defaults."
     ),
     "who": (
         "Operators splitting a MoE model across GPU and CPU on consumer "
@@ -308,7 +309,8 @@ class BandwidthPoolPlan:
 
 
 def plan(pcie_gen=DEFAULT_PCIE_GEN, pcie_lanes=DEFAULT_PCIE_LANES,
-         vram_gbs=DEFAULT_VRAM_GBS, ram_gbs=None, nvme_gbs=DEFAULT_NVME_GBS,
+         pcie_gbs=None, vram_gbs=DEFAULT_VRAM_GBS, ram_gbs=None,
+         nvme_gbs=DEFAULT_NVME_GBS,
          expert_bytes_per_token=DEFAULT_EXPERT_BYTES_PER_TOKEN,
          expert_layer_mib=DEFAULT_EXPERT_LAYER_MIB,
          n_moe_layers=DEFAULT_N_MOE_LAYERS,
@@ -316,15 +318,33 @@ def plan(pcie_gen=DEFAULT_PCIE_GEN, pcie_lanes=DEFAULT_PCIE_LANES,
          dtype_bytes=DEFAULT_DTYPE_BYTES, flags=None, silicon=None):
     """Build the full bandwidth-pooling plan (advice only).
 
-    silicon is an optional result of silicon_section(); plan() never probes
-    hardware itself, so it stays pure arithmetic.
+    pcie_gbs / ram_gbs / vram_gbs / nvme_gbs: pass a measured number and it
+    wins over the spec-sheet figure, labeled "measured (supplied by you)";
+    defaults stay labeled "spec sheet". silicon is an optional result of
+    silicon_section(); plan() never probes hardware itself, so it stays
+    pure arithmetic.
     """
-    pcie = pcie_bandwidth_gbs(pcie_gen, pcie_lanes)
+    if pcie_gbs is not None:
+        pcie = _check_positive("pcie_gbs", pcie_gbs)
+        pcie_basis = "measured (supplied by you)"
+    else:
+        pcie = pcie_bandwidth_gbs(pcie_gen, pcie_lanes)
+        pcie_basis = "spec sheet"
     if ram_gbs is None:
         ram_gbs = DDR5_6000_DUAL_PEAK_GBS * RAM_EFFICIENCY
+        ram_basis = "spec sheet"
+    else:
+        ram_basis = "measured (supplied by you)"
+    vram_basis = "spec sheet" if vram_gbs == DEFAULT_VRAM_GBS \
+        else "measured (supplied by you)"
+    nvme_basis = "spec sheet" if nvme_gbs == DEFAULT_NVME_GBS \
+        else "measured (supplied by you)"
     links = {
         "pcie_gbs": pcie, "pcie_gen": pcie_gen, "pcie_lanes": pcie_lanes,
-        "vram_gbs": vram_gbs, "ram_gbs": ram_gbs, "nvme_gbs": nvme_gbs,
+        "pcie_basis": pcie_basis,
+        "vram_gbs": vram_gbs, "vram_basis": vram_basis,
+        "ram_gbs": ram_gbs, "ram_basis": ram_basis,
+        "nvme_gbs": nvme_gbs, "nvme_basis": nvme_basis,
     }
     bounds = decode_bounds(pcie, vram_gbs, ram_gbs, expert_bytes_per_token,
                            hidden_size, dtype_bytes=dtype_bytes,
@@ -366,11 +386,18 @@ def render_text(plan):
     links = d["links"]
     b = d["bounds"]
     s = d["split"]["best"]
+    pcie_txt = "PCIe gen%d x%d ~%.2f GB/s" % (links["pcie_gen"],
+                                              links["pcie_lanes"],
+                                              links["pcie_gbs"])
+    if links.get("pcie_basis") == "measured (supplied by you)":
+        pcie_txt = "PCIe %.2f GB/s" % links["pcie_gbs"]
     lines = [
-        "links: PCIe gen%d x%d ~%.2f GB/s, VRAM %.0f GB/s, DDR5 %.0f GB/s "
-        "effective, NVMe %.1f GB/s" % (
-            links["pcie_gen"], links["pcie_lanes"], links["pcie_gbs"],
-            links["vram_gbs"], links["ram_gbs"], links["nvme_gbs"]),
+        "links: %s (%s), VRAM %.0f GB/s (%s), DDR5 %.0f GB/s effective "
+        "(%s), NVMe %.1f GB/s (%s)" % (
+            pcie_txt, links.get("pcie_basis", "spec sheet"),
+            links["vram_gbs"], links.get("vram_basis", "spec sheet"),
+            links["ram_gbs"], links.get("ram_basis", "spec sheet"),
+            links["nvme_gbs"], links.get("nvme_basis", "spec sheet")),
         "all-CPU decode ceiling: stream experts over PCIe %.2f tok/s; "
         "compute on CPU from DDR5 %.2f tok/s (%s bottleneck); best scheme: "
         "%s" % (b["stream"]["tok_per_s"], b["cpu_compute"]["tok_per_s"],

@@ -346,17 +346,24 @@ def detect_looped(metadata, runtime_loop=None):
         low = key.lower()
         if "loop" not in low:
             continue
-        matched = any(low.startswith(p.lower()) for p in prefix_patterns)
-        if not matched:
+        prefix = None
+        for p in prefix_patterns:
+            if low.startswith(p.lower()):
+                prefix = p.lower()
+                break
+        if prefix is None:
+            continue
+        # The remainder after the arch prefix must name the loop field
+        # itself (loop.start / loop_count / ...). This keeps keys like
+        # inkling_loop.attention.head_count_kv from clobbering the loop
+        # count when the architecture name contains "loop".
+        rest = low[len(prefix):]
+        m = re.fullmatch(r"loop[._](start|end|count)", rest)
+        if not m:
             continue
         found_any = True
         val = metadata[key]
-        if "start" in low:
-            result["start"] = val
-        elif "end" in low:
-            result["end"] = val
-        elif "count" in low:
-            result["count"] = val
+        result[m.group(1)] = val
 
     if found_any:
         result["looped"] = True

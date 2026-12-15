@@ -136,6 +136,31 @@ def _physical_in(root, cpus):
     return len(_sibling_groups(root, cpus))
 
 
+def parse_cpuinfo_details(text):
+    """CPU model name and SIMD flags from /proc/cpuinfo text.
+
+    Returns {"model_name", "avx512", "avx512_vnni", "avx2"}; the flags are
+    None when the text is missing so callers can tell "unknown" from "no".
+    """
+    if not text:
+        return {"model_name": None, "avx512": None, "avx512_vnni": None,
+                "avx2": None}
+    model = None
+    flags = set()
+    for line in text.splitlines():
+        low = line.lower()
+        if model is None and low.startswith("model name") and ":" in line:
+            model = line.split(":", 1)[1].strip()
+        elif low.startswith("flags") and ":" in line:
+            flags.update(line.split(":", 1)[1].split())
+    return {
+        "model_name": model,
+        "avx512": "avx512f" in flags,
+        "avx512_vnni": "avx512_vnni" in flags or "avx512vnni" in flags,
+        "avx2": "avx2" in flags,
+    }
+
+
 def detect(root="/"):
     """Topology under root (sysfs is expected at <root>/sys/...).
 
@@ -152,9 +177,14 @@ def detect(root="/"):
             if text:
                 nodes.append(text)
     p_cpus, e_cpus, source = _classify(root, cpu_ids)
+    details = parse_cpuinfo_details(_read(root, "proc", "cpuinfo"))
     return {
         "logical_cpus": len(cpu_ids),
         "physical_cores": len(_sibling_groups(root, cpu_ids)),
+        "model_name": details["model_name"],
+        "avx512": details["avx512"],
+        "avx512_vnni": details["avx512_vnni"],
+        "avx2": details["avx2"],
         "p_cores": _physical_in(root, p_cpus),
         "e_cores": _physical_in(root, e_cpus),
         "is_hybrid": bool(e_cpus),

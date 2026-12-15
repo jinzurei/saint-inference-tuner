@@ -52,8 +52,13 @@ def analyze(
     acceptance=None,
     draft_cost=None,
     draft_k=DEFAULT_DRAFT_K,
+    measured_hardware=None,
 ):
-    """Return a dict with roofline ceiling, fraction reached, and draft guard."""
+    """Return a dict with roofline ceiling, fraction reached, and draft guard.
+
+    measured_hardware: a dict from gpu_bandwidth.read_measured_hardware
+    (validated measured GB/s figures); its bandwidth_gbs is used when
+    --bandwidth-gbs was not given, and is labeled measured."""
 
     # --- validate numeric inputs ---
     if active_gib is not None:
@@ -81,6 +86,10 @@ def analyze(
     if bandwidth_gbs is not None:
         bw_bytes = bandwidth_gbs * 1e9
         bw_basis = "supplied by you"
+    elif measured_hardware is not None and \
+            measured_hardware.get("bandwidth_gbs") is not None:
+        bw_bytes = float(measured_hardware["bandwidth_gbs"]) * 1e9
+        bw_basis = gpu_bandwidth.MEASURED_SUPPLIED
     elif gpu is not None:
         info = gpu_bandwidth.bandwidth_for(gpu)
         if info is None:
@@ -133,6 +142,8 @@ def analyze(
         "acceptance": acceptance,
         "draft_cost": draft_cost,
         "draft_k": draft_k,
+        "measured_hardware": dict(measured_hardware)
+        if measured_hardware else None,
     }
 
     return {

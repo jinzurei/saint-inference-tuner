@@ -6,11 +6,33 @@ any non-local host unless the caller passes allow_non_local=True (the
 --allow-non-local flag), in which case a warning is printed by the CLI.
 It is never enabled on boot: the UI is manual-start only.
 
-Routes (all read-only; JSON APIs under /api/):
+Routes (JSON APIs under /api/):
   GET  /                          the single-page app
   GET  /api/hardware-and-models   the find-models scan as JSON
   GET  /api/plan                  the guided-start plan (advice only)
   GET  /api/benchmarks            the measured Base vs U1 vs U2 table
+  GET  /api/memory                the memory size setting: the bar
+                                  segments, recommended / safe max /
+                                  hard ceiling, the saved setting and
+                                  the per-model what-fits split
+  POST /api/memory                save the memory size; only with
+                                  "confirm": true in the body (the page
+                                  shows a confirm dialog with the old
+                                  and new value first). Writes the
+                                  append-only setting file and a change
+                                  log line in the state directory.
+  GET  /api/basalt-knobs          the Basalt knob controls: every knob
+                                  with its plain explanation, current
+                                  value, auto value, engine default,
+                                  safe range and label
+  POST /api/basalt-knobs          save one knob (or reset it to auto
+                                  with a null value); only with
+                                  "confirm": true in the body (the page
+                                  shows a confirm dialog first).
+                                  Validated against the safe range and
+                                  written to the same kind of
+                                  append-only setting file plus change
+                                  log as the memory size.
   GET  /api/gpu-unlock            the gpu-unlock advisory data, with the
                                   red warning; the page reveals commands
                                   only after a checkbox is ticked
@@ -18,9 +40,11 @@ Routes (all read-only; JSON APIs under /api/):
                                   return the bundle; writes no file
 
 Unknown paths get 404, a wrong method gets 405, a body over 1 MiB gets
-413. No path is ever served from disk, no file is written or deleted,
-and the page loads zero external resources: no CDN, no web fonts, no
-remote script, style or image. All CSS and JS is inline.
+413. No path is ever served from disk, and the page loads zero external
+resources: no CDN, no web fonts, no remote script, style or image. All
+CSS and JS is inline. The only writes the UI can make are the memory
+size setting and the Basalt knob settings above, each only after the
+in-page confirm; nothing is ever deleted.
 
 Delete-nothing rule (verbatim): "nothing under the project directories
 and nothing derived from measurements is ever deleted, and self-created
@@ -99,6 +123,62 @@ BENCHMARKS = {
             "not strictly comparable.",
 }
 
+# P31 verified advice rows (Laplace; P29, P30 and the Dec 14
+# post-reboot P31-2 runs). Every row is labeled verified with its run
+# folder; Basalt rows change output. The numbers live once in
+# update2_findings.py; these are display copies the reviewer refreshes
+# from that table.
+ADVICE_ROWS = [
+    {"title": "Qwen3-8B with same-family draft Qwen3-0.6B (llama.cpp)",
+     "label": "verified", "changes_output": False,
+     "text": ("134.3 tok/s versus 64.6 stock (2.08x), output "
+              "byte-identical to stock under greedy settings"),
+     "source": "p30-ceiling-and-models-20261211-232349 (runs M1-*)"},
+    {"title": "Qwen3-30B-A3B on stock llama-server auto-fit",
+     "label": "verified", "changes_output": False,
+     "text": ("76.9 tok/s stock auto-fit versus 75.9 Saint offload "
+              "tuning (0.99x): already near optimal, no tuning needed"),
+     "source": "p30-ceiling-and-models-20261211-232349 (runs M2-*)"},
+    {"title": "Basalt NVFP4 pack of Qwen4-35B-A3B (Blackwell)",
+     "label": "verified", "changes_output": True,
+     "text": ("276.05 tok/s median (best 287.3) on the SVG+JS prompt "
+              "under a 13 GiB memory cap, top-1 agreement 93.7 percent; "
+              "5.7 GiB of experts in RAM and 0.1 GiB on SSD, cgroup peak "
+              "11.6 GiB, zero OOM kills; post-reboot, Dec 14. At the "
+              "14 GiB hard ceiling with --ram-reserve-mib 512 it reached "
+              "288.7 (best single run 301.8), the best NVFP4 so far"),
+     "source": "p31b-cap13g-20261214-025106"},
+    {"title": "Basalt STQ 3.0-bit pack (all experts in VRAM)",
+     "label": "verified", "changes_output": True,
+     "text": ("273.7 tok/s on the SVG+JS prompt, top-1 agreement 91.2 "
+              "percent; measured Dec 12 before the reboot"),
+     "source": "p29-moecache-basalt-20261211-213800"},
+    {"title": "Basalt STQ 2.75-bit pack (all experts in VRAM)",
+     "label": "verified", "changes_output": True,
+     "text": ("322.5 tok/s median (best 323.1) on the SVG+JS prompt, "
+              "identical output across reps, top-1 agreement 90.0 "
+              "percent; post-reboot, Dec 14. With --spec 12 it reached "
+              "325.7 (best 326.2), the new best on Laplace"),
+     "source": "p31-postreboot-20261214-021821"},
+    {"title": "Do not turn on --moe-cache-mib on this card",
+     "label": "verified", "changes_output": False,
+     "text": ("slower in every measured P29 configuration: llama.cpp "
+              "71.8 to 49.9 tok/s, ik_llama.cpp 63.7 to 42.5, zero cache "
+              "hits, about 8.8 GiB of PCIe uploads per run"),
+     "source": "p29-moecache-basalt-20261211-213800"},
+    {"title": "Auto-fit: Inkling-2-Mini IQ4_NL (looped MoE) made to work "
+              "on a 16 GB card",
+     "label": "verified", "changes_output": False,
+     "text": ("from about 1.5 to 6.6 tok/s with the old layout "
+              "(disk-bound, stopped by the watchdog) to 49.83 tok/s with "
+              "20 expert layers on the GPU and 4 on the CPU (the q8_0 KV "
+              "variant changes output and is labeled); 49.39 tok/s with "
+              "direct I/O at about half the RAM, output unchanged. The "
+              "placement itself never changes output: the weights are "
+              "identical either way"),
+     "source": "p31d-inkling-fit-20261214-033040"},
+]
+
 GPU_WARNING_TEXT = (
     "WARNING: Changing GPU power limits and clock speeds can crash your "
     "system, cause overheating, void your warranty, and may result in "
@@ -149,8 +229,57 @@ def default_deps(dirs=None):
         from . import results_export
         return results_export.build_bundle(measurement)
 
+    def memory_json():
+        from . import find_models, hints, memory_cap
+        view = memory_cap.memory_view(memory_cap.MemoryIo())
+        snap = view["snapshot"]
+        vram_free = None
+        if snap.get("vram_total_gib") is not None:
+            vram_free = max(0.0, snap["vram_total_gib"]
+                            - (snap.get("vram_used_gib") or 0.0))
+        fits = []
+        try:
+            scan = find_models.scan(dirs=dirs)
+            models = sorted(scan.models,
+                            key=lambda m: 0 if m.format == "basalt" else 1)
+            for m in models[:6]:
+                fits.append(memory_cap.what_fits(
+                    view["cap_gib"], model_path=m.path,
+                    size_bytes=m.size_bytes, vram_free_gib=vram_free))
+        except Exception as e:
+            view["what_fits_error"] = ("the model scan for the what-fits "
+                                       "split failed (%s)" % e)
+        view["models_what_fits"] = fits
+        view["lay"] = hints.lay("control:memory")
+        return view
+
+    def memory_save(cap):
+        from . import memory_cap
+        total = memory_cap.total_ram_mib_from_meminfo()
+        new = memory_cap.parse_cap_value(cap, "the web UI save", total)
+        old = memory_cap.saved_setting_gib()
+        return memory_cap.save_setting_gib(new, old)
+
+    def basalt_knobs_json():
+        from . import basalt_tune
+        return {"knobs": basalt_tune.show_rows(),
+                "advice": basalt_tune.ADVICE_ONLY}
+
+    def basalt_knob_save(knob, value):
+        from . import basalt_tune
+        k = basalt_tune.get_knob(knob)
+        old = basalt_tune.saved_knobs().get(k["name"])
+        new = None if value is None \
+            else basalt_tune.validate_value(k, value)
+        return basalt_tune.save_knob(k["name"], new, old,
+                                     via="reset" if new is None
+                                     else "set")
+
     return {"find_models": find_models_json, "plan": plan_json,
-            "gpu_unlock": gpu_unlock_json, "export": export_bundle}
+            "gpu_unlock": gpu_unlock_json, "export": export_bundle,
+            "memory": memory_json, "memory_save": memory_save,
+            "basalt_knobs": basalt_knobs_json,
+            "basalt_knob_save": basalt_knob_save}
 
 
 PAGE = """<!DOCTYPE html>
@@ -244,6 +373,26 @@ textarea {
   width: 100%; min-height: 7rem; background: var(--bg); color: var(--ink);
   border: 1px solid var(--line); border-radius: 8px; font: inherit;
 }
+.membar {
+  display: flex; height: 1.7rem; border: 1px solid var(--line);
+  border-radius: 8px; overflow: hidden; margin: 0.5rem 0;
+}
+.membar > div { height: 100%; }
+.mem-sys { background: var(--muted); }
+.mem-tmp { background: var(--gold-soft); }
+.mem-saint { background: var(--gold); }
+.mem-warn { background: var(--danger-line); }
+.mem-free { background: transparent; }
+.memlegend { font-size: 0.9rem; }
+.memlegend .sw {
+  display: inline-block; width: 0.9rem; height: 0.9rem;
+  border: 1px solid var(--line); border-radius: 3px;
+  vertical-align: -0.1rem; margin-right: 0.3rem;
+}
+.memtrack { position: relative; height: 0.5rem; border-radius: 4px; margin: 0.4rem 0 1.6rem 0; }
+.memtick { position: absolute; top: 0.55rem; transform: translateX(-50%); font-size: 0.78rem; color: var(--muted); white-space: nowrap; }
+input[type="range"] { width: 100%; }
+.memwarn { color: var(--danger-ink); font-weight: 700; }
 </style>
 </head>
 <body>
@@ -267,6 +416,18 @@ textarea {
   <h2>The guided plan</h2>
   <p class="muted">Advice only. Saint never installs, starts or stops anything; every change needs your explicit approval each time.</p>
   <div id="plan">loading...</div>
+</section>
+
+<section class="card" id="memory-card">
+  <h2>Memory for Saint</h2>
+  <p class="muted">One number: the most RAM Saint's engine launch may use. Saving asks for your confirmation and is logged with the old and new values; nothing else changes.</p>
+  <div id="memory">loading...</div>
+</section>
+
+<section class="card" id="basalt-knobs-card">
+  <h2>Basalt knobs</h2>
+  <p class="muted">The same knobs the auto-tuner sweeps (saint-tuner tune basalt), as manual controls. Each save asks for your confirmation, validates against the safe range and is logged with the old and new values; every Basalt launch plan Saint prints then honors it. "reset to auto" hands the knob back to the engine and Saint defaults.</p>
+  <div id="basalt-knobs">loading...</div>
 </section>
 
 <section class="card" id="bench-card">
@@ -355,17 +516,247 @@ textarea {
     return out + "</ol>";
   });
 
+  function fmtG(x) {
+    return (Math.round(Number(x) * 100) / 100).toString();
+  }
+
+  var memView = null;
+
+  function memSegs(v) {
+    var snap = memView.snapshot;
+    var total = snap.total_gib;
+    var sys = Math.max(0, snap.system_and_apps_gib || 0);
+    var tmp = Math.max(0, snap.tmpfs_held_gib || 0);
+    if (tmp <= 0.1) { sys += tmp; tmp = 0; }
+    var room = Math.max(0, total - sys - tmp);
+    var saint = Math.min(Math.max(0, v), room);
+    var kept = Math.max(0, room - saint);
+    var parts = [{label: "system and apps", cls: "mem-sys", gib: sys}];
+    if (tmp > 0.1) { parts.push({label: "/tmp", cls: "mem-tmp", gib: tmp}); }
+    parts.push({label: "Saint can use", cls: "mem-saint", gib: saint});
+    parts.push({label: "kept free for your desktop", cls: "mem-free", gib: kept});
+    return parts;
+  }
+
+  function refreshMemoryBar(v) {
+    var total = memView.snapshot.total_gib;
+    var parts = memSegs(v);
+    var bar = "";
+    parts.forEach(function (s) {
+      bar += "<div class=\"" + s.cls + "\" style=\"width:" + (s.gib / total * 100) +
+        "%\" title=\"" + esc(s.label) + ": " + fmtG(s.gib) + " GiB\"></div>";
+    });
+    document.getElementById("membar").innerHTML = bar;
+    var leg = "";
+    parts.forEach(function (s) {
+      leg += "<div><span class=\"sw " + s.cls + "\"></span>" + esc(s.label) +
+        ": " + fmtG(s.gib) + " GiB</div>";
+    });
+    document.getElementById("memlegend").innerHTML = leg;
+    document.getElementById("mem-val").textContent = fmtG(v);
+    var w = document.getElementById("mem-warning");
+    if (v > memView.safe_max_gib) {
+      w.textContent = "warning: " + memView.warning_text;
+      w.classList.remove("hidden");
+    } else {
+      w.classList.add("hidden");
+    }
+  }
+
+  function drawMemory(d) {
+    memView = d;
+    var sl = d.slider;
+    var out = "<p>your RAM: <b>" + fmtG(d.snapshot.total_gib) + " GiB</b>";
+    if (d.snapshot.available_gib !== null && d.snapshot.available_gib !== undefined) {
+      out += ", " + fmtG(d.snapshot.available_gib) + " GiB available right now";
+    }
+    out += "</p>";
+    out += "<div class=\"membar\" id=\"membar\"></div>";
+    out += "<div class=\"memlegend\" id=\"memlegend\"></div>";
+    var safePct = (d.safe_max_gib - sl.min_gib) / (sl.max_gib - sl.min_gib) * 100;
+    out += "<input type=\"range\" id=\"mem-slider\" min=\"" + sl.min_gib +
+      "\" max=\"" + sl.max_gib + "\" step=\"" + sl.step_gib +
+      "\" value=\"" + d.cap_gib + "\">";
+    out += "<div class=\"memtrack\" style=\"background: linear-gradient(to right, var(--gold-soft) " +
+      safePct + "%, var(--danger-line) " + safePct + "%);\">";
+    function tick(v, label) {
+      var pct = (v - sl.min_gib) / (sl.max_gib - sl.min_gib) * 100;
+      return "<span class=\"memtick\" style=\"left:" + pct + "%\">" +
+        esc(label) + " " + fmtG(v) + "</span>";
+    }
+    out += tick(d.recommended_gib, "recommended") +
+      tick(d.safe_max_gib, "safe max") +
+      tick(d.hard_ceiling_gib, "hard ceiling");
+    out += "</div>";
+    out += "<p>chosen size: <b><span id=\"mem-val\"></span> GiB</b> &middot; " +
+      "recommended " + fmtG(d.recommended_gib) + " GiB &middot; safe max " +
+      fmtG(d.safe_max_gib) + " GiB &middot; hard ceiling " +
+      fmtG(d.hard_ceiling_gib) + " GiB (the most Saint allows)</p>";
+    out += "<p id=\"mem-saved\">" +
+      (d.saved_gib === null ?
+        "current saved setting: none (the recommended size is used)" :
+        "current saved setting: " + fmtG(d.saved_gib) + " GiB") + "</p>";
+    out += "<p class=\"memwarn hidden\" id=\"mem-warning\"></p>";
+    out += "<p class=\"muted\">" + esc(d.going_higher) + "</p>";
+    out += "<p><button id=\"mem-save\" type=\"button\">save this size</button> " +
+      "<span class=\"muted\" id=\"mem-save-out\"></span></p>";
+    if (d.models_what_fits && d.models_what_fits.length) {
+      out += "<h3>What fits at this size</h3><ul>";
+      d.models_what_fits.forEach(function (f) {
+        var bits = ["in VRAM " + (f.experts_vram_gib === null ? "unknown" : fmtG(f.experts_vram_gib) + " GiB"),
+                    "in RAM " + (f.experts_ram_gib === null ? "unknown" : fmtG(f.experts_ram_gib) + " GiB"),
+                    "on disk " + (f.experts_disk_gib === null ? "unknown" : fmtG(f.experts_disk_gib) + " GiB")];
+        out += "<li><b>" + esc(f.model || "model") + "</b>" +
+          (f.label ? " <span class=\"pill\">" + esc(f.label) + "</span>" : "") +
+          "<br>" + esc(bits.join(", ")) +
+          (f.placement_basis ? " <span class=\"muted\">(" + esc(f.placement_basis) + ")</span>" : "");
+        if (f.speed_tps !== null && f.speed_tps !== undefined) {
+          out += "<br>speed: " + esc(f.speed_tps) + " tok/s <span class=\"muted\">(" +
+            esc(f.speed_basis) + ")</span>";
+        }
+        (f.notes || []).forEach(function (n) {
+          out += "<br><span class=\"muted\">" + esc(n) + "</span>";
+        });
+        out += "</li>";
+      });
+      out += "</ul>";
+    }
+    out += layHtml(d.lay);
+    return out;
+  }
+
+  fetch("/api/memory").then(function (r) { return r.json(); }).then(function (d) {
+    if (!d.ok) { document.getElementById("memory").textContent = "could not load: " + d.error; return; }
+    document.getElementById("memory").innerHTML = drawMemory(d);
+    refreshMemoryBar(d.cap_gib);
+    document.getElementById("mem-slider").addEventListener("input", function (ev) {
+      refreshMemoryBar(parseFloat(ev.target.value));
+    });
+    document.getElementById("mem-save").addEventListener("click", function () {
+      var v = parseFloat(document.getElementById("mem-slider").value);
+      var oldTxt = memView.saved_gib === null ?
+        "none (recommended " + fmtG(memView.recommended_gib) + " GiB is used)" :
+        fmtG(memView.saved_gib) + " GiB";
+      if (!window.confirm("Save memory for Saint?\n\nold: " + oldTxt +
+          "\nnew: " + fmtG(v) + " GiB\n\nEvery launch plan Saint prints will " +
+          "use this size. The change is logged and reversible.")) { return; }
+      fetch("/api/memory", {method: "POST",
+        body: JSON.stringify({cap_gib: v, confirm: true}),
+        headers: {"Content-Type": "application/json"}})
+        .then(function (r) { return r.json(); }).then(function (res) {
+          var el = document.getElementById("mem-save-out");
+          if (res.ok) {
+            memView.saved_gib = res.change.new_cap_gib;
+            el.textContent = "saved " + fmtG(res.change.new_cap_gib) + " GiB (was " +
+              (res.change.old_cap_gib === null ? "none" : fmtG(res.change.old_cap_gib) + " GiB") +
+              "); logged in " + res.change.log_path;
+            document.getElementById("mem-saved").textContent =
+              "current saved setting: " + fmtG(res.change.new_cap_gib) + " GiB";
+          } else {
+            el.textContent = "not saved: " + res.error;
+          }
+        }).catch(function (e) {
+          document.getElementById("mem-save-out").textContent = "request failed: " + e;
+        });
+    });
+  }).catch(function (e) {
+    document.getElementById("memory").textContent = "could not load: " + e;
+  });
+
+  function drawKnobs(d) {
+    var out = "<table><tr><th>knob</th><th>current</th><th>auto</th><th>engine default</th>" +
+      "<th>safe range</th><th>label</th><th>set</th></tr>";
+    (d.knobs || []).forEach(function (k) {
+      var id = "knob-" + k.name;
+      out += "<tr><td><b>" + esc(k.name) + "</b> <span class=\"muted\">" + esc(k.flag) + "</span>" +
+        "<br><span class=\"muted\">" + esc(k.explain.what) + "</span>" +
+        "<details class=\"muted\"><summary>pros / cons / who</summary>" +
+        "<b>pros:</b> " + esc(k.explain.pros) + "<br><b>cons:</b> " + esc(k.explain.cons) +
+        "<br><b>who:</b> " + esc(k.explain.who) + "</details></td>" +
+        "<td><b>" + esc(k.current) + "</b>" + (k.current_is_auto ? " <span class=\"muted\">(auto)</span>" : "") + "</td>" +
+        "<td>" + esc(k.auto) + "</td><td>" + esc(k.engine_default) + "</td>" +
+        "<td>" + esc(k.safe_range) + "</td>" +
+        "<td><span class=\"pill\">" + esc(k.label) + "</span></td>" +
+        "<td><input type=\"text\" id=\"" + id + "\" size=\"8\" placeholder=\"value\">" +
+        " <button type=\"button\" data-knob=\"" + esc(k.name) + "\" class=\"knob-save\">save</button>" +
+        " <button type=\"button\" data-knob=\"" + esc(k.name) + "\" class=\"knob-reset\">reset to auto</button></td></tr>";
+    });
+    out += "</table><p class=\"muted\" id=\"knob-save-out\"></p>";
+    return out;
+  }
+
+  function knobPost(name, value, done) {
+    fetch("/api/basalt-knobs", {method: "POST",
+      body: JSON.stringify({knob: name, value: value, confirm: true}),
+      headers: {"Content-Type": "application/json"}})
+      .then(function (r) { return r.json(); }).then(done)
+      .catch(function (e) {
+        document.getElementById("knob-save-out").textContent = "request failed: " + e;
+      });
+  }
+
+  fetch("/api/basalt-knobs").then(function (r) { return r.json(); }).then(function (d) {
+    if (!d.ok) { document.getElementById("basalt-knobs").textContent = "could not load: " + d.error; return; }
+    document.getElementById("basalt-knobs").innerHTML = drawKnobs(d);
+    function refresh() {
+      fetch("/api/basalt-knobs").then(function (r) { return r.json(); }).then(function (d2) {
+        if (d2.ok) { document.getElementById("basalt-knobs").innerHTML = drawKnobs(d2); wire(); }
+      });
+    }
+    function wire() {
+      Array.prototype.forEach.call(document.querySelectorAll(".knob-save"), function (btn) {
+        btn.addEventListener("click", function () {
+          var name = btn.getAttribute("data-knob");
+          var raw = document.getElementById("knob-" + name).value;
+          if (!raw) { document.getElementById("knob-save-out").textContent = "type a value first (validated against the safe range)"; return; }
+          if (!window.confirm("Save Basalt knob " + name + " = " + raw + "?\n\nThe change is validated against the safe range, logged with the old and new values, and every Basalt launch plan Saint prints will honor it.")) { return; }
+          knobPost(name, raw, function (res) {
+            var el = document.getElementById("knob-save-out");
+            if (res.ok) { el.textContent = "saved " + name + " = " + raw + " (logged in " + res.change.log_path + ")"; refresh(); }
+            else { el.textContent = "not saved: " + res.error; }
+          });
+        });
+      });
+      Array.prototype.forEach.call(document.querySelectorAll(".knob-reset"), function (btn) {
+        btn.addEventListener("click", function () {
+          var name = btn.getAttribute("data-knob");
+          if (!window.confirm("Reset Basalt knob " + name + " to auto?\n\nLogged like every change; the engine and Saint defaults apply again.")) { return; }
+          knobPost(name, null, function (res) {
+            var el = document.getElementById("knob-save-out");
+            if (res.ok) { el.textContent = name + " is back to auto (logged in " + res.change.log_path + ")"; refresh(); }
+            else { el.textContent = "not reset: " + res.error; }
+          });
+        });
+      });
+    }
+    wire();
+  }).catch(function (e) {
+    document.getElementById("basalt-knobs").textContent = "could not load: " + e;
+  });
+
   getJSON("/api/benchmarks", "bench", function (d) {
     var out = "<p class=\"muted\">" + esc(d.machine) + "</p>" +
-      "<table><tr><th>bar</th><th>decode tok/s</th><th>long prefill tok/s</th><th>same output</th></tr>";
+      "<table><tr><th>bar</th><th>decode tok/s</th><th>long prefill tok/s</th><th>time to answer</th><th>same output</th></tr>";
     (d.rows || []).forEach(function (r) {
       out += "<tr><td>" + esc(r.bar) + "</td><td>" +
         (r.decode_tps === null ? "unknown" : esc(r.decode_tps)) + "</td><td>" +
         (r.long_prefill_tps === null ? "unknown" : esc(r.long_prefill_tps)) + "</td><td>" +
+        ((r.tta_s === null || r.tta_s === undefined) ? "not measured" : esc(r.tta_s) + " s") + "</td><td>" +
         (r.identical_output === null ? "n/a" : (r.identical_output ? "yes" : "no")) + "</td></tr>";
     });
-    out += "</table><p class=\"muted\">" + esc(d.note || "") + " Sources: " +
+    out += "</table><p class=\"muted\">" + esc(d.note || "") +
+      " Time to answer is the wall-clock seconds to a finished answer; it is shown next to tok/s where the run folders have the data, and the older windows did not record it. Sources: " +
       esc((d.sources || []).join("; ")) + "</p>";
+    if (d.advice_rows && d.advice_rows.length) {
+      out += "<h3>Verified advice (measured on this machine)</h3><ul>";
+      d.advice_rows.forEach(function (r) {
+        out += "<li><b>" + esc(r.title) + "</b> [" + esc(r.label) + "]" +
+          (r.changes_output ? " <span class=\"pill\">changes output</span>" : "") +
+          "<br>" + esc(r.text) +
+          "<br><span class=\"muted\">source: " + esc(r.source) + "</span></li>";
+      });
+      out += "</ul>";
+    }
     return out;
   });
 
@@ -471,9 +862,14 @@ def _make_handler(deps):
             elif path == "/api/plan":
                 self._call("plan")
             elif path == "/api/benchmarks":
-                self._json(200, dict({"ok": True}, **BENCHMARKS))
+                self._json(200, dict({"ok": True}, **BENCHMARKS,
+                                     advice_rows=ADVICE_ROWS))
             elif path == "/api/gpu-unlock":
                 self._call("gpu_unlock")
+            elif path == "/api/memory":
+                self._call("memory")
+            elif path == "/api/basalt-knobs":
+                self._call("basalt_knobs")
             elif path == "/api/export-results":
                 self._error(405, "export-results takes a POST")
             else:
@@ -484,6 +880,12 @@ def _make_handler(deps):
             if path in ("/", "/api/hardware-and-models", "/api/plan",
                         "/api/benchmarks", "/api/gpu-unlock"):
                 self._error(405, "this route is read-only (GET)")
+                return
+            if path == "/api/memory":
+                self._memory_post()
+                return
+            if path == "/api/basalt-knobs":
+                self._basalt_knob_post()
                 return
             if path != "/api/export-results":
                 self._error(404, "unknown path")
@@ -520,6 +922,89 @@ def _make_handler(deps):
                              "written": False,
                              "note": "nothing was uploaded and no file "
                                      "was written"})
+
+        def _memory_post(self):
+            """Save the memory size; only after the in-page confirm."""
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                self._error(400, "bad Content-Length")
+                return
+            if length > MAX_BODY:
+                self._error(413, "body too large (cap: 1 MiB)")
+                return
+            try:
+                data = json.loads(self.rfile.read(length)
+                                  .decode("utf-8", "replace"))
+            except ValueError as e:
+                self._error(400, "body is not valid JSON: %s" % e)
+                return
+            if not isinstance(data, dict) or data.get("confirm") is not True:
+                self._error(400, "refused: the save needs the in-page "
+                                 "confirm step, which shows the old and "
+                                 "the new value; nothing was written")
+                return
+            if "cap_gib" not in data:
+                self._error(400, "missing cap_gib")
+                return
+            try:
+                change = deps["memory_save"](data["cap_gib"])
+            except ValueError as e:
+                self._error(400, str(e))
+                return
+            except Exception as e:
+                self._error(500, "the save failed: %s" % e)
+                return
+            self._json(200, {"ok": True, "change": change,
+                             "note": "saved and logged with the old and "
+                                     "new values; every launch plan "
+                                     "Saint prints now uses this size"})
+
+        def _read_json_body(self):
+            """The POST body as a dict, or None after sending the error."""
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                self._error(400, "bad Content-Length")
+                return None
+            if length > MAX_BODY:
+                self._error(413, "body too large (cap: 1 MiB)")
+                return None
+            try:
+                data = json.loads(self.rfile.read(length)
+                                  .decode("utf-8", "replace"))
+            except ValueError as e:
+                self._error(400, "body is not valid JSON: %s" % e)
+                return None
+            return data
+
+        def _basalt_knob_post(self):
+            """Save one Basalt knob (or reset it to auto); only after
+            the in-page confirm, validated against the safe range."""
+            data = self._read_json_body()
+            if data is None:
+                return
+            if not isinstance(data, dict) or data.get("confirm") is not True:
+                self._error(400, "refused: the save needs the in-page "
+                                 "confirm step, which shows the old and "
+                                 "the new value; nothing was written")
+                return
+            if "knob" not in data:
+                self._error(400, "missing knob")
+                return
+            try:
+                change = deps["basalt_knob_save"](data["knob"],
+                                                  data.get("value"))
+            except ValueError as e:
+                self._error(400, str(e))
+                return
+            except Exception as e:
+                self._error(500, "the save failed: %s" % e)
+                return
+            self._json(200, {"ok": True, "change": change,
+                             "note": "saved and logged with the old and "
+                                     "new values; every Basalt launch "
+                                     "plan Saint prints now honors it"})
 
         def _method_not_allowed(self):
             self._error(405, "method not allowed")
@@ -578,8 +1063,11 @@ def serve(args, out=None, err=None):
                              server.server_address[1])
     print("Saint UI listening on %s (Ctrl-C to stop). Manual start; "
           "nothing is enabled on boot." % url, file=out)
-    print("Read-only: the UI never writes or deletes a file, never runs "
-          "a printed command, and serves no file from disk.", file=out)
+    print("The UI never writes a file except the memory size setting "
+          "and the Basalt knob settings "
+          "(only after your confirm in the page, logged with old and "
+          "new values); it never runs a printed command, serves no file "
+          "from disk and never deletes anything.", file=out)
     if getattr(args, "launch_browser", False) and \
             not getattr(args, "no_browser", False):
         open_browser(url)

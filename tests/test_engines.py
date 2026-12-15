@@ -109,8 +109,17 @@ class ArgvTests(unittest.TestCase):
         self.assertIn(qwengine.STOCK_WEIGHTS, cfg["argv"])
         self.assertIn("not verified", cfg["note"])
 
-    def test_basalt_argv_is_none_because_the_cli_is_unverified(self):
-        self.assertIsNone(engines.build_argv("basalt", "m.gguf"))
+    def test_basalt_argv_is_the_verified_serve_cli(self):
+        argv = engines.build_argv("basalt", "/models/m.basalt", port=18283,
+                                  python="/venv/bin/python")
+        self.assertEqual(argv[:3], ["basalt", "serve", "/models/m.basalt"])
+        self.assertEqual(argv[3:5], ["--python", "/venv/bin/python"])
+        for flag in ("--kv", "--max-context", "--ple-io",
+                     "--vram-reserve-mib", "--ram-reserve-mib"):
+            self.assertIn(flag, argv)
+        self.assertEqual(argv[argv.index("--kv") + 1], "int8")
+        self.assertEqual(argv[argv.index("--max-context") + 1], "8192")
+        self.assertEqual(argv[argv.index("--ple-io") + 1], "direct")
 
     def test_python_engines_launch_configs(self):
         self.assertEqual(engines.build_argv("vllm", "/m", port=1)[:3],
@@ -189,8 +198,19 @@ class SupportTests(unittest.TestCase):
         self.assertEqual(engines.supports("vllm", hf)[0], "yes")
         self.assertEqual(engines.supports("sglang", hf)[0], "yes")
 
-    def test_basalt_is_unknown_until_measured(self):
-        self.assertEqual(engines.supports("basalt", QWEN4_FACTS)[0], "unknown")
+    def test_basalt_supports_packs_on_blackwell_only(self):
+        # a GGUF is never served by Basalt
+        self.assertEqual(engines.supports("basalt", QWEN4_FACTS)[0], "no")
+        pack = {"format": "basalt",
+                "file_name": "Qwen4-35B-A3B-NVFP4.basalt"}
+        blackwell = {"compute_cap": "12.0", "platform": "linux"}
+        self.assertEqual(engines.supports("basalt", pack, blackwell)[0],
+                         "yes")
+        older = {"compute_cap": "8.9", "platform": "linux"}
+        self.assertEqual(engines.supports("basalt", pack, older)[0], "no")
+        unknown_cc = {"compute_cap": None, "platform": "linux"}
+        self.assertEqual(engines.supports("basalt", pack, unknown_cc)[0],
+                         "unknown")
 
 
 class FitTests(unittest.TestCase):

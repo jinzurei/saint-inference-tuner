@@ -157,10 +157,10 @@ LAY = {
         "Loads its own NVFP4 file, not the current GGUF, so output changes. Needs 24 GB or more of VRAM, more than this card has. Single author. Saint only ever suggests the untouched base weights, never the default edited checkpoint.",
         "Suits a 24 GB or larger card running Qwen4-35B-A3B where a small output change is acceptable. Skip it on this machine; " + _NOT_MEASURED + "."),
     "engine:basalt": _lay(
-        "An engine for Blackwell-generation NVIDIA cards that keeps MoE experts in system RAM.",
-        "Aims at exactly the big-model-on-a-small-card problem, and picks DFlash2 drafting automatically on Qwen4 models, per its README.",
-        "Blackwell cards only. Its own weight packs change output versus the current GGUF. " + _NOT_MEASURED + ".",
-        "Suits a Blackwell card (5070 Ti and up, or a 5090) running a big MoE model. Skip it on older cards."),
+        "An engine for Blackwell-generation NVIDIA cards that keeps MoE experts in system RAM and serves its own .basalt weight packs.",
+        "Verified on this machine: after the Dec 14 reboot the NVFP4 pack of Qwen4-35B-A3B reached 276.05 tok/s on the SVG+JS prompt under a 13 GiB memory cap (run p31b-cap13g-20261214-025106), and the all-VRAM STQ 2.75-bit pack reached 322.5 with identical output across reps; the STQ 3.0-bit pack measured 273.7 on Dec 12 before the reboot.",
+        "Blackwell cards (compute capability 12.x) on Linux only. Its own weight packs change output versus the current GGUF, so it stays opt-in and labeled. Smaller packs are faster but agree with the full model's top token less often (93.7, 91.2 and 90.0 percent).",
+        "Suits a Blackwell card running Qwen4-35B-A3B where a labeled output change is acceptable. Skip it on older cards or when the output must stay token-identical."),
     "engine:vllm": _lay(
         "A Python serving engine built to run many requests at the same time.",
         "Strong when several users or agent loops share one model. Automatic prefix caching helps repeated long prompts. Supports NVFP4 and FP8 weight files, per the Dec 11 2026 research pass.",
@@ -560,7 +560,71 @@ LAY.update({
 })
 
 
+# P31: verified Laplace advice rows (draft pair, near-optimal verdict,
+# Basalt packs, the --moe-cache-mib warning, measured bandwidth).
+LAY.update({
+    "hint:qwen3_draft": _lay(
+        "Pair a small draft model from the same model family with your main model in llama.cpp; the draft guesses tokens and the big model checks them, so the answers stay identical.",
+        "Verified on this machine (P30 run M1): Qwen3-8B with the Qwen3-0.6B draft ran 134.3 tok/s versus 64.6 stock, a 2.08x speedup, with output byte-identical to stock under greedy settings.",
+        "It only helps when a small same-family draft model is on your disk, it uses extra VRAM for the draft, and the identity holds only with greedy settings.",
+        "People running a dense model who already have the small same-family model on disk; skip it for MoE models or when VRAM is tight."),
+    "hint:near_optimal": _lay(
+        "A verdict that says the stock engine settings already match Saint's tuned plan for this model, so there is nothing worth changing.",
+        "It saves you a tuning session and a restart: verified on this machine (P30 run M2), Qwen3-30B-A3B stock auto-fit reached 76.9 tok/s and Saint's offload tuning 75.9, a wash.",
+        "It is one measurement on one machine and one prompt set, so a different workload could still leave a little on the table.",
+        "Anyone running Qwen3-30B-A3B on this class of hardware; trust it and measure first before changing anything."),
+    "hint:basalt_packs": _lay(
+        "The Basalt engine runs Qwen4-35B-A3B from its own .basalt packs on a Blackwell card; Saint knows three verified packs and their checksums.",
+        "Verified on this machine: after the Dec 14 reboot the NVFP4 pack reached 276.05 tok/s on the SVG+JS prompt under a 13 GiB memory cap (run p31b-cap13g-20261214-025106), up from 140.2 before the reboot, and the all-VRAM STQ 2.75-bit pack reached 322.5 with identical output across reps; the STQ 3.0-bit pack measured 273.7 on Dec 12 before the reboot.",
+        "Every pack changes output relative to the GGUF, smaller packs agree with the full model's top token less often (93.7, 91.2 and 90.0 percent), and it needs a Blackwell GPU on Linux.",
+        "People with a compute capability 12.x card who accept a labeled output change for a large speed win."),
+    "hint:moe_cache_mib_warn": _lay(
+        "A warning against the --moe-cache-mib expert cache flag on cards with 16 GB or less VRAM and a PCIe x8 or narrower link.",
+        "It is verified on this machine (P29 runs): every configuration with the flag was slower, llama.cpp fell from 71.8 to 49.9 tok/s and ik_llama.cpp from 63.7 to 42.5, with zero cache hits and about 8.8 GB of PCIe uploads per run.",
+        "The warning covers the measured hardware class; a wider PCIe link or more VRAM could change the picture, but that is not measured.",
+        "Anyone tempted to turn on the MoE expert cache on a 16 GB card with tight RAM; skip the flag there."),
+    "hint:measured_bandwidth": _lay(
+        "Real measured memory bandwidths beat spec-sheet figures in Saint's planners: pass them with the measured-hardware JSON or the flags.",
+        "Verified on this machine: DDR5 read bandwidth measured 55.3 GB/s where the spec sheet says 72, and the PCIe host-to-device link measured 14.2 GB/s, so ceilings built on measurements are more honest.",
+        "A measurement covers one machine and one moment; thermals and background load can shift it, so re-measure when the machine changes.",
+        "Anyone using roofline or bandwidth-pool numbers to plan an offload split."),
+    "hint:autofit": _lay(
+        "Auto-fit is the planner for models too big for the card: it splits the expert layers between the GPU and the CPU, picks the KV cache type, context, load mode and batch, and keeps only what fits.",
+        "Verified on this machine: the looped Inkling-2-Mini went from about 6 tok/s with the old layout (stopped by the watchdog) to about 50 tok/s with 4 expert layers on the CPU and a q8_0 KV cache, or 49.39 with 6 layers on the CPU and direct I/O at half the RAM.",
+        "Its speed figures are estimates from a cost model until Saint measures the top candidates on your machine, and the q8_0 and q4_0 KV options change output and are labeled.",
+        "Anyone whose model got a flat 'too big' before; skip it when the model already fits the card comfortably."),
+    "hint:time_to_answer": _lay(
+        "Time to a finished answer is the wall-clock seconds from sending a prompt to the last answer token, split into prefill, thinking and answer; it sits next to tok/s because it is the number people actually feel.",
+        "It catches the case where a model is fast in tok/s but slow in real life because it spends most of the clock thinking, and it medians over seeds and reps so one lucky run does not win.",
+        "It needs responses that expose timings or a wall clock; when thinking cannot be separated from the answer it says 'thinking unknown' instead of guessing.",
+        "Everyone comparing engines, packs or settings; tok/s stays as the fallback when the run folders have no timing data."),
+    "hint:swift_pack": _lay(
+        "The Swift-Qwen4-35B-A3B NVFP4 Basalt pack is a fine-tune of the stock model's attention weights, so it is opt-in only and never a default: it appears only when you enable it.",
+        "Verified on this machine in one window: 317.95 tok/s median versus 311.85 stock on the SVG+JS prompt, and about 1.08x faster time to a finished answer (median 1.545 s versus 1.81 s over 30 runs); needs Basalt 0.7.0 or newer.",
+        "It is a different model, so output changes; long prefill measured about 12 percent lower in a single 2-rep sample (unconfirmed), and the decode edge was within run-to-run noise.",
+        "People who opted in on purpose after reading the trade-off; skip it when stock weights must stay."),
+    "hint:diagnose": _lay(
+        "Diagnose reads the measurements Saint already has (bench rows, server logs, cgroup peaks, memory pressure and swap samples) and names the current bottleneck with the evidence line, a concrete fix and an estimated gain.",
+        "Every fix shows the exact change first, asks for your y, goes through the logged and reversible setting path, and is re-measured with a paired A/B; Saint keeps it only when it is better and reverts by itself when it is not.",
+        "Estimates carry their basis and are only as good as the data behind them; a fix that cannot be re-measured is printed as a plan instead of applied.",
+        "Anyone who wants Saint to find the weakness and resolve it instead of reading logs by hand."),
+})
+
+
 # P27: --defer-ple and TensorFold-inspired advice hints (Update 2, advice only).
+LAY.update({
+    "control:memory": _lay(
+        "The memory size setting: one number, in GiB, for the most RAM Saint's engine launch may use, shown as a bar of your whole RAM (system and apps, /tmp, what Saint can use, what stays free for your desktop).",
+        "One slider or one command instead of guessing: the recommended size, the safe max and the hard ceiling are marked, and saving always asks for your explicit y first and logs the old and new values.",
+        "Above the safe max your desktop may slow down or swap if Saint fills the space, and a bigger cap is not always faster: on Laplace the engine never used more than about 12.4 GiB even with a 14 GiB cap.",
+        "Anyone who wants to give the local model more RAM without reading kernel documentation."),
+    "hint:memory_ceiling": _lay(
+        "The hard ceiling is your total RAM minus 0.5 GiB: the most Saint will ever put in a launch scope, and on Laplace the size measured safe on Dec 14.",
+        "It leaves the kernel room to keep the desktop alive, and Saint's OOM kill inside the scope stops the engine before the whole PC can freeze.",
+        "Between the safe max and the ceiling the desktop loses its reserve if Saint fills the cap, and the ceiling was verified on one machine (Laplace) only.",
+        "People who measured that their desktop stays calm near the safe max and want the last half GiB for the model."),
+})
+
 LAY.update({ "hint:defer_ple": _lay("ik_llama.cpp's --defer-ple flag keeps the big NVFP4 n-gram table (called PLE) on disk and lets the kernel page it in and drop it, instead of copying the whole table into RAM.", "It fits under a 10 GiB memory cap, with a measured peak of 8.93 GiB on one Laplace run, needs no sudo, and leaves the output unchanged.", "It only matters for ik_llama.cpp with NVFP4 files that carry that table, disk reads can add latency on slow drives, and it was measured once on one machine.", "People on 16 GB or smaller RAM budgets running NVFP4 in ik_llama.cpp; skip it with other engines or quants."), "hint:expert_telemetry": _lay("Count which experts tokens route to so the hottest ones can stay in VRAM.", "It tells you where memory helps most and it is read-only, so it changes nothing about your run.", "It adds a small logging overhead, the advice only appears in Update 2, and the live cache is still Update 3 work.", "MoE users who offload experts to CPU or disk and want to know which ones to keep close."), "hint:next_layer_prefetch": _lay("Start reading the next layer's predicted experts from disk early, before the model asks for them.", "It is lossless and changes timing only, so the answers stay the same while reads happen sooner.", "It wastes reads when the forecast misses, it needs engine support, and a live version is Update 3 engine work.", "People streaming experts from SSD or Optane who want fewer stalls between layers."), "hint:layer_major_prefill": _lay("Process long prompts layer by layer so each expert is read once per layer, not once per token; TensorFold measured 147.7 to 51.0 MB per token on a phone.", "It is a big cut in bytes read during long prompts, which can mean faster warmup and less disk traffic.", "It needs engine support, the phone number may not carry over to a desktop GPU, and it has not been measured on Laplace.", "People with long prompts and experts offloaded to CPU or disk who want to reduce repeated reads.") })
 
 

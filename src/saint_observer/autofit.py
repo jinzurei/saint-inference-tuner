@@ -1,0 +1,642 @@
+"""Auto-fit planner (P31-4): make a model bigger than VRAM fit and run it fast.
+
+Jin's words: "our tool needs to find ways to make it work and maximize."
+When a MoE GGUF is bigger than the GPU (and maybe bigger than the RAM Saint
+may use), this module plans the expert-layer split instead of giving up:
+which expert layers sit on the GPU (--n-cpu-moe N, or -ot patterns naming
+the CPU layers), the KV cache type, the context size, the load mode and the
+batch size. It estimates the VRAM and RAM each candidate needs, drops what
+does not fit, ranks the rest with cost_model.py, and (through an injectable
+runner) confirms the top few with a short measured check. Plain words
+throughout; every speed is labeled verified (measured) or estimated (with
+its basis).
+
+Calibration is from the verified Laplace run folder
+p31d-inkling-fit-20261214-033040 (Dec 14, Inkling-2-Mini IQ4_NL, a looped
+MoE, llama.cpp b12977, MemoryMax=14G): the compute-buffer and slack figures
+below are the values that make every placement row in that folder come out
+fit / does-not-fit correctly, including the "-c 4096 -ot 22-23 q8_0" row,
+which failed to create its context over the VRAM limit. They are labeled
+estimated wherever they are used.
+
+Pure and injectable: nothing here starts an engine, opens a model file for
+writing, or changes a setting. The measured check runs only through the
+injectable runner, and callers gate it behind an explicit approval.
+
+Delete-nothing rule (verbatim): "nothing under the project directories
+and nothing derived from measurements is ever deleted, and self-created
+scratch is not deleted either. Leave it in place and let /tmp reap itself
+on reboot. The rule stays absolute with zero cleanup actions."
+"""
+import os
+
+from saint_observer import cost_model, loop_plan, memory_cap
+
+MIB = float(1 << 20)
+GIB = float(1 << 30)
+
+CHANGES_OUTPUT = "changes output"
+
+# KV cache types and their size factor versus f16 (34 bytes per 32 values
+# for q8_0, about 18 for q4_0, versus 64 for f16). q8_0 and q4_0 quantize
+# the cache, so they change output and are labeled.
+KV_TYPES = ("f16", "q8_0", "q4_0")
+KV_FACTOR = {"f16": 1.0, "q8_0": 0.53, "q4_0": 0.35}
+KV_LABEL = {"f16": None, "q8_0": CHANGES_OUTPUT, "q4_0": CHANGES_OUTPUT}
+
+LOAD_MODES = ("mmap", "dio", "none")
+
+# Calibrated on the p31d-inkling-fit-20261214-033040 rows (labeled
+# estimated wherever used): the compute buffer at the default batch, the
+# extra at -b/-ub 2048 (the measured row ran about 550 MiB hotter), and
+# the slack llama.cpp needs under the VRAM total for the context to
+# create. With these values every measured placement classifies right.
+COMPUTE_BUFFER_MIB = 1300.0
+BATCH2048_EXTRA_MIB = 550.0
+VRAM_SLACK_MIB = 330.0
+
+# RAM estimates, calibrated the same way: mmap and none cost the CPU
+# expert bytes plus a base (page cache and the loader's working set);
+# dio measured about half the RAM of mmap at the same speed.
+RAM_BASE_MMAP_GIB = 8.0
+RAM_BASE_DIO_GIB = 4.5
+DIO_CPU_FACTOR = 0.5
+
+# Fallback bandwidths in bytes per second when the caller has none
+# (spec-sheet class figures, labeled as such). Callers should pass
+# measured values when they have them.
+DEFAULT_GPU_BW = 448.0 * 1e9        # GDDR7 spec class (RTX 5060 Ti)
+DEFAULT_RAM_BW = 55.3 * 1e9         # measured on Laplace (p30 run H-hardware)
+DEFAULT_DISK_BW = 7.0 * 1e9         # NVMe class
+
+DEFAULT_CONTEXT = 8192
+CONTEXT_CHOICES = (4096, 8192)
+
+CALIBRATION_NOTE = ("estimated (calibrated from the verified p31d run "
+                    "p31d-inkling-fit-20261214-033040)")
+SPEED_BASIS_ESTIMATED = ("estimated (cost model, not measured on this "
+                         "machine)")
+SPEED_BASIS_MEASURED = "verified (short measured check)"
+
+LAY_AUTOFIT = {
+    "what": ("A planner for models too big for the GPU: it splits the "
+             "expert layers between the GPU and the CPU, picks the KV "
+             "cache type, context, load mode and batch size, and says "
+             "what fits and how fast it should be."),
+    "pros": ("A model that got a flat 'too big' before now gets a "
+             "launch plan: on Laplace the looped Inkling-2-Mini went "
+             "from about 6 to about 50 tok/s on a 16 GB card (verified "
+             "Dec 14)."),
+    "cons": ("The speed is a cost-model estimate until Saint measures "
+             "it on your machine; the q8_0 and q4_0 KV options change "
+             "output and are labeled."),
+    "who": ("Anyone whose model is bigger than the graphics card, or "
+            "bigger than the RAM Saint may use, and wants it to run "
+            "anyway."),
+}
+
+
+# ---------------------------------------------------------------------------
+# Model facts
+# ---------------------------------------------------------------------------
+
+def _kv_facts(metadata):
+    """KV shape from GGUF metadata: layers, kv heads, head dim. Any
+    missing piece comes back as None (the caller says it is unknown)."""
+    layers = loop_plan.block_count(metadata)
+    kv_heads = head_dim = None
+    for key, value in metadata.items():
+        low = str(key).lower()
+        if not isinstance(value, (int, float)) or isinstance(value, bool):
+            continue
+        if low.endswith(".attention.head_count_kv"):
+            kv_heads = int(value)
+        elif low.endswith(".attention.head_count") and kv_heads is None:
+            kv_heads = int(value)
+        elif low.endswith(".attention.key_length"):
+            head_dim = int(value)
+        elif low.endswith(".attention.head_dim") and head_dim is None:
+            head_dim = int(value)
+    if kv_heads is None:
+        kv_heads = 4            # a plain GQA default, labeled a guess
+    if head_dim is None:
+        head_dim = 128
+    return {"layers": layers, "kv_heads": kv_heads, "head_dim": head_dim,
+            "guessed": layers is None}
+
+
+def model_facts_from_gguf(path, parse=None):
+    """The facts the planner needs from a GGUF file, read-only.
+
+    Only the header and the tensor-info block are read (gguf_bytes,
+    injectable via parse). Returns a facts dict: name, file_bytes,
+    other_bytes (non-expert weights), layers (per physical layer expert
+    bytes and loop passes), loop info, and the KV shape. Raises ValueError
+    for a file without expert tensors (a dense model does not need this
+    planner).
+    """
+    from saint_observer import gguf_bytes
+    parse = parse or gguf_bytes.parse_gguf
+    info = parse(path)
+    meta = info["metadata"]
+    loop = gguf_bytes.detect_looped(meta)
+    ranges = gguf_bytes.tensor_ranges(info)
+    per_layer = {}
+    other_ranges = []
+    for name, kind, start, end in ranges:
+        idx = loop_plan.layer_index(name)
+        if kind == "expert" and idx is not None:
+            per_layer.setdefault(idx, []).append((start, end))
+        else:
+            other_ranges.append((start, end))
+    if not per_layer:
+        raise ValueError("%s has no expert tensors; auto-fit is for MoE "
+                         "models (this one fits the usual way or not at "
+                         "all)" % os.path.basename(str(path)))
+    expert_layers = dict((idx, gguf_bytes._merge_ranges(rs))
+                         for idx, rs in per_layer.items())
+    n_phys = max(expert_layers) + 1
+    passes = dict((i, 1) for i in range(n_phys))
+    if loop["looped"] and isinstance(loop["start"], int) and \
+            isinstance(loop["end"], int) and isinstance(loop["count"], int):
+        for i in range(loop["start"], min(loop["end"], n_phys)):
+            passes[i] = loop["count"]
+    layers = [{"index": i,
+               "expert_bytes": expert_layers.get(i, 0),
+               "passes": passes[i]} for i in range(n_phys)]
+    return {
+        "name": os.path.basename(str(path)),
+        "path": str(path),
+        "file_bytes": info["file_size"],
+        "other_bytes": gguf_bytes._merge_ranges(other_ranges),
+        "layers": layers,
+        "looped": bool(loop["looped"]),
+        "loop": {"start": loop["start"], "end": loop["end"],
+                 "count": loop["count"]},
+        "kv": _kv_facts(meta),
+    }
+
+
+def _check_facts(facts):
+    if not isinstance(facts, dict):
+        raise ValueError("facts must be a dict, got %r" % (facts,))
+    layers = facts.get("layers")
+    if not isinstance(layers, list) or not layers:
+        raise ValueError("facts need a non-empty 'layers' list")
+    seen = set()
+    for l in layers:
+        idx = l.get("index")
+        b = l.get("expert_bytes")
+        p = l.get("passes", 1)
+        if not isinstance(idx, int) or isinstance(idx, bool) or idx < 0:
+            raise ValueError("layer index must be a non-negative int, "
+                             "got %r" % (idx,))
+        if idx in seen:
+            raise ValueError("duplicate layer index %r" % (idx,))
+        seen.add(idx)
+        if not isinstance(b, (int, float)) or isinstance(b, bool) or b < 0:
+            raise ValueError("layer expert_bytes must be a non-negative "
+                             "number, got %r" % (b,))
+        if not isinstance(p, int) or isinstance(p, bool) or p < 1:
+            raise ValueError("layer passes must be a positive int, got "
+                             "%r" % (p,))
+    other = facts.get("other_bytes")
+    if not isinstance(other, (int, float)) or isinstance(other, bool) \
+            or other < 0:
+        raise ValueError("facts need other_bytes as a non-negative "
+                         "number, got %r" % (other,))
+
+
+# ---------------------------------------------------------------------------
+# Size estimates (calibrated, labeled estimated)
+# ---------------------------------------------------------------------------
+
+def kv_mib(facts, kv_type, context):
+    """The KV cache estimate in MiB for a context and type.
+
+    2 (K and V) x layers x kv heads x head dim x context x bytes, with the
+    f16 figure at 2 bytes per value and the type factor on top. The KV is
+    per physical layer (the loop multiplier does not multiply cache
+    slots)."""
+    kv = facts.get("kv") or {}
+    layers = kv.get("layers")
+    if layers is None:
+        layers = len(facts["layers"])
+    heads = kv.get("kv_heads") or 4
+    dim = kv.get("head_dim") or 128
+    if kv_type not in KV_FACTOR:
+        raise ValueError("unknown KV cache type %r (known: %s)"
+                         % (kv_type, ", ".join(KV_TYPES)))
+    if not isinstance(context, int) or isinstance(context, bool) \
+            or context < 1:
+        raise ValueError("context must be a positive int, got %r"
+                         % (context,))
+    f16_bytes = 2.0 * layers * heads * dim * context * 2.0
+    return f16_bytes * KV_FACTOR[kv_type] / MIB
+
+
+def vram_need_mib(facts, gpu_expert_bytes, kv_type, context, batch=None):
+    """The estimated VRAM a candidate needs in MiB: the non-expert
+    weights (always on the GPU), the GPU expert layers, the KV cache and
+    the calibrated compute buffer (extra at batch 2048)."""
+    base = (float(facts["other_bytes"]) + float(gpu_expert_bytes)) / MIB
+    buf = COMPUTE_BUFFER_MIB
+    if batch == 2048:
+        buf += BATCH2048_EXTRA_MIB
+    return base + kv_mib(facts, kv_type, context) + buf
+
+
+def ram_need_gib(facts, cpu_expert_bytes, load_mode):
+    """The estimated RAM a candidate needs in GiB: the CPU expert bytes
+    plus the calibrated base for the load mode (dio halves the CPU
+    share)."""
+    cpu_gib = float(cpu_expert_bytes) / GIB
+    if load_mode == "dio":
+        return RAM_BASE_DIO_GIB + DIO_CPU_FACTOR * cpu_gib
+    return RAM_BASE_MMAP_GIB + cpu_gib
+
+
+# ---------------------------------------------------------------------------
+# Candidates and the fit check
+# ---------------------------------------------------------------------------
+
+def _layer_bytes(facts):
+    return dict((l["index"], float(l["expert_bytes"]))
+                for l in facts["layers"])
+
+
+def _passes(facts):
+    return dict((l["index"], int(l.get("passes", 1)))
+                for l in facts["layers"])
+
+
+def _ncmoe_specs(facts):
+    """One placement spec per --n-cpu-moe value (the first N layers on
+    the CPU)."""
+    n = len(facts["layers"])
+    for cpu_n in range(0, n + 1):
+        yield {"style": "--n-cpu-moe",
+               "cpu_layers": list(range(cpu_n)),
+               "n_cpu_moe": cpu_n}
+
+
+def _ot_specs(facts, budgets_bytes):
+    """Whole-layer -ot placements from loop_plan.residency_plan at the
+    given expert-byte budgets, when the resident set is not a contiguous
+    suffix (those are already covered by --n-cpu-moe)."""
+    layers = [{"index": l["index"], "bytes": float(l["expert_bytes"]),
+               "passes": int(l.get("passes", 1))} for l in facts["layers"]]
+    seen = set()
+    for budget in budgets_bytes:
+        if budget <= 0:
+            continue
+        try:
+            plan = loop_plan.residency_plan(layers, budget)
+        except ValueError:
+            continue
+        cpu = tuple(plan["cpu_indices"])
+        if not cpu or cpu in seen:
+            continue
+        seen.add(cpu)
+        n_phys = len(facts["layers"])
+        if list(range(n_phys - len(cpu), n_phys)) == list(cpu):
+            continue            # a contiguous suffix: --n-cpu-moe covers it
+        yield {"style": "-ot", "cpu_layers": list(cpu), "n_cpu_moe": None}
+
+
+def candidate_argv(spec):
+    """The placement flags of a candidate spec, as a list."""
+    kv = spec["kv"]
+    out = []
+    if spec.get("style") == "--n-cpu-moe":
+        out += ["--n-cpu-moe", str(spec["n_cpu_moe"])]
+    else:
+        pats = ",".join(r"blk\.%d\.ffn_.*_exps=CPU" % i
+                        for i in spec["cpu_layers"])
+        out += ["-ot", pats]
+    if kv != "f16":
+        out += ["-ctk", kv, "-ctv", kv]
+    out += ["-c", str(spec["context"])]
+    out += ["-lm", spec["load_mode"]]
+    if spec.get("batch") == 2048:
+        out += ["-b", "2048", "-ub", "2048"]
+    return out
+
+
+def evaluate(facts, spec, vram_total_mib, cap_gib, bandwidths=None,
+             active_share=1.0, vram_slack_mib=VRAM_SLACK_MIB):
+    """Score one candidate: the VRAM and RAM estimates, whether it fits,
+    and the cost-model tok/s estimate.
+
+    spec: {"style", "cpu_layers", "kv", "context", "load_mode", "batch"
+    (None or 2048)}. Fits means: the VRAM estimate stays under the total
+    minus the calibrated slack, and the RAM estimate stays under the
+    memory cap. The tok/s estimate comes from
+    cost_model.decode_seconds_per_token with the loop pass counts
+    weighting the CPU expert reads (looped layers run again per token, so
+    their bytes are read again)."""
+    _check_facts(facts)
+    by_bytes = _layer_bytes(facts)
+    passes = _passes(facts)
+    for key in ("kv", "context", "load_mode"):
+        if key not in spec:
+            raise ValueError("candidate spec needs %r" % key)
+    cpu_layers = list(spec.get("cpu_layers") or [])
+    for idx in cpu_layers:
+        if idx not in by_bytes:
+            raise ValueError("cpu layer %r is not a layer of this model"
+                             % (idx,))
+    all_idx = sorted(by_bytes)
+    cpu_set = set(cpu_layers)
+    gpu_layers = [i for i in all_idx if i not in cpu_set]
+    cpu_expert = sum(by_bytes[i] for i in cpu_layers)
+    gpu_expert = sum(by_bytes[i] for i in gpu_layers)
+
+    bw = dict(bandwidths or {})
+    gpu_bw = float(bw.get("gpu_bw", DEFAULT_GPU_BW))
+    ram_bw = float(bw.get("ram_bw", DEFAULT_RAM_BW))
+    disk_bw = float(bw.get("disk_bw", DEFAULT_DISK_BW))
+
+    vram_mib = vram_need_mib(facts, gpu_expert, spec["kv"],
+                             spec["context"], batch=spec.get("batch"))
+    ram_gib = ram_need_gib(facts, cpu_expert, spec["load_mode"])
+    fits_vram = vram_mib <= float(vram_total_mib) - float(vram_slack_mib)
+    fits_ram = ram_gib <= float(cap_gib)
+
+    active_cpu = sum(by_bytes[i] * passes[i] for i in cpu_layers)
+    active_gpu = sum(by_bytes[i] * passes[i] for i in gpu_layers)
+    active = (active_cpu + active_gpu) * float(active_share)
+    gpu_share = (active_gpu / (active_cpu + active_gpu)) \
+        if (active_cpu + active_gpu) else 1.0
+    # mmap pages come from the page cache while it can hold them; dio
+    # reads from disk by design.
+    ram_hit = 0.0 if spec["load_mode"] == "dio" else 1.0
+    seconds = cost_model.decode_seconds_per_token(
+        float(facts["other_bytes"]), active, gpu_share, ram_hit,
+        gpu_bw, ram_bw, disk_bw)
+    tps = (1.0 / seconds) if seconds > 0 else None
+
+    reasons = []
+    if not fits_vram:
+        reasons.append("over the VRAM limit (needs about %.1f GiB, the "
+                       "card has %.1f GiB)"
+                       % (vram_mib / 1024.0, float(vram_total_mib) / 1024.0))
+    if not fits_ram:
+        reasons.append("over the memory setting (needs about %.1f GiB, "
+                       "the setting is %.1f GiB)" % (ram_gib,
+                                                     float(cap_gib)))
+    return {
+        "spec": dict(spec, cpu_layers=cpu_layers),
+        "style": spec.get("style", "--n-cpu-moe"),
+        "cpu_layers": cpu_layers,
+        "gpu_layers": gpu_layers,
+        "cpu_expert_gib": round(cpu_expert / GIB, 2),
+        "gpu_expert_gib": round(gpu_expert / GIB, 2),
+        "kv": spec["kv"],
+        "kv_label": KV_LABEL.get(spec["kv"]),
+        "context": spec["context"],
+        "load_mode": spec["load_mode"],
+        "batch": spec.get("batch"),
+        "argv": candidate_argv(dict(spec, cpu_layers=cpu_layers)),
+        "vram_mib": round(vram_mib, 1),
+        "ram_gib": round(ram_gib, 2),
+        "fits": fits_vram and fits_ram,
+        "reasons": reasons,
+        "est_tps": (round(tps, 2) if tps else None),
+        "speed_basis": SPEED_BASIS_ESTIMATED,
+        "estimates_basis": CALIBRATION_NOTE,
+    }
+
+
+def candidates(facts, vram_total_mib, cap_gib, bandwidths=None,
+               requested_context=None, active_share=1.0,
+               vram_slack_mib=VRAM_SLACK_MIB):
+    """Every candidate, evaluated: --n-cpu-moe placements plus the
+    loop-aware -ot placements, across the KV types, contexts, load modes
+    and batch sizes. Returns (fitting, rejected)."""
+    _check_facts(facts)
+    contexts = []
+    for c in ((requested_context or DEFAULT_CONTEXT),) + CONTEXT_CHOICES:
+        if c not in contexts:
+            contexts.append(c)
+    placements = list(_ncmoe_specs(facts))
+    # The -ot placements are budget-driven, so they are computed per
+    # context and KV type (the budget is what is left after weights, KV
+    # and the buffer).
+    budget_bytes = set()
+    total_expert = sum(_layer_bytes(facts).values())
+    for ctx in contexts:
+        for kv in KV_TYPES:
+            left_mib = (float(vram_total_mib) - float(vram_slack_mib)
+                        - float(facts["other_bytes"]) / MIB
+                        - kv_mib(facts, kv, ctx) - COMPUTE_BUFFER_MIB)
+            budget_bytes.add(int(max(0.0,
+                                     min(left_mib * MIB, total_expert))))
+    ot = list(_ot_specs(facts, sorted(budget_bytes, reverse=True)))
+    fitting, rejected = [], []
+    for place in placements + ot:
+        for kv in KV_TYPES:
+            for ctx in contexts:
+                for lm in LOAD_MODES:
+                    for batch in (None, 2048):
+                        spec = dict(place, kv=kv, context=ctx,
+                                    load_mode=lm, batch=batch)
+                        ev = evaluate(facts, spec, vram_total_mib,
+                                      cap_gib, bandwidths=bandwidths,
+                                      active_share=active_share,
+                                      vram_slack_mib=vram_slack_mib)
+                        (fitting if ev["fits"] else rejected).append(ev)
+    kv_rank = dict((k, i) for i, k in enumerate(KV_TYPES))
+    lm_rank = dict((m, i) for i, m in enumerate(LOAD_MODES))
+    requested = contexts[0]
+    fitting.sort(key=lambda c: (-(c["est_tps"] or 0.0),
+                                0 if c["context"] == requested else 1,
+                                kv_rank.get(c["kv"], 9),
+                                lm_rank.get(c["load_mode"], 9),
+                                c["vram_mib"]))
+    return fitting, rejected
+
+
+def _split_text(candidate):
+    return ("%d expert layers on the GPU, %d on the CPU"
+            % (len(candidate["gpu_layers"]), len(candidate["cpu_layers"])))
+
+
+def plan(facts, vram_total_mib, cap_gib, bandwidths=None,
+         requested_context=None, active_share=1.0, total_ram_mib=None,
+         keep=3):
+    """The auto-fit plan: the ranked fitting candidates, the plain
+    over-the-limit warning when nothing fits, and the fixes for that case.
+
+    Returns a dict with fits, top, candidates (up to keep), rejected
+    count, the split text, notes and lay text. Advice only: nothing is
+    launched and nothing is written."""
+    fitting, rejected = candidates(
+        facts, vram_total_mib, cap_gib, bandwidths=bandwidths,
+        requested_context=requested_context, active_share=active_share)
+    top = fitting[0] if fitting else None
+    out = {
+        "model": facts.get("name"),
+        "fits": bool(fitting),
+        "top": top,
+        "candidates": fitting[:keep],
+        "n_fitting": len(fitting),
+        "rejected": rejected,
+        "split": _split_text(top) if top else None,
+        "cap_gib": float(cap_gib),
+        "vram_total_mib": float(vram_total_mib),
+        "lay": dict(LAY_AUTOFIT),
+        "approval": ("printed for you to approve; the measured check and "
+                     "any launch happen only after your explicit y each "
+                     "time, and Saint never starts anything by itself"),
+        "notes": [],
+    }
+    if top is not None:
+        out["needed_cap_gib"] = top["ram_gib"]
+    if fitting:
+        return out
+    # Nothing fits: say so plainly and name the ways out.
+    fixes = ["a smaller quant of this model, or a smaller pack, reads "
+             "fewer bytes per token and needs less room",
+             "a lower context size shrinks the KV cache"]
+    if total_ram_mib is not None:
+        ceiling = memory_cap.hard_ceiling_gib(total_ram_mib)
+        if float(cap_gib) < ceiling:
+            fixes.append("raise the memory setting up to the hard "
+                         "ceiling of %.1f GiB with saint-tuner memory "
+                         "--set (asks for your y first)" % ceiling)
+    min_vram = min((c["vram_mib"] for c in rejected), default=None)
+    out["over_limit"] = {
+        "message": ("over the limit: %s does not fit this card and "
+                    "memory setting in any layout Saint tried"
+                    % (facts.get("name") or "this model")),
+        "closest_vram_mib": (round(min_vram, 1)
+                             if min_vram is not None else None),
+        "fixes": fixes,
+    }
+    return out
+
+
+# ---------------------------------------------------------------------------
+# The short measured check (injectable)
+# ---------------------------------------------------------------------------
+
+def confirm(plan_dict, runner=None, keep=3):
+    """Confirm the top candidates with a short measured check and keep
+    the fastest. runner(candidate) -> {"decode_tps": float, ...}; it is
+    injectable, so tests use fakes. With runner None nothing is measured
+    and the plan keeps its estimates. Measured rows are labeled verified
+    (short measured check); the plan records which candidate was kept.
+
+    The real runner (wired by the CLI, never by tests) starts
+    llama-server under a systemd-run --user --scope with the memory
+    setting as MemoryMax and runs 2 prompts x 128 tokens, like the p31d
+    short_bench.py. Saint runs it only after an explicit y/N approval.
+    """
+    if runner is None or not plan_dict.get("candidates"):
+        return plan_dict
+    best = None
+    for cand in plan_dict["candidates"][:keep]:
+        try:
+            got = runner(cand)
+        except Exception as e:                # a failed run never wins
+            cand["measured"] = {"ok": False, "error": str(e)}
+            continue
+        tps = None
+        if isinstance(got, dict):
+            tps = got.get("decode_tps")
+        cand["measured"] = {"ok": isinstance(tps, (int, float))
+                            and not isinstance(tps, bool) and tps > 0,
+                            "decode_tps": tps}
+        if cand["measured"]["ok"]:
+            cand["est_tps"] = round(float(tps), 2)
+            cand["speed_basis"] = SPEED_BASIS_MEASURED
+            if best is None or tps > best[0]:
+                best = (tps, cand)
+    if best is not None:
+        plan_dict["top"] = best[1]
+        plan_dict["split"] = _split_text(best[1])
+        plan_dict["measured_check"] = ("the top %d candidates were "
+                                       "measured; the fastest was kept"
+                                       % min(keep,
+                                             len(plan_dict["candidates"])))
+    return plan_dict
+
+
+# ---------------------------------------------------------------------------
+# The launch line (printed, never started)
+# ---------------------------------------------------------------------------
+
+def launch_argv(candidate, model_path, total_ram_mib, override=None,
+                environ=None, saved_cap_gib=None):
+    """The full launch command for a candidate, as data for the user to
+    approve: a systemd user scope with the memory setting as MemoryMax,
+    then llama-server with the placement flags. Never executed by Saint.
+    The scope argv and its exact MemoryMax unit come from the one helper
+    in the Basalt adapter (13.5 stays 13.5, never truncated)."""
+    from saint_observer.engines import basalt
+    scope, cap_gib, reason = basalt.memory_cap_argv(
+        total_ram_mib=total_ram_mib, override=override, environ=environ,
+        saved_cap_gib=saved_cap_gib)
+    serve = ["llama-server", "-m", str(model_path),
+             "-ngl", "99", "-fa", "on", "--cache-ram", "0",
+             "-np", "1"] + list(candidate["argv"])
+    return {"argv": list(scope) + serve, "serve_argv": serve,
+            "cap_gib": cap_gib, "cap_reason": reason,
+            "approval": ("printed for you to run after your explicit y/N "
+                         "approval each time; Saint never starts it")}
+
+
+# ---------------------------------------------------------------------------
+# Plain-words rendering
+# ---------------------------------------------------------------------------
+
+def render_plan(plan_dict):
+    """The plan as plain text: what it did, the split, the expected
+    speed (labeled), and the RAM and VRAM it will use."""
+    lines = []
+    name = plan_dict.get("model") or "this model"
+    if not plan_dict.get("fits"):
+        over = plan_dict.get("over_limit") or {}
+        lines.append(over.get("message") or ("over the limit: %s does "
+                                             "not fit" % name))
+        if over.get("closest_vram_mib") is not None:
+            lines.append("  the closest layout would need about %.1f "
+                         "GiB of VRAM"
+                         % (over["closest_vram_mib"] / 1024.0))
+        lines.append("  ways to make it fit:")
+        for fix in over.get("fixes") or ():
+            lines.append("  - " + fix)
+        return lines
+    top = plan_dict["top"]
+    lines.append("auto-fit plan for %s" % name)
+    lines.append("  what it does: splits the expert work so the model "
+                 "runs anyway, instead of giving up with 'too big'")
+    lines.append("  the split: %s" % plan_dict["split"])
+    if top.get("kv_label"):
+        lines.append("  KV cache: %s (%s)" % (top["kv"], top["kv_label"]))
+    else:
+        lines.append("  KV cache: %s" % top["kv"])
+    lines.append("  context: %d tokens, load mode: %s%s"
+                 % (top["context"], top["load_mode"],
+                    ", batch 2048" if top.get("batch") == 2048 else ""))
+    if top.get("est_tps") is not None:
+        lines.append("  expected speed: about %s tok/s (%s)"
+                     % (top["est_tps"], top["speed_basis"]))
+    lines.append("  it will use about %.1f GiB of VRAM and %.1f GiB of "
+                 "RAM (%s)"
+                 % (top["vram_mib"] / 1024.0, top["ram_gib"],
+                    top["estimates_basis"]))
+    if plan_dict.get("measured_check"):
+        lines.append("  " + plan_dict["measured_check"])
+    lines.append("  launch line (you run it, Saint never does): %s"
+                 % " ".join(top["argv"]))
+    others = plan_dict.get("candidates") or []
+    if len(others) > 1:
+        lines.append("  also fits:")
+        for c in others[1:]:
+            lines.append("  - %s, %s, %s, about %s tok/s (%s)"
+                         % (" ".join(c["argv"]), c["load_mode"],
+                            _split_text(c), c["est_tps"],
+                            c["speed_basis"]))
+    return lines

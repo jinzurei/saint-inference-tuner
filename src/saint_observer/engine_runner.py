@@ -22,10 +22,13 @@ import hashlib
 import json
 import statistics
 import tempfile
+import time
 import urllib.request
 import urllib.error
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
+
+from . import time_to_answer
 
 
 ENGINE_RUNNER_LAY: dict[str, str] = {
@@ -90,7 +93,10 @@ def run_prompt(
               Defaults to urllib.request.urlopen if not provided.
 
     Returns:
-        A dict with keys: decode_tps, prefill_tps, tokens_md5, n_predicted.
+        A dict with keys: decode_tps, prefill_tps, tokens_md5, n_predicted,
+        wall_s and tta (the time-to-a-finished-answer record from
+        time_to_answer.py; fields are None when the response does not
+        carry them).
     """
     if post is None:
         def post(url: str, data: bytes, headers: dict[str, str]) -> bytes:
@@ -112,7 +118,9 @@ def run_prompt(
     data = json.dumps(payload).encode("utf-8")
     headers = {"Content-Type": "application/json"}
 
+    t0 = time.monotonic()
     raw = post(url.rstrip("/") + "/completion", data, headers)
+    wall_s = time.monotonic() - t0
     result = json.loads(raw)
 
     timings = result.get("timings", {})
@@ -133,6 +141,9 @@ def run_prompt(
         "prefill_tps": prefill_tps,
         "tokens_md5": tokens_md5,
         "n_predicted": n_predicted,
+        "wall_s": round(wall_s, 3),
+        "tta": time_to_answer.from_llamacpp_completion(result,
+                                                       wall_s=wall_s),
     }
 
 
@@ -145,7 +156,9 @@ def summarize(results_by_engine: dict[str, list[dict[str, Any]]]) -> dict[str, d
 
     Returns:
         A dict mapping engine name to a summary dict with keys:
-        median_decode_tps, median_prefill_tps, deterministic (bool),
+        median_decode_tps, median_prefill_tps, median_tta_s (the median
+        time to a finished answer, None when no run carried one),
+        deterministic (bool),
         identical_to (dict mapping baseline name to bool per prompt).
     """
     summary: dict[str, dict[str, Any]] = {}
@@ -155,6 +168,7 @@ def summarize(results_by_engine: dict[str, list[dict[str, Any]]]) -> dict[str, d
             summary[engine_name] = {
                 "median_decode_tps": 0.0,
                 "median_prefill_tps": 0.0,
+                "median_tta_s": None,
                 "deterministic": True,
                 "identical_to": {},
             }
@@ -166,12 +180,19 @@ def summarize(results_by_engine: dict[str, list[dict[str, Any]]]) -> dict[str, d
         median_decode = statistics.median(decode_values)
         median_prefill = statistics.median(prefill_values)
 
+        tta_values = [r["tta"]["total_s"] for r in results
+                      if isinstance(r.get("tta"), dict)
+                      and isinstance(r["tta"].get("total_s"),
+                                     (int, float))]
+        median_tta = statistics.median(tta_values) if tta_values else None
+
         md5_values = [r["tokens_md5"] for r in results]
         deterministic = len(set(md5_values)) == 1
 
         summary[engine_name] = {
             "median_decode_tps": median_decode,
             "median_prefill_tps": median_prefill,
+            "median_tta_s": median_tta,
             "deterministic": deterministic,
             "identical_to": {},
         }
@@ -203,14 +224,14 @@ def compare_table(summary: dict[str, dict[str, Any]], baseline: str) -> str:
         A markdown-formatted table string.
     """
     if baseline not in summary:
-        return f"| engine | decode_tps | prefill_tps | decode_speedup | prefill_speedup | deterministic |\n|---|---|---|---|---|---|\n| {baseline} (baseline not found) | - | - | - | - | - |"
+        return f"| engine | decode_tps | prefill_tps | time_to_answer_s | decode_speedup | prefill_speedup | deterministic |\n|---|---|---|---|---|---|---|\n| {baseline} (baseline not found) | - | - | - | - | - | - |"
 
     baseline_decode = summary[baseline]["median_decode_tps"]
     baseline_prefill = summary[baseline]["median_prefill_tps"]
 
     lines: list[str] = []
-    lines.append("| engine | decode_tps | prefill_tps | decode_speedup | prefill_speedup | deterministic |")
-    lines.append("|--------|-----------|------------|---------------|----------------|--------------|")
+    lines.append("| engine | decode_tps | prefill_tps | time_to_answer_s | decode_speedup | prefill_speedup | deterministic |")
+    lines.append("|--------|-----------|------------|------------------|---------------|----------------|--------------|")
 
     for engine_name in sorted(summary.keys()):
         s = summary[engine_name]
@@ -224,9 +245,12 @@ def compare_table(summary: dict[str, dict[str, Any]], baseline: str) -> str:
             if baseline_prefill > 0
             else "n/a"
         )
+        tta = s.get("median_tta_s")
+        tta_txt = f"{tta:.2f}" if isinstance(tta, (int, float)) \
+            else "not measured"
         det = "yes" if s["deterministic"] else "no"
         lines.append(
-            f"| {engine_name} | {s['median_decode_tps']:.2f} | {s['median_prefill_tps']:.2f} | {decode_ratio} | {prefill_ratio} | {det} |"
+            f"| {engine_name} | {s['median_decode_tps']:.2f} | {s['median_prefill_tps']:.2f} | {tta_txt} | {decode_ratio} | {prefill_ratio} | {det} |"
         )
 
     return "\n".join(lines)

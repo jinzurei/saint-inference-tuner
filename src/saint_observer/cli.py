@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, bandwidth-pool, roofline, find-models, start, ui, findings, describe. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, bandwidth-pool, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -77,6 +77,31 @@ FINDINGS_EXAMPLES = """examples:
   saint-tuner findings
   saint-tuner findings --json
   saint-tuner findings --check /path/to/repo
+"""
+
+MEMORY_EXAMPLES = """examples:
+  saint-tuner memory
+  saint-tuner memory --model ~/models/Qwen4-35B-A3B-NVFP4.basalt
+  saint-tuner memory --set 13.5
+  saint-tuner memory --reset
+"""
+
+DIAGNOSE_EXAMPLES = """examples:
+  saint-tuner diagnose
+  saint-tuner diagnose --json
+  saint-tuner diagnose --fix memory_cap_low
+"""
+
+TUNE_EXAMPLES = """examples:
+  saint-tuner tune basalt --pack ~/models/Qwen4-35B-A3B-NVFP4.basalt
+  saint-tuner tune basalt --knobs adapt-swaps,adapt-decay --reps 5
+  saint-tuner tune basalt --apply
+"""
+
+BASALT_EXAMPLES = """examples:
+  saint-tuner basalt show
+  saint-tuner basalt set adapt-swaps 256
+  saint-tuner basalt reset adapt-swaps
 """
 
 ROOFLINE_EXAMPLES = """examples:
@@ -329,6 +354,9 @@ def build_parser(prog=None):
                        epilog=_ex(BANDWIDTH_POOL_EXAMPLES, prog), formatter_class=_Fmt)
     bp.add_argument("--pcie-gen", type=int, default=4, metavar="N", help="PCIe generation 3, 4 or 5 (default: %(default)s)")
     bp.add_argument("--pcie-lanes", type=int, default=8, metavar="N", help="PCIe lanes to the GPU (default: %(default)s)")
+    bp.add_argument("--pcie-gbs", type=float, default=None, metavar="N", help="measured PCIe bandwidth in GB/s; wins over the gen/lanes spec figure and is labeled measured")
+    bp.add_argument("--measured-hardware", default=None, metavar="FILE",
+                    help="JSON file with measured GB/s figures (keys: bandwidth_gbs, ram_gbs, pcie_gbs, vram_gbs, nvme_gbs); measured values win and are labeled measured")
     bp.add_argument("--vram-gbs", type=float, default=None, metavar="N", help="GPU VRAM bandwidth in GB/s (default: 448, GDDR7 on an RTX 5060 Ti)")
     bp.add_argument("--ram-gbs", type=float, default=None, metavar="N", help="DDR5 bandwidth in GB/s (default: 2-channel 6000, 96 peak x 0.75 efficiency)")
     bp.add_argument("--nvme-gbs", type=float, default=7.0, metavar="N", help="NVMe read bandwidth in GB/s (default: %(default)s)")
@@ -353,6 +381,8 @@ def build_parser(prog=None):
     rf.add_argument("--model", default=None, metavar="PATH_OR_NAME", help="label only, the model is never opened")
     rf.add_argument("--active-gib", type=float, default=None, metavar="X", help="GiB of weights read per generated token")
     rf.add_argument("--bandwidth-gbs", type=float, default=None, metavar="X", help="memory bandwidth in GB/s (decimal), supplied by you")
+    rf.add_argument("--measured-hardware", default=None, metavar="FILE",
+                    help="JSON file with measured GB/s figures (bandwidth_gbs is used here); measured values win over the spec-sheet table and are labeled measured")
     rf.add_argument("--gpu", default=None, metavar="NAME", help="nvidia-smi GPU name to look up in the spec-sheet table")
     rf.add_argument("--measured-tps", type=float, default=None, metavar="X", help="your measured decode tok/s")
     rf.add_argument("--acceptance", type=float, default=None, metavar="X", help="measured draft acceptance, 0 to 1 (needs --draft-cost)")
@@ -400,17 +430,33 @@ def build_parser(prog=None):
     st.add_argument("--yes", action="store_true",
                     help="approve the --apply write without a terminal question")
     st.add_argument("--json", action="store_true", help="print the plan as JSON")
+    st.add_argument("--memory-cap-gib", type=float, default=None,
+                    metavar="N",
+                    help="override the memory cap of the printed engine launch "
+                         "scope, in GiB; the default scales with your detected "
+                         "RAM (total minus a desktop reserve), and values "
+                         "above the hard ceiling (total RAM minus 0.5 GiB) "
+                         "are refused")
+    st.add_argument("--swift", action="store_true",
+                    help="opt in to the Swift pack in the Basalt advice: a "
+                         "fine-tune of the stock attention weights (different "
+                         "model, changes output), never a default")
     st.add_argument("--state-dir", default=None, metavar="DIR",
                     help="where --apply writes (default: $SAINT_STATE_DIR, else "
                          "$XDG_STATE_HOME/saint-inference-tuner/apply)")
 
     ui = sp.add_parser("ui", help="local web UI (manual start, loopback only, zero external resources)",
                        description="Serve the Saint web UI from the Python standard library only: one page with "
-                                   "your hardware and models, the guided plan, the measured base vs update 1 "
+                                   "your hardware and models, the guided plan, the memory size slider, the "
+                                   "Basalt knob controls, the "
+                                   "measured base vs update 1 "
                                    "vs update 2 table, the gpu-unlock advisor (commands revealed only after a "
                                    "checkbox) and a sanitize-and-preview export. It binds 127.0.0.1 unless you "
-                                   "pass --allow-non-local, serves no file from disk, never writes or deletes "
-                                   "anything, and never runs a printed command. Manual start only; nothing is "
+                                   "pass --allow-non-local, serves no file from disk, never deletes "
+                                   "anything, and never runs a printed command; the only writes it can make "
+                                   "are the memory size setting and the Basalt knob settings, and only "
+                                   "after your confirm in the page. "
+                                   "Manual start only; nothing is "
                                    "enabled on boot. Stop with Ctrl-C. Exit code: 0 ok, 2 bad input.",
                        epilog=_ex(UI_EXAMPLES, prog), formatter_class=_Fmt)
     ui.add_argument("--host", default="127.0.0.1", metavar="HOST",
@@ -438,6 +484,98 @@ def build_parser(prog=None):
     fi.add_argument("--json", action="store_true", help="print the findings as JSON")
     fi.add_argument("--check", default=None, metavar="REPO_ROOT",
                     help="compare the recorded numbers with the bench summary.json files under REPO_ROOT (read-only)")
+
+    mem = sp.add_parser("memory", help="the memory size setting: a bar of your RAM, the recommended size, the safe max and the hard ceiling",
+                        description="Advice only by default. Shows a 50-character bar of your RAM (system and apps, "
+                                    "/tmp, what Saint can use, and what stays free for your desktop), the recommended "
+                                    "size, the safe max and the hard ceiling in GiB, and with --model what of that "
+                                    "model fits in VRAM, RAM and on disk at the current size. --set saves a size (0.5 "
+                                    "GiB steps, 4 GiB up to the hard ceiling) only after an explicit y typed on a real "
+                                    "terminal, and logs the change with old and new values; --reset goes back to the "
+                                    "recommended size the same way. Every launch plan Saint prints then uses the saved "
+                                    "size; --memory-cap-gib and SAINT_MEMORY_CAP_GIB still override it. Exit code: 0 "
+                                    "ok, 2 bad input or refused.",
+                        epilog=_ex(MEMORY_EXAMPLES, prog), formatter_class=_Fmt)
+    mem.add_argument("--set", type=float, default=None, dest="set_gib", metavar="GIB",
+                     help="save this memory size in GiB (0.5 steps, 4 to the hard ceiling); asks for your y")
+    mem.add_argument("--reset", action="store_true",
+                     help="save the recommended size again; asks for your y")
+    mem.add_argument("--model", default=None, metavar="PATH",
+                     help="also show what of this .basalt pack or GGUF fits in VRAM, RAM and on disk at the current size")
+    mem.add_argument("--json", action="store_true", help="print the view as JSON")
+
+    dg = sp.add_parser("diagnose", help="advice first: name the current bottleneck from measured data, with a fix and an estimated gain",
+                       description="Reads the measured data Saint already has (bench and findings rows, the launch "
+                                   "plan, cgroup peaks, memory pressure and swap samples) and names the current "
+                                   "bottleneck, each with its evidence lines, a concrete fix and an estimated gain "
+                                   "labeled with its basis: experts read from SSD, the memory cap too low, a slower "
+                                   "KV type, low draft acceptance, thinking bloat, offload limits, swap or memory "
+                                   "pressure, or the wrong pack. Default is advice only: nothing is changed. "
+                                   "--fix <id> shows the exact change, asks y/N on a real terminal every time, "
+                                   "applies through the logged and reversible setting path, re-measures, and "
+                                   "reverts by itself (logged) when the change is not faster. Exit code: 0 ok, "
+                                   "2 bad input or refused.",
+                       epilog=_ex(DIAGNOSE_EXAMPLES, prog), formatter_class=_Fmt)
+    dg.add_argument("--fix", default=None, metavar="ID",
+                    help="apply one finding's fix after your explicit y (logged, reversible, re-measured)")
+    dg.add_argument("--json", action="store_true", help="print the findings as JSON")
+
+    tu = sp.add_parser("tune", help="auto-tune Basalt's knobs on your machine (bounded sweep, advice only unless --apply)",
+                       description="Runs a bounded sweep of the tunable Basalt knobs on this machine: "
+                                   "coordinate descent, one knob at a time from the current best, a paired "
+                                   "same-window baseline before and after, the median over reps, and gains "
+                                   "under the noise band ignored. The best is picked by time to a finished "
+                                   "answer when measured, else tok/s, and the result is written as a "
+                                   "proposal JSON in the state directory. The routing flags --route-prior "
+                                   "and --route-tail-skip always change output and are swept only with "
+                                   "--include-output-changing. Default is advice only: nothing is applied. "
+                                   "--apply shows the exact change, asks for your explicit y every time "
+                                   "(or --yes), writes through the append-only setting file plus change "
+                                   "log, re-measures, and reverts by itself (logged) when there is no "
+                                   "gain. Exit code: 0 ok, 2 bad input or refused.",
+                       epilog=_ex(TUNE_EXAMPLES, prog), formatter_class=_Fmt)
+    tu.add_argument("target", choices=("basalt",), help="what to tune (only basalt so far)")
+    tu.add_argument("--pack", default=None, metavar="PATH",
+                    help="the .basalt pack to serve during the sweep (needed for a real run)")
+    tu.add_argument("--port", type=int, default=None, metavar="N",
+                    help="port for the sweep's temporary server (default: the Basalt default)")
+    tu.add_argument("--log-dir", default=None, metavar="DIR",
+                    help="disk directory for the sweep's serve logs (never a RAM-backed folder)")
+    tu.add_argument("--knobs", default=None, metavar="LIST",
+                    help="comma-separated knob names to sweep (default: every auto-tunable knob)")
+    tu.add_argument("--reps", type=int, default=3, metavar="N",
+                    help="measurement reps per setting; the median counts (default: %(default)s)")
+    tu.add_argument("--noise", type=float, default=0.02, metavar="FRAC",
+                    help="the noise band; smaller gains are ignored (default: %(default)s)")
+    tu.add_argument("--include-output-changing", dest="include_output_changing",
+                    action="store_true",
+                    help="also sweep the routing flags --route-prior and --route-tail-skip "
+                         "(always labeled changes output)")
+    tu.add_argument("--apply", action="store_true",
+                    help="apply the winning settings after your explicit y (logged, reversible, re-measured)")
+    tu.add_argument("--yes", action="store_true",
+                    help="approve the --apply write without a terminal question")
+    tu.add_argument("--json", action="store_true", help="print the proposal as JSON")
+
+    ba = sp.add_parser("basalt", help="manual controls for the Basalt knobs (show, set, reset)",
+                       description="Manual controls for the same knobs the auto-tuner sweeps. show lists "
+                                   "every knob with its current value, auto value, engine default, safe "
+                                   "range and label. set NAME VALUE and reset NAME validate the value "
+                                   "against the safe range, show the exact change, ask y/N on a real "
+                                   "terminal every time (or --yes), and write through the append-only "
+                                   "setting file plus change log with old and new values; every Basalt "
+                                   "launch plan Saint prints then honors it. Exit code: 0 ok, 2 bad "
+                                   "input or refused.",
+                       epilog=_ex(BASALT_EXAMPLES, prog), formatter_class=_Fmt)
+    ba.add_argument("basalt_action", choices=("show", "set", "reset"),
+                    help="show the knobs, set one, or reset one back to auto")
+    ba.add_argument("name", nargs="?", default=None,
+                    help="the knob name (set and reset), for example adapt-swaps")
+    ba.add_argument("value", nargs="?", default=None,
+                    help="the new value (set only), validated against the safe range")
+    ba.add_argument("--yes", action="store_true",
+                    help="save without a terminal question (set and reset)")
+    ba.add_argument("--json", action="store_true", help="print the show table as JSON")
 
     sp.add_parser("describe", help="print a JSON manifest describing this tool (for agents)",
                   description="Print a JSON manifest (schema_version 1) describing the whole tool: "
@@ -596,13 +734,22 @@ def _findings_main(a, ap):
     return 0
 
 
+def _read_measured_hw(a):
+    """The --measured-hardware JSON as a validated dict, or None."""
+    if not getattr(a, "measured_hardware", None):
+        return None
+    from . import gpu_bandwidth
+    return gpu_bandwidth.read_measured_hardware(a.measured_hardware)
+
+
 def _roofline_main(a, ap):
     """Print the roofline ceiling and draft guard (advice only); exit 0 ok, 2 bad input."""
     from . import roofline_cmd as rc
     try:
         res = rc.analyze(model=a.model, active_gib=a.active_gib, bandwidth_gbs=a.bandwidth_gbs,
                          gpu=a.gpu, measured_tps=a.measured_tps, acceptance=a.acceptance,
-                         draft_cost=a.draft_cost, draft_k=a.draft_k)
+                         draft_cost=a.draft_cost, draft_k=a.draft_k,
+                         measured_hardware=_read_measured_hw(a))
     except ValueError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
@@ -615,6 +762,7 @@ def _bandwidth_pool_main(a, ap):
     from . import bandwidth_pool as bp
     kwargs = {}
     for flag, key in (("vram_gbs", "vram_gbs"), ("ram_gbs", "ram_gbs"),
+                      ("pcie_gbs", "pcie_gbs"),
                       ("expert_bytes_per_token", "expert_bytes_per_token"),
                       ("expert_layer_mib", "expert_layer_mib"),
                       ("n_moe_layers", "n_moe_layers"),
@@ -623,9 +771,15 @@ def _bandwidth_pool_main(a, ap):
         if v is not None:
             kwargs[key] = v
     try:
+        measured = _read_measured_hw(a)
+        if measured:
+            for key in ("pcie_gbs", "ram_gbs", "vram_gbs", "nvme_gbs"):
+                if key in measured and key not in kwargs:
+                    kwargs[key] = measured[key]
         silicon = None if a.no_silicon else bp.silicon_section()
         plan = bp.plan(pcie_gen=a.pcie_gen, pcie_lanes=a.pcie_lanes,
-                       nvme_gbs=a.nvme_gbs, vram_budget_mib=a.vram_budget_mib,
+                       nvme_gbs=kwargs.pop("nvme_gbs", a.nvme_gbs),
+                       vram_budget_mib=a.vram_budget_mib,
                        silicon=silicon, **kwargs)
     except ValueError as e:
         print(f"error: {e}", file=sys.stderr)
@@ -705,6 +859,18 @@ def main(argv=None):
         return _roofline_main(a, ap)
     if cmd == "findings":
         return _findings_main(a, ap)
+    if cmd == "memory":
+        from . import memory_cap
+        return memory_cap.cmd_memory(a)
+    if cmd == "diagnose":
+        from . import diagnose
+        return diagnose.cmd_diagnose(a)
+    if cmd == "tune":
+        from . import basalt_tune
+        return basalt_tune.cmd_tune(a)
+    if cmd == "basalt":
+        from . import basalt_tune
+        return basalt_tune.cmd_basalt(a)
     if cmd == "find-models":
         return _find_models_main(a, ap)
     if cmd == "start":

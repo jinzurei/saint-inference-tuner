@@ -52,7 +52,7 @@ AUDIT_LOG = "guided-start-audit.jsonl"
 
 # The fit verdicts, best first, for picking a model when none is given.
 _FIT_RANK = {"fits-gpu": 0, "fits-with-cpu-offload": 1, "fits-ram-only": 2,
-             "unknown": 3, "too-big": 4}
+             "unknown": 3, "too-big": 4, "streams-from-disk": 5}
 
 GUIDED_START_LAY = {
     "what": (
@@ -132,11 +132,48 @@ LAY_ENGINE_FALLBACK = {
 }
 
 
+def _memory_section(hw, deps, notes, memory_cap_gib=None):
+    """The memory size section for the plan: the chosen size, the bar of
+    the whole RAM and the launch-scope value. Built from the plan's own
+    hardware dict (never probed), or from the injected deps.mem_fn.
+    None when the RAM size is unknown."""
+    from . import memory_cap as mc
+    if deps.mem_fn is not None:
+        try:
+            return deps.mem_fn(hw, memory_cap_gib)
+        except (ValueError, TypeError, KeyError) as e:
+            notes.append("the memory section could not be built (%s)" % e)
+            return None
+    ram_mib = hw.get("ram_total_mib")
+    if not ram_mib:
+        notes.append("RAM size unknown, so no memory size is shown")
+        return None
+    try:
+        cap, reason = mc.memory_cap_gib(ram_mib, override=memory_cap_gib)
+    except ValueError as e:
+        notes.append("the memory size could not be computed (%s)" % e)
+        return None
+    total_gib = ram_mib / 1024.0
+    free = hw.get("ram_free_mib")
+    system = max(0.0, (ram_mib - free) / 1024.0) \
+        if isinstance(free, (int, float)) else 0.0
+    tmpfs = (hw.get("tmpfs_ram_bytes") or 0) / float(1 << 30)
+    from .engines import basalt as _basalt
+    return {"cap_gib": cap, "reason": reason,
+            "warning": mc.cap_warning(cap, ram_mib),
+            "segments": mc.bar_segments(total_gib, system, tmpfs, cap),
+            "memory_max": _basalt.memory_max_arg(cap),
+            "recommended_gib": float(mc.default_cap_gib(ram_mib)),
+            "safe_max_gib": mc.safe_max_gib(ram_mib),
+            "hard_ceiling_gib": mc.hard_ceiling_gib(ram_mib)}
+
+
 @dataclass
 class GuidedPlan:
     """The full guided-start plan (advice only)."""
     hardware: dict = field(default_factory=dict)
     cpu: dict = field(default_factory=dict)
+    memory: dict = field(default_factory=dict)
     models_found: int = 0
     chosen_model: dict = field(default_factory=dict)
     actions: list = field(default_factory=list)
@@ -148,6 +185,7 @@ class GuidedPlan:
         return {
             "hardware": dict(self.hardware),
             "cpu": dict(self.cpu),
+            "memory": dict(self.memory),
             "models_found": self.models_found,
             "chosen_model": dict(self.chosen_model),
             "actions": [dict(a) for a in self.actions],
@@ -163,7 +201,8 @@ class Deps:
     every one of them; the defaults touch the real machine read-only."""
 
     def __init__(self, hardware=None, scan_fn=None, recommend_fn=None,
-                 cpu_fn=None, has_tty=None, tty_input=None, clock=None):
+                 cpu_fn=None, has_tty=None, tty_input=None, clock=None,
+                 mem_fn=None, autofit_fn=None):
         self.hardware = hardware          # dict, or None to detect now
         self.scan_fn = scan_fn            # (dirs) -> ScanResult
         self.recommend_fn = recommend_fn  # (machine, model) -> dict
@@ -171,6 +210,8 @@ class Deps:
         self.has_tty = has_tty            # () -> bool
         self.tty_input = tty_input        # (prompt) -> answer str or None
         self.clock = clock                # () -> (stamp, iso)
+        self.mem_fn = mem_fn              # (hw, override_gib) -> memory dict
+        self.autofit_fn = autofit_fn      # (chosen, hw, cap_gib) -> plan
 
     def hardware_dict(self):
         return self.hardware if self.hardware is not None \
@@ -219,6 +260,11 @@ def _machine_from_hardware(hw):
         "gpu_name": hw.get("gpu_name"),
         "vram_mb": hw.get("vram_total_mib"),
         "ram_mb": hw.get("ram_total_mib"),
+        "compute_cap": hw.get("compute_cap"),
+        "gpu_arch": hw.get("gpu_arch"),
+        "pcie_gen": hw.get("pcie_gen"),
+        "pcie_width": hw.get("pcie_width"),
+        "platform": sys.platform,
     }
 
 
@@ -263,17 +309,23 @@ def _action(aid, title, lay, command=None, expert=None):
     return a
 
 
-def build_plan(dirs=None, model=None, expert=False, deps=None):
+def build_plan(dirs=None, model=None, expert=False, deps=None,
+               memory_cap_gib=None, swift_opt_in=False):
     """The guided-start plan as data. Advice only; it changes nothing.
 
     deps: a Deps (or None for the real, read-only defaults). Every
     helper that can fail on a real machine is wrapped, so a missing GPU,
     an unreadable GGUF or a missing engine never breaks the plan; the
-    step is skipped with a note instead.
+    step is skipped with a note instead. memory_cap_gib is the explicit
+    --memory-cap-gib override for the printed launch scope (GiB).
+    swift_opt_in shows the opt-in Swift pack (a different model, changes
+    output); it is off by default and never becomes a default.
     """
     deps = deps or Deps()
     notes = []
     hw = deps.hardware_dict()
+    memory = _memory_section(hw, deps, notes,
+                             memory_cap_gib=memory_cap_gib)
     try:
         topo = deps.cpu()
     except (OSError, ValueError) as e:
@@ -326,6 +378,11 @@ def build_plan(dirs=None, model=None, expert=False, deps=None):
     if chosen is not None:
         _engine_actions(chosen, hw, deps, add, notes)
         _gguf_advice_actions(chosen, hw, add, notes)
+        _evidence_actions(chosen, hw, scan_result, add, notes,
+                          memory_cap_gib=memory_cap_gib,
+                          swift_opt_in=swift_opt_in)
+        _autofit_action(chosen, hw, deps, add, notes,
+                        memory=memory, memory_cap_gib=memory_cap_gib)
 
     add("measure-first",
         "Measure the current speed before changing anything",
@@ -336,9 +393,64 @@ def build_plan(dirs=None, model=None, expert=False, deps=None):
 
     return GuidedPlan(hardware={k: v for k, v in hw.items() if k != "notes"},
                       cpu=topo if isinstance(topo, dict) else {},
+                      memory=memory or {},
                       models_found=len(scan_result.models),
                       chosen_model=chosen.to_dict() if chosen else {},
                       actions=actions, notes=notes)
+
+
+def _autofit_action(chosen, hw, deps, add, notes, memory=None,
+                    memory_cap_gib=None):
+    """The auto-fit plan action when the chosen GGUF is too big for the
+    old flat verdict (too-big or streams-from-disk): the planner splits
+    the expert layers instead of giving up. Advice only."""
+    if chosen.format != "gguf":
+        return
+    verdict = (chosen.fit or {}).get("verdict")
+    if verdict not in ("too-big", "streams-from-disk"):
+        return
+    from . import autofit as af
+    cap_gib = (memory or {}).get("cap_gib")
+    try:
+        if deps.autofit_fn is not None:
+            plan = deps.autofit_fn(chosen, hw, cap_gib)
+        else:
+            facts = af.model_facts_from_gguf(chosen.path)
+            vram = hw.get("vram_total_mib") or 0.0
+            if cap_gib is None:
+                notes.append("the auto-fit plan needs the RAM size, "
+                             "which is unknown")
+                return
+            plan = af.plan(facts, vram, cap_gib,
+                           total_ram_mib=hw.get("ram_total_mib"))
+    except (ValueError, OSError, KeyError, TypeError) as e:
+        notes.append("the auto-fit plan could not be built (%s)" % e)
+        return
+    lines = af.render_plan(plan)
+    lay = plan.get("lay") or dict(af.LAY_AUTOFIT)
+    command = None
+    if plan.get("fits"):
+        ram_mib = hw.get("ram_total_mib")
+        if ram_mib:
+            try:
+                launch = af.launch_argv(plan["top"], chosen.path, ram_mib,
+                                        override=memory_cap_gib)
+                command = " ".join(launch["argv"])
+            except (ValueError, OSError) as e:
+                notes.append("the auto-fit launch line could not be "
+                             "sketched (%s)" % e)
+        title = "Auto-fit plan: %s" % plan["split"]
+    else:
+        title = "Auto-fit: over the limit, with ways to make it fit"
+    act = add("autofit", title,
+              {k: lay.get(k) or LAY_ENGINE_FALLBACK[k] for k in
+               ("what", "pros", "cons", "who")},
+              command=command,
+              expert="\n".join(lines))
+    top = plan.get("top") or {}
+    if top.get("kv_label"):
+        act["label"] = top["kv_label"]
+        act["changes_output"] = True
 
 
 def _engine_actions(chosen, hw, deps, add, notes):
@@ -375,6 +487,83 @@ def _engine_actions(chosen, hw, deps, add, notes):
     for x in rec.get("not_installed", []):
         notes.append("engine %s is not installed; Saint never installs "
                      "anything itself" % x["engine"])
+
+
+def _basalt_launch_command(scan_result, notes, total_ram_mib=None,
+                           memory_cap_gib=None, allow_swift=False):
+    """The capped Basalt launch line for the plan, as printed text.
+
+    The serve argv comes from the verified adapter (engines/basalt.py),
+    wrapped in a systemd user scope whose memory cap scales with the
+    detected RAM (memory_cap.py), with logs directed at the state
+    directory on disk. The user runs it after an explicit approval;
+    Saint never starts it. Returns None when no command can be sketched.
+    The opt-in Swift pack gets a launch line only with allow_swift.
+    """
+    from .engines import basalt as _basalt
+    pack_path = None
+    for m in scan_result.models:
+        if m.format == "basalt":
+            if not allow_swift and _basalt.pack_for_file(m.path) is None \
+                    and _basalt.pack_for_file(m.path, include_swift=True) \
+                    is not None:
+                continue        # the opt-in Swift pack, not opted in
+            pack_path = m.path
+            break
+    log_dir = os.path.join(statelog.state_dir(), "logs")
+    try:
+        plan = _basalt.launch_plan(pack_path or "<path-to-pack.basalt>",
+                                   log_dir=log_dir,
+                                   total_ram_mib=total_ram_mib,
+                                   memory_cap_gib=memory_cap_gib,
+                                   allow_swift=allow_swift)
+    except (ValueError, OSError) as e:
+        notes.append("the Basalt launch plan could not be sketched (%s)"
+                     % e)
+        return None
+    bits = [" ".join(plan["argv"]),
+            "memory cap %g GiB (%s)" % (plan["cap_gib"],
+                                        plan["cap_reason"])]
+    if plan.get("cap_warning"):
+        bits.append("warning: %s" % plan["cap_warning"])
+    bits += ["log file: %s" % plan["stdout_log"],
+             "sha256 check of the pack against Saint's registry before "
+             "launch",
+             plan["approval"]]
+    return "; ".join(bits)
+
+
+def _evidence_actions(chosen, hw, scan_result, add, notes,
+                      memory_cap_gib=None, swift_opt_in=False):
+    """Plan actions from the verified evidence rows (draft pair, the
+    already near optimal verdict, Basalt, the --moe-cache-mib warning)."""
+    from . import engine_recommender
+    machine = _machine_from_hardware(hw)
+    files = [m.label for m in scan_result.models]
+    try:
+        rows = engine_recommender.advice_rows(
+            machine, {"file_name": chosen.label}, available_files=files,
+            include_swift=swift_opt_in)
+    except (ValueError, KeyError, TypeError) as e:
+        notes.append("the evidence rows could not be built (%s)" % e)
+        return
+    for row in rows:
+        lay = row.get("lay") or dict(LAY_ENGINE_FALLBACK)
+        command = row.get("command")
+        if row["id"] == "basalt-packs":
+            command = _basalt_launch_command(
+                scan_result, notes,
+                total_ram_mib=hw.get("ram_total_mib"),
+                memory_cap_gib=memory_cap_gib,
+                allow_swift=swift_opt_in)
+        act = add("evidence-%s" % row["id"], row["title"],
+                  {k: lay.get(k) or LAY_ENGINE_FALLBACK[k] for k in
+                   ("what", "pros", "cons", "who")},
+                  command=command,
+                  expert=row.get("numbers"))
+        act["label"] = row.get("label")
+        if row.get("changes_output"):
+            act["changes_output"] = True
 
 
 def _gguf_advice_actions(chosen, hw, add, notes):
@@ -427,17 +616,42 @@ def render_text(plan, expert=False, color=None):
     hw = d["hardware"]
     lines = [theme.halo("Saint guided start", color=color), ""]
     lines.append(theme.section("Step 1: your hardware", color=color))
-    gpu = hw.get("gpu_name") or "no NVIDIA GPU data"
-    vram = hw.get("vram_total_mib")
-    ram = hw.get("ram_total_mib")
-    lines.append("GPU: %s%s" % (gpu, ", %.1f GiB VRAM" % (vram / 1024.0)
-                                if vram else ""))
-    lines.append("RAM: %s" % ("%.1f GiB" % (ram / 1024.0)
-                              if ram else "unknown"))
+    lines.extend(find_models.hardware_lines(hw))
     cpu = d.get("cpu") or {}
     if cpu.get("physical_cores"):
-        lines.append("CPU: %d performance cores, %d efficiency cores"
-                     % (cpu.get("p_cores", 0), cpu.get("e_cores", 0)))
+        cpu_bits = []
+        if cpu.get("model_name"):
+            cpu_bits.append(cpu["model_name"])
+        core_txt = "%d performance cores" % cpu.get("p_cores", 0)
+        if cpu.get("logical_cpus"):
+            core_txt += " (%d threads)" % cpu["logical_cpus"]
+        cpu_bits.append(core_txt)
+        cpu_bits.append("%d efficiency cores" % cpu.get("e_cores", 0))
+        simd = []
+        if cpu.get("avx512"):
+            simd.append("AVX-512")
+        if cpu.get("avx512_vnni"):
+            simd.append("AVX-512 VNNI")
+        if simd:
+            cpu_bits.append(" + ".join(simd))
+        lines.append("CPU: " + ", ".join(cpu_bits))
+    mem = d.get("memory") or {}
+    if mem:
+        from . import memory_cap as _mc
+        lines.append("")
+        lines.append(theme.section("Memory for Saint (the launch size)",
+                                   color=color))
+        lines.extend(_mc.render_bar(mem["segments"]))
+        lines.append("size Saint would use now: %s GiB (%s)"
+                     % (_mc._fmt_gib(mem["cap_gib"]), mem["reason"]))
+        lines.append("launch scope: %s; safe max %.1f GiB; hard ceiling "
+                     "%.1f GiB (the most Saint allows)"
+                     % (mem["memory_max"], mem["safe_max_gib"],
+                        mem["hard_ceiling_gib"]))
+        if mem.get("warning"):
+            lines.append("warning: %s" % mem["warning"])
+        lines.append("change it: saint-tuner memory --set <GiB> (asks "
+                     "for your y first)")
     lines.append("")
     lines.append(theme.section("Step 2: your models", color=color))
     if d["chosen_model"]:
@@ -451,12 +665,19 @@ def render_text(plan, expert=False, color=None):
     lines.append("")
     lines.append(theme.section("Step 3: the plan", color=color))
     for a in d["actions"]:
-        lines.append("%d. %s" % (a["step"], a["title"]))
+        title = a["title"]
+        if a.get("label"):
+            title += " [%s]" % a["label"]
+        if a.get("changes_output"):
+            title += " (changes output)"
+        lines.append("%d. %s" % (a["step"], title))
         if a.get("command"):
             lines.append("   command (you run it, Saint never does): %s"
                          % a["command"])
         if expert and a.get("expert"):
-            lines.append("   numbers: %s" % a["expert"])
+            for i, line in enumerate(str(a["expert"]).splitlines()):
+                lines.append("   numbers: %s" % line if i == 0
+                             else "            %s" % line)
         lines.extend(theme.lay_lines(a, indent="   "))
     if d["notes"]:
         lines.append("")
@@ -539,7 +760,10 @@ def run(args, out=None, err=None, deps=None):
     try:
         plan = build_plan(dirs=getattr(args, "dirs", None),
                           model=getattr(args, "model", None),
-                          expert=getattr(args, "expert", False), deps=deps)
+                          expert=getattr(args, "expert", False), deps=deps,
+                          memory_cap_gib=getattr(args, "memory_cap_gib",
+                                                 None),
+                          swift_opt_in=getattr(args, "swift", False))
     except ValueError as e:
         print("error: %s" % e, file=err)
         return EXIT_REFUSED

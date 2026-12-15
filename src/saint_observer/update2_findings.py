@@ -4,7 +4,11 @@ This module holds the verified Laplace findings from Saint Update 2, measured
 on an RTX 5060 Ti 16 GB with Qwen4-35B-A3B, across the GPU windows P23, P25
 and P26. It also carries the --defer-ple rule for ik_llama.cpp when it runs
 NVFP4 tensors, and a set of TensorFold-inspired advice hints (credit:
-TensorFold by ThinkOffApp, Apache 2.0).
+TensorFold by ThinkOffApp, Apache 2.0). P31 added the Basalt pack table (one
+table on purpose, so the reviewer updates every Basalt number in one place),
+the measured hardware bandwidths, the Qwen3-8B same-family draft row, the
+Qwen3-30B-A3B "already near optimal" verdict and the --moe-cache-mib
+negative finding.
 
 Everything here is advice and recorded data only. This module never starts,
 stops or changes anything running. A live per-expert compute cache inside the
@@ -286,6 +290,556 @@ def check_against_bench(repo_root, strict=False):
     return problems
 
 
+# P31: measured hardware bandwidths for Laplace, verified (P30 run
+# H-hardware, basalt-bench --hardware). The spec-sheet figures Saint used
+# before are listed for contrast.
+LAPLACE_MEASURED_HARDWARE = [
+    {
+        "id": "ddr5-read",
+        "label": "DDR5 read bandwidth",
+        "measured_gbs": 55.3,
+        "spec_sheet_gbs": 72.0,
+        "verified": True,
+        "source": "p30-ceiling-and-models-20261211-232349 (run H-hardware)",
+    },
+    {
+        "id": "pcie-h2d",
+        "label": "PCIe host-to-device bandwidth",
+        "measured_gbs": 14.2,
+        "spec_sheet_gbs": 15.75,
+        "verified": True,
+        "source": "p30-ceiling-and-models-20261211-232349 (run H-hardware)",
+    },
+]
+
+# P31: the Basalt engine numbers for Qwen4-35B-A3B on Laplace. ONE table
+# on purpose: the reviewer updates every Basalt number here and nowhere
+# else. The leading rows are the newest Dec 14 measurements: the P31-3
+# max-cap runs (13.5 and 14 GiB, with the --ram-reserve-mib 512 row the
+# best NVFP4 so far), then the 13 GiB cap (run p31b-cap13g-20261214-025106)
+# and the old 10 GiB cap (run p31-postreboot-20261214-021821), and the
+# STQ 2.75-bit pack with and without --spec 12. The pre-reboot rows stay
+# as history, labeled with the day they were measured. Every row changes
+# output. Lay text for the table lives at hints key "hint:basalt_packs".
+BASALT_ROWS = [
+    {
+        "id": "swift-qwen4-35b-a3b-nvfp4",
+        "title": "Swift-Qwen4-35B-A3B NVFP4 pack (opt-in; different "
+                 "model, changes output)",
+        "engine": "basalt 0.7.3",
+        "model_file": "Swift-Qwen4-35B-A3B-NVFP4.basalt",
+        "flags": "--kv int8 --max-context 8192 --ple-io direct "
+                 "--vram-reserve-mib 256 --ram-reserve-mib 512",
+        "cap_gib": 14,
+        "svgjs_tps": 317.95,
+        "svgjs_best_tps": 335.6,
+        "bench_conv_tps": None,
+        "bench_struct_tps": None,
+        "bench_prose_tps": None,
+        "std_decode_tps": 241.15,
+        "long_prefill_tps": 1566.5,
+        "community_decode_tps": None,
+        "top1_pct": None,
+        "experts_ram_gib": 6.2,
+        "experts_ssd_gib": 0.0,
+        "cgroup_peak_gib": 11.6,
+        "oom_kills": 0,
+        "tta_median_s": 1.545,
+        "tta_total_s": 48.6,
+        "tta_thinking_median": 188,
+        "tta_runs": 30,
+        "changes_output": True,
+        "opt_in": True,
+        "different_model": True,
+        "verified": "verified (post-reboot, Dec 14, opt-in pack)",
+        "source": "swift-test-20261214-034029 (Swift runs)",
+        "note": "a fine-tune of the Qwen4-35B-A3B attention weights, not "
+                "stock weights, so it is opt-in and never a default: "
+                "317.95 median versus stock 311.85 in the same window "
+                "(about run-to-run noise), but the time to a finished "
+                "answer was only about 1.08x faster (median 1.545 s "
+                "versus 1.81 s over 30 runs) and long prefill was about "
+                "12 percent lower in a single 2-rep sample (unconfirmed); "
+                "correctness 22/24 versus 21/24, safety spot check 4 "
+                "refusals out of 4 on both; needs Basalt 0.7.0 or newer "
+                "(verified loading on 0.7.3)",
+    },
+    {
+        "id": "qwen4-35b-a3b-nvfp4-samewindow",
+        "title": "Basalt NVFP4 pack, 14 GiB cap, --ram-reserve-mib 512 "
+                 "(same window as the Swift run)",
+        "engine": "basalt 0.7.3",
+        "model_file": "Qwen4-35B-A3B-NVFP4.basalt",
+        "flags": "--kv int8 --max-context 8192 --ple-io direct "
+                 "--vram-reserve-mib 256 --ram-reserve-mib 512",
+        "cap_gib": 14,
+        "svgjs_tps": 311.85,
+        "svgjs_best_tps": 330.5,
+        "bench_conv_tps": None,
+        "bench_struct_tps": None,
+        "bench_prose_tps": None,
+        "std_decode_tps": 225.1,
+        "long_prefill_tps": 1780.0,
+        "community_decode_tps": None,
+        "top1_pct": 93.7,
+        "experts_ram_gib": None,
+        "experts_ssd_gib": 0.0,
+        "cgroup_peak_gib": 11.3,
+        "oom_kills": 0,
+        "tta_median_s": 1.81,
+        "tta_total_s": 59.3,
+        "tta_thinking_median": 240,
+        "tta_runs": 30,
+        "changes_output": True,
+        "verified": "verified (post-reboot, Dec 14)",
+        "source": "swift-test-20261214-034029 (stock runs)",
+        "note": "the stock reference of the Swift window; above the "
+                "earlier 288.7 best because the GPU was otherwise idle "
+                "here, so compare Swift against this row, not the older "
+                "one; time to a finished answer median 1.81 s over 30 "
+                "runs (thinking median 240 tokens)",
+    },
+    {
+        "id": "qwen4-35b-a3b-nvfp4-cap14g-ramreserve512",
+        "title": "Basalt NVFP4 pack, 14 GiB cap, --ram-reserve-mib 512 "
+                 "(best NVFP4 so far)",
+        "engine": "basalt (P29 build)",
+        "model_file": "Qwen4-35B-A3B-NVFP4.basalt",
+        "flags": "--kv int8 --max-context 8192 --ple-io direct "
+                 "--vram-reserve-mib 256 --ram-reserve-mib 512",
+        "cap_gib": 14,
+        "svgjs_tps": 288.7,
+        "svgjs_best_tps": 301.8,
+        "bench_conv_tps": None,
+        "bench_struct_tps": None,
+        "bench_prose_tps": None,
+        "std_decode_tps": None,
+        "long_prefill_tps": None,
+        "community_decode_tps": None,
+        "top1_pct": 93.7,
+        "experts_ram_gib": 6.1,
+        "experts_ssd_gib": 0.0,
+        "cgroup_peak_gib": 11.2,
+        "oom_kills": 0,
+        "changes_output": True,
+        "verified": "verified (post-reboot, Dec 14)",
+        "source": "p31c-maxcap-20261214-031416 (run L1)",
+        "note": "best NVFP4 result so far: 6.1 GiB of experts in RAM, "
+                "none left on SSD, cgroup peak 11.2 GiB; this reserve is "
+                "now Saint's default at caps at or above the recommended "
+                "size; 4 reps",
+    },
+    {
+        "id": "qwen4-35b-a3b-nvfp4-cap14g",
+        "title": "Basalt NVFP4 pack, 14 GiB memory cap (post-reboot)",
+        "engine": "basalt (P29 build)",
+        "model_file": "Qwen4-35B-A3B-NVFP4.basalt",
+        "flags": "--kv int8 --max-context 8192 --ple-io direct "
+                 "--vram-reserve-mib 256 --ram-reserve-mib 1024",
+        "cap_gib": 14,
+        "svgjs_tps": 281.95,
+        "svgjs_best_tps": 293.6,
+        "bench_conv_tps": None,
+        "bench_struct_tps": None,
+        "bench_prose_tps": None,
+        "std_decode_tps": None,
+        "long_prefill_tps": None,
+        "community_decode_tps": None,
+        "top1_pct": 93.7,
+        "experts_ram_gib": 5.6,
+        "experts_ssd_gib": 0.1,
+        "cgroup_peak_gib": 11.6,
+        "oom_kills": 0,
+        "changes_output": True,
+        "verified": "verified (post-reboot, Dec 14)",
+        "source": "p31c-maxcap-20261214-031416 (run C2)",
+        "note": "zero OOM kills and zero swap, memory pressure (PSI full "
+                "avg10) at most 0.75, the desktop stayed calm; 4 reps",
+    },
+    {
+        "id": "qwen4-35b-a3b-nvfp4-cap13g5",
+        "title": "Basalt NVFP4 pack, 13.5 GiB memory cap (post-reboot)",
+        "engine": "basalt (P29 build)",
+        "model_file": "Qwen4-35B-A3B-NVFP4.basalt",
+        "flags": "--kv int8 --max-context 8192 --ple-io direct "
+                 "--vram-reserve-mib 256 --ram-reserve-mib 1024",
+        "cap_gib": 13.5,
+        "svgjs_tps": 240.4,
+        "svgjs_best_tps": 255.4,
+        "bench_conv_tps": None,
+        "bench_struct_tps": None,
+        "bench_prose_tps": None,
+        "std_decode_tps": None,
+        "long_prefill_tps": None,
+        "community_decode_tps": None,
+        "top1_pct": 93.7,
+        "experts_ram_gib": 4.8,
+        "experts_ssd_gib": 0.9,
+        "cgroup_peak_gib": 11.4,
+        "oom_kills": 0,
+        "changes_output": True,
+        "verified": "verified (post-reboot, Dec 14)",
+        "source": "p31c-maxcap-20261214-031416 (run C1)",
+        "note": "4 reps; in this window it held less expert RAM and ran "
+                "slower than both the 13 and the 14 GiB rows",
+    },
+    {
+        "id": "qwen4-35b-a3b-nvfp4-cap13g",
+        "title": "Basalt NVFP4 pack, 13 GiB memory cap (post-reboot)",
+        "engine": "basalt (P29 build)",
+        "model_file": "Qwen4-35B-A3B-NVFP4.basalt",
+        "flags": "--kv int8 --max-context 8192 --ple-io direct "
+                 "--vram-reserve-mib 256 --ram-reserve-mib 1024",
+        "cap_gib": 13,
+        "svgjs_tps": 276.05,
+        "svgjs_best_tps": 287.3,
+        "bench_conv_tps": 189.0,
+        "bench_struct_tps": 387.0,
+        "bench_prose_tps": 141.0,
+        "std_decode_tps": 199.8,
+        "long_prefill_tps": 1416.5,
+        "community_decode_tps": None,
+        "top1_pct": 93.7,
+        "experts_ram_gib": 5.7,
+        "experts_ssd_gib": 0.1,
+        "cgroup_peak_gib": 11.6,
+        "oom_kills": 0,
+        "changes_output": True,
+        "verified": "verified (post-reboot, Dec 14)",
+        "source": "p31b-cap13g-20261214-025106",
+        "note": "5.7 GiB of experts kept in RAM, 0.1 GiB on SSD; cgroup "
+                "peak 11.6 GiB, zero OOM kills; --community still "
+                "refused (it would read 4.4 GiB of experts from SSD "
+                "while Basalt keeps its own 7 GiB RAM safety headroom), "
+                "so there is no community row",
+    },
+    {
+        "id": "qwen4-35b-a3b-nvfp4-cap10g",
+        "title": "Basalt NVFP4 pack, 10 GiB memory cap (post-reboot)",
+        "engine": "basalt (P29 build)",
+        "model_file": "Qwen4-35B-A3B-NVFP4.basalt",
+        "flags": "--kv int8 --max-context 8192 --ple-io direct "
+                 "--vram-reserve-mib 256 --ram-reserve-mib 1024",
+        "cap_gib": 10,
+        "svgjs_tps": 211.25,
+        "svgjs_best_tps": 235.9,
+        "bench_conv_tps": 124.0,
+        "bench_struct_tps": 327.0,
+        "bench_prose_tps": 101.0,
+        "std_decode_tps": 99.0,
+        "long_prefill_tps": 1006.0,
+        "community_decode_tps": None,
+        "top1_pct": 93.7,
+        "experts_ram_gib": 2.9,
+        "experts_ssd_gib": 2.7,
+        "cgroup_peak_gib": 10.0,
+        "oom_kills": 0,
+        "changes_output": True,
+        "verified": "verified (post-reboot, Dec 14)",
+        "source": "p31-postreboot-20261214-021821",
+        "note": "2.9 GiB of experts in RAM, 2.7 GiB on SSD; the cgroup "
+                "peak hit the 10 GiB cap; same flags as the 13 GiB row, "
+                "so the pair shows what the larger cap is worth",
+    },
+    {
+        "id": "qwen4-35b-a3b-nvfp4-prereboot",
+        "title": "Basalt NVFP4 pack, pre-reboot (history row)",
+        "engine": "basalt (P29 build)",
+        "model_file": "Qwen4-35B-A3B-NVFP4.basalt",
+        "flags": "--kv int8 --max-context 8192 --ple-io direct "
+                 "--vram-reserve-mib 256 --ram-reserve-mib 1024",
+        "cap_gib": 10,
+        "svgjs_tps": 140.2,
+        "svgjs_best_tps": None,
+        "bench_conv_tps": 72.0,
+        "bench_struct_tps": 242.0,
+        "bench_prose_tps": 82.0,
+        "std_decode_tps": 48.5,
+        "long_prefill_tps": 698.5,
+        "community_decode_tps": None,
+        "top1_pct": 93.7,
+        "experts_ram_gib": None,
+        "experts_ssd_gib": None,
+        "cgroup_peak_gib": None,
+        "oom_kills": None,
+        "changes_output": True,
+        "verified": "verified (measured Dec 12 before the reboot, P29/P30 "
+                    "runs); kept as a history row",
+        "source": "p29-moecache-basalt-20261211-213800 and p30-ceiling-and-models-20261211-232349",
+        "note": "same flags as the post-reboot rows; the community "
+                "model list refused to load while about 6 GiB of "
+                "experts sat on SSD",
+    },
+    {
+        "id": "qwen4-35b-a3b-stq-3.0",
+        "title": "Basalt STQ 3.0-bit pack (all experts in VRAM)",
+        "engine": "basalt (P29 build)",
+        "model_file": "Qwen4-35B-A3B-STQ-3.000bpw-16GB.basalt",
+        "flags": "--kv int8 --max-context 8192 --ple-io direct",
+        "cap_gib": 10,
+        "svgjs_tps": 273.7,
+        "svgjs_best_tps": None,
+        "bench_conv_tps": 165.0,
+        "bench_struct_tps": 353.0,
+        "bench_prose_tps": 128.0,
+        "std_decode_tps": None,
+        "long_prefill_tps": None,
+        "community_decode_tps": 267.2,
+        "top1_pct": 91.2,
+        "experts_ram_gib": None,
+        "experts_ssd_gib": None,
+        "cgroup_peak_gib": None,
+        "oom_kills": None,
+        "changes_output": True,
+        "verified": "verified (measured Dec 12 before the reboot, P29/P30 "
+                    "runs)",
+        "source": "p29-moecache-basalt-20261211-213800 and p30-ceiling-and-models-20261211-232349",
+        "note": "every expert fits in VRAM",
+    },
+    {
+        "id": "qwen4-35b-a3b-stq-2.75",
+        "title": "Basalt STQ 2.75-bit pack, post-reboot (all experts in "
+                 "VRAM)",
+        "engine": "basalt (P29 build)",
+        "model_file": "Qwen4-35B-A3B-STQ-2.750bpw-12GB.basalt",
+        "flags": "--kv int8 --max-context 8192 --ple-io direct",
+        "cap_gib": 10,
+        "svgjs_tps": 322.5,
+        "svgjs_best_tps": 323.1,
+        "bench_conv_tps": 188.0,
+        "bench_struct_tps": 400.0,
+        "bench_prose_tps": 150.0,
+        "std_decode_tps": None,
+        "long_prefill_tps": None,
+        "community_decode_tps": None,
+        "top1_pct": 90.0,
+        "experts_ram_gib": None,
+        "experts_ssd_gib": 0.0,
+        "cgroup_peak_gib": None,
+        "oom_kills": 0,
+        "changes_output": True,
+        "verified": "verified (post-reboot, Dec 14)",
+        "source": "p31-postreboot-20261214-021821",
+        "note": "every expert fits in VRAM; identical output across "
+                "reps; fastest verified pack",
+    },
+    {
+        "id": "qwen4-35b-a3b-stq-2.75-spec12",
+        "title": "Basalt STQ 2.75-bit pack with --spec 12 (all experts in "
+                 "VRAM)",
+        "engine": "basalt (P29 build)",
+        "model_file": "Qwen4-35B-A3B-STQ-2.750bpw-12GB.basalt",
+        "flags": "--kv int8 --max-context 8192 --ple-io direct --spec 12",
+        "cap_gib": 10,
+        "svgjs_tps": 325.7,
+        "svgjs_best_tps": 326.2,
+        "bench_conv_tps": None,
+        "bench_struct_tps": None,
+        "bench_prose_tps": None,
+        "std_decode_tps": None,
+        "long_prefill_tps": None,
+        "community_decode_tps": None,
+        "top1_pct": 90.0,
+        "experts_ram_gib": None,
+        "experts_ssd_gib": 0.0,
+        "cgroup_peak_gib": None,
+        "oom_kills": 0,
+        "changes_output": True,
+        "verified": "verified (post-reboot, Dec 14)",
+        "source": "p31c-maxcap-20261214-031416 (STQ --spec 12 lever run)",
+        "note": "the new best on Laplace; 6 reps with identical output "
+                "across reps for this pack; Saint's launch plan adds "
+                "--spec 12 for it",
+    },
+]
+
+# P31-3: the measured ceiling for the memory size setting on Laplace.
+BASALT_MAX_CAP_NOTE = (
+    "the most RAM Saint can give on Laplace is 14 GiB (tested safe at "
+    "13.5 and 14 GiB: zero OOM kills, zero swap, memory pressure PSI "
+    "full avg10 at most 0.75, desktop stayed calm); Basalt used at most "
+    "about 12.4 GiB even with a 14 GiB cap, because it keeps its own "
+    "RAM floor, so above about 12.5 GiB the extra cap is not used by "
+    "this model"
+)
+
+BASALT_QUALITY_NOTE = (
+    "smaller packs are faster because every expert fits in VRAM, but "
+    "they agree with the full model's top token less often (93.7 vs "
+    "91.2 vs 90.0 percent)"
+)
+
+# P31: same-family draft pair, verified (P30 run M1-*). Output was
+# byte-identical to stock llama-server under greedy settings.
+QWEN3_DRAFT_ROW = {
+    "id": "qwen3-8b-draft-0.6b",
+    "title": "Qwen3-8B Q4_K_M with same-family draft Qwen3-0.6B Q8_0",
+    "model_file": "Qwen3-8B-Q4_K_M.gguf",
+    "draft_file": "Qwen3-0.6B-Q8_0.gguf",
+    "stock_tps": 64.6,
+    "draft_tps": 134.3,
+    "speedup_x": 2.08,
+    "output": "byte-identical to stock llama-server (greedy settings)",
+    "changes_output": False,
+    "verified": True,
+    "source": "p30-ceiling-and-models-20261211-232349 (runs M1-*)",
+}
+
+# P31: the "already near optimal" verdict, verified (P30 run M2-*).
+NEAR_OPTIMAL_ROWS = [
+    {
+        "id": "qwen3-30b-a3b-autofit",
+        "title": "Qwen3-30B-A3B on stock llama-server auto-fit",
+        "model_file": "Qwen3-30B-A3B",
+        "stock_autofit_tps": 76.9,
+        "saint_tuned_tps": 75.9,
+        "ratio": 0.99,
+        "verdict": "already near optimal",
+        "verified": True,
+        "source": "p30-ceiling-and-models-20261211-232349 (runs M2-*)",
+        "note": "Saint's offload tuning did not beat stock auto-fit, so "
+                "the honest advice is to leave the settings alone",
+    },
+]
+
+# P31: the --moe-cache-mib negative finding, verified (P29 runs). Saint
+# never recommends the flag as a speed option on this hardware class.
+MOE_CACHE_MIB_ROWS = {
+    "id": "moe-cache-mib-negative",
+    "title": "--moe-cache-mib expert cache on a 16 GB card with PCIe x8",
+    "rows": [
+        {"engine": "llama.cpp", "stock_tps": 71.8,
+         "best_with_flag_tps": 49.9},
+        {"engine": "ik_llama.cpp", "stock_tps": 63.7,
+         "best_with_flag_tps": 42.5},
+    ],
+    "cache_hit_pct": 0.0,
+    "pcie_uploads_gib": 8.8,
+    "verified": True,
+    "source": "p29-moecache-basalt-20261211-213800",
+    "verdict": ("slower in every measured configuration; never recommend "
+                "it as a speed option on cards with 16 GB or less VRAM, "
+                "tight RAM and a PCIe x8 or narrower link"),
+}
+
+
+# P31-4: the verified auto-fit evidence for oversized models (run folder
+# p31d-inkling-fit-20261214-033040, Dec 14, MemoryMax=14G, llama.cpp
+# b12977, -ngl 99 -fa on -np 1 --cache-ram 0, 2 prompts x 128 tokens).
+# The model is Inkling-2-Mini IQ4_NL, a looped MoE (16.42 GiB file:
+# experts 14.64 GiB over 24 layers, other 1.69 GiB; loop layers 6-18 run
+# 3 times per token). Placement does not change output (the weights are
+# identical either way); the KV q8_0 rows change output and are labeled.
+INKLING_AUTOFIT_ROW = {
+    "id": "inkling2-mini-autofit",
+    "title": "Auto-fit: Inkling-2-Mini IQ4_NL (looped MoE) made to work "
+             "on a 16 GB card",
+    "model_file": "Inkling-2-Mini-IQ4_NL.gguf",
+    "before": "about 1.5 to 6.6 decode tok/s with the old step 33 "
+              "layout (--n-cpu-moe 22, disk-bound, stopped by the "
+              "watchdog)",
+    "after": "49.83 decode tok/s with --n-cpu-moe 4 and KV q8_0 "
+             "(changes output); 49.39 with --n-cpu-moe 6 and load mode "
+             "dio (output unchanged, about half the RAM)",
+    "rows": [
+        {"config": "--n-cpu-moe 22 -lm mmap (old step 33 layout)",
+         "decode_tps": "1.5 to 6.6", "vram_peak_mib": 11588,
+         "ram_peak_gib": 11.25,
+         "note": "disk-bound, memory pressure, stopped by the watchdog"},
+        {"config": "--n-cpu-moe 8 mmap", "decode_tps": 41.45,
+         "vram_peak_mib": 14758, "ram_peak_gib": 11.57, "note": None},
+        {"config": "--n-cpu-moe 6 mmap", "decode_tps": 47.09,
+         "vram_peak_mib": 15124, "ram_peak_gib": 11.23, "note": None},
+        {"config": "--n-cpu-moe 4 -ctk q8_0 -ctv q8_0 mmap",
+         "decode_tps": 49.83, "vram_peak_mib": 15804,
+         "ram_peak_gib": 10.67,
+         "note": "best decode; KV q8_0 changes output"},
+        {"config": "-ot layers 20-23 experts =CPU mmap",
+         "decode_tps": 45.27, "vram_peak_mib": 14442,
+         "ram_peak_gib": 10.98, "note": None},
+        {"config": "-ot 20-23 + q8_0 KV mmap", "decode_tps": 40.61,
+         "vram_peak_mib": 14216, "ram_peak_gib": 11.0,
+         "note": "KV q8_0 changes output"},
+        {"config": "-ot layers 0-5 and 20-23 =CPU mmap",
+         "decode_tps": 28.84, "vram_peak_mib": 11347,
+         "ram_peak_gib": 11.31, "note": "too much on CPU"},
+        {"config": "-c 4096 -ot 22-23 q8_0 KV mmap",
+         "decode_tps": None, "vram_peak_mib": 15163, "ram_peak_gib": None,
+         "note": "failed to create its context: over the VRAM limit"},
+        {"config": "--n-cpu-moe 6 -lm dio", "decode_tps": 49.39,
+         "vram_peak_mib": 15125, "ram_peak_gib": 5.51,
+         "note": "same speed, half the RAM"},
+        {"config": "-ot 20-23 -lm dio", "decode_tps": 48.14,
+         "vram_peak_mib": 14444, "ram_peak_gib": 5.53, "note": None},
+        {"config": "-ot 20-23 -lm none", "decode_tps": 48.39,
+         "vram_peak_mib": 14442, "ram_peak_gib": 10.18, "note": None},
+        {"config": "-ot 20-23 -b 2048 -ub 2048 mmap",
+         "decode_tps": 39.31, "vram_peak_mib": 14985,
+         "ram_peak_gib": 10.98, "note": "bigger batch slower here"},
+    ],
+    "lesson": ("put as many expert layers in VRAM as fit after the KV "
+               "and compute buffers (fewer CPU layers wins), shrink the "
+               "KV (q8_0, changes output) to buy one or two more layers, "
+               "and prefer dio when RAM is tight (same speed, about half "
+               "the RAM)"),
+    "verified": "verified (Dec 14)",
+    "source": "p31d-inkling-fit-20261214-033040",
+    "changes_output_note": ("the layer placement does not change output "
+                            "(the weights are identical either way); the "
+                            "KV q8_0 rows change output and are labeled"),
+}
+
+
+# P31-7: the Basalt knob sweep findings table. Seeded only from measured
+# data: the P32 sweep window (speed-sweep-p32-20261215-0100, window tag
+# s3) is parsed by saint_observer.basalt_sweep.build_findings, which
+# reads launch-s3.log, cmds-s3/ and the per-config folders (svgjs.log,
+# svgjs/runs.jsonl, conc/conc.jsonl, server.log) and gates
+# recommendations on the baseline-to-baseline noise (D0/E0/E1 for NVFP4,
+# U0 for STQ). The rows land here once that window has actually run;
+# until then the table is empty and renders nothing, because a
+# "verified" table may only hold measured numbers. Row schema (per
+# config label): knobs changed versus the same-pack baseline argv,
+# decode_tps_median / decode_tps_max, wall_1024_s (time to answer),
+# acc_pct_median, label ("lossless" only when the output md5 equals the
+# same-window baseline's, else "changes output") with label_basis,
+# failed/clamped marks, gain_frac versus the baseline median,
+# noise_frac, and recommended.
+BASALT_KNOB_SWEEP_TITLE = "Basalt knob sweep on Laplace (verified)"
+BASALT_KNOB_SWEEP_SOURCE = "speed-sweep-p32-20261215-0100 (window s3)"
+BASALT_KNOB_SWEEP_ROWS = []
+
+
+def near_optimal_verdict(stock_tps, tuned_tps, tolerance=0.05):
+    """Say whether tuning is even worth it, from two measured numbers.
+
+    stock_tps: the stock engine auto-fit decode tok/s. tuned_tps: the
+    tuned plan's decode tok/s. When the tuned plan is within tolerance
+    (default 5 percent) of stock, the verdict is "already near optimal":
+    the honest advice is to leave the settings alone. Numbers must be
+    measured; Saint never invents them.
+    """
+    for name, value in (("stock_tps", stock_tps), ("tuned_tps", tuned_tps)):
+        if isinstance(value, bool) or not isinstance(value, (int, float)) \
+                or value <= 0:
+            raise ValueError("%s must be a positive measured number, got "
+                             "%r" % (name, value))
+    ratio = tuned_tps / stock_tps
+    near = ratio <= 1.0 + tolerance
+    return {
+        "near_optimal": near,
+        "ratio": round(ratio, 3),
+        "verdict": "already near optimal" if near else "tuning may help",
+        "explanation": (
+            "the tuned plan reached %.1f tok/s versus %.1f tok/s for "
+            "stock auto-fit, so there is nothing worth changing"
+            % (tuned_tps, stock_tps) if near else
+            "the tuned plan reached %.1f tok/s versus %.1f tok/s for "
+            "stock auto-fit, so tuning may be worth it"
+            % (tuned_tps, stock_tps)),
+    }
+
+
 TENSORFOLD_HINT_IDS = ("expert_telemetry", "next_layer_prefetch", "layer_major_prefill")
 
 _TENSORFOLD_TITLES = {
@@ -362,6 +916,124 @@ def render_text():
         lines.append("  %s: %s" % (key, value))
     lines.append("")
 
+    lines.append("Measured hardware bandwidths (verified)")
+    for row in LAPLACE_MEASURED_HARDWARE:
+        lines.append("  %s: measured %.1f GB/s (spec sheet %.2f GB/s), "
+                     "verified, source %s"
+                     % (row["label"], row["measured_gbs"],
+                        row["spec_sheet_gbs"], row["source"]))
+    lines.append("  in plain terms:")
+    lines.extend(_lay_block(hints.lay_lines("hint:measured_bandwidth")))
+    lines.append("")
+
+    lines.append("Basalt packs for Qwen4-35B-A3B (verified, changes output)")
+    for row in BASALT_ROWS:
+        line = "  %s: SVG+JS %s tok/s" % (row["title"], row["svgjs_tps"])
+        extras = []
+        if row.get("svgjs_best_tps") is not None:
+            extras.append("best %s" % row["svgjs_best_tps"])
+        if row.get("std_decode_tps") is not None:
+            extras.append("std decode %s" % row["std_decode_tps"])
+        if row.get("long_prefill_tps") is not None:
+            extras.append("long prefill %s" % row["long_prefill_tps"])
+        if row.get("community_decode_tps") is not None:
+            extras.append("community decode %s" % row["community_decode_tps"])
+        bench = (row.get("bench_conv_tps"), row.get("bench_struct_tps"),
+                 row.get("bench_prose_tps"))
+        if all(v is not None for v in bench):
+            extras.append("bench conv %s / struct %s / prose %s" % bench)
+        if row.get("cap_gib") is not None:
+            extras.append("%s GiB cap" % row["cap_gib"])
+        if row.get("cgroup_peak_gib") is not None:
+            extras.append("cgroup peak %s GiB" % row["cgroup_peak_gib"])
+        if row.get("oom_kills") is not None:
+            extras.append("%s OOM kills" % row["oom_kills"])
+        if row.get("tta_median_s") is not None:
+            extras.append("time to answer %s s median (%s runs)"
+                          % (row["tta_median_s"], row.get("tta_runs")))
+        if extras:
+            line += ", " + ", ".join(extras)
+        if row.get("top1_pct") is not None:
+            line += ", top-1 %.1f%%" % row["top1_pct"]
+        line += ", changes output"
+        lines.append(line)
+        lines.append("    %s; source %s" % (row["verified"], row["source"]))
+        if row.get("note"):
+            lines.append("    note: %s" % row["note"])
+    lines.append("  quality tradeoff: " + BASALT_QUALITY_NOTE)
+    lines.append("  memory ceiling: " + BASALT_MAX_CAP_NOTE)
+    lines.append("  in plain terms:")
+    lines.extend(_lay_block(hints.lay_lines("hint:basalt_packs")))
+    lines.append("")
+
+    if BASALT_KNOB_SWEEP_ROWS:
+        from saint_observer import basalt_sweep
+        lines.extend(basalt_sweep.render_rows(BASALT_KNOB_SWEEP_ROWS,
+                                              title=BASALT_KNOB_SWEEP_TITLE))
+        lines.append("    source %s" % BASALT_KNOB_SWEEP_SOURCE)
+        lines.append("")
+
+    lines.append("Auto-fit for oversized models (verified)")
+    a = INKLING_AUTOFIT_ROW
+    lines.append("  %s" % a["title"])
+    lines.append("    before: %s" % a["before"])
+    lines.append("    after: %s" % a["after"])
+    for r in a["rows"]:
+        line = "    %s: decode %s tok/s" % (r["config"], r["decode_tps"])
+        bits = []
+        if r.get("vram_peak_mib") is not None:
+            bits.append("VRAM peak %s MiB" % r["vram_peak_mib"])
+        if r.get("ram_peak_gib") is not None:
+            bits.append("RAM peak %s GiB" % r["ram_peak_gib"])
+        if bits:
+            line += " (" + ", ".join(bits) + ")"
+        if r.get("note"):
+            line += "; " + r["note"]
+        lines.append(line)
+    lines.append("    lesson: %s" % a["lesson"])
+    lines.append("    %s; %s" % (a["verified"], a["source"]))
+    lines.append("    " + a["changes_output_note"])
+    lines.append("  in plain terms:")
+    lines.extend(_lay_block(hints.lay_lines("hint:autofit")))
+    lines.append("")
+
+    lines.append("Same-family draft (verified)")
+    d = QWEN3_DRAFT_ROW
+    lines.append("  %s: %.1f tok/s versus %.1f stock (%.2fx), %s"
+                 % (d["title"], d["draft_tps"], d["stock_tps"],
+                    d["speedup_x"], d["output"]))
+    lines.append("    source %s" % d["source"])
+    lines.append("  in plain terms:")
+    lines.extend(_lay_block(hints.lay_lines("hint:qwen3_draft")))
+    lines.append("")
+
+    lines.append("Already near optimal (verified)")
+    for row in NEAR_OPTIMAL_ROWS:
+        lines.append("  %s: stock auto-fit %.1f tok/s, Saint tuned %.1f "
+                     "tok/s (%.2fx) -> %s"
+                     % (row["title"], row["stock_autofit_tps"],
+                        row["saint_tuned_tps"], row["ratio"],
+                        row["verdict"]))
+        lines.append("    source %s" % row["source"])
+    lines.append("  in plain terms:")
+    lines.extend(_lay_block(hints.lay_lines("hint:near_optimal")))
+    lines.append("")
+
+    lines.append("--moe-cache-mib warning (verified negative)")
+    m = MOE_CACHE_MIB_ROWS
+    for row in m["rows"]:
+        lines.append("  %s: %.1f tok/s stock, %.1f best with the flag"
+                     % (row["engine"], row["stock_tps"],
+                        row["best_with_flag_tps"]))
+    lines.append("  cache hit rate %.0f%%, about %.1f GiB of PCIe "
+                 "uploads per run; %s"
+                 % (m["cache_hit_pct"], m["pcie_uploads_gib"],
+                    m["verdict"]))
+    lines.append("    source %s" % m["source"])
+    lines.append("  in plain terms:")
+    lines.extend(_lay_block(hints.lay_lines("hint:moe_cache_mib_warn")))
+    lines.append("")
+
     lines.append("--defer-ple rule")
     defer = defer_ple_hint("ik_llama.cpp", "NVFP4", True)
     lines.append("  flag: %s" % defer["flag"])
@@ -396,6 +1068,19 @@ def as_json():
             "speedups": speedups(),
             "defer_ple": defer_ple_hint("ik_llama.cpp", "NVFP4", True),
             "tensorfold_hints": tensorfold_hints(),
+            "measured_hardware": LAPLACE_MEASURED_HARDWARE,
+            "basalt_rows": BASALT_ROWS,
+            "basalt_quality_note": BASALT_QUALITY_NOTE,
+            "basalt_max_cap_note": BASALT_MAX_CAP_NOTE,
+            "basalt_knob_sweep": {
+                "title": BASALT_KNOB_SWEEP_TITLE,
+                "source": BASALT_KNOB_SWEEP_SOURCE,
+                "rows": BASALT_KNOB_SWEEP_ROWS,
+            },
+            "inkling_autofit": INKLING_AUTOFIT_ROW,
+            "qwen3_draft": QWEN3_DRAFT_ROW,
+            "near_optimal": NEAR_OPTIMAL_ROWS,
+            "moe_cache_mib": MOE_CACHE_MIB_ROWS,
         },
         indent=2,
     )

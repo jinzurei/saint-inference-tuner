@@ -16,6 +16,99 @@ NVIDIA_VENDOR = "10de"
 AMD_VENDOR = "1002"
 INTEL_VENDOR = "8086"
 
+# Extended read-only nvidia-smi query: architecture id, power limits and the
+# live PCIe link, all available without sudo on driver 535+.
+NVIDIA_DETAIL_FIELDS = ("name", "memory.total", "pci.bus_id", "compute_cap",
+                        "power.limit", "power.default_limit",
+                        "pcie.link.gen.current", "pcie.link.width.current")
+
+# Compute capability (major) to the marketing architecture name. 12.x is
+# consumer Blackwell (sm_120), 10.x is datacenter Blackwell.
+_CC_ARCH = {
+    12: "Blackwell",
+    10: "Blackwell",
+    9: "Hopper",
+    8: "Ampere or Ada Lovelace",
+    7: "Volta or Turing",
+}
+
+
+def arch_name(compute_cap):
+    """The architecture name for a compute capability string like "12.0".
+
+    Returns None when the value is missing or not understood; callers then
+    simply leave the architecture out of the display.
+    """
+    if compute_cap is None:
+        return None
+    text = str(compute_cap).strip()
+    m = re.match(r"^(\d+)(?:\.(\d+))?$", text)
+    if not m:
+        return None
+    return _CC_ARCH.get(int(m.group(1)))
+
+
+# tmpfs / ramfs usage above this many bytes is worth a plain-English line:
+# files there hold real RAM away from models.
+TMPFS_NOTE_MIN_BYTES = 1 << 30
+
+TMPFS_EXPLANATION = (
+    "RAM held by files in /tmp and other RAM disks: {gib:.1f} GiB. This "
+    "memory is not free for models; it frees on reboot or when those files "
+    "go away. Saint never deletes anything, so this is only an explanation."
+)
+
+
+def parse_findmnt_targets(text):
+    """Mount targets from findmnt -t tmpfs,ramfs -o TARGET -n output."""
+    if not text:
+        return []
+    out = []
+    for line in text.strip().splitlines():
+        target = line.strip()
+        if target and target != "TARGET":
+            out.append(target)
+    return out
+
+
+def tmpfs_usage(targets, statvfs_fn=None):
+    """Used bytes per tmpfs target via statvfs. Read-only.
+
+    targets: mount paths (from findmnt). statvfs_fn defaults to os.statvfs
+    and is injectable for tests; a target that cannot be stat'ed is skipped.
+    Returns {"entries": [{"target", "total_bytes", "used_bytes"}],
+    "used_bytes": sum}.
+    """
+    if statvfs_fn is None:
+        statvfs_fn = os.statvfs
+    entries = []
+    total_used = 0
+    for target in targets or ():
+        try:
+            st = statvfs_fn(target)
+        except (OSError, ValueError):
+            continue
+        total = st.f_blocks * st.f_frsize
+        used = (st.f_blocks - st.f_bfree) * st.f_frsize
+        entries.append({"target": target, "total_bytes": total,
+                        "used_bytes": used})
+        total_used += used
+    return {"entries": entries, "used_bytes": total_used}
+
+
+def tmpfs_probe(runner=None, statvfs_fn=None):
+    """RAM held by tmpfs/ramfs mounts right now (read-only).
+
+    Uses findmnt -t tmpfs,ramfs for the targets and statvfs for the usage.
+    Returns the tmpfs_usage dict, or None when findmnt is unavailable.
+    """
+    if runner is None:
+        runner = default_runner
+    out = runner(["findmnt", "-t", "tmpfs,ramfs", "-o", "TARGET", "-n"])
+    if out is None:
+        return None
+    return tmpfs_usage(parse_findmnt_targets(out), statvfs_fn=statvfs_fn)
+
 TIER_LAY = {
     "optane_cold_experts": {
         "what": "An Intel Optane drive can hold the cold MoE experts that do not fit in VRAM or RAM, because it answers small random reads in about 10 microseconds, far faster than normal flash.",
@@ -248,6 +341,83 @@ def parse_nvidia_smi(text):
     return result
 
 
+def _float_or_none(text):
+    try:
+        return float(str(text).strip())
+    except (ValueError, TypeError):
+        return None
+
+
+def _int_or_none(text):
+    try:
+        return int(float(str(text).strip()))
+    except (ValueError, TypeError):
+        return None
+
+
+def parse_nvidia_smi_details(text):
+    """Parse the extended nvidia-smi CSV (NVIDIA_DETAIL_FIELDS).
+
+    Every extra field degrades to None when the driver does not answer it,
+    so a 3-field legacy line still yields a useful dict.
+    """
+    if text is None:
+        return []
+    result = []
+    for line in text.strip().split("\n"):
+        line = line.strip()
+        if not line:
+            continue
+        parts = [p.strip() for p in line.split(",")]
+        if len(parts) < 3:
+            continue
+        compute_cap = parts[3] if len(parts) > 3 and parts[3] else None
+        result.append({
+            "name": parts[0],
+            "memory_mib": _int_or_none(parts[1]),
+            "bus_id": parts[2],
+            "compute_cap": compute_cap,
+            "arch": arch_name(compute_cap),
+            "power_limit_w": _float_or_none(parts[4]) if len(parts) > 4 else None,
+            "power_default_limit_w": _float_or_none(parts[5]) if len(parts) > 5 else None,
+            "pcie_gen": _int_or_none(parts[6]) if len(parts) > 6 else None,
+            "pcie_width": _int_or_none(parts[7]) if len(parts) > 7 else None,
+        })
+    return result
+
+
+def gpu_detail_line(detail):
+    """One plain text line of GPU facts from a parse_nvidia_smi_details row.
+
+    Only the facts that were actually read are shown; a missing tool or an
+    old driver simply shortens the line.
+    """
+    if not detail:
+        return ""
+    parts = [detail.get("name") or "NVIDIA GPU"]
+    vram = detail.get("memory_mib")
+    if vram:
+        parts.append("%.1f GiB VRAM" % (vram / 1024.0))
+    arch = detail.get("arch")
+    cc = detail.get("compute_cap")
+    if arch and cc:
+        parts.append("%s (compute capability %s, sm_%s)"
+                     % (arch, cc, str(cc).replace(".", "")))
+    elif cc:
+        parts.append("compute capability %s" % cc)
+    limit = detail.get("power_limit_w")
+    default = detail.get("power_default_limit_w")
+    if limit is not None and default is not None:
+        parts.append("power limit %.0f W (default %.0f W)" % (limit, default))
+    elif limit is not None:
+        parts.append("power limit %.0f W" % limit)
+    gen = detail.get("pcie_gen")
+    width = detail.get("pcie_width")
+    if gen and width:
+        parts.append("PCIe gen %d x%d" % (gen, width))
+    return ", ".join(parts)
+
+
 def classify_gpus(cards, nvidia=None):
     """Classify DRM cards into discrete or integrated GPUs."""
     if nvidia is None:
@@ -345,20 +515,37 @@ def probe(sys_root="/sys", proc_root="/proc", runner=None, platform=None):
                 break
         disk["in_swap"] = in_swap
         disk["class"] = classify_disk(disk)
-    # GPUs
-    nvidia_out = runner(["nvidia-smi", "--query-gpu=name,memory.total,pci.bus_id", "--format=csv,noheader,nounits"])
+    # GPUs: extended query first (compute capability, power limits, PCIe
+    # link), the legacy 3-field query as the fallback for older drivers.
+    nvidia_out = runner(["nvidia-smi",
+                         "--query-gpu=" + ",".join(NVIDIA_DETAIL_FIELDS),
+                         "--format=csv,noheader,nounits"])
+    nvidia_details = parse_nvidia_smi_details(nvidia_out)
+    if nvidia_out is None:
+        nvidia_out = runner(["nvidia-smi",
+                             "--query-gpu=name,memory.total,pci.bus_id",
+                             "--format=csv,noheader,nounits"])
     if nvidia_out is None:
         notes.append("nvidia-smi not available")
         nvidia_list = []
     else:
         nvidia_list = parse_nvidia_smi(nvidia_out)
+        if not nvidia_details:
+            nvidia_details = parse_nvidia_smi_details(nvidia_out)
     cards = read_drm_cards(sys_root)
     gpus = classify_gpus(cards, nvidia=nvidia_list)
+    # RAM held by tmpfs / ramfs mounts (read-only; nothing is ever removed)
+    tmpfs = tmpfs_probe(runner=runner)
+    if tmpfs is None:
+        notes.append("findmnt not available; RAM held by tmpfs unknown")
+        tmpfs = {"entries": [], "used_bytes": 0}
     return {
         "platform": platform,
         "disks": disks,
         "swaps": swaps,
         "gpus": gpus,
+        "nvidia_details": nvidia_details,
+        "tmpfs": tmpfs,
         "notes": notes,
     }
 
@@ -469,6 +656,15 @@ def render_lines(probe_result, recs):
         summary["nvme_drives"],
     )
     lines.append(header)
+    for detail in probe_result.get("nvidia_details", []):
+        line = gpu_detail_line(detail)
+        if line:
+            lines.append("gpu: " + line)
+    tmpfs = probe_result.get("tmpfs") or {}
+    used = tmpfs.get("used_bytes") or 0
+    if used >= TMPFS_NOTE_MIN_BYTES:
+        lines.append("tmpfs: " + TMPFS_EXPLANATION.format(
+            gib=used / float(1 << 30)))
     for rec in recs:
         lines.append("tier {} on {}: {}".format(rec["tier"], rec["device"], rec["detail"]))
         if rec.get("warning"):

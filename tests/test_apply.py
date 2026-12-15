@@ -2134,6 +2134,9 @@ def scan(source):
 #   apply.py: write_new (a file created with O_EXCL, then written), the terminal prompt (/dev/tty, a device), the
 #     two renameat2 calls (the RENAME_NOREPLACE probe on paths that do not exist, and the rename itself), and the
 #     open of the empty lock file apply.lock (O_RDWR | O_CREAT, never written, only flock'ed).
+#   basalt_tune.py: write_proposal (same reviewed pattern as apply.py write_new: a fresh proposal name created
+#     with O_EXCL, then written), and RealRunner's popen (the real sweep runner launches basalt serve under the
+#     memory cap scope, one trial at a time, and stops it again; injectable, like restart_manager's popen).
 # Every file Saint writes is a fresh name, an exclusive create, or an append, with one reviewed exception: the log
 # tailer's own per-process temporary state file (observer.py _save_state), which holds only the tailer's offset
 # and is renamed onto the tailer's state file by that same save. No log, report, record or measurement file is ever
@@ -2153,6 +2156,9 @@ ALLOWED = {
     ("observer.py", "LogTail._save_state", "call replace"): 1,
     ("observer.py", "LogTail._save_state", "open write mode w"): 1,
     ("report.py", "write_reports", "open write mode x"): 2,
+    ("basalt_tune.py", "write_proposal", "fdopen write mode w"): 1,
+    ("basalt_tune.py", "RealRunner.__init__", "attr popen"): 1,
+    ("basalt_tune.py", "RealRunner.__call__", "attr popen"): 1,
 }
 
 
