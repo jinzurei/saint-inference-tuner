@@ -201,7 +201,43 @@ def plan(preflight_info, power_limit_w=None, lock_sm_mhz=None):
     }
 
 
-def main_flow(argv_accept, info, **kw):
+def os_gate(sensor):
+    """Decide from an OS sensor dict (oslayer.detect()) whether gpu-unlock is available here.
+
+    Returns {"status": "available" | "unavailable" | "unknown", "lines": [...]}. Only the
+    value True means available; unknown means unavailable and is never recommended.
+    """
+    from . import oslayer
+    feats = (sensor or {}).get("features") or {}
+    value = feats.get("gpu_unlock", "unknown")
+    lines = list(oslayer.EXPLAIN["gpu_unlock"]["explain"]("gpu_unlock", sensor or {}))
+    if value is True:
+        status = "available"
+    elif value is False:
+        status = "unavailable"
+    else:
+        status = "unknown"
+    return {"status": status, "lines": lines}
+
+
+def suggest(info):
+    """Read-only suggestion for the web page: raise the power limit to the card's own
+    maximum when that is above the current limit. Returns the plan() dict. Nothing is run
+    and no speedup is claimed."""
+    if not info.get("ok", False):
+        return {"ok": False, "reason": "Preflight info is not valid"}
+    if info["power_max_limit_w"] > info["power_limit_w"]:
+        return plan(info, power_limit_w=info["power_max_limit_w"])
+    return {"ok": True, "apply": [], "rollback": []}
+
+
+NO_MEASURED_SPEEDUP = (
+    "Saint has not measured any speedup from these settings on your machine. They may "
+    "do nothing for decode speed; they do not change model output."
+)
+
+
+def main_flow(argv_accept, info, sensor=None, **kw):
     """Produce the final advisory text based on user acceptance.
 
     Args:
@@ -212,6 +248,16 @@ def main_flow(argv_accept, info, **kw):
     Returns:
         A string of advisory text.
     """
+    if sensor is not None:
+        gate = os_gate(sensor)
+        if gate["status"] != "available":
+            head = ("gpu-unlock is not available here." if gate["status"] == "unavailable"
+                    else "Saint could not confirm support for gpu-unlock, so it will not recommend it.")
+            return (
+                f"{WARNING_BANNER}\n\n{head}\n" + "\n".join(gate["lines"]) +
+                "\nNo commands are shown. Nothing was changed."
+            )
+
     if not argv_accept:
         return (
             f"{WARNING_BANNER}\n\n"
@@ -247,6 +293,7 @@ def main_flow(argv_accept, info, **kw):
             lines.append(f"  {cmd}")
         lines.append("")
 
+    lines.append(NO_MEASURED_SPEEDUP)
     lines.append(
         "Saint did not run any of these. Run them yourself only if you accept the risk."
     )

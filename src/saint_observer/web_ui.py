@@ -36,6 +36,10 @@ Routes (JSON APIs under /api/):
   GET  /api/gpu-unlock            the gpu-unlock advisory data, with the
                                   red warning; the page reveals commands
                                   only after a checkbox is ticked
+  GET  /api/idle-hardware         advice only: whether an idle iGPU, NPU,
+                                  Optane drive or second GPU was
+                                  detected; starts nothing, claims no
+                                  speedup
   POST /api/export-results        sanitize one measurement JSON and
                                   return the bundle; writes no file
 
@@ -212,18 +216,27 @@ def default_deps(dirs=None):
         return guided_start.build_plan(dirs=dirs).to_dict()
 
     def gpu_unlock_json():
-        from . import gpu_unlock
+        from . import gpu_unlock, oslayer
+        sensor = oslayer.detect()
+        gate = gpu_unlock.os_gate(sensor)
         info = gpu_unlock.preflight()
         cmds = {"apply": [], "rollback": []}
-        if info.get("ok"):
-            p = gpu_unlock.plan(info)
+        if gate["status"] == "available" and info.get("ok"):
+            p = gpu_unlock.suggest(info)
             if p.get("ok"):
                 cmds = {"apply": p["apply"], "rollback": p["rollback"]}
         return {"ok": True, "warning": GPU_WARNING_TEXT,
                 "lay": dict(gpu_unlock.GPU_UNLOCK_LAY),
                 "preflight": info, "commands": cmds,
+                "availability": gate,
+                "requires_opt_in": True,
+                "no_measured_speedup": gpu_unlock.NO_MEASURED_SPEEDUP,
                 "ownership": dict(GPU_OWNERSHIP),
                 "prints_only": True}
+
+    def idle_hardware_json():
+        from . import idle_hardware
+        return idle_hardware.report()
 
     def export_bundle(measurement):
         from . import results_export
@@ -277,12 +290,13 @@ def default_deps(dirs=None):
 
     return {"find_models": find_models_json, "plan": plan_json,
             "gpu_unlock": gpu_unlock_json, "export": export_bundle,
+            "idle_hardware": idle_hardware_json,
             "memory": memory_json, "memory_save": memory_save,
             "basalt_knobs": basalt_knobs_json,
             "basalt_knob_save": basalt_knob_save}
 
 
-PAGE = """<!DOCTYPE html>
+PAGE = r"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -446,7 +460,14 @@ input[type="range"] { width: 100%; }
     <label><input type="checkbox" id="gpu-confirm">
     I understand the risk and I know Saint only prints these commands and never runs them.</label>
   </p>
+  <div id="gpu-availability" class="muted"></div>
   <div id="gpu-commands" class="hidden"></div>
+</section>
+
+<section class="card" id="idle-card">
+  <h2>Idle hardware (advice only)</h2>
+  <p class="muted">Whether an idle integrated GPU, NPU, Optane drive or second GPU was found. Saint starts nothing, changes nothing and has not measured any speedup from them.</p>
+  <div id="idle-hardware">loading...</div>
 </section>
 
 <section class="card" id="export-card">
@@ -763,23 +784,55 @@ input[type="range"] { width: 100%; }
   getJSON("/api/gpu-unlock", "gpu-warning", function (d) {
     document.getElementById("gpu-ownership").innerHTML =
       "<p><b>" + esc(d.ownership.saint_code) + "</b></p><p>" + esc(d.ownership.external) + "</p>";
+    var avail = d.availability || {status: "unknown", lines: []};
+    var availBox = document.getElementById("gpu-availability");
+    var availHtml = "";
+    if (avail.status !== "available") {
+      availHtml = "<p><b>" + (avail.status === "unavailable" ?
+        "gpu-unlock is not available here." :
+        "Saint could not confirm support for gpu-unlock, so it will not recommend it.") + "</b></p>";
+    }
+    availBox.innerHTML = availHtml + "<p>" + (avail.lines || []).map(esc).join("<br>") + "</p>";
     var box = document.getElementById("gpu-commands");
-    document.getElementById("gpu-confirm").addEventListener("change", function (ev) {
+    var confirm = document.getElementById("gpu-confirm");
+    if (avail.status !== "available") { confirm.disabled = true; }
+    confirm.addEventListener("change", function (ev) {
       if (!ev.target.checked) { box.classList.add("hidden"); return; }
       var cmds = d.commands || {apply: [], rollback: []};
       var html = "";
       if (cmds.apply.length) {
-        html += "<p><b>apply (you run these, Saint never does):</b></p><pre>" +
-          esc(cmds.apply.join("\n")) + "</pre>";
+        html += "<p><b>suggested commands (you run these, Saint never does):</b></p><pre>" +
+          cmds.apply.map(esc).join("<br>") + "</pre>";
       }
       if (cmds.rollback.length) {
-        html += "<p><b>undo:</b></p><pre>" + esc(cmds.rollback.join("\n")) + "</pre>";
+        html += "<p><b>exact rollback (undo):</b></p><pre>" +
+          cmds.rollback.map(esc).join("<br>") + "</pre>";
       }
       if (!html) { html = "<p class=\"muted\">No commands for this GPU state.</p>"; }
+      html += "<p class=\"muted\">" + esc(d.no_measured_speedup || "") + "</p>";
       box.innerHTML = html;
       box.classList.remove("hidden");
     });
     return "<span>" + esc(d.warning) + "</span>";
+  });
+
+  getJSON("/api/idle-hardware", "idle-hardware", function (d) {
+    var out = "<p class=\"muted\">" + esc(d.os_note || "") + "</p><ul>";
+    (d.items || []).forEach(function (it) {
+      var label = it.status === "detected" ? "detected" :
+        (it.status === "not_detected" ? "not detected" : "could not confirm");
+      out += "<li><b>" + esc(it.title) + ":</b> " + label;
+      if (it.detail) { out += "<br>" + esc(it.detail); }
+      if (it.status === "detected") {
+        out += "<br><b>could be used for:</b> " + esc(it.could_be_used_for) +
+          "<br><b>caution:</b> " + esc(it.caution) +
+          "<br><b>speedup:</b> " + esc(it.speedup);
+      } else if (it.status === "unknown") {
+        out += "<br>Not recommended: unknown means unavailable.";
+      }
+      out += "</li>";
+    });
+    return out + "</ul>";
   });
 
   document.getElementById("export-go").addEventListener("click", function () {
@@ -866,6 +919,8 @@ def _make_handler(deps):
                                      advice_rows=ADVICE_ROWS))
             elif path == "/api/gpu-unlock":
                 self._call("gpu_unlock")
+            elif path == "/api/idle-hardware":
+                self._call("idle_hardware")
             elif path == "/api/memory":
                 self._call("memory")
             elif path == "/api/basalt-knobs":
@@ -878,7 +933,8 @@ def _make_handler(deps):
         def do_POST(self):
             path = self.path.split("?", 1)[0].split("#", 1)[0]
             if path in ("/", "/api/hardware-and-models", "/api/plan",
-                        "/api/benchmarks", "/api/gpu-unlock"):
+                        "/api/benchmarks", "/api/gpu-unlock",
+                        "/api/idle-hardware"):
                 self._error(405, "this route is read-only (GET)")
                 return
             if path == "/api/memory":
