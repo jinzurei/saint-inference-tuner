@@ -1,0 +1,48 @@
+session | arm | n | warn@req | amber@req | red@req | eps | early | late | missed | FA | kept | lead_warn_s | lead_amber_s | lead_red_s
+--------------------------------------------------------------------------------------------------------------------------------------------
+prefix_10_cr0 | cr0 | 27 | - | - | - | 3 | 0 | 0 | 3 | 0 | no | - | - | -
+prefix_11_cr8192 | cr8192 | 27 | 5 | 13 | 22 | 2 | 1 | 0 | 1 | 0 | yes | -4.4 | -13.1 | -65.0
+prefix_12_cr1024 | cr1024 | 27 | - | - | - | 3 | 0 | 0 | 3 | 0 | no | - | - | -
+prefix_1_cr0 | cr0 | 27 | - | - | - | 3 | 0 | 0 | 3 | 0 | no | - | - | -
+prefix_2_cr1024 | cr1024 | 27 | - | - | - | 3 | 0 | 0 | 3 | 0 | no | - | - | -
+prefix_3_cr2048 | cr2048 | 27 | 5 | 10 | - | 2 | 0 | 0 | 2 | 0 | no | -4.0 | -10.1 | -
+prefix_4_cr8192 | cr8192 | 27 | 5 | 13 | 21 | 2 | 1 | 0 | 1 | 0 | yes | -3.4 | -11.5 | -51.4
+prefix_5_cr1024 | cr1024 | 27 | - | - | - | 3 | 0 | 0 | 3 | 0 | no | - | - | -
+prefix_6_cr8192 | cr8192 | 27 | 5 | 14 | 22 | 2 | 0 | 0 | 2 | 0 | no | -3.6 | -14.2 | -61.5
+prefix_7_cr0 | cr0 | 27 | - | - | - | 3 | 0 | 0 | 3 | 0 | no | - | - | -
+prefix_8_cr2048 | cr2048 | 27 | - | - | - | 2 | 0 | 0 | 2 | 0 | no | - | - | -
+prefix_9_cr2048 | cr2048 | 27 | 10 | 11 | - | 4 | 0 | 0 | 4 | 0 | no | -9.6 | -10.6 | -
+heavy_1_cr8192 | cr8192 | 45 | 5 | 5 | 18 | 2 | 0 | 0 | 2 | 0 | no | 12.6 | 12.6 | -103.6
+heavy_2_cr2048 | cr2048 | 73 | 6 | 6 | - | 8 | 0 | 0 | 8 | 0 | no | 7.4 | 7.4 | -
+heavy_3_cr2048 | cr2048 | 73 | 5 | 6 | - | 8 | 0 | 0 | 8 | 0 | no | 10.6 | 7.3 | -
+heavy_4_cr8192 | cr8192 | 46 | 6 | 6 | 18 | 2 | 0 | 0 | 2 | 0 | no | 11.4 | 11.4 | -96.0
+heavy_5_cr8192 | cr8192 | 44 | 5 | 5 | 18 | 4 | 0 | 0 | 4 | 0 | no | 13.8 | 13.8 | -100.7
+heavy_6_cr2048 | cr2048 | 73 | 5 | 5 | - | 8 | 0 | 0 | 8 | 0 | no | 11.0 | 11.0 | -
+heavy_7_cr0 | cr0 | 73 | - | - | - | 8 | 0 | 0 | 8 | 0 | no | - | - | -
+heavy_8_cr0 | cr0 | 73 | - | - | - | 8 | 0 | 0 | 8 | 0 | no | - | - | -
+--------------------------------------------------------------------------------------------------------------------------------------------
+TOTAL sessions=20 samples=824 episodes=80 early=2 late=0 missed=78 false_alarms=0
+sessions where the approach rate ever warned: 11/20 (prefix_11_cr8192, prefix_3_cr2048, prefix_4_cr8192, prefix_6_cr8192, prefix_9_cr2048, heavy_1_cr8192, heavy_2_cr2048, heavy_3_cr2048, heavy_4_cr8192, heavy_5_cr8192, heavy_6_cr2048)
+sessions kept by the built replay rule: 2/20 (prefix_11_cr8192, prefix_4_cr8192)
+
+by cache-ram arm:
+  cr0     sessions= 5 episodes=25 early=0 late=0 missed=25 false_alarms=0 warned_sessions=0 amber_trips=0 red_trips=0 kept=0
+  cr1024  sessions= 3 episodes= 9 early=0 late=0 missed=9 false_alarms=0 warned_sessions=0 amber_trips=0 red_trips=0 kept=0
+  cr2048  sessions= 6 episodes=32 early=0 late=0 missed=32 false_alarms=0 warned_sessions=5 amber_trips=5 red_trips=0 kept=0
+  cr8192  sessions= 6 episodes=14 early=2 late=0 missed=12 false_alarms=0 warned_sessions=6 amber_trips=6 red_trips=6 kept=2
+
+lead comparison (first ttft slowdown episode; negative = signal fires after it):
+  prefix_11_cr8192   lead_warn=-4.4 s (-3 req)  lead_amber=-13.1 s  lead_red=-65.0 s
+  prefix_3_cr2048    lead_warn=-4.0 s (-3 req)  lead_amber=-10.1 s  lead_red=None s
+  prefix_4_cr8192    lead_warn=-3.4 s (-3 req)  lead_amber=-11.5 s  lead_red=-51.4 s
+  prefix_6_cr8192    lead_warn=-3.6 s (-3 req)  lead_amber=-14.2 s  lead_red=-61.5 s
+  prefix_9_cr2048    lead_warn=-9.6 s (-8 req)  lead_amber=-10.6 s  lead_red=None s
+  heavy_1_cr8192     lead_warn=12.6 s (5 req)  lead_amber=12.6 s  lead_red=-103.6 s
+  heavy_2_cr2048     lead_warn=7.4 s (3 req)  lead_amber=7.4 s  lead_red=None s
+  heavy_3_cr2048     lead_warn=10.6 s (4 req)  lead_amber=7.3 s  lead_red=None s
+  heavy_4_cr8192     lead_warn=11.4 s (4 req)  lead_amber=11.4 s  lead_red=-96.0 s
+  heavy_5_cr8192     lead_warn=13.8 s (5 req)  lead_amber=13.8 s  lead_red=-100.7 s
+  heavy_6_cr2048     lead_warn=11.0 s (4 req)  lead_amber=11.0 s  lead_red=None s
+
+level threshold tripped but the approach rate never warned: 0 (none)
+approach rate warned but the level threshold never tripped: 0 (none)

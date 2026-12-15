@@ -1,0 +1,119 @@
+# built cliff-replay (report only) on derived per-session sample logs
+# source logs (read only): /home/jin/models/qwen4/saint-stage-2026-12-05/crexp/runs_prefix.jsonl, /home/jin/models/qwen4/saint-stage-2026-12-05/crexp/runs_heavy.jsonl
+
+=== sessions_prefix/_all_sessions.jsonl
+cliff replay of sessions_prefix/_all_sessions.jsonl: 35 slowdown episode(s), 2 warned earlier than the zram level thresholds, 0 warned late, 33 missed, 0 false alarm(s), span 0.4 h, false alarms 0.00 per 24 h.
+verdict: keep the approach-rate warning
+
+=== sessions_prefix/prefix_10_cr0.jsonl
+cliff replay of sessions_prefix/prefix_10_cr0.jsonl: 3 slowdown episode(s), 0 warned earlier than the zram level thresholds, 0 warned late, 3 missed, 0 false alarm(s), span 0.0 h, false alarms 0.00 per 24 h.
+verdict: do not keep it
+  - the approach rate never warned earlier than the zram level thresholds
+
+=== sessions_prefix/prefix_11_cr8192.jsonl
+cliff replay of sessions_prefix/prefix_11_cr8192.jsonl: 2 slowdown episode(s), 1 warned earlier than the zram level thresholds, 0 warned late, 1 missed, 0 false alarm(s), span 0.0 h, false alarms 0.00 per 24 h.
+verdict: keep the approach-rate warning
+
+=== sessions_prefix/prefix_12_cr1024.jsonl
+cliff replay of sessions_prefix/prefix_12_cr1024.jsonl: 3 slowdown episode(s), 0 warned earlier than the zram level thresholds, 0 warned late, 3 missed, 0 false alarm(s), span 0.0 h, false alarms 0.00 per 24 h.
+verdict: do not keep it
+  - the approach rate never warned earlier than the zram level thresholds
+
+=== sessions_prefix/prefix_1_cr0.jsonl
+cliff replay of sessions_prefix/prefix_1_cr0.jsonl: 3 slowdown episode(s), 0 warned earlier than the zram level thresholds, 0 warned late, 3 missed, 0 false alarm(s), span 0.0 h, false alarms 0.00 per 24 h.
+verdict: do not keep it
+  - the approach rate never warned earlier than the zram level thresholds
+
+=== sessions_prefix/prefix_2_cr1024.jsonl
+cliff replay of sessions_prefix/prefix_2_cr1024.jsonl: 3 slowdown episode(s), 0 warned earlier than the zram level thresholds, 0 warned late, 3 missed, 0 false alarm(s), span 0.0 h, false alarms 0.00 per 24 h.
+verdict: do not keep it
+  - the approach rate never warned earlier than the zram level thresholds
+
+=== sessions_prefix/prefix_3_cr2048.jsonl
+cliff replay of sessions_prefix/prefix_3_cr2048.jsonl: 2 slowdown episode(s), 0 warned earlier than the zram level thresholds, 0 warned late, 2 missed, 0 false alarm(s), span 0.0 h, false alarms 0.00 per 24 h.
+verdict: do not keep it
+  - the approach rate never warned earlier than the zram level thresholds
+
+=== sessions_prefix/prefix_4_cr8192.jsonl
+cliff replay of sessions_prefix/prefix_4_cr8192.jsonl: 2 slowdown episode(s), 1 warned earlier than the zram level thresholds, 0 warned late, 1 missed, 0 false alarm(s), span 0.0 h, false alarms 0.00 per 24 h.
+verdict: keep the approach-rate warning
+
+=== sessions_prefix/prefix_5_cr1024.jsonl
+cliff replay of sessions_prefix/prefix_5_cr1024.jsonl: 3 slowdown episode(s), 0 warned earlier than the zram level thresholds, 0 warned late, 3 missed, 0 false alarm(s), span 0.0 h, false alarms 0.00 per 24 h.
+verdict: do not keep it
+  - the approach rate never warned earlier than the zram level thresholds
+
+=== sessions_prefix/prefix_6_cr8192.jsonl
+cliff replay of sessions_prefix/prefix_6_cr8192.jsonl: 2 slowdown episode(s), 0 warned earlier than the zram level thresholds, 0 warned late, 2 missed, 0 false alarm(s), span 0.0 h, false alarms 0.00 per 24 h.
+verdict: do not keep it
+  - the approach rate never warned earlier than the zram level thresholds
+
+=== sessions_prefix/prefix_7_cr0.jsonl
+cliff replay of sessions_prefix/prefix_7_cr0.jsonl: 3 slowdown episode(s), 0 warned earlier than the zram level thresholds, 0 warned late, 3 missed, 0 false alarm(s), span 0.0 h, false alarms 0.00 per 24 h.
+verdict: do not keep it
+  - the approach rate never warned earlier than the zram level thresholds
+
+=== sessions_prefix/prefix_8_cr2048.jsonl
+cliff replay of sessions_prefix/prefix_8_cr2048.jsonl: 2 slowdown episode(s), 0 warned earlier than the zram level thresholds, 0 warned late, 2 missed, 0 false alarm(s), span 0.0 h, false alarms 0.00 per 24 h.
+verdict: do not keep it
+  - the approach rate never warned earlier than the zram level thresholds
+
+=== sessions_prefix/prefix_9_cr2048.jsonl
+cliff replay of sessions_prefix/prefix_9_cr2048.jsonl: 4 slowdown episode(s), 0 warned earlier than the zram level thresholds, 0 warned late, 4 missed, 0 false alarm(s), span 0.0 h, false alarms 0.00 per 24 h.
+verdict: do not keep it
+  - the approach rate never warned earlier than the zram level thresholds
+
+=== sessions_heavy/_all_sessions.jsonl
+cliff replay of sessions_heavy/_all_sessions.jsonl: 50 slowdown episode(s), 0 warned earlier than the zram level thresholds, 0 warned late, 50 missed, 0 false alarm(s), span 1.6 h, false alarms 0.00 per 24 h.
+verdict: do not keep it
+  - the approach rate never warned earlier than the zram level thresholds
+
+=== sessions_heavy/heavy_1_cr8192.jsonl
+cliff replay of sessions_heavy/heavy_1_cr8192.jsonl: 2 slowdown episode(s), 0 warned earlier than the zram level thresholds, 0 warned late, 2 missed, 0 false alarm(s), span 0.3 h, false alarms 0.00 per 24 h.
+verdict: do not keep it
+  - the approach rate never warned earlier than the zram level thresholds
+
+=== sessions_heavy/heavy_2_cr2048.jsonl
+cliff replay of sessions_heavy/heavy_2_cr2048.jsonl: 8 slowdown episode(s), 0 warned earlier than the zram level thresholds, 0 warned late, 8 missed, 0 false alarm(s), span 0.2 h, false alarms 0.00 per 24 h.
+verdict: do not keep it
+  - the approach rate never warned earlier than the zram level thresholds
+
+=== sessions_heavy/heavy_3_cr2048.jsonl
+cliff replay of sessions_heavy/heavy_3_cr2048.jsonl: 8 slowdown episode(s), 0 warned earlier than the zram level thresholds, 0 warned late, 8 missed, 0 false alarm(s), span 0.2 h, false alarms 0.00 per 24 h.
+verdict: do not keep it
+  - the approach rate never warned earlier than the zram level thresholds
+
+=== sessions_heavy/heavy_4_cr8192.jsonl
+cliff replay of sessions_heavy/heavy_4_cr8192.jsonl: 2 slowdown episode(s), 0 warned earlier than the zram level thresholds, 0 warned late, 2 missed, 0 false alarm(s), span 0.3 h, false alarms 0.00 per 24 h.
+verdict: do not keep it
+  - the approach rate never warned earlier than the zram level thresholds
+
+=== sessions_heavy/heavy_5_cr8192.jsonl
+cliff replay of sessions_heavy/heavy_5_cr8192.jsonl: 4 slowdown episode(s), 0 warned earlier than the zram level thresholds, 0 warned late, 4 missed, 0 false alarm(s), span 0.3 h, false alarms 0.00 per 24 h.
+verdict: do not keep it
+  - the approach rate never warned earlier than the zram level thresholds
+
+=== sessions_heavy/heavy_6_cr2048.jsonl
+cliff replay of sessions_heavy/heavy_6_cr2048.jsonl: 8 slowdown episode(s), 0 warned earlier than the zram level thresholds, 0 warned late, 8 missed, 0 false alarm(s), span 0.1 h, false alarms 0.00 per 24 h.
+verdict: do not keep it
+  - the approach rate never warned earlier than the zram level thresholds
+
+=== sessions_heavy/heavy_7_cr0.jsonl
+cliff replay of sessions_heavy/heavy_7_cr0.jsonl: 8 slowdown episode(s), 0 warned earlier than the zram level thresholds, 0 warned late, 8 missed, 0 false alarm(s), span 0.1 h, false alarms 0.00 per 24 h.
+verdict: do not keep it
+  - the approach rate never warned earlier than the zram level thresholds
+
+=== sessions_heavy/heavy_8_cr0.jsonl
+cliff replay of sessions_heavy/heavy_8_cr0.jsonl: 8 slowdown episode(s), 0 warned earlier than the zram level thresholds, 0 warned late, 8 missed, 0 false alarm(s), span 0.1 h, false alarms 0.00 per 24 h.
+verdict: do not keep it
+  - the approach rate never warned earlier than the zram level thresholds
+
+=== sessions_prefix/_all_sessions.jsonl
+cliff replay of sessions_prefix/_all_sessions.jsonl: 35 slowdown episode(s), 2 warned earlier than the zram level thresholds, 0 warned late, 33 missed, 0 false alarm(s), span 0.4 h, false alarms 0.00 per 24 h.
+verdict: keep the approach-rate warning
+
+=== sessions_heavy/_all_sessions.jsonl
+cliff replay of sessions_heavy/_all_sessions.jsonl: 50 slowdown episode(s), 0 warned earlier than the zram level thresholds, 0 warned late, 50 missed, 0 false alarm(s), span 1.6 h, false alarms 0.00 per 24 h.
+verdict: do not keep it
+  - the approach rate never warned earlier than the zram level thresholds
+
