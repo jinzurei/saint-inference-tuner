@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, bandwidth-pool, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, cliff-replay, profile-slow, time-to-answer, speed-levers. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, bandwidth-pool, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, cliff-replay, profile-slow, time-to-answer, speed-levers. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -279,6 +279,23 @@ def build_parser(prog=None):
     ga.add_argument("--no-hash", action="store_true",
                     help="skip the whole-file SHA-256 (a large file takes minutes to hash)")
     ga.add_argument("--json", action="store_true", help="print the result as JSON")
+
+    wa = sp.add_parser(
+        "weight-audit",
+        help="report GGUF tensor names, types and sizes without editing weights",
+        description=(
+            "Report only. Reads a GGUF header and lists tensor names, types and sizes. "
+            "It does not edit, rewrite, quantize, or save a model. With no path, prints "
+            "usage guidance and no model facts. Any future weight edit would be opt-in "
+            "and labeled 'changes output'."
+        ),
+        epilog=_ex("examples:\n  saint-tuner weight-audit model.gguf\n"
+                   "  saint-tuner weight-audit model.gguf --json\n"
+                   "  saint-tuner weight-audit\n", prog),
+        formatter_class=_Fmt,
+    )
+    wa.add_argument("path", nargs="?", help="GGUF file to inspect read-only")
+    wa.add_argument("--json", action="store_true", help="print the report as JSON")
 
     sn = sp.add_parser("snapshot", help="save, restore or verify a bit-exact disk prefix snapshot (llama-server slot cache)",
                        description="Saves or restores a llama-server slot to a file in the server's --slot-save-path so a long "
@@ -931,6 +948,9 @@ def main(argv=None):
         return apply.main(a, cmd)
     if cmd == "gguf-audit":
         return _gguf_audit_main(a, ap)
+    if cmd == "weight-audit":
+        from . import weight_audit
+        return weight_audit.cmd_weight_audit(a)
     if cmd == "route":
         return _route_main(a, ap)
     if cmd == "snapshot":
