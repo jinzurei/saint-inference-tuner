@@ -442,3 +442,4 @@ Window safety: both windows ran under one flock, stopped llm-swap-proxy and qwen
 - GPU windows 27 (5:07 to 5:09 PM), 27b (5:09 to 5:11 PM), 27c (5:13 to 5:17 PM MST): one instance each (flock), restore trap restarted qwen4 then the proxy, both active after each, boot enablement unchanged (qwen4 disabled, proxy enabled). No game running. /tmp held 6,030 MiB.
 - Full suite on omarchy 1327 passed, 5 skipped; box 1326 passed, 6 skipped. README line 7 md5 8a06796ca325bdee3c76ed18866efabb unchanged. Nothing deleted, nothing written to /tmp, no sudo, no push.
 - Still open: step 33 (needs a reboot to free /tmp), step 35 (fawn's repo), 23/24 speed wins (drafting is not faster here), 25/26/31 (Update 3), DM to fawn after release (Jin sends).
+- [ ] 32 Cliff early warning (zram approach rate), report-only; proposal in UPDATE-2-PROPOSAL-cliff-warning.md; accept only if log replay warns earlier than current zram thresholds without excess false alarms
