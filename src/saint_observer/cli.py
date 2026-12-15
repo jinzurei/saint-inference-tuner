@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, bandwidth-pool, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, bandwidth-pool, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, cliff-replay, profile-slow, time-to-answer. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -627,6 +627,19 @@ def build_parser(prog=None):
         formatter_class=_Fmt)
     ps.add_argument("--json", action="store_true", help="print the report as JSON")
 
+    tta = sp.add_parser(
+        "time-to-answer",
+        help="report time to a finished answer from saved completion responses",
+        description=("Read one or more saved llama.cpp /completion or OpenAI-style completion "
+                     "response JSON files and report their time to a finished answer. Uses only "
+                     "timings present in the files, or a saved wall_s value. Does not send requests, "
+                     "start a server or model, change settings, or write files."),
+        epilog=_ex("examples:\n  saint-tuner time-to-answer response.json\n"
+                   "  saint-tuner time-to-answer run-a.json run-b.json --json\n", prog),
+        formatter_class=_Fmt)
+    tta.add_argument("responses", nargs="+", help="saved completion response JSON file")
+    tta.add_argument("--json", action="store_true", help="print the report as JSON")
+
     sp.add_parser("describe", help="print a JSON manifest describing this tool (for agents)",
                   description="Print a JSON manifest (schema_version 1) describing the whole tool: "
                               "subcommands and flags, environment variables, files written, exit codes "
@@ -928,6 +941,9 @@ def main(argv=None):
     if cmd == "profile-slow":
         from . import profile_slow
         return profile_slow.cmd_profile_slow(a)
+    if cmd == "time-to-answer":
+        from . import time_to_answer_cmd
+        return time_to_answer_cmd.cmd_time_to_answer(a)
     if cmd == "os":
         from . import oslayer
         if getattr(a, "json", False):
