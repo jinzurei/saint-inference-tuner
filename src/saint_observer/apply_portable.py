@@ -162,6 +162,8 @@ class PortableRun(ap.Run):
         super().__init__(ad, console, systemctl=NoSystemctl(), **kw)
         self.platform = platform
         self.mode = "process"
+        self.restore_asides = []
+        self.restore_target = None
 
     # -- paths and words --
     def setting_dir(self):
@@ -337,12 +339,14 @@ class PortableRun(ap.Run):
     def _restore_one(self, path, prior):
         if not path:
             return None
+        self.restore_target = path
         want = prior.get("text") if prior.get("existed") else None
         current = ap.read_text(path)
         aside = None
         if current != want:
             if current is not None:
                 aside = move_aside(path, f"{path}.rolled-back-{ap.utc_stamp()}")
+                self.restore_asides.append(aside)
             if want is not None:
                 osport.atomic_write_new(path, want)
         return aside
@@ -350,6 +354,8 @@ class PortableRun(ap.Run):
     def restore(self, rec):
         """Return the setting file and the launcher to the snapshot: the current file is renamed aside (never over
         another file) and the prior text, if there was one, is written back exclusively. Nothing is deleted."""
+        self.restore_asides = []
+        self.restore_target = None
         prior = rec.get("prior") or {}
         aside = self._restore_one(rec.get("dropin_path"), prior)
         lrec = rec.get("launcher") or {}
@@ -357,6 +363,83 @@ class PortableRun(ap.Run):
         ap.append_log("rolled_back", rec["id"], moved_to=aside, restored_prior=bool(prior.get("existed")),
                       launcher_moved_to=aside_l)
         return aside
+
+    def _partial_restore_note(self, rec, err):
+        state_dir = osport.state_dir(self.platform)
+        setting = os.path.join(state_dir, SETTING_DIR, SETTING_NAME)
+        known_asides = [
+            (rec.get("prior") or {}).get("moved_to"),
+            ((rec.get("launcher") or {}).get("prior") or {}).get("moved_to"),
+            *self.restore_asides,
+        ]
+        kept = list(dict.fromkeys(path for path in known_asides if path and os.path.lexists(path)))
+        kept_text = "\n".join(f"  {path}" for path in kept) if kept else "  (none recorded as present)"
+        prior_setting = (rec.get("prior") or {}).get("moved_to")
+        launcher_record = rec.get("launcher") or {}
+        prior_launcher = (launcher_record.get("prior") or {}).get("moved_to")
+        launcher = launcher_record.get("path")
+        if self.platform == "windows":
+            def ps_quote(value):
+                return "'" + value.replace("'", "''") + "'"
+
+            commands = []
+            for name, target, prior in (
+                ("setting", setting, prior_setting),
+                ("launcher", launcher, prior_launcher),
+            ):
+                if not target:
+                    continue
+                commands.append(f"${name} = {ps_quote(target)}")
+                if prior:
+                    commands.append(f"$prior_{name} = {ps_quote(prior)}")
+                commands.append(
+                    f"if (Test-Path -LiteralPath ${name}) {{ Move-Item -LiteralPath ${name} "
+                    f"-Destination (${name} + '.manual-undo-{rec['id']}') -NoClobber -ErrorAction Stop }}"
+                )
+                if prior:
+                    commands.append(
+                        f"Copy-Item -LiteralPath $prior_{name} -Destination ${name} "
+                        "-NoClobber -ErrorAction Stop"
+                    )
+            commands.append(
+                "# Start the engine from a fresh PowerShell window without dot-sourcing saint-direct-io.ps1."
+            )
+        else:
+            import shlex
+
+            commands = []
+            for name, target, prior in (
+                ("setting", setting, prior_setting),
+                ("launcher", launcher, prior_launcher),
+            ):
+                if not target:
+                    continue
+                commands.append(f"{name}={shlex.quote(target)}")
+                if prior:
+                    commands.append(f"prior_{name}={shlex.quote(prior)}")
+                commands.append(
+                    f"if [ -e \"${name}\" ]; then mv -n \"${name}\" "
+                    f"\"${name}.manual-undo-{rec['id']}\"; fi"
+                )
+                if prior:
+                    commands.append(f'cp -n "$prior_{name}" "${name}"')
+            commands.append("# Start the engine from a fresh shell without sourcing saint-direct-io.sh.")
+        command_text = "\n".join(f"  {line}" for line in commands if line)
+        note = (
+            f"Partial rollback on detected {self.platform}: a file operation failed ({err}). "
+            "Linux uses a systemd drop-in; Windows and macOS use the setting file and a shell launcher. "
+            "This step may fail when the filesystem or file permissions prevent a no-overwrite rename or create. "
+            "Stop the engine before recovering. The setting file is "
+            f"{setting} (relative to the Saint state dir: engine-settings/{SETTING_NAME}). "
+            "Keep every renamed-aside file; do not delete or overwrite any file. "
+            f"Kept renamed-aside files:\n{kept_text}\n"
+            "Undo by hand with these detected-OS commands. The no-clobber options preserve existing files; if no "
+            "prior file existed, its current file is retained under a manual-undo name and the target remains "
+            "absent. Use the normal engine start command for this OS:\n"
+            f"{command_text}\n"
+            "The apply log records completed steps."
+        )
+        return note
 
     def _rollback(self, apply_id):
         if self.tty is None:
@@ -406,7 +489,14 @@ class PortableRun(ap.Run):
                 raise ap.Refused("the setting file changed while the question was open, so the diff you approved is "
                                  "stale", ap.STALE_NOTE)
             with self.signals.holding():
-                aside = self.restore(rec)
+                try:
+                    aside = self.restore(rec)
+                except OSError as e:
+                    failed_path = self.restore_target or path
+                    raise ap.Refused(
+                        f"rollback file step failed for {failed_path}: {e}",
+                        self._partial_restore_note(rec, e),
+                    ) from None
         code = self.rollback_restart()
         self.say("Rolled back." + (f" The applied setting file is kept as {aside}." if aside else ""))
         return code

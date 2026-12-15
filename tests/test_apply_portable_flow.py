@@ -195,6 +195,44 @@ class WindowsFlow(Base):
         self.assertEqual(self.make(c3).rollback(), ap.EXIT_OK)        # nothing left to roll back
         self.assertEqual(c3.asked, [])
 
+    def test_partial_rollback_prints_undo_commands_and_kept_files(self):
+        os.makedirs(os.path.join(self.state, pp.SETTING_DIR))
+        prior_setting = "# prior setting\nLLAMA_MOE_CACHE_DIRECT_IO=0\n"
+        prior_launcher = "# prior launcher\n"
+        r = self.make(FakeConsole(self))
+        with open(r.setting_path(), "x", encoding="utf-8") as f:
+            f.write(prior_setting)
+        with open(r.launcher_path(), "x", encoding="utf-8") as f:
+            f.write(prior_launcher)
+        self.assertEqual(r.apply(), ap.EXIT_OK)
+        rollback = self.make(FakeConsole(self))
+        atomic_write_new = pp.osport.atomic_write_new
+
+        def fail_launcher(path, data):
+            if path == rollback.launcher_path() and data == prior_launcher:
+                raise OSError("simulated write failure")
+            return atomic_write_new(path, data)
+
+        with mock.patch.object(pp.osport, "atomic_write_new", side_effect=fail_launcher):
+            with self.assertRaises(ap.Refused) as cm:
+                rollback.rollback()
+        note = cm.exception.note
+        self.assertIn("Partial rollback", note)
+        self.assertIn(f"detected {self.PLATFORM}", note)
+        self.assertIn(f"engine-settings/{pp.SETTING_NAME}", note)
+        self.assertIn("Linux uses a systemd drop-in", note)
+        self.assertIn("do not delete or overwrite any file", note)
+        self.assertIn(r.setting_path() + ".replaced-", note)
+        self.assertIn(r.launcher_path() + ".rolled-back-", note)
+        if self.PLATFORM == "windows":
+            self.assertIn("Copy-Item", note)
+            self.assertIn("Move-Item", note)
+        else:
+            self.assertIn("cp -n", note)
+            self.assertIn("mv -n", note)
+        self.assertEqual(ap.read_text(rollback.setting_path()), prior_setting)
+        self.assertTrue(any(name.startswith(pp.SETTING_NAME + ".rolled-back-") for name in self.setting_files()))
+
     def test_rollback_declined_writes_nothing(self):
         self.make(FakeConsole(self)).apply()
         before = self.listing()
