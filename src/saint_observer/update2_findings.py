@@ -24,6 +24,10 @@ ADVICE_ONLY = hints.ADVICE_ONLY
 
 CHANGES_OUTPUT = "changes output"
 
+# The OS features these findings talk about, each explained per feature.
+FINDINGS_OS_FEATURES = ("hard_memory_cap", "direct_io", "basalt",
+                        "llama_cpp_cuda", "llama_cpp_metal", "mlx")
+
 DEFER_PLE_PEAK_GIB = 8.93
 DEFER_PLE_RESIDENT_AFTER_GIB = 0.07
 DEFER_PLE_CAP_GIB = 10.0
@@ -1866,8 +1870,12 @@ def _lay_block(lay_lines):
     return ["  " + line for line in lay_lines]
 
 
-def render_text():
-    """Plain text summary of the Update 2 findings, for humans."""
+def render_text(os_sensor=None):
+    """Plain text summary of the Update 2 findings, for humans.
+
+    os_sensor: an oslayer.detect() dict, or None to skip the OS notes. When
+    given, the text ends with per-feature notes on how Linux, Windows and
+    macOS differ and why a feature may not work or may only warn."""
     lines = []
     lines.append("Saint Update 2 verified findings (Laplace, RTX 5060 Ti 16 GB)")
     lines.append("")
@@ -2032,13 +2040,19 @@ def render_text():
         lines.append("  in plain terms:")
         lines.extend(_lay_block(hints.lay_lines("hint:" + item["id"])))
 
+    if os_sensor is not None:
+        from saint_observer import oslayer
+        lines.append("")
+        lines.extend(oslayer.engine_notes(os_sensor, FINDINGS_OS_FEATURES))
+
     return "\n".join(lines)
 
 
-def as_json():
-    """The same findings as a JSON string, for tools that want data."""
-    return json.dumps(
-        {
+def as_json(os_sensor=None):
+    """The same findings as a JSON string, for tools that want data.
+
+    os_sensor: an oslayer.detect() dict, or None to skip the OS notes."""
+    data = {
             "rows": VERIFIED_LAPLACE_ROWS,
             "speedups": speedups(),
             "defer_ple": defer_ple_hint("ik_llama.cpp", "NVFP4", True),
@@ -2056,6 +2070,8 @@ def as_json():
             "qwen3_draft": QWEN3_DRAFT_ROW,
             "near_optimal": NEAR_OPTIMAL_ROWS,
             "moe_cache_mib": MOE_CACHE_MIB_ROWS,
-        },
-        indent=2,
-    )
+        }
+    if os_sensor is not None:
+        from saint_observer import oslayer
+        data["os_notes"] = oslayer.engine_notes(os_sensor, FINDINGS_OS_FEATURES)
+    return json.dumps(data, indent=2)

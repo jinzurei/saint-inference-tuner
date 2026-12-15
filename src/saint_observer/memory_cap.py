@@ -76,6 +76,11 @@ BAR_SEGMENTS = (("system and apps", "#"),
                 ("kept free for your desktop", "."))
 TMPFS_BAR_MIN_GIB = 0.1             # smaller tmpfs holdings fold into system
 
+# The OS features the memory slider sits on, each explained per feature.
+MEMORY_OS_FEATURES = ("hard_memory_cap", "systemd_memory_cap",
+                      "job_object_memory_cap", "proc_sys_readings",
+                      "cgroup_pressure", "zram")
+
 
 def _total_gib(total_ram_mib):
     if isinstance(total_ram_mib, bool) or \
@@ -789,9 +794,13 @@ class MemoryIo:
             return None
 
 
-def memory_view(io, model_path=None):
+def memory_view(io, model_path=None, os_sensor=None):
     """Everything the memory view shows, as a dict (also the --json and
-    the web UI payload)."""
+    the web UI payload).
+
+    os_sensor: an oslayer.detect() dict, or None to skip the OS notes. When
+    given, the view explains per feature how Linux, Windows and macOS differ
+    and why the memory cap may not work or may only warn."""
     snap = io.snap()
     total_mib = snap["total_mib"]
     saved = saved_setting_gib(io.state_dir)
@@ -811,7 +820,7 @@ def memory_view(io, model_path=None):
                         vram_free_gib=vram_free)
         if str(model_path).lower().endswith(".gguf"):
             auto = io.autofit(model_path, a["cap_gib"], snap)
-    return {"snapshot": snap, "cap_gib": a["cap_gib"],
+    view = {"snapshot": snap, "cap_gib": a["cap_gib"],
             "reason": a["reason"], "warning": a["warning"],
             "warning_text": ABOVE_SAFE_MAX_WARNING,
             "recommended_gib": a["recommended_gib"],
@@ -823,6 +832,11 @@ def memory_view(io, model_path=None):
             "slider": {"min_gib": float(MIN_CAP_GIB),
                        "max_gib": a["hard_ceiling_gib"],
                        "step_gib": HALF_GIB}}
+    if os_sensor is not None:
+        from . import oslayer
+        view["os_notes"] = oslayer.engine_notes(os_sensor,
+                                                MEMORY_OS_FEATURES)
+    return view
 
 
 def render_memory(view):
@@ -875,10 +889,13 @@ def render_memory(view):
     if lay:
         for field in ("what", "pros", "cons", "who"):
             lines.append("%s: %s" % (field, lay[field]))
+    if view.get("os_notes"):
+        lines.append("")
+        lines.extend(view["os_notes"])
     return "\n".join(lines)
 
 
-def cmd_memory(args, out=None, err=None, io=None):
+def cmd_memory(args, out=None, err=None, io=None, os_sensor=None):
     """The saint-tuner memory command. Advice only by default; --set and
     --reset write the saved setting only after an explicit y typed on a
     real terminal (there is no skip flag, like apply). Exit 0 ok, 2 on
@@ -904,7 +921,11 @@ def cmd_memory(args, out=None, err=None, io=None):
 
     if set_to is None and not do_reset:
         try:
-            view = memory_view(io, model_path=getattr(args, "model", None))
+            from saint_observer import oslayer
+            sensor = os_sensor if os_sensor is not None \
+                else oslayer.detect()
+            view = memory_view(io, model_path=getattr(args, "model", None),
+                               os_sensor=sensor)
         except ValueError as e:
             print("error: %s" % e, file=err)
             return 2
