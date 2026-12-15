@@ -206,6 +206,8 @@ def format_record(rec):
     """The record as one plain line: 'time to a finished answer: 1.8 s
     (prefill 0.4 s, thinking 240 tokens, answer 120 tokens)'."""
     if not isinstance(rec, dict) or rec.get("total_s") is None:
+        if isinstance(rec, dict) and rec.get("thinking_known") is False:
+            return "time to a finished answer: not measured (thinking unknown)"
         return "time to a finished answer: not measured"
 
     def sec(x):
