@@ -1,0 +1,335 @@
+"""Phase 32 cliff early warning (report only).
+
+A coming zram cliff (regime axis D) is flagged before the slowdown happens, from two
+rates measured over a recent window of samples:
+
+- zram fill rate: how fast the compressed pool is growing (primary),
+- page cache drain rate: how fast Cached is falling (primary),
+- ttft_s: optional prompt ms per token style latency; used only to judge whether a
+  warning fired earlier than the slowdown itself, never as the trigger.
+
+The zram level thresholds (green/amber/red on used bytes) stay as they are; this
+module adds a flag plus its lead time next to them. It never changes config, never
+restarts anything, and never edits the model.
+
+Acceptance rule: the approach rate is kept only if it warns EARLIER than the current
+zram level thresholds, with at most 1 false alarm per 24 h of samples. The replay
+below implements exactly that rule and reports the verdict.
+"""
+import json
+import sys
+
+GIB = 1024 ** 3
+LEVEL_THRESHOLD_B = 6 * GIB      # the existing zram level threshold (amber starts here)
+WARN_LEAD_S_MIN = 1.0            # a lead time below this does not count as early
+FA_RATE_PER_24H = 1.0            # at most 1 false alarm per 24 h of samples
+TTFT_JUMP_FACTOR = 2.0           # a slowdown episode is a ttft jump of at least 2x
+
+
+def _f(x):
+    try:
+        return float(x)
+    except (TypeError, ValueError):
+        return None
+
+
+def _num(sample, *keys):
+    for k in keys:
+        v = _f(sample.get(k))
+        if v is not None:
+            return v
+    return None
+
+
+def normalize(samples):
+    """Turn raw dicts or lists into (ts, zram_used_bytes, page_cache_bytes, ttft_s) tuples.
+
+    Accepts keys: ts or t or time; zram_used_bytes or zram_used_b or zram_used or zram;
+    page_cache_bytes or page_cache_b or cached_bytes or cached or page_cache;
+    ttft_s or ttft or ttft_ms or prompt_ms. Timestamps may be epoch seconds or ISO-ish
+    strings; zram values may be given in bytes or gib. Returns a list of tuples with
+    None for anything unreadable; sort order is preserved, not sorted.
+    """
+    out = []
+    for s in samples:
+        t = None
+        if isinstance(s, (tuple, list)):
+            vals = (list(s) + [None, None, None, None])[:4]
+            ts, z, c, t = vals
+        elif isinstance(s, dict):
+            ts = s.get("ts", s.get("t", s.get("time")))
+            z = _num(s, "zram_used_bytes", "zram_used_b", "zram_used", "zram", "zram_orig_b", "zram_compr_b")
+            c = _num(s, "page_cache_bytes", "page_cache_b", "cached_bytes", "cached", "page_cache", "cached_kb")
+            t = _num(s, "ttft_s", "ttft", "ttft_ms", "prompt_ms", "ttft_s_baseline")
+        else:
+            ts = z = c = None
+        if isinstance(ts, str):
+            ts = _ts_from_str(ts)
+        elif ts is not None and not isinstance(ts, (int, float)):
+            ts = None
+        # cached_kb from /proc/meminfo style logs is in KiB; convert to bytes
+        if isinstance(s, dict) and c is not None and "cached_kb" in s and "page_cache_bytes" not in s \
+                and "page_cache_b" not in s and "cached_bytes" not in s and "cached" not in s:
+            c *= 1024.0
+        if z is not None and z < 1024 * 1024:   # values below 1 MiB were given in GiB
+            z *= GIB
+        out.append((ts, z, c, t))
+    return out
+
+
+def _ts_from_str(s):
+    """Best effort: 'HH:MM:SS' or 'YYYY-MM-DD HH:MM:SS' to epoch-ish seconds; None if not parseable."""
+    import datetime
+    s = s.strip()
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S", "%H:%M:%S"):
+        try:
+            dt = datetime.datetime.strptime(s, fmt)
+            return dt.timestamp()
+        except ValueError:
+            pass
+    return None
+
+
+def _rates(series, w=5):
+    """Return (zram_rate_B_per_s, cache_drain_B_per_s) over the last w samples, or (None, None)."""
+    pts = [p for p in series if p[0] is not None and p[1] is not None]
+    if len(pts) < 2:
+        return None, None
+    tail = pts[-w:] if len(pts) >= w else pts
+    dt = tail[-1][0] - tail[0][0]
+    if dt <= 0:
+        return None, None
+    zr = (tail[-1][1] - tail[0][1]) / dt
+    cp = [p for p in tail if p[2] is not None]
+    dr = None
+    if len(cp) >= 2:
+        dtc = cp[-1][0] - cp[0][0]
+        if dtc > 0:
+            dr = -(cp[-1][2] - cp[0][2]) / dtc   # positive when the cache is draining
+    return zr, dr
+
+
+def warn(samples, zram_rate_min=100 * 1024 ** 2, drain_rate_min=50 * 1024 ** 2, w=5):
+    """Return {"warn": bool, "zram_rate_bps": float or None, "drain_rate_bps": float or None}.
+
+    Primary signal: zram fill rate over the last w samples above zram_rate_min, plus a
+    page cache drain rate above drain_rate_min. Either rate alone warns when it is
+    extreme (more than 3x the minimum); both together warn at the minimums.
+    """
+    norm = normalize(samples) if samples and not isinstance(samples[0], tuple) else samples
+    if not norm:
+        return {"warn": False, "zram_rate_bps": None, "drain_rate_bps": None}
+    zr, dr = _rates(norm, w=w)
+    warn_ = False
+    if zr is not None:
+        warn_ = warn_ or (zr >= 3 * zram_rate_min) or (zr >= zram_rate_min and dr is not None and dr >= drain_rate_min)
+    if dr is not None and zr is None:
+        warn_ = dr >= 3 * drain_rate_min
+    return {"warn": bool(warn_), "zram_rate_bps": zr, "drain_rate_bps": dr}
+
+
+def ttft_episodes(samples, factor=TTFT_JUMP_FACTOR):
+    """Return [(index, ratio)] for each sample whose ttft jumps by at least factor x
+    over the previous readable ttft value."""
+    out = []
+    prev = None
+    for i, s in enumerate(normalize(samples) if samples and not isinstance(samples[0], tuple) else samples):
+        t = s[3]
+        if t is None:
+            continue
+        if prev is not None and prev > 0 and t >= factor * prev:
+            out.append((i, t / prev))
+        prev = t
+    return out
+
+
+def lead_time(samples, w=5, zram_rate_min=100 * 1024 ** 2, drain_rate_min=50 * 1024 ** 2):
+    """Seconds (or requests, when timestamps are absent) between the first warning and
+    the first ttft jump episode that follows it. None when the warning did not fire
+    before the jump, or when the warning never fired."""
+    norm = normalize(samples) if samples and not isinstance(samples[0], tuple) else samples
+    warn_i = None
+    for i in range(len(norm)):
+        if warn(norm[:i + 1], w=w, zram_rate_min=zram_rate_min, drain_rate_min=drain_rate_min)["warn"]:
+            warn_i = i
+            break
+    if warn_i is None:
+        return None
+    jumps = ttft_episodes(norm)
+    after = [j for j in jumps if j[0] > warn_i]
+    if not after:
+        return None
+    jump_i = after[0][0]
+    ts_w = norm[warn_i][0]
+    ts_j = norm[jump_i][0]
+    if ts_w is not None and ts_j is not None and ts_j > ts_w:
+        return ts_j - ts_w
+    return jump_i - warn_i
+
+
+def replay(samples, w=5, zram_rate_min=100 * 1024 ** 2, drain_rate_min=50 * 1024 ** 2,
+           span_s=None, threshold_b=LEVEL_THRESHOLD_B):
+    """Acceptance replay over one log's sample series.
+
+    For each ttft slowdown episode: did the approach-rate warning fire earlier than the
+    existing zram level threshold crossing? Counts false alarms (warnings with no
+    following ttft jump). Verdict keeps the feature only when it warned earlier than
+    the level thresholds with at most 1 false alarm per 24 h of samples.
+
+    Returns a dict: episodes, early, late, missed, false_alarms, span_h, fa_per_24h,
+    kept, reasons.
+    """
+    norm = normalize(samples) if samples and not isinstance(samples[0], tuple) else samples
+    if not norm:
+        return {"episodes": 0, "early": 0, "late": 0, "missed": 0, "false_alarms": 0,
+                "span_h": 0.0, "fa_per_24h": 0.0, "kept": False,
+                "reasons": ["no samples; nothing to replay"]}
+    # first crossing of the level threshold
+    level_i = None
+    for i, s in enumerate(norm):
+        if s[1] is not None and s[1] >= threshold_b:
+            level_i = i
+            break
+    eps = ttft_episodes(norm)
+    # first warning sample, used to judge earliness against the level crossing
+    warn_i = None
+    for i in range(len(norm)):
+        if warn(norm[:i + 1], w=w, zram_rate_min=zram_rate_min, drain_rate_min=drain_rate_min)["warn"]:
+            warn_i = i
+            break
+    early = late = missed = 0
+    for (i, ratio) in eps:
+        wres = warn(norm[:i + 1], w=w, zram_rate_min=zram_rate_min, drain_rate_min=drain_rate_min)
+        if wres["warn"]:
+            # early when the warning fired before the level threshold was crossed
+            if warn_i is not None and (level_i is None or warn_i < level_i):
+                early += 1
+            else:
+                late += 1
+        else:
+            missed += 1
+    # false alarms: warning fired but no ttft jump ever followed it
+    first_warn = None
+    for i in range(len(norm)):
+        if warn(norm[:i + 1], w=w, zram_rate_min=zram_rate_min, drain_rate_min=drain_rate_min)["warn"]:
+            first_warn = i
+            break
+    false_alarms = 0
+    if first_warn is not None and not eps:
+        false_alarms = 1
+    elif first_warn is not None and eps and first_warn > eps[-1][0]:
+        false_alarms = 1
+    ts = [s[0] for s in norm if s[0] is not None]
+    span = (span_s if span_s is not None else ((max(ts) - min(ts)) if len(ts) >= 2 else 0.0))
+    span_h = span / 3600.0 if span > 0 else 0.0
+    fa_per_24h = (false_alarms * 24.0 / span_h) if span_h > 0 else float(false_alarms)
+    reasons = []
+    kept = True
+    if eps:
+        if early == 0:
+            kept = False
+            reasons.append("the approach rate never warned earlier than the zram level thresholds")
+        if fa_per_24h > FA_RATE_PER_24H:
+            kept = False
+            reasons.append("false alarm rate above %g per 24 h" % FA_RATE_PER_24H)
+    else:
+        # no slowdown episodes at all: the rule cannot show early warning here
+        kept = False
+        reasons.append("no ttft slowdown episodes in this log; early warning could not be shown")
+    return {"episodes": len(eps), "early": early, "late": late, "missed": missed,
+            "false_alarms": false_alarms, "span_h": round(span_h, 3),
+            "fa_per_24h": round(fa_per_24h, 3), "kept": kept, "reasons": reasons}
+
+
+def parse_log(path):
+    """Read a log file read-only and return a list of sample dicts.
+
+    Accepts JSON Lines (one object per line) or JSON (a list of objects). Recognized
+    keys are documented on normalize(). Lines that are not objects are skipped.
+    """
+    with open(path, "r") as f:
+        text = f.read()
+    try:
+        data = json.loads(text)
+        if isinstance(data, list):
+            return [d for d in data if isinstance(d, dict)]
+        if isinstance(data, dict):
+            return [data]
+        return []
+    except ValueError:
+        pass
+    out = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            d = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(d, dict):
+            out.append(d)
+    return out
+
+
+def platform_note():
+    """Non-Linux explanation for the live cliff warning, or None on Linux.
+
+    The live sampler reads /sys/block/zram0/mm_stat, which exists only on Linux. The
+    offline replay (cliff-replay LOGFILE) reads a log file and works on every OS.
+    """
+    if sys.platform.startswith("linux"):
+        return None
+    from . import oslayer
+    sensor = oslayer.detect()
+    system = sensor.get("os")
+    if system == "windows":
+        name = "Windows"
+    elif system == "macos":
+        name = "macOS"
+    else:
+        return ("Saint could not confirm which operating system this is, so it could not "
+                "confirm support for the live zram cliff warning; nothing is watched and "
+                "no setting is changed. The offline replay, saint-tuner cliff-replay LOGFILE, "
+                "still works on a log file.")
+    return (name + " has no /sys/block/zram0/mm_stat, so the live zram cliff warning is not "
+            "supported here; nothing is watched and no setting is changed. The offline "
+            "replay, saint-tuner cliff-replay LOGFILE, still works on a log file.")
+
+
+def cmd_cliff_replay(a):
+    """saint-tuner cliff-replay LOGFILE: parse a log read-only and print the replay result."""
+    path = getattr(a, "logfile", None)
+    if not path:
+        print("cliff-replay needs a log file: saint-tuner cliff-replay LOGFILE. "
+              "The log is read read-only; nothing is changed.")
+        return 2
+    try:
+        samples = parse_log(path)
+    except OSError as e:
+        print("cliff-replay: cannot read %s: %s" % (path, e), file=sys.stderr)
+        return 2
+    res = replay(samples)
+    if getattr(a, "json", False):
+        print(json.dumps(res, indent=1))
+    else:
+        print("cliff replay of %s: %d slowdown episode(s), %d warned earlier than the "
+              "zram level thresholds, %d warned late, %d missed, %d false alarm(s), "
+              "span %.1f h, false alarms %.2f per 24 h."
+              % (path, res["episodes"], res["early"], res["late"], res["missed"],
+                 res["false_alarms"], res["span_h"], res["fa_per_24h"]))
+        print("verdict: %s" % ("keep the approach-rate warning" if res["kept"] else "do not keep it"))
+        for r in res["reasons"]:
+            print("  - %s" % r)
+    return 0
+
+
+def observer_finding_line():
+    """A clearly labeled report-only line for the observer findings, or a skip note.
+
+    Returns None on non-Linux after printing nothing (the caller decides); the line
+    itself is pure text with no action taken.
+    """
+    if not sys.platform.startswith("linux"):
+        return platform_note()
+    return None

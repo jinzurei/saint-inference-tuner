@@ -134,6 +134,60 @@ class LabFlagTests(unittest.TestCase):
             self.assertFalse(ob.lab_flag())
 
 
+class CliffWarningTests(unittest.TestCase):
+    """zram cliff warning: pure logic + sysfs reads, findings only, no action taken."""
+
+    def test_zram_warn_threshold(self):
+        # 85% of the memory used in it is the cliff: above it, warn.
+        self.assertFalse(ob.zram_warn(84 * 2**30, 100 * 2**30))
+        self.assertTrue(ob.zram_warn(86 * 2**30, 100 * 2**30))
+        self.assertTrue(ob.zram_warn(100 * 2**30, 100 * 2**30))
+
+    def test_zram_warn_never_raises(self):
+        for u, m in ((None, None), (None, 100 * 2**30), (5 * 2**30, None),
+                     (0, 0), (-1, -1), ("x", 1), (float("nan"), 1)):
+            self.assertIsInstance(ob.zram_warn(u, m), bool)
+
+    def test_zram_warn_pct_matches_rule(self):
+        self.assertEqual(ob.ZRAM_WARN_PCT, 85.0)
+
+    def test_zram_used_and_memused_read_mm_stat(self):
+        # Real mm_stat layout: orig_data_size compr_data_size mem_used_ram mem_used_swap
+        # (space separated, positional). The observer convention reads the compressed
+        # pool used (field 3, mem_used_ram) and the memory used in it (field 4).
+        body = "%d %d %d %d\n" % (9 * 2**30, 4 * 2**30, 7 * 2**30, 0)
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "mm_stat")
+            with open(p, "w", encoding="utf-8") as f:
+                f.write(body)
+            with mock.patch.object(ob, "ZRAM_STAT", p):
+                self.assertEqual(ob.zram_used_b(), 7 * 2**30)
+                self.assertEqual(ob.zram_memused_b(), 0)
+            with open(p, "w", encoding="utf-8") as f:
+                f.write("garbage\n")
+            with mock.patch.object(ob, "ZRAM_STAT", p):
+                self.assertIsNone(ob.zram_used_b())
+                self.assertIsNone(ob.zram_memused_b())
+
+    def test_zram_used_none_when_no_sysfs(self):
+        with mock.patch.object(ob, "ZRAM_STAT", "/nonexistent/zram/mm_stat"):
+            self.assertIsNone(ob.zram_used_b())
+            self.assertIsNone(ob.zram_memused_b())
+            self.assertFalse(ob.zram_warn(None, None))
+
+    def test_cliff_finding_never_raises(self):
+        # cliff_finding returns a finding dict or None and never raises on bad input
+        for bad in (None, [], [("x", 1)], [(0, 0)], [("a", "b", "c")]):
+            try:
+                r = ob.cliff_finding(samples=bad)
+            except Exception as e:
+                self.fail("cliff_finding raised on %r: %r" % (bad, e))
+            self.assertTrue(r is None or isinstance(r, dict))
+
+    def test_cliff_finding_returns_none_without_data(self):
+        self.assertIsNone(ob.cliff_finding(samples=[]))
+
+
 class UnitTests(unittest.TestCase):
     def tearDown(self):
         with clean_env():

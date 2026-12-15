@@ -235,6 +235,11 @@ def build_report(date, data_dir, profiles_path):
         "guard_flags": [
             {"level": e["level"], "start": hm(e["start"]), "end": hm(e["end"]),
              "n_windows": e["n"]} for e in guard_episodes(regimes)],
+        "cliff_findings": {
+            "n": sum(1 for r in recs if r["type"] == "finding" and r.get("id") == "zram-cliff"),
+            "samples": [{"t": r["t"], "zram_used_b": r.get("zram_used_b"),
+                         "zram_memused_b": r.get("zram_memused_b")}
+                        for r in recs if r["type"] == "finding" and r.get("id") == "zram-cliff"]},
         "mismatch": mismatch_rows,
         "data_quality": {
             "records_by_type": {t: sum(1 for r in recs if r["type"] == t)
@@ -296,6 +301,12 @@ def render_md(rep):
                        % (e["level"], e["start"], e["end"], e["n_windows"]))
     else:
         out.append("- none")
+    cf = rep.get("cliff_findings") or {}
+    out += ["", "## 4b. Cliff findings (zram approach rate and page cache drain rate; report only, no action taken)",
+            "- zram-cliff findings: %d" % cf.get("n", 0)]
+    for s in cf.get("samples", [])[:5]:
+        out.append("  - at %s: used %s B, mem_used %s B"
+                   % (hm(s["t"]), s["zram_used_b"], s["zram_memused_b"]))
     out += ["", "## 5. Mismatch table (findings only; v0.1 makes no recommendation)",
             "| regime | observed axes | verdict | detail |", "|---|---|---|---|"]
     for m in rep["mismatch"]:
