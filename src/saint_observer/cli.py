@@ -689,6 +689,9 @@ def _bench_engines_main(a, ap):
     if a.list or not a.results:
         for k, v in er.ENGINES.items():
             print("%s: %s" % (k, v))
+        from . import oslayer
+        print("")
+        print("\n".join(oslayer.engine_notes(oslayer.detect())))
         return 0
     try:
         with open(a.results) as f:
@@ -758,11 +761,13 @@ def _read_measured_hw(a):
 def _roofline_main(a, ap):
     """Print the roofline ceiling and draft guard (advice only); exit 0 ok, 2 bad input."""
     from . import roofline_cmd as rc
+    from . import oslayer
     try:
         res = rc.analyze(model=a.model, active_gib=a.active_gib, bandwidth_gbs=a.bandwidth_gbs,
                          gpu=a.gpu, measured_tps=a.measured_tps, acceptance=a.acceptance,
                          draft_cost=a.draft_cost, draft_k=a.draft_k,
-                         measured_hardware=_read_measured_hw(a))
+                         measured_hardware=_read_measured_hw(a),
+                         os_sensor=oslayer.detect())
     except ValueError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2

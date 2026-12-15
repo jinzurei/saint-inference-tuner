@@ -18,6 +18,7 @@ GPU, a network, or a running server on its own.
 """
 import re
 
+from saint_observer import oslayer
 from saint_observer import engines, gguf_bytes, gpu_bandwidth, hints, ladder_defaults, speed_ladder, time_to_answer, upgrade_stacker
 from saint_observer.engines import base as engine_base
 from saint_observer.engines import catalog as engine_catalog
@@ -451,7 +452,7 @@ def recommend(machine, model, detected=None, measured_current=None,
               memory=None, include_output_changing=False,
               include_timing_plan=True, bytes_per_token=None,
               measured_bandwidth_bytes_per_s=None, draft_guard=None,
-              available_files=None):
+              available_files=None, os_sensor=None):
     """The engine estimate table plus the speed ladder, as data and text.
 
     machine: {"gpu_name", "vram_mb", "ram_mb"} (a flat dict or a
@@ -482,6 +483,12 @@ def recommend(machine, model, detected=None, measured_current=None,
       supplied the ladder prints the drafting on/off verdict (advice only).
     available_files: names of the model files found on disk; enables the
       same-family draft advice row.
+    os_sensor: an oslayer.detect() dict, or None to skip the OS layer. When
+      given, engines the OS gates (Basalt, qwengine, vLLM, SGLang) go to
+      "not supported here" when the OS rules them out, and also when support
+      could not be confirmed (unknown detection), with the sentence that
+      Saint could not confirm support and will not recommend it. The result
+      carries "os_notes": how Linux, Windows and macOS differ and why.
     """
     machine = _flat_machine(machine)
     if not isinstance(model, dict):
@@ -500,6 +507,7 @@ def recommend(machine, model, detected=None, measured_current=None,
     rows = []
     not_supported = []
     not_installed = []
+    os_blocked = {}
     for spec in engines.SPECS:
         name = spec.name
         det = det_by_name.get(name)
@@ -507,6 +515,12 @@ def recommend(machine, model, detected=None, measured_current=None,
             not_installed.append({"engine": name,
                                   "install_hint": det.get("install_hint")})
         verdict, reason = engines.supports(name, model, machine)
+        if os_sensor is not None and name != current_engine:
+            gate, sentences = oslayer.engine_gate(os_sensor, name)
+            if gate is not True and gate is not None:
+                verdict = "no"
+                reason = " ".join(sentences)
+                os_blocked[name] = gate
         if verdict == "no":
             not_supported.append({"engine": name, "reason": reason})
             continue
@@ -574,11 +588,14 @@ def recommend(machine, model, detected=None, measured_current=None,
         "advice_rows": advice_rows(machine, model,
                                    available_files=available_files),
     }
+    if os_sensor is not None:
+        out["os_notes"] = oslayer.engine_notes(os_sensor)
+        out["os_blocked"] = os_blocked
     out["text"] = render_text(out)
     return out
 
 
-def semi_trusted_catalog():
+def semi_trusted_catalog(os_sensor=None):
     """The semi-trusted engine catalog (engines/catalog.py) as advice data.
 
     ADVICE ONLY: it never installs, downloads, or switches anything. Every
@@ -586,11 +603,21 @@ def semi_trusted_catalog():
     decoding support, winning regime, and the source URL from the Dec 11
     2026 research pass. Qwengine is never recommended with its default
     (abliterated) checkpoint; see engines.catalog.QWENGINE_GUARD.
+
+    os_sensor: an oslayer.detect() dict, or None. When given the text ends
+    with the OS notes (which OS was detected and how Linux, Windows and macOS
+    differ for the hardware and engines the catalog names).
     """
-    return {"advice": engine_catalog.ADVICE_ONLY,
-            "general": engine_catalog.GENERAL_ENGINES,
-            "specialized": engine_catalog.SPECIALIZED_ENGINES,
-            "text": engine_catalog.catalog_text()}
+    text = engine_catalog.catalog_text()
+    out = {"advice": engine_catalog.ADVICE_ONLY,
+           "general": engine_catalog.GENERAL_ENGINES,
+           "specialized": engine_catalog.SPECIALIZED_ENGINES}
+    if os_sensor is not None:
+        notes = oslayer.engine_notes(os_sensor)
+        out["os_notes"] = notes
+        text = text + "\n\n" + "\n".join(notes)
+    out["text"] = text
+    return out
 
 
 def render_text(result):
@@ -667,6 +694,9 @@ def render_text(result):
         for mid in used:
             lines.append("  method %s:" % mid)
             lines.extend(hints.lay_lines("method:" + mid, indent="    "))
+    if result.get("os_notes"):
+        lines.append("")
+        lines.extend(result["os_notes"])
     if result["timing_plan"]:
         lines.append("")
         lines.append("timing plan (text only, never executed by Saint):")
