@@ -590,6 +590,18 @@ def build_parser(prog=None):
                         epilog=_ex(OS_EXAMPLES, prog), formatter_class=_Fmt)
     os_.add_argument("--json", action="store_true", help="print the sensor dict as JSON")
 
+    cr_ = sp.add_parser("cliff-replay", help="replay a log offline for the Phase 32 cliff early warning (report only)",
+                        description="Reads a measurement log read-only (JSON Lines or a JSON list) "
+                                    "and replays the zram approach-rate warning against the existing "
+                                    "zram level thresholds: for each ttft slowdown episode it reports "
+                                    "whether the new warning fired earlier, and counts false alarms "
+                                    "(at most 1 per 24 h of samples is kept). Report only; no config "
+                                    "is changed, nothing is restarted, the model is never edited.",
+                        epilog=_ex("examples:\n  saint-tuner cliff-replay crexp/runs_prefix.jsonl\n  saint-tuner cliff-replay runs_heavy.jsonl --json\n", prog),
+                        formatter_class=_Fmt)
+    cr_.add_argument("logfile", nargs="?", default=None, help="path to the measurement log (read-only)")
+    cr_.add_argument("--json", action="store_true", help="print the replay result as JSON")
+
     sp.add_parser("describe", help="print a JSON manifest describing this tool (for agents)",
                   description="Print a JSON manifest (schema_version 1) describing the whole tool: "
                               "subcommands and flags, environment variables, files written, exit codes "
@@ -875,6 +887,9 @@ def main(argv=None):
     if cmd == "memory":
         from . import memory_cap
         return memory_cap.cmd_memory(a)
+    if cmd == "cliff-replay":
+        from . import cliff_warning
+        return cliff_warning.cmd_cliff_replay(a)
     if cmd == "os":
         from . import oslayer
         if getattr(a, "json", False):

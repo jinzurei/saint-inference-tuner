@@ -11,6 +11,7 @@ touches the GPU unless --gpu is given AND the llama-server unit is active. Stdli
 Stop with Ctrl-C / SIGTERM (writes a note record). Not a unit, not enabled at boot.
 """
 import argparse
+import collections
 import hashlib
 import json
 import os
@@ -420,6 +421,53 @@ def zram_level(used_b):
     g = used_b / 2**30
     return "green" if g < 3 else "amber" if g < 6 else "red"
 
+ZRAM_STAT = "/sys/block/zram0/mm_stat"
+ZRAM_WARN_PCT = 85.0        # warn above 85% of the memory used in the compressed pool
+
+def zram_used_b():
+    """Bytes used in the compressed pool (/sys/block/zram0/mm_stat field 3, same as the
+    existing zram sample). None when unreadable."""
+    mm = (rd(ZRAM_STAT) or "").split()
+    if len(mm) < 3: return None
+    try: return int(mm[2])
+    except (ValueError, IndexError): return None
+
+def zram_memused_b():
+    """Bytes of memory used in the compressed pool (mm_stat field 4). None when unreadable."""
+    mm = (rd(ZRAM_STAT) or "").split()
+    if len(mm) < 4: return None
+    try: return int(mm[3])
+    except (ValueError, IndexError): return None
+
+def zram_warn(used_b, memused_b):
+    """True when the compressed pool holds over ZRAM_WARN_PCT percent of the memory used,
+    i.e. the compressed data is close to fitting the memory spent on it: little is being
+    saved. Pure function; the caller reads the file, this only decides."""
+    if used_b is None or memused_b is None: return False
+    try:
+        used_b = float(used_b); memused_b = float(memused_b)
+    except (TypeError, ValueError): return False
+    if used_b <= 0 or memused_b <= 0: return False
+    return 100.0 * used_b / memused_b > ZRAM_WARN_PCT
+
+ZRAM_BUF = collections.deque(maxlen=16)      # (ts, zram_used_b, page_cache_b, ttft_s) for the approach rate
+ZRAM_WARNED_AT = {}                           # per-24h ledger of warning episodes, for the false-alarm count
+
+def cliff_finding(samples=None, w=5, zram_rate_min=100 * 1024 ** 2, drain_rate_min=50 * 1024 ** 2):
+    """Report-only approach-rate warning for the observer. Returns a finding dict or None.
+    Never changes config, never restarts anything, never edits the model."""
+    from . import cliff_warning
+    res = cliff_warning.warn(samples if samples is not None else
+                             [dict(ts=s[0], zram_used_bytes=s[1], page_cache_bytes=s[2], ttft_s=s[3])
+                              for s in ZRAM_BUF],
+                             w=w, zram_rate_min=zram_rate_min, drain_rate_min=drain_rate_min)
+    if not res["warn"]:
+        return None
+    return {"type": "finding", "id": "zram-cliff", "msg": "zram approach rate rising: the "
+            "compressed pool is filling fast and/or the page cache is draining. Warning "
+            "only; no action taken. See docs/AGENT_INTERFACE.md for the replay command.",
+            "zram_rate_bps": res["zram_rate_bps"], "drain_rate_bps": res["drain_rate_bps"]}
+
 # Generic session-label vocabulary shipped by default. A raw session name (the part of a
 # marker file name before the first dot) is recorded as-is only if it is one of these;
 # any other raw name is recorded as "direct" unless a local mapping gives it a label.
@@ -493,6 +541,18 @@ def run(a):
             if eng.get("busy"): recent_busy = t
             if t - last_os >= a.interval:
                 emit({"type": "os", "pid": pid, **os_sample(pid, a.gpu and ident["unit_active"] == "active")}); last_os = t
+                u, mu = zram_used_b(), zram_memused_b()
+                ckb = kv_file("/proc/meminfo", {"Cached"}).get("Cached")
+                tt = None
+                try:
+                    tt = float(getattr(a, "ttft_s", None) or 0) or None
+                except (TypeError, ValueError):
+                    tt = None
+                ZRAM_BUF.append((t, u, ckb * 1024.0 if ckb is not None else None, tt))
+                f = cliff_finding()
+                if f is not None:
+                    ZRAM_WARNED_AT[t] = True
+                    emit(f)
             if eng.get("busy") or t - last_idle_eng >= 15:
                 emit({"type": "engine", **eng}); last_idle_eng = t
             delivered = True
@@ -526,9 +586,16 @@ def run(a):
 def once(a):
     set_adapter(adapters.load(a))
     ident, argv, pid = identity()
+    ZRAM_BUF.clear()
+    u, mu = zram_used_b(), zram_memused_b()
+    ckb = kv_file("/proc/meminfo", {"Cached"}).get("Cached")
+    ZRAM_BUF.append((now(), u, ckb * 1024.0 if ckb is not None else None, None))
+    f = cliff_finding()
     print(json.dumps({"ident": ident, "engine": engine_sample() if ident["unit_active"] == "active" else {"up": False},
                       "os": os_sample(pid, False), "game_running": game_running(),
                       "memtruth": memtruth.MemTruth().sample(argv, kv_file("/proc/meminfo", {"MemAvailable"}).get("MemAvailable"), memtruth.read_log_tail(LOG_FILE)), "session_source": session_source()}, indent=1)[:6000])
+    if f is not None:
+        print(json.dumps(f))
 
 def report(a):
     d = a.date or datetime.now().strftime("%Y-%m-%d"); p = os.path.join(DATA, f"observer-{d}.jsonl")

@@ -315,5 +315,27 @@ class OsSubcommandTests(unittest.TestCase):
         self.assertIn("examples:", p.stdout)
 
 
+class CliffSubcommandTests(unittest.TestCase):
+    """The cliff-replay subcommand is read only, report only, and takes no action."""
+
+    def run_cli(self, *args):
+        env = dict(os.environ, PYTHONPATH=SRC, PYTHONDONTWRITEBYTECODE="1")
+        return subprocess.run([sys.executable, "-m", "saint_observer.cli", *args],
+                              capture_output=True, text=True, env=env, timeout=60, check=False)
+
+    def test_cliff_replay_missing_file(self):
+        p = self.run_cli("cliff-replay", "/nonexistent/cliff-replay-target.jsonl")
+        self.assertIn("cannot read", p.stderr)
+        self.assertNotIn("Traceback", p.stderr)
+
+    def test_cliff_replay_help(self):
+        p = self.run_cli("cliff-replay", "--help")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("--json", p.stdout)
+        self.assertIn("saint-tuner cliff-replay", p.stdout)
+        self.assertNotIn("\u2014", p.stdout)
+        self.assertNotIn("\u2013", p.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

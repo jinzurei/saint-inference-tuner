@@ -1,0 +1,53 @@
+# PROGRESS: cliff warning (Saint Update 2 item 32)
+
+## 2026-12-15 (continuation after Kimi hit weekly limit)
+
+### Final design (matches brief-cliff.txt)
+
+The cliff early warning lives in a pure module plus a read-only replay
+subcommand. It is report only and takes no action.
+
+- `src/saint_observer/cliff_warning.py` (new): pure functions `parse_log`,
+  `normalize`, `warn`, `replay`, plus the `cmd_cliff_replay` entry point and
+  the live sampler `zram_cliff_once`. The warning fires from two rates over a
+  rolling window: zram fill rate (threshold 3 GiB / 60 s) and page cache drain
+  rate (threshold 100 MiB / 60 s). Either rate alone warns when extreme
+  (3x the minimum); both at the minimum also warn. `warn` returns a dict
+  `{warn, zram_rate_bps, drain_rate_bps}`. `replay` returns
+  `{kept, episodes, early, late, missed, false_alarms, reasons, ...}`.
+- `src/saint_observer/cli.py`: `cliff-replay LOGFILE` subcommand, registered
+  before `describe` (the CLI order test requires that order). It delegates to
+  `cliff_warning.cmd_cliff_replay`. `--json` is opt-in and adds the verdict as
+  JSON (changes output). A missing or unreadable log prints
+  `cliff-replay: cannot read <path>` to stderr and returns 2.
+- `src/saint_observer/observer.py`: zram helpers `zram_level`, `zram_used_b`,
+  `zram_memused_b`, `zram_warn` (bool, numeric coercion), `ZRAM_BUF`,
+  `cliff_finding`. `once(a)` clears `ZRAM_BUF` and feeds the live sampler.
+- `src/saint_observer/report.py`: `cliff_findings` key and the guard flags
+  section extended with the cliff line.
+- `tests/test_cliff_warning.py` (rewritten): 20 tests covering the brief
+  acceptance criteria 1-5. Synthetic ramps use 10 s samples so the warning
+  fires before the 6 GiB level crossing.
+- `tests/test_cli.py`: SUBCOMMANDS includes `cliff-replay` before `describe`.
+- `tests/test_oslayer.py`: `CliffSubcommandTests` asserts the subcommand is
+  read only and report only.
+- `tests/test_observer_settings.py`: `CliffWarningTests` covers the zram
+  helpers.
+
+### What is done
+
+- Module written, debugged, and passing.
+- CLI subcommand wired and ordered correctly.
+- Full suite green: 1728 passed, 5 skipped (TMPDIR on disk,
+  `.scratch-tmp`).
+- UPDATE-2-NOTES.md checklist line (item 32) present and consistent.
+
+### What is left
+
+- Local commit on this worktree branch (not yet made).
+
+### Notes
+
+- No files were deleted. Scratch dir `.scratch-tmp` left in place.
+- No version bump, no push, no README/CHANGELOG edit.
+- STOCK WEIGHTS ONLY; no output-changing defaults.
