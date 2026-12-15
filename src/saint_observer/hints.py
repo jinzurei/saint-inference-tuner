@@ -179,7 +179,7 @@ LAY = {
     "engine:buckwell": _lay(
         "Buckwell is fawn's public MIT patch on Basalt at github.com/fawnster/buckwell-v1.",
         "Its Full, Balanced, and Fast tiers are opt-in advice only; reported by the author on a laptop RTX 5070 Ti (383 tok/s Full tier vs 238 stock Basalt), not measured by Saint.",
-        "It changes output, is not built or tested by Saint, and is only offered when Basalt is available on this OS. Full 8/8 repacks dense weights at load; Balanced and Fast can skip experts; Fast also relaxes draft verification.",
+        "It changes output, is built locally but not live GPU tested by Saint, and is only offered when Basalt is available on this OS. Full 8/8 repacks dense weights at load; Balanced and Fast can skip experts; Fast also relaxes draft verification.",
         "Blackwell users who explicitly opt in to an untested Basalt patch and accept output changes."),
     "engine:tensorrt-llm": _lay(
         "NVIDIA's own datacenter-grade inference engine.",
