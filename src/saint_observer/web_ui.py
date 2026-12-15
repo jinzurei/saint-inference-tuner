@@ -10,6 +10,7 @@ Routes (JSON APIs under /api/):
   GET  /                          the single-page app
   GET  /api/hardware-and-models   the find-models scan as JSON
   GET  /api/plan                  the guided-start plan (advice only)
+  GET  /api/os                    the detected OS and per-feature OS notes
   GET  /api/benchmarks            the measured Base vs U1 vs U2 table
   GET  /api/memory                the memory size setting: the bar
                                   segments, recommended / safe max /
@@ -205,6 +206,18 @@ GPU_OWNERSHIP = {
 }
 
 
+def os_panel_payload(sensor=None):
+    """The read-only OS panel payload: the detected OS and the per-feature
+    explanations of how Linux, Windows and macOS differ and why a feature
+    may not work or may only warn. Tests pass a simulated sensor."""
+    from . import oslayer
+    if sensor is None:
+        sensor = oslayer.detect()
+    return {"sensor": sensor,
+            "notes": oslayer.engine_notes(sensor, oslayer.FEATURE_IDS),
+            "report": oslayer.render_os_report(sensor)}
+
+
 def default_deps(dirs=None):
     """The real (read-only) data providers. Tests inject fakes."""
     def find_models_json():
@@ -212,8 +225,12 @@ def default_deps(dirs=None):
         return find_models.scan(dirs=dirs).to_dict()
 
     def plan_json():
-        from . import guided_start
-        return guided_start.build_plan(dirs=dirs).to_dict()
+        from . import guided_start, oslayer
+        return guided_start.build_plan(dirs=dirs,
+                                       os_sensor=oslayer.detect()).to_dict()
+
+    def os_json():
+        return os_panel_payload()
 
     def gpu_unlock_json():
         from . import gpu_unlock, oslayer
@@ -243,8 +260,9 @@ def default_deps(dirs=None):
         return results_export.build_bundle(measurement)
 
     def memory_json():
-        from . import find_models, hints, memory_cap
-        view = memory_cap.memory_view(memory_cap.MemoryIo())
+        from . import find_models, hints, memory_cap, oslayer
+        view = memory_cap.memory_view(memory_cap.MemoryIo(),
+                                      os_sensor=oslayer.detect())
         snap = view["snapshot"]
         vram_free = None
         if snap.get("vram_total_gib") is not None:
@@ -289,6 +307,7 @@ def default_deps(dirs=None):
                                      else "set")
 
     return {"find_models": find_models_json, "plan": plan_json,
+            "os": os_json,
             "gpu_unlock": gpu_unlock_json, "export": export_bundle,
             "idle_hardware": idle_hardware_json,
             "memory": memory_json, "memory_save": memory_save,
@@ -426,6 +445,12 @@ input[type="range"] { width: 100%; }
   <div id="hardware">loading...</div>
 </section>
 
+<section class="card" id="os-card">
+  <h2>Operating system</h2>
+  <p class="muted">Saint detected this OS and explains per feature how Linux, Windows and macOS differ and why a feature may not work or may only warn. Advice only; nothing is changed.</p>
+  <div id="os-panel">loading...</div>
+</section>
+
 <section class="card" id="plan-card">
   <h2>The guided plan</h2>
   <p class="muted">Advice only. Saint never installs, starts or stops anything; every change needs your explicit approval each time.</p>
@@ -524,6 +549,15 @@ input[type="range"] { width: 100%; }
         esc(m.fit.verdict) + "</span></td></tr>";
     });
     return out + "</table>";
+  });
+
+  getJSON("/api/os", "os-panel", function (d) {
+    var s = d.sensor || {};
+    var out = "<p>detected OS: <b>" + esc(s.os || "unknown") + "</b>" +
+      " &middot; chip: " + esc(s.chip || "unknown") +
+      " &middot; GPU backend: " + esc(s.gpu_backend || "unknown") + "</p>";
+    out += "<pre class=\"muted os-notes\">" + esc((d.notes || []).join("\n")) + "</pre>";
+    return out;
   });
 
   getJSON("/api/plan", "plan", function (d) {
@@ -914,6 +948,8 @@ def _make_handler(deps):
                 self._call("find_models")
             elif path == "/api/plan":
                 self._call("plan")
+            elif path == "/api/os":
+                self._call("os")
             elif path == "/api/benchmarks":
                 self._json(200, dict({"ok": True}, **BENCHMARKS,
                                      advice_rows=ADVICE_ROWS))
@@ -933,7 +969,7 @@ def _make_handler(deps):
         def do_POST(self):
             path = self.path.split("?", 1)[0].split("#", 1)[0]
             if path in ("/", "/api/hardware-and-models", "/api/plan",
-                        "/api/benchmarks", "/api/gpu-unlock",
+                        "/api/os", "/api/benchmarks", "/api/gpu-unlock",
                         "/api/idle-hardware"):
                 self._error(405, "this route is read-only (GET)")
                 return

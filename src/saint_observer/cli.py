@@ -772,7 +772,10 @@ def _findings_main(a, ap):
             print(p, file=sys.stderr)
         if problems:
             return 1
-    print(uf.as_json() if a.json else uf.render_text())
+    from . import oslayer
+    sensor = oslayer.detect()
+    print(uf.as_json(os_sensor=sensor) if a.json
+          else uf.render_text(os_sensor=sensor))
     return 0
 
 
@@ -840,8 +843,10 @@ def _find_models_main(a, ap):
     except ValueError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
-    print(find_models.render_json(result) if a.json
-          else find_models.render_text(result))
+    from . import oslayer
+    sensor = oslayer.detect()
+    print(find_models.render_json(result, os_sensor=sensor) if a.json
+          else find_models.render_text(result, os_sensor=sensor))
     return 0
 
 

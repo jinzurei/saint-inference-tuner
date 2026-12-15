@@ -54,6 +54,11 @@ AUDIT_LOG = "guided-start-audit.jsonl"
 _FIT_RANK = {"fits-gpu": 0, "fits-with-cpu-offload": 1, "fits-ram-only": 2,
              "unknown": 3, "too-big": 4, "streams-from-disk": 5}
 
+# The OS features the guided plan talks about, each explained per feature.
+GUIDED_OS_FEATURES = ("hard_memory_cap", "systemd_dropin_settings", "direct_io",
+                      "basalt", "llama_cpp_cuda", "llama_cpp_metal", "mlx",
+                      "cuda_server_engines", "gpu_unlock")
+
 GUIDED_START_LAY = {
     "what": (
         "A guided walkthrough that looks at your hardware and your "
@@ -178,6 +183,7 @@ class GuidedPlan:
     chosen_model: dict = field(default_factory=dict)
     actions: list = field(default_factory=list)
     notes: list = field(default_factory=list)
+    os_notes: list = field(default_factory=list)
     lay: dict = field(default_factory=lambda: dict(GUIDED_START_LAY))
     advice_only: bool = True
 
@@ -190,6 +196,7 @@ class GuidedPlan:
             "chosen_model": dict(self.chosen_model),
             "actions": [dict(a) for a in self.actions],
             "notes": list(self.notes),
+            "os_notes": list(self.os_notes),
             "lay": dict(self.lay),
             "advice_only": self.advice_only,
         }
@@ -310,7 +317,7 @@ def _action(aid, title, lay, command=None, expert=None):
 
 
 def build_plan(dirs=None, model=None, expert=False, deps=None,
-               memory_cap_gib=None, swift_opt_in=False):
+               memory_cap_gib=None, swift_opt_in=False, os_sensor=None):
     """The guided-start plan as data. Advice only; it changes nothing.
 
     deps: a Deps (or None for the real, read-only defaults). Every
@@ -320,9 +327,16 @@ def build_plan(dirs=None, model=None, expert=False, deps=None,
     --memory-cap-gib override for the printed launch scope (GiB).
     swift_opt_in shows the opt-in Swift pack (a different model, changes
     output); it is off by default and never becomes a default.
+    os_sensor: an oslayer.detect() dict, or None to skip the OS notes. When
+    given, the plan explains per feature how Linux, Windows and macOS differ
+    and why a feature may not work or may only warn.
     """
     deps = deps or Deps()
     notes = []
+    os_notes = []
+    if os_sensor is not None:
+        from . import oslayer
+        os_notes = oslayer.engine_notes(os_sensor, GUIDED_OS_FEATURES)
     hw = deps.hardware_dict()
     memory = _memory_section(hw, deps, notes,
                              memory_cap_gib=memory_cap_gib)
@@ -396,7 +410,7 @@ def build_plan(dirs=None, model=None, expert=False, deps=None,
                       memory=memory or {},
                       models_found=len(scan_result.models),
                       chosen_model=chosen.to_dict() if chosen else {},
-                      actions=actions, notes=notes)
+                      actions=actions, notes=notes, os_notes=os_notes)
 
 
 def _autofit_action(chosen, hw, deps, add, notes, memory=None,
@@ -652,6 +666,10 @@ def render_text(plan, expert=False, color=None):
             lines.append("warning: %s" % mem["warning"])
         lines.append("change it: saint-tuner memory --set <GiB> (asks "
                      "for your y first)")
+    if d.get("os_notes"):
+        lines.append("")
+        lines.append(theme.section("What this OS supports", color=color))
+        lines.extend(d["os_notes"])
     lines.append("")
     lines.append(theme.section("Step 2: your models", color=color))
     if d["chosen_model"]:
@@ -758,12 +776,14 @@ def run(args, out=None, err=None, deps=None):
     err = err if err is not None else sys.stderr
     deps = deps or Deps()
     try:
+        from . import oslayer
         plan = build_plan(dirs=getattr(args, "dirs", None),
                           model=getattr(args, "model", None),
                           expert=getattr(args, "expert", False), deps=deps,
                           memory_cap_gib=getattr(args, "memory_cap_gib",
                                                  None),
-                          swift_opt_in=getattr(args, "swift", False))
+                          swift_opt_in=getattr(args, "swift", False),
+                          os_sensor=oslayer.detect())
     except ValueError as e:
         print("error: %s" % e, file=err)
         return EXIT_REFUSED

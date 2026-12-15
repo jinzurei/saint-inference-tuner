@@ -52,6 +52,11 @@ from saint_observer import hints, memory_cap
 ADVICE_ONLY = hints.ADVICE_ONLY
 CHANGES_OUTPUT = "changes output"
 
+# The OS features the diagnose fixes sit on, each explained per feature.
+DIAGNOSE_OS_FEATURES = ("hard_memory_cap", "systemd_memory_cap",
+                        "job_object_memory_cap", "proc_sys_readings",
+                        "cgroup_pressure", "zram", "direct_io")
+
 # Thresholds (plain and documented): an SSD share above this counts as
 # "experts read from SSD"; acceptance below this loses to no drafting
 # (draft_policy break-even class); thinking above this share of the time
@@ -362,14 +367,21 @@ def diagnose(evidence):
     return out
 
 
-def render_text(findings):
-    """The findings as plain text."""
+def render_text(findings, os_sensor=None):
+    """The findings as plain text.
+
+    os_sensor: an oslayer.detect() dict, or None to skip the OS notes. When
+    given, the text ends with per-feature notes on how Linux, Windows and
+    macOS differ and why a feature may not work or may only warn."""
     lines = ["Saint diagnose: what is slowing the setup down", ""]
     if not findings:
         lines.append("No bottleneck found in the measured data Saint "
                      "has. Nothing to fix.")
         lines.append("")
         lines.append(ADVICE_ONLY)
+        if os_sensor is not None:
+            lines.append("")
+            lines.extend(_os_note_lines(os_sensor))
         return "\n".join(lines)
     for i, f in enumerate(findings, 1):
         lines.append("%d. %s" % (i, f["title"]))
@@ -396,13 +408,23 @@ def render_text(findings):
                          "not applied")
     lines.append("")
     lines.append(ADVICE_ONLY)
+    if os_sensor is not None:
+        lines.append("")
+        lines.extend(_os_note_lines(os_sensor))
     return "\n".join(lines)
 
 
-def render_json(findings):
+def _os_note_lines(os_sensor):
+    from saint_observer import oslayer
+    return oslayer.engine_notes(os_sensor, DIAGNOSE_OS_FEATURES)
+
+
+def render_json(findings, os_sensor=None):
     import json
-    return json.dumps({"findings": findings, "advice": ADVICE_ONLY},
-                      indent=2, sort_keys=True)
+    data = {"findings": findings, "advice": ADVICE_ONLY}
+    if os_sensor is not None:
+        data["os_notes"] = _os_note_lines(os_sensor)
+    return json.dumps(data, indent=2, sort_keys=True)
 
 
 # ---------------------------------------------------------------------------
@@ -527,7 +549,8 @@ def apply_fix(finding, evidence, io, out_lines):
     return outcome
 
 
-def cmd_diagnose(args, out=None, err=None, io=None, evidence_fn=None):
+def cmd_diagnose(args, out=None, err=None, io=None, evidence_fn=None,
+                 os_sensor=None):
     """The saint-tuner diagnose command. Advice only by default; --fix
     <id> applies one fix after an explicit y on a real terminal, logs it
     with old and new values, re-measures through the injectable runner
@@ -545,12 +568,15 @@ def cmd_diagnose(args, out=None, err=None, io=None, evidence_fn=None):
         print("error: %s" % e, file=err)
         return 2
     findings = diagnose(evidence)
+    if os_sensor is None:
+        from saint_observer import oslayer
+        os_sensor = oslayer.detect()
     fix_id = getattr(args, "fix", None)
     if fix_id is None:
         if getattr(args, "json", False):
-            print(render_json(findings), file=out)
+            print(render_json(findings, os_sensor=os_sensor), file=out)
         else:
-            print(render_text(findings), file=out)
+            print(render_text(findings, os_sensor=os_sensor), file=out)
         return 0
     match = [f for f in findings if f["id"] == fix_id]
     if not match:

@@ -56,3 +56,63 @@ subcommand. It is report only and takes no action.
 - No files were deleted. Scratch dir `.scratch-tmp` left in place.
 - No version bump, no push, no README/CHANGELOG edit.
 - STOCK WEIGHTS ONLY; no output-changing defaults.
+
+# PROGRESS: per-feature OS explanations on the remaining surfaces
+
+## 2026-12-15
+
+Wired the existing oslayer per-feature explanations (oslayer.engine_notes and
+render_os_report) into the surfaces that did not call it. No recommender,
+catalog, roofline, bench-engines, gpu-unlock, idle-hardware or apply logic was
+rewritten. The text names the detected OS, gives the Linux, Windows and macOS
+difference for each feature, and says support could not be confirmed on an
+unknown OS (and does not recommend the feature there).
+
+### Files changed
+
+- `src/saint_observer/guided_start.py`: `build_plan` takes `os_sensor`;
+  `GuidedPlan.os_notes` is rendered as "What this OS supports" and included in
+  JSON. `run` passes `oslayer.detect()`.
+- `src/saint_observer/update2_findings.py`: `render_text(os_sensor=None)` and
+  `as_json(os_sensor=None)` append the per-feature OS notes and add an
+  `os_notes` JSON key.
+- `src/saint_observer/memory_cap.py`: `memory_view(..., os_sensor=None)` adds
+  `os_notes`; `render_memory` prints them; `cmd_memory(..., os_sensor=None)`
+  passes the detected sensor on the advice path.
+- `src/saint_observer/diagnose.py`: `render_text` and `render_json` take
+  `os_sensor`; `cmd_diagnose` detects the OS by default and carries the notes.
+- `src/saint_observer/find_models.py`: `render_text` and `render_json` take
+  `os_sensor` and add the per-feature OS notes.
+- `src/saint_observer/web_ui.py`: read-only `GET /api/os` route and OS panel
+  showing the detected OS plus per-feature notes (`os_panel_payload`); the
+  existing gpu-unlock OS gate is untouched. Plan and memory payloads now also
+  pass the detected sensor.
+- `src/saint_observer/cli.py`: findings and find-models pass
+  `oslayer.detect()`; start and the command handlers use the new parameters.
+- `tests/test_os_surface_explanations.py` (new): Linux, Windows, macOS and
+  unknown for guided start, findings, memory, diagnose, find-models and the web
+  UI OS panel, all on simulated platforms.
+
+### Text rules
+
+- Names the detected OS on every block.
+- Gives Linux, Windows and macOS for each feature, plus why it may not work or
+  may only warn here.
+- Unknown says "could not confirm support on this machine" and "will not
+  recommend".
+- Plain sentences, no em or en dashes; no "mmap thrash".
+- Simulated platforms only where testing is mentioned; no claim of real
+  Windows or macOS runs.
+- Advice only; no engine setting changes.
+
+### Tests
+
+- Full suite from this worktree with `PYTHONPATH` set to this worktree's `src`
+  and `TMPDIR` on disk under the worktree scratch dir: 1858 passed, 5 skipped,
+  209 subtests passed.
+
+### What is left
+
+- None for this brief. Local commit made on this branch only (not pushed).
+- Scratch dir `.scratch-tmp-os-explain-20261215-1222` left in place; nothing
+  deleted.

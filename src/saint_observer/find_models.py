@@ -43,6 +43,10 @@ GIB = 1024.0 * MIB
 
 DEFAULT_MAX_DEPTH = 6
 
+# The OS features the model fit verdicts talk about, each explained per feature.
+FIND_MODELS_OS_FEATURES = ("hard_memory_cap", "job_object_memory_cap", "basalt",
+                           "llama_cpp_cuda", "llama_cpp_metal", "mlx")
+
 # Fraction of VRAM a model may take while leaving room for the KV cache
 # and the desktop, and the share of RAM Saint is willing to count on.
 GPU_HEADROOM = 0.90
@@ -834,8 +838,12 @@ def hardware_lines(hw):
     return lines
 
 
-def render_text(result, color=None):
-    """The scan as plain multi-line text, with the Saint halo headings."""
+def render_text(result, color=None, os_sensor=None):
+    """The scan as plain multi-line text, with the Saint halo headings.
+
+    os_sensor: an oslayer.detect() dict, or None to skip the OS notes. When
+    given, the text explains per feature how Linux, Windows and macOS differ
+    and why a feature may not work or may only warn."""
     d = result.to_dict() if hasattr(result, "to_dict") else result
     hw = d["hardware"]
     lines = [theme.halo("Saint found your models", color=color), ""]
@@ -867,6 +875,12 @@ def render_text(result, color=None):
         lines.append(theme.section("Notes", color=color))
         lines.extend("- " + n for n in d["notes"])
         lines.append("")
+    if os_sensor is not None:
+        from . import oslayer
+        lines.append("")
+        lines.extend(oslayer.engine_notes(os_sensor,
+                                          FIND_MODELS_OS_FEATURES))
+        lines.append("")
     lay = d["lay"]
     lines.extend(theme.lay_lines(lay, indent=""))
     lines.append("read only: nothing was opened for writing and nothing "
@@ -874,7 +888,14 @@ def render_text(result, color=None):
     return "\n".join(lines)
 
 
-def render_json(result):
-    """Stable JSON text version of a scan result."""
+def render_json(result, os_sensor=None):
+    """Stable JSON text version of a scan result.
+
+    os_sensor: an oslayer.detect() dict, or None to skip the OS notes."""
     d = result.to_dict() if hasattr(result, "to_dict") else result
+    if os_sensor is not None:
+        from . import oslayer
+        d = dict(d)
+        d["os_notes"] = oslayer.engine_notes(os_sensor,
+                                             FIND_MODELS_OS_FEATURES)
     return json.dumps(d, indent=2, sort_keys=True)
