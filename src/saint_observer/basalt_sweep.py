@@ -550,7 +550,7 @@ def render_rows(rows, title="Basalt knob sweep on Laplace (verified)"):
                 sorted(knobs.items()) if k != "--other") or "no knob change"
             head = "%s (%s): %s" % (r["config"], r["pack"], shown)
         if not r.get("loaded"):
-            lines.append("  %s -- FAILED to load%s" %
+            lines.append("  %s -- not measured%s" %
                          (head, (" (%s)" % r["fail_note"])
                           if r.get("fail_note") else ""))
             continue

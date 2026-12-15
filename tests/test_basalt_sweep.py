@@ -308,7 +308,7 @@ class TestBuildFindings(unittest.TestCase):
         self.assertIn("Basalt knob sweep on Laplace (verified)", lines[0])
         self.assertIn("D1-nvfp4-spec12", text)
         self.assertIn("RECOMMENDED", text)
-        self.assertIn("FAILED to load", text)
+        self.assertIn("X1-nvfp4-broken (nvfp4): spec=16 -- not measured", text)
         self.assertIn("clamped: vram-reserve-mib", text)
         self.assertIn("recommendations", lines[-1])
 
@@ -365,14 +365,33 @@ class TestConcParsing(unittest.TestCase):
 
 
 class TestFindingsWiring(unittest.TestCase):
-    def test_empty_sweep_rows_render_nothing(self):
-        self.assertEqual(uf.BASALT_KNOB_SWEEP_ROWS, [])
+    def test_sweep_rows_are_the_verified_s3_window(self):
+        rows = {r["config"]: r for r in uf.BASALT_KNOB_SWEEP_ROWS}
+        self.assertEqual(len(rows), 36)
         text = uf.render_text()
-        self.assertNotIn(uf.BASALT_KNOB_SWEEP_TITLE, text)
+        self.assertIn(uf.BASALT_KNOB_SWEEP_TITLE, text)
         data = json.loads(uf.as_json())
-        self.assertEqual(data["basalt_knob_sweep"]["rows"], [])
+        self.assertEqual(len(data["basalt_knob_sweep"]["rows"]), 36)
         self.assertEqual(data["basalt_knob_sweep"]["title"],
                          "Basalt knob sweep on Laplace (verified)")
+        # swap-guard stopped NVFP4 configs carry no numbers
+        for name in ("D0-nvfp4-base", "E0-nvfp4-base-b", "A1-nvfp4-adapt-2-256-070",
+                     "S2-nvfp4-spec16", "V5-nvfp4-routeprior"):
+            self.assertFalse(rows[name]["loaded"])
+            self.assertIsNone(rows[name]["decode_tps_median"])
+            self.assertIn("swap guard", rows[name]["fail_note"])
+        # memory starved NVFP4 runs are never findings
+        for name in ("D2-nvfp4-spec10", "D5-nvfp4-nosuffix", "A5-nvfp4-adapt-off"):
+            self.assertFalse(rows[name]["recommended"])
+            self.assertIn("not a finding", rows[name]["label_basis"])
+        # STQ 2.75 same-window measurements
+        self.assertEqual(rows["U0-stq275-spec12-base-b"]["decode_tps_median"], 328.25)
+        self.assertEqual(rows["T1-stq275-dflash2"]["label"], "lossless")
+        self.assertEqual(rows["T2-stq275-kvq40"]["label"], "changes output")
+        self.assertEqual(rows["T4-stq275-routeprior"]["label"], "changes output")
+        self.assertEqual(rows["C2-stq275-maxrun4"]["conc"]["aggregate_tps_best"], 608.7)
+        self.assertIn("each single chat gets slower", rows["C2-stq275-maxrun4"]["label_basis"])
+        self.assertFalse(any(r["recommended"] for r in rows.values()))
 
     def test_seeded_rows_render_and_serialize(self):
         rows = [{"config": "D0-nvfp4-base", "pack": "nvfp4",
@@ -411,7 +430,7 @@ class TestFindingsWiring(unittest.TestCase):
             self.assertEqual(len(data["basalt_knob_sweep"]["rows"]), 2)
         finally:
             uf.BASALT_KNOB_SWEEP_ROWS[:] = saved
-        self.assertNotIn(uf.BASALT_KNOB_SWEEP_TITLE, uf.render_text())
+        self.assertEqual(len(uf.BASALT_KNOB_SWEEP_ROWS), 36)
 
 
 if __name__ == "__main__":

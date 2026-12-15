@@ -116,3 +116,8 @@ Changes no engine setting without your explicit approval each time; every change
 - llama.cpp PR #33130 (shared-expert dedup).
 - rigtune and PolyServe.
 - Thanks to Jackie (@FerretOutAi) for the looped-model report (27.53 GiB mapped vs a 16.42 GiB file) and the direct I/O A/B finding that shaped items 1 and 2.
+
+
+### Basalt knob sweep on Laplace (Dec 15, window s3)
+
+On the STQ 2.75 pack every Basalt knob we tried landed within half a percent of the same-window baseline (328.25 tok/s, 3.14 s for a 1024 token answer, 84 percent draft acceptance): the adaptive expert cache settings (adapt every 2, swaps 256, decay 0.70), spec 16, suffix draft 15, the dflash2 drafter and VRAM reserve 0. With this pack fully in VRAM those knobs have nothing left to win, so Saint keeps the defaults. KV q4_0 was 4.8 percent slower and changes output. Route prior gave the same text on this one prompt but changes expert choice by design, so it stays opt-in and labeled "changes output". Running 4 requests at once raised total throughput to 608.7 tok/s (446.4 with 2), but each single chat got slower (about 155 tok/s at 4), so this helps servers, not one person chatting. The NVFP4 half of the sweep could not be measured: with only about 6.5 GiB of RAM free, most runs were stopped by the swap guard and the three that finished read 1.9 to 4.2 GiB of experts from SSD with no baseline beside them, so they are shown as not findings. Free RAM, not total RAM, decides whether NVFP4 keeps its experts in memory.
