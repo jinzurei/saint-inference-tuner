@@ -90,6 +90,7 @@ EXPERT_FEATURES = (
     ("cpu-topology", "CPU topology and NUMA placement (read-only, stock weights)"),
     ("nvfp4-hints", "NVFP4 file hint (caller-supplied names, read-only, changes output)"),
     ("loop-plan", "Shared-expert dedup loop plan (caller-supplied GGUF header, read-only)"),
+    ("memtruth", "Looped-model memory truth (caller-supplied GGUF header, read-only)"),
     ("output-labels", "Output labels: opt-in list of options that change output"),
     ("tensor-split", "Tensor split (caller-supplied sizes, advice only)"),
     ("optane-snapshot", "Optane snapshot placement check (read-only)"),
@@ -618,6 +619,9 @@ class CliUi:
         elif fid == "loop-plan":
             from . import loop_plan_cli
             self.write(loop_plan_cli.os_explanation(sensor))
+        elif fid == "memtruth":
+            from . import memtruth_cli
+            self.write(memtruth_cli.os_explanation(sensor))
         elif fid == "output-labels":
             from . import output_labels_cli
             self.write(output_labels_cli.os_explanation(sensor))
@@ -998,6 +1002,23 @@ class CliUi:
             gguf=gguf, engine_log=log or None, json=False)
         loop_plan_cli.cmd_loop_plan(
             args, sensor=sensor, out=self.out, err=self.out)
+
+    def show_memtruth(self):
+        from . import memtruth_cli
+        sensor = self.deps.sensor()
+        self.write(memtruth_cli.os_explanation(sensor))
+        model = self.ask("GGUF model path to read the header of read-only "
+                         "(blank for missing input, Ctrl-D to cancel): ")
+        if model is None:
+            return
+        log = self.ask("Optional engine log path to scan "
+                       "(blank to skip): ")
+        if log is None:
+            return
+        args = types.SimpleNamespace(
+            model=model, log_file=log or None, json=False)
+        memtruth_cli.cmd_memtruth(
+            args, os_sensor=sensor, out=self.out, err=self.out)
 
     def show_output_labels(self):
         from . import output_labels_cli
