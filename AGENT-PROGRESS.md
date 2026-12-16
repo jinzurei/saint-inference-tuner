@@ -248,3 +248,38 @@ Files changed: cliff-source-20261216-0834/probe_search.py (new), cliff-source-20
 Test results: focused cliff suite 44 tests passed (TMPDIR test-run-20261216-0855/cliff-tests.log).
 
 Next step: commit the evidence and report locally (no push, no merge into update-2-dev).
+
+# AGENT-PROGRESS: Update 2 item 32 cliff early warning — request-field causality check (2026-12-16)
+
+Branch: kimi-cliff-kind-20261216-0843 (base c33c7af)
+TMPDIR: /home/jin/saint-update2-20261210-1905/tmpdir-kimi-cliff-kind-20261216-0843
+
+## Step 1: are kind / cache_n / prompt_n / label known before the episode?
+
+Done:
+- Confirmed `t` is the request START in the original records: all 804
+  inter-request gaps equal the previous request's wall_s within 0.007 s
+  (requests are back-to-back). A request's own fields exist only at t_i,
+  exactly when its slowdown begins — zero lead.
+- Confirmed the fresh replay baseline on this branch from the original
+  records: amber 3 GiB early=42 late=4 missed=34 false_alarms=0 over 80
+  episodes (cliff-kind-20261216-0843/replay_check/replay_fresh.txt).
+- Replayed the request-field rule `cache_n==0 and prompt_n>=4000` two ways:
+  coincident (warning at the episode's own start) claims 55/80 'early' with
+  zero lead; strict (fire before the episode) shows all 55 prior fires are the
+  session's own first request (P_first x40 + P0_cold x15), a session-start
+  artifact, not a prediction. 25 episodes have no coverage at all.
+- 31 of the 34 misses share their exact (kind, cache_n, prompt_n) shape with
+  other records, episode or not — the fields do not identify the episode.
+- Only strictly-early variant is probe-cadence memorization (heavy probes every
+  9 requests), which cannot predict each session's first probe and is protocol,
+  not a machine signal; `label` is the benchmark's own session name.
+- Conclusion per the task rule: the fields only label the episode as it
+  happens; detector NOT changed; misses stay 34; the cliff warning is not done.
+
+Files changed: cliff-kind-20261216-0843/{kind_timing.py, kind_timing.txt,
+kind_timing_2.txt, replay_check/replay_fresh.py, replay_check/replay_fresh.txt},
+CLIFF-KIND-20261216-0843.md, AGENT-PROGRESS.md.
+
+Next step: commit the evidence and report locally (no push, no merge into
+update-2-dev). No code changes to src/ — detector untouched by decision.
