@@ -1,21 +1,20 @@
-# Step 33 A/B plan: mmap vs direct I/O on a looped model
+# Step 33 looped-model storage A/B plan
 
-Status: prepared Dec 11 2026, NOT RUN YET. Run it in the next GPU window, by hand only.
-Do not run it while another GPU measurement is active.
+Status: protocol and guarded runner updated Dec 15 2026. Results are in
+`AB33-20261215-2033.md`. Do not run it while another GPU measurement is active.
 
 ## What step 33 is
 
 From UPDATE-2-NOTES.md, the checklist line under "Looped models":
-"[~] 33 mmap vs direct I/O on looped models (A/B script written, not yet run)".
-It is the measurement behind plan item 15 ("Test whether mmap wins on looped
-models (warm reused experts)"). An earlier shell draft lives at
+"[~] 33 looped-model storage A/B". It is the measurement behind plan item 15
+("Test storage behavior with warm reused experts"). An earlier shell draft lives at
 bench/looped_mmap_dio/run_ab.sh; the runner here (bench/ab_step33/run_ab.py) is
 the Python version with the same gates and pairing, plus the step-5
-anytime-valid analysis built in. Nothing here has been run on the GPU yet.
+anytime-valid analysis built in.
 
 Why the question is open: on a looped model each physical expert is read once
 per pass and reused 2-3 times per token, so page-cache residency may favor
-mmap under memory pressure. Direct I/O was reverted by default on Qwen4 after
+the default storage mode under memory pressure. Direct I/O was reverted by default on Qwen4 after
 the step-8 live A/B showed no clear win, and the graph and A/B runs disagree
 on the size of the direct I/O effect (the cause is not established). Step 33
 asks the same keep-or-revert question on a looped model.
@@ -26,12 +25,13 @@ asks the same keep-or-revert question on a looped model.
 - B (candidate): llama-server with -lm dio
 Both flags are in both reference help files in bench/kimi-prompts/ref/.
 
-Server and layout (the base layout from graph-v1, unchanged in both arms):
+Server and layout (shared between both arms, using the smaller CPU expert
+profile after the original profile tripped the RAM guard):
 
 - binary: /home/jin/llama.cpp/opt/llama-b12977/llama-server (Jin's stock b12977 build)
 - model: /home/jin/models/inkling2-mini-20261210-1905/Inkling-2-Mini-IQ4_NL.gguf
   (stock ggml-org file, looped; smoke runs gave 41-43 tok/s decode)
-- flags: -c 8192 -np 1 -ngl 99 --n-cpu-moe 22 -fa on --cache-ram 0
+- flags: -c 8192 -np 1 -ngl 99 --n-cpu-moe 6 -fa on --cache-ram 0
   --host 127.0.0.1 --port 18191 --metrics
 - the model file is only read; no setting of the model itself is touched.
 
@@ -45,15 +45,22 @@ identity is the md5 of the returned token IDs.
 
 ## Reps and pairing
 
-Paired and interleaved like the step-8 check: up to 12 pairs, alternating
+Paired and interleaved like the step-8 check: start with 2 pairs and extend
+to 4 only when those first pairs finish without a resource abort. Alternate
 order (pair 1 runs A then B, pair 2 runs B then A, and so on) so slow drift
 cancels. Each measure call is one full run_bench pass (6 prompts x 1 rep)
 against a fresh server started for that arm; run_bench's own warm-up request
-is discarded. The analysis is saint_observer.speedcheck.run_ab with
-alpha 0.05, warmup 0 (each arm already gets run_bench's warm-up), metric
-decode_tps, and min_pairs 3 before a verdict can be taken; prompt tok/s and
-decode tok/s each get their own anytime-valid interval and are reported
-separately.
+is discarded. The analysis uses the same confidence sequences as
+saint_observer.speedcheck with alpha 0.05, warmup 0 (each arm already gets
+run_bench's warm-up), metric decode_tps, and min_pairs 3 before a verdict can
+be taken; prompt tok/s and decode tok/s each get their own anytime-valid
+interval and are reported separately.
+
+Before every arm, record available RAM and used swap. During each arm, sample
+those counters while loading and benchmarking. Abort the current arm and
+record the reason if available RAM drops below 3 GiB or used swap grows by
+more than 2 GiB from that arm's starting value. Run the benchmark under a
+12 GiB user systemd scope with an outer timeout.
 
 ## Pass rule
 
