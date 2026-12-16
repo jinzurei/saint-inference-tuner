@@ -11,7 +11,7 @@ import tempfile
 import unittest
 
 SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src")
-SUBCOMMANDS = ("run", "once", "check", "report", "rotate-logs", "apply", "rollback", "gguf-audit", "weight-audit", "weight-tune", "snapshot", "reasoning-guard", "gpu-unlock", "bench-engines", "route", "export-results", "cold-experts", "cold-stream", "bandwidth-pool", "bandwidth-runtime", "roofline", "find-models", "start", "ui", "findings", "memory", "diagnose", "tune", "basalt", "os", "idle-hardware", "igpu-check", "npu-check", "second-gpu", "tensor-split", "optane-snapshot", "cpu-topology", "optane-experts", "idle-drafter", "cliff-replay", "profile-slow", "time-to-answer", "speed-levers", "turboquant", "prompt-cache", "batch-tuning", "engine-catalog", "ternary-kernel", "launch-snippets", "cli-ui", "describe")
+SUBCOMMANDS = ("run", "once", "check", "report", "rotate-logs", "apply", "rollback", "gguf-audit", "weight-audit", "weight-tune", "snapshot", "reasoning-guard", "thinking-budget", "gpu-unlock", "bench-engines", "route", "export-results", "cold-experts", "cold-stream", "bandwidth-pool", "bandwidth-runtime", "roofline", "find-models", "start", "ui", "findings", "memory", "diagnose", "tune", "basalt", "os", "idle-hardware", "igpu-check", "npu-check", "second-gpu", "tensor-split", "optane-snapshot", "cpu-topology", "optane-experts", "idle-drafter", "cliff-replay", "profile-slow", "time-to-answer", "speed-levers", "turboquant", "prompt-cache", "batch-tuning", "engine-catalog", "ternary-kernel", "launch-snippets", "cli-ui", "describe")
 TOP_FIELDS = ("schema_version", "program", "version", "subcommands", "environment",
               "files_written", "exit_codes", "engine_adapters", "safety")
 

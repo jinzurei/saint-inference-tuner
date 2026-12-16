@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, optane-snapshot, optane-experts, cliff-replay, profile-slow, time-to-answer, speed-levers, turboquant, prompt-cache, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, optane-snapshot, optane-experts, cliff-replay, profile-slow, time-to-answer, speed-levers, turboquant, prompt-cache, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -329,6 +329,9 @@ def usage_error_os_notes(argv):
         if command == "reasoning-guard":
             from . import reasoning_guard
             return joined(oslayer.engine_notes(sensor, reasoning_guard.REASONING_GUARD_OS_FEATURES)) + "\n" + reasoning_guard.os_explanation(sensor)
+        if command == "thinking-budget":
+            from . import thinking_budget_cmd
+            return thinking_budget_cmd.os_explanation(sensor)
         if command == "roofline":
             from . import roofline_cmd
             return joined(roofline_cmd.os_notes(sensor))
@@ -625,6 +628,41 @@ def build_parser(prog=None):
     rg.add_argument("--answer-tokens", type=int, default=0)
     rg.add_argument("--reserve", type=int, default=512, help="answer tokens to keep free (default: 512)")
     rg.add_argument("--json", action="store_true")
+
+    tb = sp.add_parser(
+        "thinking-budget",
+        help="read-only, opt-in hint for a reasoning model's thinking budget",
+        description=("Print the existing P17 thinking-budget hint for a model "
+                     "you mark with --reasoning-model. The hint changes output "
+                     "and stays opt-in. Optionally compute the remaining "
+                     "reasoning-token budget from --n-ctx, --prompt-tokens and "
+                     "--answer-reserve. Suggested flags are display-only: Saint "
+                     "does not apply --reasoning-budget or --logit-bias, start "
+                     "an engine, or edit weights. Measure wall-clock time to a "
+                     "finished answer, not tokens per second; no measured "
+                     "speedup is claimed. If OS support cannot be confirmed, "
+                     "prints exactly: Saint could not confirm support on this "
+                     "machine, so it will not recommend this."),
+        epilog=_ex("examples:\n"
+                   "  saint-tuner thinking-budget --reasoning-model\n"
+                   "  saint-tuner thinking-budget --reasoning-model --budget-tokens 1024\n"
+                   "  saint-tuner thinking-budget --reasoning-model --n-ctx 8192 "
+                   "--prompt-tokens 4000 --answer-reserve 512\n", prog),
+        formatter_class=_Fmt)
+    tb.add_argument("--reasoning-model", action="store_true",
+                    help="mark the selected model as a reasoning model")
+    tb.add_argument("--budget-tokens", type=int, default=None, metavar="N",
+                    help="optional thinking-token limit (advice only)")
+    tb.add_argument("--think-end-token-id", type=int, default=None, metavar="ID",
+                    help="optional end-of-thinking token id; requires --bias")
+    tb.add_argument("--bias", type=float, default=None, metavar="VALUE",
+                    help="optional logit bias paired with --think-end-token-id")
+    tb.add_argument("--n-ctx", type=int, default=None, metavar="N",
+                    help="context size for remaining-budget calculation")
+    tb.add_argument("--prompt-tokens", type=int, default=None, metavar="N",
+                    help="prompt tokens for remaining-budget calculation")
+    tb.add_argument("--answer-reserve", type=int, default=None, metavar="N",
+                    help="answer tokens to reserve in remaining-budget calculation")
 
     gu = sp.add_parser("gpu-unlock", help="opt-in, at your own risk: detailed per-GPU power, core clock and memory clock report with yes-or-no undo flow (advice only)",
                        description="Reads your GPU limits (read only) and prints a highly detailed report per GPU and per component "
@@ -1235,7 +1273,7 @@ def build_parser(prog=None):
                                     "Update 2 findings and bounded open evidence view, the engine recommender "
                                     "and speed ladder, speed levers, prompt cache reuse, batch/threads/flash-attention advice, time to answer, warm-pair "
                                     "routing advice, the reasoning context guard, cold-expert and bandwidth-pool "
-                                    "advice, the cold-stream cold-expert streaming self-check, the bandwidth-runtime two-scheme self-check, head-to-head engine results, GGUF integrity and weight audits, "
+                                    "advice, the cold-stream cold-expert streaming self-check, the bandwidth-runtime two-scheme self-check, the opt-in thinking-budget hint, head-to-head engine results, GGUF integrity and weight audits, "
                                     "the read-only snapshot contents, restore-proof, verify and speedup helpers, the read-only "
                                     "copy-only local agent-CLI launch snippets, "
                                     "server adapter contract check, the preview-only daily observer report, "
@@ -1704,6 +1742,9 @@ def main(argv=None):
         return _snapshot_main(a, ap)
     if cmd == "reasoning-guard":
         return _reasoning_guard_main(a, ap)
+    if cmd == "thinking-budget":
+        from . import thinking_budget_cmd
+        return thinking_budget_cmd.cmd_thinking_budget(a)
     if cmd == "gpu-unlock":
         return _gpu_unlock_main(a, ap)
     if cmd == "bench-engines":
