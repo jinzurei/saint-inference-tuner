@@ -1158,8 +1158,22 @@ class CliUi:
         if not slot_dir:
             self.write("Cancelled.")
             return
-        ok = ps.SnapshotManifest(manifest.strip()).verify(
-            filename.strip(), slot_dir.strip())
+        manifest_path = manifest.strip()
+        snapshot_name = filename.strip()
+        slot_path = slot_dir.strip()
+        try:
+            if not os.path.isfile(manifest_path):
+                raise FileNotFoundError(
+                    "manifest file not found: %s" % manifest_path)
+            snapshot_path = os.path.join(slot_path, snapshot_name)
+            if not os.path.isfile(snapshot_path):
+                raise FileNotFoundError(
+                    "snapshot file not found: %s" % snapshot_path)
+            ok = ps.SnapshotManifest(manifest_path).verify(
+                snapshot_name, slot_path)
+        except (OSError, ValueError, KeyError) as e:
+            self.write("\nerror: %s" % e)
+            return
         self.write("verified: SHA-256 matches" if ok
                    else "MISMATCH: file differs from the manifest")
         self.write("Read-only: no server was contacted and nothing was "
@@ -1178,10 +1192,16 @@ class CliUi:
         if cold is None:
             self.write("Cancelled.")
             return
+        if cold <= 0:
+            self.write("\nerror: times must be positive numbers")
+            return
         warm = _number(self.ask("Restored (warm) time to first token in ms "
                                 "(blank to cancel): "))
         if warm is None:
             self.write("Cancelled.")
+            return
+        if warm <= 0:
+            self.write("\nerror: times must be positive numbers")
             return
         self.write("Restored prefix is %.1fx faster to first token "
                    "(%.0f ms cold, %.0f ms restored)."

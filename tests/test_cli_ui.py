@@ -890,15 +890,55 @@ class TestSnapshotVerifyAndSpeedupEntries:
         assert "Restored prefix is 108.3x faster to first token (15701 ms cold, 145 ms restored)." in out
         assert "the same on Linux, Windows and macOS" in out
 
-    def test_snapshot_speedup_rejects_non_positive_and_cancels(self):
+    @pytest.mark.parametrize(
+        "times", [("0",), ("-1",), ("15701", "0"), ("15701", "-1")])
+    def test_snapshot_speedup_rejects_non_positive_times(self, times):
         plan = make_oversized_plan()
         deps = cli_ui.CliUiDeps(plan_fn=lambda: plan)
         rc, out, _ = run_ui(
-            ["1", menu_number("snapshot-speedup"), "0", "145", BACK, "4"],
+            ["1", menu_number("snapshot-speedup"), *times, BACK, "4"],
             deps)
         assert rc == 0
-        assert "cold_ms must be positive" in out
+        assert any(line.startswith("error: times must be positive numbers")
+                   for line in out.splitlines())
+
+    def test_snapshot_speedup_cancels(self):
+        plan = make_oversized_plan()
+        deps = cli_ui.CliUiDeps(plan_fn=lambda: plan)
         rc2, out2, _ = run_ui(
             ["1", menu_number("snapshot-speedup"), "", BACK, "4"], deps)
         assert rc2 == 0
         assert "Cancelled." in out2
+
+    @pytest.mark.parametrize("manifest_contents", [None, "{invalid json"])
+    def test_snapshot_verify_reports_manifest_errors(self, tmp_path,
+                                                     manifest_contents):
+        manifest = tmp_path / "manifest.jsonl"
+        if manifest_contents is not None:
+            manifest.write_text(manifest_contents, encoding="utf-8")
+            (tmp_path / "long.bin").write_bytes(b"snapshot")
+        plan = make_oversized_plan()
+        deps = cli_ui.CliUiDeps(plan_fn=lambda: plan)
+        rc, out, _ = run_ui(
+            ["1", menu_number("snapshot-verify"), str(manifest), "long.bin",
+             str(tmp_path), BACK, "4"], deps)
+        assert rc == 0
+        assert any(line.startswith("error: ") for line in out.splitlines())
+
+    def test_snapshot_verify_reports_missing_snapshot_file(self, tmp_path):
+        manifest = tmp_path / "manifest.jsonl"
+        manifest.write_text(json.dumps({
+            "name": "long.bin",
+            "prompt_sha256": "0" * 64,
+            "file_sha256": "0" * 64,
+            "n_tokens": 5,
+            "bytes": 1,
+            "created": "2026-12-15T00:00:00Z",
+        }) + "\n", encoding="utf-8")
+        plan = make_oversized_plan()
+        deps = cli_ui.CliUiDeps(plan_fn=lambda: plan)
+        rc, out, _ = run_ui(
+            ["1", menu_number("snapshot-verify"), str(manifest), "long.bin",
+             str(tmp_path), BACK, "4"], deps)
+        assert rc == 0
+        assert any(line.startswith("error: ") for line in out.splitlines())
