@@ -18,7 +18,8 @@ audit, the report-only weight-level tensor audit, the read-only
 snapshot contents report, the read-only server adapter contract check,
 and the preview-only daily observer report, plus the read-only
 saint-tuner describe JSON manifest with its os and os_notes fields,
-and the read-only saint-tuner once single sample printed here.
+and the read-only saint-tuner once single sample printed here,
+plus the read-only snapshot verify and snapshot speedup helpers.
 Live engine sweeps
 (saint-tuner tune), server slot writes (saint-tuner snapshot save and
 restore), and service restarts (saint-tuner apply and rollback) stay as
@@ -90,6 +91,8 @@ EXPERT_FEATURES = (
     ("rotate-logs", "Rotate logs (dry-run preview only, no changes)"),
     ("describe", "Describe this tool (JSON manifest, read-only, prints os and os_notes)"),
     ("once", "One observer sample, printed (read-only, same as saint-tuner once)"),
+    ("snapshot-verify", "Snapshot verify (read-only, checks the saved file against the manifest SHA-256, no server contact)"),
+    ("snapshot-speedup", "Snapshot speedup (cold ms vs warm ms ratio, prints the ratio only)"),
 )
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
@@ -1131,6 +1134,58 @@ class CliUi:
             self.write(buf.getvalue().rstrip("\n"))
         self.write("Read-only: no observer history line was written, the "
                    "poll loop was not started, and no setting was changed.")
+
+    def show_snapshot_verify(self):
+        from . import prefix_snapshot as ps
+        sensor = self.deps.sensor()
+        self.write(ps.verify_os_explanation(sensor))
+        if sensor.get("os", "unknown") == "unknown":
+            self.write("How Linux, Windows and macOS differ: the hashing is "
+                       "the same computation on all three; only reading the "
+                       "manifest and the snapshot file differs.")
+        manifest = self.ask("Path to the manifest JSON file (blank to "
+                            "cancel): ")
+        if not manifest:
+            self.write("Cancelled.")
+            return
+        filename = self.ask("Snapshot file name inside the slot directory "
+                            "(blank to cancel): ")
+        if not filename:
+            self.write("Cancelled.")
+            return
+        slot_dir = self.ask("Server slot save path directory, the "
+                            "--slot-save-path (blank to cancel): ")
+        if not slot_dir:
+            self.write("Cancelled.")
+            return
+        ok = ps.SnapshotManifest(manifest.strip()).verify(
+            filename.strip(), slot_dir.strip())
+        self.write("verified: SHA-256 matches" if ok
+                   else "MISMATCH: file differs from the manifest")
+        self.write("Read-only: no server was contacted and nothing was "
+                   "changed.")
+
+    def show_snapshot_speedup(self):
+        from . import prefix_snapshot as ps
+        sensor = self.deps.sensor()
+        self.write(ps.speedup_os_explanation(sensor))
+        if sensor.get("os", "unknown") == "unknown":
+            self.write("How Linux, Windows and macOS differ: the ratio is "
+                       "the same arithmetic on all three; only where the "
+                       "timings and the snapshot file live differs.")
+        cold = _number(self.ask("Cold time to first token in ms (blank to "
+                                "cancel): "))
+        if cold is None:
+            self.write("Cancelled.")
+            return
+        warm = _number(self.ask("Restored (warm) time to first token in ms "
+                                "(blank to cancel): "))
+        if warm is None:
+            self.write("Cancelled.")
+            return
+        self.write("Restored prefix is %.1fx faster to first token "
+                   "(%.0f ms cold, %.0f ms restored)."
+                   % (ps.ttft_speedup(cold, warm), cold, warm))
 
 
 def guided_start_text(plan):
