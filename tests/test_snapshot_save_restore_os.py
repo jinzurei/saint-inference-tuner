@@ -160,12 +160,15 @@ class SnapshotSaveRestoreCliTests(unittest.TestCase):
 
     SERVER_JSON = {"status": "ok", "filename": "long.bin", "n_tokens": 42}
 
-    def run_action(self, action, sensor):
+    def run_action(self, action, sensor, server_result=None, failure=None):
         captured = {}
 
         def fake_urlopen(req, *args, **kwargs):
             captured["url"] = req.full_url
-            return FakeResp(json.dumps(self.SERVER_JSON).encode("utf-8"))
+            if failure is not None:
+                raise failure
+            payload = self.SERVER_JSON if server_result is None else server_result
+            return FakeResp(json.dumps(payload).encode("utf-8"))
 
         out, err = io.StringIO(), io.StringIO()
         with mock.patch.object(oslayer, "detect", return_value=sensor), \
@@ -210,6 +213,39 @@ class SnapshotSaveRestoreCliTests(unittest.TestCase):
                     _, out, _, _ = self.run_action(action, sensor)
                     self.assertNotIn("\u2014", out)
                     self.assertNotIn("\u2013", out)
+
+    def test_non_dict_server_results_print_separately_from_os_notes(self):
+        for action in ("save", "restore"):
+            for server_result in ([1, "original"], "original"):
+                with self.subTest(action=action, result=server_result):
+                    rc, out, err, _ = self.run_action(
+                        action, SENSORS["linux"], server_result=server_result)
+                    self.assertEqual(rc, 0, err)
+                    result_text, notes = out.split("\nOS notes: ", 1)
+                    self.assertEqual(json.loads(result_text), server_result)
+                    self.assertIn("Saint detected Linux.", "OS notes: " + notes)
+                    self.assertIn(SIMULATED_NOTE, notes)
+
+    def test_save_restore_errors_include_matching_os_notes(self):
+        for action in ("save", "restore"):
+            expl_fn = ps.save_os_explanation if action == "save" \
+                else ps.restore_os_explanation
+            for name, sensor in SENSORS.items():
+                for error_type in (ValueError, OSError):
+                    with self.subTest(action=action, platform=name,
+                                      error=error_type.__name__):
+                        rc, out, err, _ = self.run_action(
+                            action, sensor, failure=error_type("injected failure"))
+                        self.assertEqual(rc, 2)
+                        self.assertEqual(out, "")
+                        self.assertIn("snapshot: injected failure", err)
+                        self.assertIn(expl_fn(sensor), err)
+                        if name == "unknown":
+                            self.assertIn(UNKNOWN_PHRASE, err)
+                        else:
+                            for word in OS_WORDS:
+                                self.assertIn(word, err)
+                            self.assertIn(SIMULATED_NOTE, err)
 
 
 class InjectedServerResponseTests(unittest.TestCase):
