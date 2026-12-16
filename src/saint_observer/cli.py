@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, loop-plan, memtruth, output-labels, optane-snapshot, optane-experts, cliff-replay, profile-slow, specdecode, restart-manager, metrics-source, dio-check, headroom, draft-policy, time-to-answer, speed-levers, turboquant, prompt-cache, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, loop-plan, memtruth, output-labels, optane-snapshot, optane-experts, cliff-replay, profile-slow, specdecode, restart-manager, metrics-source, dio-check, headroom, draft-policy, cost-model, time-to-answer, speed-levers, turboquant, prompt-cache, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -319,7 +319,7 @@ def usage_error_os_notes(argv):
     try:
         from . import oslayer
         if command in ("npu-check", "igpu-check", "cpu-topology", "nvfp4-hints",
-                       "loop-plan", "output-labels", "headroom", "draft-policy"):
+                       "loop-plan", "output-labels", "headroom", "draft-policy", "cost-model"):
             sensor = oslayer.detect(which=lambda _name: None,
                                     read_text=lambda _path: None,
                                     run=lambda _argv: None)
@@ -493,6 +493,9 @@ def usage_error_os_notes(argv):
         if command == "draft-policy":
             from . import draft_policy_cli
             return draft_policy_cli.NEEDS_INPUTS + "\n" + draft_policy_cli.os_explanation(sensor)
+        if command == "cost-model":
+            from . import cost_model_cli
+            return cost_model_cli.NEEDS_INPUTS + "\n" + cost_model_cli.os_explanation(sensor)
         if command == "second-gpu":
             from . import second_gpu
             return joined(second_gpu.os_notes(sensor))
@@ -1348,6 +1351,25 @@ def build_parser(prog=None):
     dp.add_argument("--min-gain-pct", type=float, default=3.0, metavar="PCT",
                     help="minimum median decode gain percentage (default: 3.0)")
 
+    cm = sp.add_parser(
+        "cost-model",
+        help="read-only cost model from caller-supplied numbers (estimate, not a measured speedup)",
+        description=("Compute cost-model arithmetic by reusing cost_model functions on "
+                     "caller-supplied numbers in a JSON file. The file may supply decode "
+                     "roofline inputs, an acceptance list with step costs for best draft "
+                     "length, and candidate predictions for ranking. This command does not "
+                     "benchmark, start a server, change a setting, or present the arithmetic "
+                     "as a measured speedup. Without --inputs, it explains the required input "
+                     "and invents no numbers. OS support is explained for Linux, Windows and "
+                     "macOS; unknown support withholds a recommendation."),
+        epilog=_ex("examples:\n"
+                   "  saint-tuner cost-model --inputs cost-inputs.json\n"
+                   "  saint-tuner cost-model --inputs cost-inputs.json --json\n", prog),
+        formatter_class=_Fmt)
+    cm.add_argument("--inputs", metavar="PATH",
+                    help="caller-supplied JSON file with decode, draft_length, or rank inputs")
+    cm.add_argument("--json", action="store_true", help="print the estimate as JSON")
+
     rm = sp.add_parser(
         "restart-manager",
         help="read-only restart manager rules; does not start, stop, or restart a server",
@@ -2077,6 +2099,9 @@ def main(argv=None):
     if cmd == "draft-policy":
         from . import draft_policy_cli
         return draft_policy_cli.cmd_draft_policy(a)
+    if cmd == "cost-model":
+        from . import cost_model_cli
+        return cost_model_cli.cmd_cost_model(a)
     if cmd == "metrics-source":
         from . import metrics_source_cli, oslayer
         return metrics_source_cli.cmd_metrics_source(a, os_sensor=oslayer.detect())

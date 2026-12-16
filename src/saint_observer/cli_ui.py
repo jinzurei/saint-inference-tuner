@@ -79,6 +79,7 @@ EXPERT_FEATURES = (
     ("profile-slow", "Slow-spot review (existing measurements only)"),
     ("specdecode", "Speculative-decoding counters (two local files, read-only)"),
     ("draft-policy", "Draft policy (caller-supplied sweep records, read-only)"),
+    ("cost-model", "Cost model (caller-supplied numbers, read-only estimate)"),
     ("restart-manager", "Restart manager rules (read-only, starts and stops nothing)"),
     ("metrics-source", "Metrics-path fallback (caller-supplied local files, read-only)"),
     ("dio-check", "Direct I/O keep-or-revert (recorded pairs only, read-only)"),
@@ -576,6 +577,9 @@ class CliUi:
         elif fid == "draft-policy":
             from . import draft_policy_cli
             self.write(draft_policy_cli.os_explanation(sensor))
+        elif fid == "cost-model":
+            from . import cost_model_cli
+            self.write(cost_model_cli.os_explanation(sensor))
         elif fid == "restart-manager":
             from . import restart_manager_cli
             self.write(restart_manager_cli.os_explanation(sensor))
@@ -1446,6 +1450,18 @@ class CliUi:
                                      tokens_per_step=None, cost_ratio=None)
         specdecode_cli.cmd_specdecode(args, os_sensor=self.deps.sensor(),
                                       out=self.out, err=self.out)
+
+    def show_cost_model(self):
+        from . import cost_model_cli
+        sensor = self.deps.sensor()
+        self.write(cost_model_cli.os_explanation(sensor))
+        inputs = self.ask("Caller-supplied cost-model inputs JSON path "
+                          "(blank to explain required input): ")
+        if inputs is None:
+            return
+        args = types.SimpleNamespace(inputs=inputs.strip(), json=False)
+        cost_model_cli.cmd_cost_model(
+            args, sensor=sensor, out=self.out, err=self.out)
 
     def show_draft_policy(self):
         from . import draft_policy_cli
