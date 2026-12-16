@@ -471,11 +471,15 @@ class TestMainFlow(unittest.TestCase):
         }
 
     def test_main_flow_not_accepted(self):
-        """When not accepted, returns banner plus re-run message."""
+        """When not accepted, points to the yes-or-no flow without a command."""
         info = self._valid_info()
         result = gpu_unlock.main_flow(False, info)
         self.assertIn(gpu_unlock.WARNING_BANNER, result)
-        self.assertIn("--i-accept-the-risk", result)
+        self.assertIn("Open `saint-tuner cli-ui` and choose GPU unlock.", result)
+        self.assertIn("yes or no for each GPU", result)
+        self.assertIn("power limit, core clock, and memory clock.", result)
+        self.assertNotIn("--i-accept-the-risk", result)
+        self.assertNotIn("Re-run", result)
         self.assertIn("Nothing was changed.", result)
 
     def test_unaccepted_warning_includes_simulated_os_notes(self):
@@ -514,13 +518,9 @@ class TestMainFlow(unittest.TestCase):
                 self.assertNotIn("sudo", result)
                 if os_name == "linux":
                     self.assertIn("Saint detected Linux.", result)
-                    rerun = (
-                        "Re-run with --i-accept-the-risk to see the per-GPU, "
-                        "per-component details and the interactive yes or no flow. "
-                        "Nothing was changed."
-                    )
-                    self.assertIn(rerun, result)
-                    self.assertLess(result.index("OS notes"), result.index(rerun))
+                    flow = "Open `saint-tuner cli-ui` and choose GPU unlock."
+                    self.assertIn(flow, result)
+                    self.assertLess(result.index("OS notes"), result.index(flow))
                 elif os_name == "windows":
                     self.assertIn("Saint detected Windows.", result)
                     self.assertIn("Windows was simulated only.", result)
