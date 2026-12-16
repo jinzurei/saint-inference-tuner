@@ -1133,6 +1133,17 @@ def main(argv=None):
         try:
             adapters.load(a)
         except ValueError as e:
+            from . import oslayer
+            sensor = oslayer.detect()
+            if cmd == "check":
+                from . import check
+                print("\n".join(check.os_notes(sensor)), file=sys.stderr)
+            elif cmd in ("run", "once"):
+                from . import observer
+                print("\n".join(observer.os_support_notes(sensor)), file=sys.stderr)
+            else:
+                print("\n".join(oslayer.engine_notes(
+                    sensor, ("systemd_dropin_settings",))), file=sys.stderr)
             ap.error(str(e))
     if cmd == "check":
         from . import check

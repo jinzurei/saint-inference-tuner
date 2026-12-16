@@ -857,6 +857,7 @@ def run(args, out=None, err=None, deps=None):
         print("error: could not write the profile (%s); a partially "
               "written set is left in place, nothing was deleted" % e,
               file=err)
+        print("\n".join(oslayer.engine_notes(sensor, GUIDED_OS_FEATURES)), file=err)
         return EXIT_REFUSED
     print("Saved the plan as %s" % profile_path, file=status)
     print("Backup record: %s" % backup_path, file=status)

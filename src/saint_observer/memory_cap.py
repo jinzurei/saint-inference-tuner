@@ -1002,6 +1002,10 @@ def cmd_memory(args, out=None, err=None, io=None, os_sensor=None):
     except OSError as e:
         print("error: could not write the setting (%s); nothing was "
               "deleted" % e, file=err)
+        from saint_observer import oslayer
+        print("\n".join(oslayer.engine_notes(
+            os_sensor if os_sensor is not None else oslayer.detect(),
+            MEMORY_OS_FEATURES)), file=err)
         return 2
     print("Saved. New size: %s GiB (was: %s)." % (
         _fmt_gib(rec["new_cap_gib"]),

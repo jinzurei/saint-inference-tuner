@@ -319,6 +319,9 @@ class CliUi:
                 plan, state_dir, stamp, iso)
         except OSError as e:
             self.write("error: could not write the profile (%s)" % e)
+            from . import guided_start
+            self.write("\n".join(oslayer.engine_notes(
+                self.deps.sensor(), guided_start.GUIDED_OS_FEATURES)))
             return 2
         self.write("Saved the plan as %s" % profile_path)
         self.write("Backup record: %s" % backup_path)
@@ -333,6 +336,9 @@ class CliUi:
                 self.write(guided_start_text(plan))
             except (ValueError, OSError) as e:
                 self.write("Could not build the guided plan (%s)." % e)
+                from . import guided_start
+                self.write("\n".join(oslayer.engine_notes(
+                    self.deps.sensor(), guided_start.GUIDED_OS_FEATURES)))
             self.write("Standard input is not a terminal, so the interactive "
                        "menu was not started. Run 'saint-tuner cli-ui' in a "
                        "terminal to use the menus.")
@@ -343,6 +349,9 @@ class CliUi:
                 plan = self.build_plan()
             except (ValueError, OSError) as e:
                 self.write("Could not build the guided plan: %s" % e)
+                from . import guided_start
+                self.write("\n".join(oslayer.engine_notes(
+                    self.deps.sensor(), guided_start.GUIDED_OS_FEATURES)))
                 return 2
             self.write(self.render_simple(plan))
             self.simple_menu()
