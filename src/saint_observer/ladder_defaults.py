@@ -2,7 +2,10 @@
 
 Returns current setup and upgrade rows for build_ladder(). Only the current row and the VRAM expert cache row carry absolute numbers measured on this machine; the factor-based rows are cost-model estimates scaled from ratios measured on this machine in the Dec 10 spec sweep.
 
-The default spec candidate is ngram-mod (Saint's default, output identical 6/6 prompts).
+The default spec candidate is ngram-mod. Its token identity held only in the
+Dec 10 one-repetition sweep; the later 3-repetition runs (P14 and P5) did not
+repeat it, so the level stays the default estimate row but its identity is
+unproven and it is excluded from the lossless Update 2 bar.
 """
 
 DEFAULT_SPEC = "ngram-mod"
@@ -44,7 +47,7 @@ def laplace_upgrades():
             "basis": "cost model",
             "restart": True,
             "changes_output": False,
-            "note": "Saint's DEFAULT output-safe spec candidate, output identical on 6/6 prompts; ratio measured on this machine in the Dec 10 spec sweep, applied to the current row",
+            "note": "Saint's DEFAULT spec candidate; token identity held only in the Dec 10 one-repetition sweep (6/6 prompts) and not repeatable in the later 3-repetition P14 and P5 runs (repetitions 1 and 2 diverged on 5 of 6 prompts), so identity is unproven and this level is excluded from the lossless Update 2 bar; ratio measured on this machine in the Dec 10 spec sweep, applied to the current row",
         },
         {
             "id": "expert-cache-3gib",

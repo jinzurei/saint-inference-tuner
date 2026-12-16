@@ -319,12 +319,16 @@ class TestEveryLevelShowsAnEstimate(unittest.TestCase):
 
 
 class TestLaplaceWiring(unittest.TestCase):
-    def test_ngram_mod_is_the_default_output_safe_candidate(self):
+    def test_ngram_mod_is_the_default_candidate_with_unproven_identity(self):
         ups = dict((u["id"], u) for u in laplace_upgrades())
         ngram = ups[DEFAULT_SPEC]
         self.assertFalse(ngram["changes_output"])
         self.assertIn("DEFAULT", ngram["note"])
-        self.assertIn("output identical", ngram["note"])
+        # Identity held only in the Dec 10 one-repetition sweep; the later
+        # 3-repetition P14 and P5 runs were not repeatable, so the note must
+        # say the level is unproven and off the lossless Update 2 bar.
+        self.assertIn("not repeatable", ngram["note"])
+        self.assertIn("lossless Update 2 bar", ngram["note"])
         # decode ratio 35.8 / 29.4 from the Dec 10 sweep on this machine
         self.assertAlmostEqual(ngram["factor_decode"][1], 35.8 / 29.4)
         # drafting speeds decode only: no prompt factor
