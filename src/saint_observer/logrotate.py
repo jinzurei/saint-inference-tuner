@@ -34,6 +34,8 @@ import shlex
 import shutil
 import subprocess
 
+from . import oslayer
+
 DEFAULT_THRESHOLD_MIB = 512
 PREV_RE = re.compile(r"\.prev$")
 GZ_RE = re.compile(r"\.prev\.gz$")
@@ -236,6 +238,30 @@ def build_parser(prog="saint-tuner rotate-logs"):
     return ap
 
 
+def os_explanation(sensor):
+    """Explain how log paths, mount checks and rotation differ across operating systems."""
+    if not isinstance(sensor, dict):
+        sensor = {"os": "unknown"}
+    lines = ["OS notes for rotate-logs: " + oslayer.detected_os_phrase(sensor)]
+    if sensor.get("os") == "unknown":
+        lines[0] = "OS notes for rotate-logs: OS detected: unknown. " + oslayer.UNKNOWN_PHRASE
+    lines.extend((
+        "  Linux: The default log path is ~/models/qwen4/logs. Paths use POSIX syntax and normal file permissions. "
+        "With mount checks on, an archive target must be on or inside a mounted filesystem.",
+        "  Windows: Paths use drive letters and access is controlled by ACL permissions. The archive mount check "
+        "still needs an existing writable mounted target. Colon-separated archive lists conflict with drive-letter "
+        "colons, so pass --archive-dir separately for each target.",
+        "  macOS: Paths use POSIX syntax and permissions, and privacy controls can block access. The archive target "
+        "must also exist, be writable, and satisfy the mount check.",
+        "  Rotation compresses only .prev files and verifies archive copies by checksum. The live log is untouched "
+        "and local copies stay by default. Rotation may hold files or fail if paths are missing or inaccessible, "
+        "an archive is not mounted or writable, an archive name has different contents, or compression or copying "
+        "fails. --no-mount-check accepts any existing writable archive directory.",
+        "  Windows and macOS notes are simulated only, not tested on a real machine.",
+    ))
+    return "\n".join(lines)
+
+
 def main(argv=None, parser=None, parsed=None):
     """Run rotate-logs. parser/parsed let the top-level CLI reuse its own subparser."""
     ap = parser or build_parser()
@@ -262,11 +288,14 @@ def main(argv=None, parser=None, parsed=None):
     require_mount = (not a.no_mount_check) and cfg.get("require_mount", True)
     threshold = a.threshold_mib if ("threshold_mib" in typed or "SAINT_LOCAL_LOG_ALERT_MIB" in os.environ) else cfg.get("threshold_mib", a.threshold_mib)
     hook = a.alert_hook if ("alert_hook" in typed or "SAINT_ALERT_HOOK" in os.environ) else cfg.get("alert_hook", a.alert_hook)
+    os_notes = os_explanation(oslayer.detect())
     res = run_rotation(log_dir, a.live_name, dirs, require_mount, remove_verified,
                        threshold, a.dry_run, hook)
+    res["os_explanation"] = os_notes
     if a.json:
         print(json.dumps(res, indent=1))
     else:
+        print(os_notes)
         for m in res["messages"]: print(m)
         for r in res["results"]: print("%-24s %s" % (r["status"], r["prev"]))
         print("local logs: %.1f MiB (threshold %g MiB)" % (res["local_log_bytes"] / 2**20, a.threshold_mib))
