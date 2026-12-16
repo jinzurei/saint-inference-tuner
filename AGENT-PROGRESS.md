@@ -141,3 +141,18 @@ Done:
   TMPDIR retained-replay-0742*/. No GPU run started, nothing deleted.
 
 Next: full suite, then AB33-FEATURE-20261216-0742.md and checkpoint commits.
+
+## Step 3: Suite results and wording fix
+
+Done:
+- Full suite: 2,828 passed, 5 skipped, 977 subtests. Two wording-scan
+  failures: one was my em dash in run_ab.py docstring (fixed and committed);
+  the other is tests/test_wording.py scanning kimi.log, the harness session
+  transcript in the worktree root (untracked; delete-nothing rule forbids
+  removing it). Verified kimi.log is the only file in the tree with em/en
+  dashes; all project text files pass. Shared wording test left untouched.
+- Commit hygiene: redid the feature commit via mixed reset so it contains
+  only AGENT-PROGRESS.md, bench/ab_step33/PLAN.md, bench/ab_step33/run_ab.py,
+  tests/test_ab_step33_analysis.py. Nothing was deleted.
+
+Next: AB33-FEATURE-20261216-0742.md, final checkpoint commit.
