@@ -119,3 +119,43 @@ Next step:
 - Test run and log are retained at `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-graph-bar-fix-20261216-1038/graph-bar-review-uk60yf8o/`; pytest's `pytest-basetemp` and its per-test directories remain in place, and the log is `pytest.log` outside that basetemp.
 - No benchmark, engine, GPU, or model was run.
 - Implementation committed locally as `6f236831ef10ff346e8d15a49521e9195109a04d` (`Fix graph-bar CLI review coverage`) on this branch; it was not pushed or merged. Commit whitespace check passed. The worktree has only the pre-existing untracked `BRIEF.md` and `copilot.log`.
+
+## OS coverage audit: copilot-os-coverage-20261216-1047
+
+### Part 1: Inventory
+
+- Confirmed branch `copilot-os-coverage-20261216-1047`; pre-existing untracked `BRIEF.md` and `copilot.log` remain untouched.
+- Enumerated **73** `saint-tuner` subcommands from `cli.build_parser()` and **71** `EXPERT_FEATURES` entries from `cli_ui.py`. The complete lists are being recorded in `OS-COVERAGE-20261216-1047.md`.
+- Read the reports on the four named local branches. The following branch work is absent on this branch and needs the same OS check when combined later: the `spec-run` result-path guard (`copilot-spec-tmp-guard-20261216-1038`); bounded engine-output identity reporting in `spec-run` (`copilot-spec-identity-report-20261216-1038`); the restored `ngram-mod-mtp-stack` ladder row (`copilot-ladder-restore-20261216-1040`); and the Buckwell matched-comparison reproducible-mode choice (`copilot-buckwell-repro-20261216-1038`). This branch has a separate `identity` token-comparison feature, not the `spec-run` identity report; it has no `spec-run` command, engine-recommender CLI command, or Buckwell feature entry.
+- Initial renderer probe: command OS-note renderers pass the detected-OS, Linux/Windows/macOS, and unknown-OS checks for all 73 commands. The expert menu's `_write_expert_os_notes` renderer is empty for 23 entries; completing those render paths is Part 3.
+
+Next: complete the full safe renderer and usage-error audit for every command and menu entry, then fill missing menu OS explanations and add the all-feature regression test.
+
+### Part 2: Audit
+
+- For all 73 commands, `cli.usage_error_os_notes([command])` passed on Linux, Windows, macOS, and simulated unknown OS: each known sensor named the detected OS and included Linux/Windows/macOS notes; unknown included the exact shared phrase.
+- Triggered argparse usage errors with a harmless unknown flag for all 73 commands. All exited with code 2 and printed the same expected OS coverage on Linux and unknown.
+- Ran the existing all-menu-handler renderer test on Linux, Windows, macOS, and Plan9: **4 passed**; each of the 71 actual menu handlers' own output named the detected OS and included the platform differences / exact unknown phrase.
+- The menu's common error-path OS renderer is still empty for 23 entries, despite their normal successful output passing. Part 3 will add those existing CLI OS-note renderers as error-path fallbacks without changing successful feature behavior.
+- Audit log: `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-os-coverage-20261216-1047/os-coverage-menu-audit-20261216-r1/pytest.log`.
+
+Next: add fallback coverage for all menu error paths and create the cross-feature regression test.
+
+### Part 3: Fill-in
+
+- Added a fallback in `CliUi._write_expert_os_notes` for the 23 previously empty menu error paths. It delegates to `cli.usage_error_os_notes`, with only the needed aliases for menu names and snapshot actions; successful menu behavior is unchanged.
+- Added `tests/test_os_coverage_20261216.py`. It iterates over all 73 commands and all 71 menu entries, verifies Linux/Windows/macOS and unknown OS renderings, and runs an invalid-option usage error for every CLI command.
+- The first test run found the harness needed to simulate `sys.platform` as well as `oslayer.detect` for the platform-reporting helpers; updated the simulation without changing production detection.
+- New coverage test passes: **3 passed, 722 subtests passed**. Log: `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-os-coverage-20261216-1047/os-coverage-part3-r2/pytest.log`.
+
+Next: write the full inventory/audit report, then run all requested test files with retained logs and temp paths.
+
+### Part 4: Tests and report
+
+- Wrote `OS-COVERAGE-20261216-1047.md` with the full 73-command, six nested snapshot-action, and 71-menu inventory table, plus the branch-only feature list that must be checked after combination.
+- Requested files plus the new coverage test passed: **122 passed, 972 subtests passed**. All 79 command paths' invalid-option errors passed on Linux and unknown OS. `git diff --check` passes, and the report inventory matches `build_parser()` and `EXPERT_FEATURES`.
+- Final test log: `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-os-coverage-20261216-1047/os-coverage-required-tests-r2/pytest.log`. Other logs and roots remain under the same TMPDIR; the report records their paths.
+- Did not run the full suite because it contains benchmark/engine/GPU/model test families explicitly excluded by the brief. No benchmark, engine, GPU workload, or model was run.
+- No cleanup was performed. `BRIEF.md` and `copilot.log` remain untracked and untouched.
+
+Next: review the scoped diff, commit locally on this branch with the requested author identity, and verify the final branch/status.

@@ -673,6 +673,18 @@ class CliUi:
         elif fid == "output-labels":
             from . import output_labels_cli
             self.write(output_labels_cli.os_explanation(sensor))
+        else:
+            from . import cli
+            command = {
+                "benchmarks": "findings",
+                "engine-recommender": "engine-catalog",
+                "export": "export-results",
+                "snapshot-describe": "snapshot describe",
+                "snapshot-restore-proof": "snapshot restore-proof",
+                "snapshot-speedup": "snapshot speedup",
+                "snapshot-verify": "snapshot verify",
+            }.get(fid, fid)
+            self.write(cli.usage_error_os_notes(command.split()))
 
     def _basalt_io(self):
         from . import basalt_tune
