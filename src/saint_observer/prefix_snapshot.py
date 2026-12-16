@@ -468,6 +468,55 @@ def verify_os_explanation(sensor=None):
     ) % oslayer.detected_os_phrase(sensor)
 
 
+def save_os_explanation(sensor=None):
+    """Per-feature OS note for snapshot save, or the exact unknown sentence.
+
+    Save asks the llama-server to write the slot cache to the snapshot file
+    inside its --slot-save-path, so the OS difference is who can create and
+    write that file. sensor is an oslayer.detect() dict; None detects the
+    real machine.
+    """
+    if sensor is None:
+        sensor = oslayer.detect()
+    if not isinstance(sensor, dict) or sensor.get("os", "unknown") == "unknown":
+        return "OS notes: " + oslayer.UNKNOWN_PHRASE
+    return (
+        "OS notes: %s Save asks the llama-server to write the slot cache to "
+        "the snapshot file inside its slot save path, so the OS difference is "
+        "who can create and write that file: Linux writes it with ordinary "
+        "file permissions and mount access, Windows uses drive-letter paths "
+        "and ACL permissions, and macOS uses POSIX permissions that privacy "
+        "controls can also block. A slot save path that is missing, on an "
+        "unmounted volume, or protected by permissions can make the save fail "
+        "on any of them. " + SIMULATED_NOTE
+    ) % oslayer.detected_os_phrase(sensor)
+
+
+def restore_os_explanation(sensor=None):
+    """Per-feature OS note for snapshot restore, or the exact unknown sentence.
+
+    Restore asks the llama-server to load the named snapshot file back into
+    the slot cache, so the OS difference is who can read that file and whether
+    the same build and model wrote it. sensor is an oslayer.detect() dict;
+    None detects the real machine.
+    """
+    if sensor is None:
+        sensor = oslayer.detect()
+    if not isinstance(sensor, dict) or sensor.get("os", "unknown") == "unknown":
+        return "OS notes: " + oslayer.UNKNOWN_PHRASE
+    return (
+        "OS notes: %s Restore asks the llama-server to load the named snapshot "
+        "file back into the slot cache, so the OS difference is who can read "
+        "that file and whether the same build and model wrote it: Linux reads "
+        "it with ordinary file permissions and mount access, Windows uses "
+        "drive-letter paths and ACL permissions, and macOS uses POSIX "
+        "permissions that privacy controls can also block. A snapshot file "
+        "that is missing, on an unmounted volume, or protected by permissions, "
+        "or one saved by a different llama.cpp build or model, can keep the "
+        "restore from reproducing on any of them. " + SIMULATED_NOTE
+    ) % oslayer.detected_os_phrase(sensor)
+
+
 def describe_snapshot(path, platform=None):
     """Describe a saved snapshot file. Report only; never contacts a server.
 

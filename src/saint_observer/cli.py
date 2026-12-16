@@ -824,7 +824,12 @@ def _snapshot_main(a, ap):
             print(ps.verify_os_explanation(oslayer.detect()))
             return 0 if ok else 1
         fn = ps.save_snapshot if a.action == "save" else ps.restore_snapshot
-        print(json.dumps(fn(a.url, a.slot, a.filename), indent=2))
+        result = fn(a.url, a.slot, a.filename)
+        os_fn = ps.save_os_explanation if a.action == "save" else ps.restore_os_explanation
+        sensor = oslayer.detect()
+        result["os"] = sensor.get("os", "unknown") if isinstance(sensor, dict) else "unknown"
+        result["os_notes"] = os_fn(sensor)
+        print(json.dumps(result, indent=2))
         return 0
     except (ValueError, OSError) as e:
         print("snapshot: %s" % e, file=sys.stderr)
