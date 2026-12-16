@@ -1585,8 +1585,10 @@ def build_parser(prog=None):
         help="preview or explicitly run a caller-supplied saint-spec executable",
         description=("Run a caller-supplied saint-spec executable only after explicit "
                      "approval with --yes; without it, preview only. K defaults to 0 "
-                     "with drafting disabled. K>0 requires --enable-drafting, a draft "
-                     "model, a spec type, and positive --max-k, and changes output."),
+                     "with drafting disabled. Fixed K>0 requires --enable-drafting; "
+                     "adaptive mode is explicit opt-in, requires a draft model, spec "
+                     "type, positive --max-k, and a K set containing 0. Drafting "
+                     "changes output."),
         epilog=_ex("examples:\n"
                    "  saint-tuner spec-run --engine ./saint-spec --model model.gguf "
                    "--prompt 'Hello' --n-predict 64\n"
@@ -1594,7 +1596,10 @@ def build_parser(prog=None):
                    "--prompt 'Hello' --yes\n"
                    "  saint-tuner spec-run --engine ./saint-spec --model model.gguf "
                    "--prompt 'Hello' --k 3 --enable-drafting --draft-model draft.gguf "
-                   "--spec-type draft-mtp --max-k 4 --yes\n", prog),
+                   "--spec-type draft-mtp --max-k 4 --yes\n"
+                   "  saint-tuner spec-run --engine ./saint-spec --model model.gguf "
+                   "--prompt 'Hello' --mode adaptive --draft-model draft.gguf "
+                   "--spec-type draft-mtp --max-k 7 --yes\n", prog),
         formatter_class=_Fmt)
     sr.add_argument("--engine", required=True, metavar="PATH",
                     help="caller-supplied saint-spec executable")
@@ -1606,6 +1611,10 @@ def build_parser(prog=None):
                     help="maximum generated tokens (default: 128)")
     sr.add_argument("--k", type=int, default=0,
                     help="fixed draft length; default 0 disables drafting")
+    sr.add_argument("--mode", choices=("fixed", "adaptive"), default="fixed",
+                    help="fixed K (default) or explicit adaptive per-step K selection")
+    sr.add_argument("--k-set", metavar="WIDTHS",
+                    help="adaptive comma-separated K widths; must include 0 and positive K")
     sr.add_argument("--enable-drafting", action="store_true",
                     help="explicitly opt in to K>0 drafting (changes output)")
     sr.add_argument("--draft-model", metavar="PATH",
@@ -1620,6 +1629,8 @@ def build_parser(prog=None):
                     help="optional CPU thread count passed through to saint-spec")
     sr.add_argument("--n-gpu-layers", type=int, metavar="N",
                     help="optional llama.cpp GPU layer count (0 keeps model layers on CPU)")
+    sr.add_argument("--result", metavar="PATH",
+                    help="engine JSON result path (default: unique file under TMPDIR)")
     sr.add_argument("--yes", action="store_true",
                     help="run the caller-supplied executable (default: preview only)")
 

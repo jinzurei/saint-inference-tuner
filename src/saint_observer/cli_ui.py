@@ -1683,10 +1683,13 @@ class CliUi:
         model = self.ask_exact("Caller-supplied target model file path: ")
         prompt = self.ask_exact("Prompt text: ")
         n_predict_text = self.ask("Maximum generated tokens [128]: ")
-        k_text = self.ask("Fixed draft length K [0, drafting off]: ")
+        adaptive = self.ask_exact(
+            "Type yes to opt in to adaptive K selection (changes output): ") == "yes"
+        k_text = None if adaptive else self.ask(
+            "Fixed draft length K [0, drafting off]: ")
         try:
             n_predict = 128 if not n_predict_text else int(n_predict_text)
-            k = 0 if not k_text else int(k_text)
+            k = 0 if adaptive or not k_text else int(k_text)
         except ValueError:
             self.write("spec-run: token count and K must be integers")
             return
@@ -1694,7 +1697,23 @@ class CliUi:
         enabled = False
         draft_model = spec_type = None
         max_k = None
-        if k > 0:
+        k_set = None
+        if adaptive:
+            draft_model = self.ask_exact("Caller-supplied draft model path: ")
+            spec_type = self.ask("Speculative type (for example draft-mtp): ")
+            max_k_text = self.ask("Positive maximum K: ")
+            k_set = self.ask(
+                "Adaptive K set including 0 [%s]: " %
+                spec_run_cli.DEFAULT_ADAPTIVE_K_SET)
+            if k_set is None:
+                return
+            k_set = k_set.strip() or spec_run_cli.DEFAULT_ADAPTIVE_K_SET
+            try:
+                max_k = int(max_k_text) if max_k_text else None
+            except ValueError:
+                self.write("spec-run: maximum K must be an integer")
+                return
+        elif k > 0:
             enabled = self.ask_exact(
                 "Type yes to enable K>0 drafting (changes output): ") == "yes"
             if enabled:
@@ -1713,8 +1732,8 @@ class CliUi:
         args = types.SimpleNamespace(
             engine=engine, model=model, prompt=prompt, n_predict=n_predict,
             k=k, enable_drafting=enabled, draft_model=draft_model,
-            spec_type=spec_type, max_k=max_k, ctx_size=None, threads=None,
-            n_gpu_layers=None, yes=False)
+            spec_type=spec_type, max_k=max_k, mode="adaptive" if adaptive else "fixed",
+            k_set=k_set, ctx_size=None, threads=None, n_gpu_layers=None, yes=False)
         spec_run_cli.cmd_spec_run(
             args, out=self.out, err=self.out,
             confirm=lambda: self.ask_exact(

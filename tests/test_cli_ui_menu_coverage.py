@@ -79,6 +79,7 @@ COMMAND_TO_FEATURE = {
     "cost-model": ("cost-model",),
     "spec-candidates": ("spec-candidates",),
     "spec-policy": ("spec-policy",),
+    "spec-run": ("spec-run",),
     "restart-manager": ("restart-manager",),
     "metrics-source": ("metrics-source",),
     "dio-check": ("dio-check",),

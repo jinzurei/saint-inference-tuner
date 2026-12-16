@@ -1,5 +1,6 @@
 """Approval-gate and argument tests for the live saint-spec runner."""
 import io
+import json
 import os
 import sys
 import tempfile
@@ -91,6 +92,7 @@ def test_yes_runs_only_caller_binary_with_requested_model_and_prompt(
     assert "--saint-no-draft" in argv
     assert check is False
     assert "Running only the caller-supplied saint-spec" in out.getvalue()
+    assert "Engine result unavailable" in out.getvalue()
 
 
 @pytest.mark.parametrize(("changes", "message"), [
@@ -162,7 +164,7 @@ def test_expert_menu_spec_run_action_previews_and_requires_exact_yes(
     calls = []
     monkeypatch.setattr(spec_run_cli.subprocess, "run",
                         lambda *args, **kwargs: calls.append(args))
-    inputs = "\n".join((engine, model, "hello", "", "", "no")) + "\n"
+    inputs = "\n".join((engine, model, "hello", "", "no", "", "no")) + "\n"
     out = io.StringIO()
     sensor = oslayer.detect(
         platform_system="Linux", machine="x86_64", env={},
@@ -191,7 +193,7 @@ def test_expert_menu_requires_opt_in_and_yes_to_run_k_above_zero(
         platform_system="Linux", machine="x86_64", env={},
         which=lambda _name: None, read_text=lambda _path: None)
     values = "\n".join((
-        engine, model, "hello", "8", "2", "yes", draft, "draft-mtp",
+        engine, model, "hello", "8", "no", "2", "yes", draft, "draft-mtp",
         "3", "yes",
     )) + "\n"
     out = io.StringIO()
@@ -207,7 +209,8 @@ def test_expert_menu_requires_opt_in_and_yes_to_run_k_above_zero(
     assert "changes output" in out.getvalue()
     assert "general output identity is not guaranteed" in out.getvalue()
 
-    no_opt_in = "\n".join((engine, model, "hello", "8", "2", "no")) + "\n"
+    no_opt_in = "\n".join(
+        (engine, model, "hello", "8", "no", "2", "no")) + "\n"
     out = io.StringIO()
     denied = cli_ui.CliUi(
         stdin=io.StringIO(no_opt_in), stdout=out, stderr=io.StringIO(),
@@ -215,6 +218,120 @@ def test_expert_menu_requires_opt_in_and_yes_to_run_k_above_zero(
     denied.show_spec_run()
     assert len(calls) == 1
     assert "K>0 drafting was not enabled; nothing was run." in out.getvalue()
+
+
+def test_adaptive_mode_passes_zero_in_k_set_and_reports_engine_result(
+        persistent_dir):
+    engine, model, draft = caller_files(persistent_dir)
+    result_path = os.path.join(persistent_dir, "engine-result.json")
+    args = SimpleNamespace(
+        engine=engine, model=model, prompt="hello", n_predict=8, k=0,
+        enable_drafting=False, draft_model=draft, spec_type="draft-mtp",
+        max_k=3, mode="adaptive", k_set="0,1,3", result=result_path,
+        ctx_size=None, threads=None, n_gpu_layers=0, yes=True)
+    calls = []
+
+    def run(argv, check):
+        calls.append((argv, check))
+        with open(argv[argv.index("--saint-out") + 1], "x",
+                  encoding="utf-8") as file:
+            json.dump({"k_hist": {"0": 4, "1": 2, "3": 1},
+                       "switch_events": ["off", "probe"]}, file)
+        return SimpleNamespace(returncode=0)
+
+    out = io.StringIO()
+    assert spec_run_cli.cmd_spec_run(
+        args, out=out, err=io.StringIO(), runner=run) == 0
+    argv, check = calls[0]
+    assert check is False
+    assert argv[argv.index("--saint-mode") + 1] == "adaptive"
+    assert argv[argv.index("--saint-k-set") + 1] == "0,1,3"
+    assert argv[argv.index("--saint-out") + 1] == result_path
+    assert argv[argv.index("-md") + 1] == os.path.abspath(draft)
+    assert "--saint-no-draft" not in argv
+    assert "Observed draft-width counts: K=0: 4, K=1: 2, K=3: 1" in out.getvalue()
+    assert "Live session early-stop events: off, probe" in out.getvalue()
+    assert "Engine result retained at: %s" % result_path in out.getvalue()
+
+
+def test_cli_adaptive_mode_previews_without_running(persistent_dir, monkeypatch):
+    engine, model, draft = caller_files(persistent_dir)
+    calls = []
+    monkeypatch.setattr(spec_run_cli.subprocess, "run",
+                        lambda *args, **kwargs: calls.append((args, kwargs)))
+    result_path = os.path.join(persistent_dir, "preview-result.json")
+    out, err = io.StringIO(), io.StringIO()
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(sys, "stdout", out)
+        patch.setattr(sys, "stderr", err)
+        code = cli.main([
+            "spec-run", "--engine", engine, "--model", model, "--prompt", "hi",
+            "--mode", "adaptive", "--k-set", "0,1", "--draft-model", draft,
+            "--spec-type", "draft-mtp", "--max-k", "1", "--result",
+            result_path,
+        ])
+    assert code == 0
+    assert calls == []
+    assert "--saint-mode adaptive" in out.getvalue()
+    assert "--saint-k-set 0,1" in out.getvalue()
+    assert "changes output" in out.getvalue()
+    assert "add --yes" in out.getvalue()
+    assert err.getvalue() == ""
+
+
+@pytest.mark.parametrize(("changes", "message"), [
+    ({"draft_model": None}, "requires --draft-model"),
+    ({"spec_type": None}, "requires --spec-type"),
+    ({"max_k": 0}, "positive --max-k"),
+    ({"k_set": "1,2"}, "must include 0"),
+    ({"k_set": "0"}, "positive --k-set width"),
+    ({"k_set": "0,4"}, "positive --k-set width"),
+    ({"k": 1}, "adaptive mode uses --k-set"),
+])
+def test_adaptive_mode_requires_valid_draft_and_zero_in_k_set(
+        persistent_dir, changes, message):
+    engine, model, draft = caller_files(persistent_dir)
+    values = dict(
+        engine=engine, model=model, prompt="hello", n_predict=8, k=0,
+        enable_drafting=False, draft_model=draft, spec_type="draft-mtp",
+        max_k=3, mode="adaptive", k_set="0,1,2", result=None,
+        ctx_size=None, threads=None, n_gpu_layers=None, yes=False)
+    values.update(changes)
+    with pytest.raises(ValueError, match=message):
+        spec_run_cli.build_command(SimpleNamespace(**values))
+
+
+def test_expert_menu_adaptive_mode_is_explicit_and_runs_after_yes(
+        persistent_dir, monkeypatch):
+    engine, model, draft = caller_files(persistent_dir)
+    calls = []
+
+    def run(argv, check):
+        calls.append((argv, check))
+        with open(argv[argv.index("--saint-out") + 1], "x",
+                  encoding="utf-8") as file:
+            json.dump({"k_hist": {"0": 2}, "switch_events": []}, file)
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(spec_run_cli.subprocess, "run", run)
+    sensor = oslayer.detect(
+        platform_system="Linux", machine="x86_64", env={},
+        which=lambda _name: None, read_text=lambda _path: None)
+    values = "\n".join((
+        engine, model, "hello", "8", "yes", draft, "draft-mtp", "7", "",
+        "yes",
+    )) + "\n"
+    out = io.StringIO()
+    ui = cli_ui.CliUi(
+        stdin=io.StringIO(values), stdout=out, stderr=io.StringIO(),
+        deps=cli_ui.CliUiDeps(os_sensor=sensor), is_tty=lambda: True)
+    ui.show_spec_run()
+    assert len(calls) == 1
+    argv, check = calls[0]
+    assert check is False
+    assert argv[argv.index("--saint-mode") + 1] == "adaptive"
+    assert argv[argv.index("--saint-k-set") + 1] == "0,1,2,3,4,5,7"
+    assert "Observed draft-width counts: K=0: 2" in out.getvalue()
 
 
 if __name__ == "__main__":

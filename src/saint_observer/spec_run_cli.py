@@ -1,8 +1,44 @@
 """Approval-gated runner for a caller-supplied saint-spec executable."""
+import json
 import os
 import shlex
 import subprocess
 import sys
+import tempfile
+import uuid
+
+
+DEFAULT_ADAPTIVE_K_SET = "0,1,2,3,4,5,7"
+
+
+def _result_path(args):
+    """Return a caller path or a unique, retained engine-result path."""
+    path = getattr(args, "result", None)
+    if path:
+        path = os.path.abspath(os.path.expanduser(path))
+        if os.path.exists(path):
+            raise ValueError("--result already exists; saint-spec will not overwrite it")
+        return path
+    return os.path.join(
+        tempfile.gettempdir(), "saint-spec-result-%s.json" % uuid.uuid4().hex)
+
+
+def _parse_k_set(value, max_k):
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("--k-set must be a comma-separated list including 0")
+    try:
+        widths = [int(item.strip()) for item in value.split(",")]
+    except ValueError:
+        raise ValueError("--k-set must contain only integers")
+    if any(width < 0 for width in widths):
+        raise ValueError("--k-set widths must be >= 0")
+    widths = sorted(set(widths))
+    if 0 not in widths:
+        raise ValueError("--k-set must include 0")
+    widths = [width for width in widths if width <= max_k]
+    if not any(width > 0 for width in widths):
+        raise ValueError("--adaptive requires a positive --k-set width <= --max-k")
+    return ",".join(str(width) for width in widths)
 
 
 def build_command(args):
@@ -20,22 +56,51 @@ def build_command(args):
 
     n_predict = args.n_predict
     k = args.k
+    mode = getattr(args, "mode", "fixed")
     if isinstance(n_predict, bool) or not isinstance(n_predict, int) or n_predict < 1:
         raise ValueError("--n-predict must be a positive integer")
     if isinstance(k, bool) or not isinstance(k, int) or k < 0:
         raise ValueError("--k must be an integer >= 0")
+    if mode not in ("fixed", "adaptive"):
+        raise ValueError("--mode must be fixed or adaptive")
 
     command = [
         engine, "-m", model, "-p", args.prompt, "-n", str(n_predict),
-        "--saint-mode", "fixed", "--saint-k", str(k),
+        "--saint-mode", mode,
     ]
-    changes_output = k > 0
-    if not changes_output:
+    result_path = _result_path(args)
+    command.extend(["--saint-out", result_path])
+
+    if mode == "adaptive":
+        if k != 0:
+            raise ValueError("adaptive mode uses --k-set; --k must remain 0")
+        if not args.draft_model:
+            raise ValueError("adaptive mode requires --draft-model PATH")
+        if not args.spec_type:
+            raise ValueError("adaptive mode requires --spec-type TYPE")
+        if (isinstance(args.max_k, bool) or not isinstance(args.max_k, int)
+                or args.max_k < 1):
+            raise ValueError("adaptive mode requires a positive --max-k")
+        k_set = _parse_k_set(
+            getattr(args, "k_set", DEFAULT_ADAPTIVE_K_SET), args.max_k)
+        draft_model = os.path.abspath(os.path.expanduser(args.draft_model))
+        if not os.path.isfile(draft_model):
+            raise ValueError("--draft-model must name an existing file")
+        command.extend([
+            "--saint-k-set", k_set, "-md", draft_model,
+            "--spec-type", args.spec_type,
+            "--spec-draft-n-max", str(args.max_k),
+        ])
+        changes_output = True
+    elif k == 0:
         if (args.enable_drafting or args.draft_model or args.spec_type
                 or args.max_k is not None):
             raise ValueError("K=0 runs with drafting off; omit all draft options")
-        command.append("--saint-no-draft")
+        command.extend(["--saint-k", "0", "--saint-no-draft"])
+        changes_output = False
     else:
+        command.extend(["--saint-k", str(k)])
+        changes_output = True
         if not args.enable_drafting:
             raise ValueError("K>0 requires explicit --enable-drafting")
         if not args.draft_model:
@@ -55,6 +120,9 @@ def build_command(args):
             "--spec-draft-n-max", str(args.max_k),
         ])
 
+    if mode == "fixed" and getattr(args, "k_set", None) is not None:
+        raise ValueError("--k-set is only valid with --mode adaptive")
+
     if args.ctx_size is not None:
         if isinstance(args.ctx_size, bool) or not isinstance(args.ctx_size, int) or args.ctx_size < 1:
             raise ValueError("--ctx-size must be a positive integer")
@@ -70,6 +138,47 @@ def build_command(args):
             raise ValueError("--n-gpu-layers must be an integer >= 0")
         command.extend(["--n-gpu-layers", str(args.n_gpu_layers)])
     return command, changes_output
+
+
+def _report_result(path, out):
+    """Report only the counters and switch events present in the engine JSON."""
+    try:
+        with open(path, "r", encoding="utf-8") as result_file:
+            result = json.load(result_file)
+    except (OSError, ValueError) as exc:
+        print("Engine result unavailable at %s: %s" % (path, exc), file=out)
+        return
+    if not isinstance(result, dict):
+        print("Engine result is not a JSON object: %s" % path, file=out)
+        return
+
+    widths = result.get("k_hist")
+    if isinstance(widths, dict):
+        try:
+            counts = sorted(
+                (int(width), count) for width, count in widths.items()
+                if not isinstance(count, bool) and isinstance(count, int)
+                and int(width) >= 0 and count >= 0)
+            if len(counts) != len(widths):
+                raise ValueError("invalid width histogram")
+            text = ", ".join("K=%d: %d" % (width, count)
+                             for width, count in counts)
+            print("Observed draft-width counts: %s" % (text or "none recorded"),
+                  file=out)
+        except (TypeError, ValueError):
+            print("Observed draft-width counts unavailable: invalid k_hist.",
+                  file=out)
+    else:
+        print("Observed draft-width counts unavailable: k_hist not present.",
+              file=out)
+
+    events = result.get("switch_events")
+    if isinstance(events, list) and all(isinstance(event, str) for event in events):
+        print("Live session early-stop events: %s" %
+              (", ".join(events) if events else "none recorded"), file=out)
+    else:
+        print("Live session early-stop events unavailable: "
+              "switch_events not present.", file=out)
 
 
 def cmd_spec_run(args, out=None, err=None, runner=None, confirm=None):
@@ -98,9 +207,13 @@ def cmd_spec_run(args, out=None, err=None, runner=None, confirm=None):
 
     print("Running only the caller-supplied saint-spec executable.", file=out)
     out.flush()
+    result_path = command[command.index("--saint-out") + 1]
     try:
         result = (subprocess.run if runner is None else runner)(command, check=False)
     except (OSError, ValueError) as exc:
         print("spec-run: could not run saint-spec: %s" % exc, file=err)
         return 2
+    if result.returncode == 0:
+        print("Engine result retained at: %s" % result_path, file=out)
+        _report_result(result_path, out)
     return result.returncode
