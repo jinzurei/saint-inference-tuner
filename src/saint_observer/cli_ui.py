@@ -735,9 +735,35 @@ class CliUi:
         self.write(profile_store_cli.render_text(report))
 
     def show_engine_catalog(self):
-        from . import engine_recommender
-        result = engine_recommender.semi_trusted_catalog(self.deps.sensor())
-        self.write(result["text"])
+        from . import engine_recommender, guided_start
+        sensor = self.deps.sensor()
+        self.write("Operating system: " +
+                   oslayer.detected_os_phrase(sensor))
+        self._write_os_notes()
+        result = engine_recommender.semi_trusted_catalog(sensor)
+        self.write(engine_recommender.render_catalog_lay_text(result))
+
+        model_path = self.ask(
+            "Optional local GGUF model path (blank to skip): ")
+        model_result = None
+        if model_path:
+            try:
+                hardware = self._plan_dict().get("hardware") or {}
+                model_result = engine_recommender.recommend(
+                    guided_start._machine_from_hardware(hardware),
+                    {"path": model_path.strip()}, os_sensor=sensor)
+            except (KeyError, OSError, TypeError, ValueError) as exc:
+                self.write("Cannot build model-aware engine advice for %r: %s"
+                           % (model_path, exc))
+            else:
+                self.write(engine_recommender.render_lay_text(model_result))
+
+        if _apply.approved(self.ask("Show technical detail? [y/N]: ")):
+            self.write("\nTechnical detail:")
+            self.write(result["text"])
+            if model_result is not None:
+                self.write("\nMachine and model-aware engine detail:")
+                self.write(engine_recommender.render_text(model_result))
 
     def show_roofline(self):
         from . import roofline_cmd
@@ -1323,6 +1349,8 @@ class CliUi:
 
     def show_engine_recommender(self):
         from . import engine_recommender, guided_start
+        self.write("Operating system: " +
+                   oslayer.detected_os_phrase(self.deps.sensor()))
         self._write_os_notes()
         d = self._plan_dict()
         hw = d.get("hardware") or {}

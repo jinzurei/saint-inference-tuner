@@ -253,6 +253,64 @@ class TestOsNotes:
         assert "Linux" in out and "Windows" in out and "macOS" in out
 
 
+class TestEngineCatalogMenu:
+    def test_catalog_without_model_path_keeps_technical_detail_opt_in(self):
+        deps = cli_ui.CliUiDeps(plan_fn=make_oversized_plan,
+                                os_sensor=unknown_sensor())
+        rc, out, _ = run_ui(
+            ["1", menu_number("engine-catalog"), "", "n", BACK, "4"], deps)
+        assert rc == 0
+        assert "Semi-trusted engine catalog:" in out
+        assert "Why it may help, with pros and cons:" in out
+        assert "pros:" in out and "cons:" in out
+        assert "trust" in out.lower() or "wide" in out.lower()
+        assert "changes output" in out
+        assert "Technical detail:" not in out
+        assert "  hardware:" not in out
+        assert "Operating system: Saint could not confirm support on this machine, so it will not recommend this." in out
+        assert "Saint could not confirm support on this machine, so it will not recommend this." in out
+
+    def test_catalog_with_model_path_shows_machine_aware_advice_and_detail(self, tmp_path):
+        model = write_tiny_moe_gguf(tmp_path / "catalog-aware.gguf")
+        deps = cli_ui.CliUiDeps(plan_fn=make_oversized_plan,
+                                os_sensor=oslayer.detect(
+                                    platform_system="Linux",
+                                    machine="x86_64", env={},
+                                    which=lambda name: None,
+                                    read_text=lambda path: None))
+        rc, out, _ = run_ui(
+            ["1", menu_number("engine-catalog"), model, "y", BACK, "4"],
+            deps)
+        assert rc == 0
+        assert "For catalog-aware.gguf on" in out
+        assert "machine and model-aware" in out.lower()
+        assert "Technical detail:" in out
+        assert "  hardware:" in out
+        assert "machine:" in out and "model:" in out
+        assert "Saint never installs, starts, or switches" in out
+
+    @pytest.mark.parametrize("system,machine,detected", [
+        ("Linux", "x86_64", "Operating system: Saint detected Linux."),
+        ("Windows", "AMD64", "Operating system: Saint detected Windows."),
+        ("Darwin", "arm64", "Operating system: Saint detected macOS"),
+        ("Plan9", "x86_64",
+         "Operating system: Saint could not confirm support on this machine, so it will not recommend this."),
+    ])
+    def test_catalog_explains_os_differences(self, system, machine, detected):
+        sensor = oslayer.detect(
+            platform_system=system, machine=machine, env={},
+            which=lambda name: None, read_text=lambda path: None)
+        deps = cli_ui.CliUiDeps(plan_fn=make_oversized_plan,
+                                os_sensor=sensor)
+        rc, out, _ = run_ui(
+            ["1", menu_number("engine-catalog"), "", "n", BACK, "4"], deps)
+        assert rc == 0
+        assert detected in out
+        assert "Linux:" in out and "Windows:" in out and "macOS:" in out
+        if system == "Plan9":
+            assert "Saint could not confirm support on this machine, so it will not recommend this." in out
+
+
 class TestGpuUnlockGate:
     AMD_IGPU_CARD = {"card": "card1", "driver": "amdgpu", "vendor": "amd",
                      "kind": "integrated",

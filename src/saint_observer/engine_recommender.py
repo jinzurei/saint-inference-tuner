@@ -751,3 +751,30 @@ def render_lay_text(result):
                 lines.append("    %s: %s" % (
                     "who it suits" if field == "who" else field, lay[field]))
     return "\n".join(lines)
+
+
+def render_catalog_lay_text(result):
+    """The catalog's plain-language why, pros and cons without technical data."""
+    lines = [result["advice"], ""]
+    general = result.get("general", ())
+    specialized = result.get("specialized", ())
+    catalog = list(general) + list(specialized)
+    lines.append("Semi-trusted engine catalog: %d general-purpose + %d "
+                 "specialized/per-model engines." %
+                 (len(general), len(specialized)))
+    lines.append("Why it may help, with pros and cons:")
+    for row in catalog:
+        lines.append("")
+        lines.append("%s [%s, %s] [%s]" %
+                    (row["name"], row.get("scope", ""),
+                     row.get("tier", ""),
+                     row.get("label", "changes output")))
+        lay = row.get("lay") or engine_catalog.lay_for(row["name"])
+        lines.append("  why: %s" % lay["what"])
+        lines.append("  pros: %s" % lay["pros"])
+        lines.append("  cons: %s" % lay["cons"])
+        lines.append("  who it suits: %s" % lay["who"])
+    if result.get("buckwell_note"):
+        lines.extend(("", "Buckwell not recommended: " +
+                     result["buckwell_note"]))
+    return "\n".join(lines)
