@@ -39,7 +39,10 @@ WARNING_BANNER = (
     "WARNING: Changing GPU power limits and clock speeds can crash your system, "
     "cause overheating, void your warranty, and may result in hardware damage. "
     "You must be able to undo changes with the rollback commands listed below. "
-    "Proceed only if you fully understand the risks."
+    "Proceed only if you fully understand the risks. "
+    "Saint and its authors are not liable for hardware damage, overheating, crashes, "
+    "data loss, or a voided warranty from a GPU power or clock change. "
+    "Saint prints the commands and does not run them. You choose whether to proceed."
     "\033[0m"
 )
 
@@ -704,6 +707,13 @@ def main_flow(argv_accept, info, sensor=None, **kw):
                 "GPU at once; the limits were validated against the first card."
             )
             lines.append("")
+
+    lines.append("Before you proceed, Saint's safety net if the change does not work out:")
+    lines.append("  1. Stop using the new power or clock setting.")
+    lines.append("  2. Run the rollback commands printed with the change, which restore the previous GPU settings.")
+    lines.append("  3. If no specific change was requested, use the fallback commands below to restore the reported default power limit and reset the GPU clocks.")
+    lines.append("  4. Saint does not run these commands. It shows the way back before you proceed.")
+    lines.append("")
 
     if result["apply"]:
         lines.append("To apply changes, run:")

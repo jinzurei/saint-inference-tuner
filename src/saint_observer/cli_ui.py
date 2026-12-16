@@ -48,7 +48,13 @@ GPU_WARNING_PLAIN = (
     "WARNING: Changing GPU power limits and clock speeds can crash your "
     "system, cause overheating, void your warranty, and may result in "
     "hardware damage. You must be able to undo changes with the rollback "
-    "commands listed. Proceed only if you fully understand the risks."
+    "commands listed. Proceed only if you fully understand the risks. "
+    "Saint and its authors are not liable for hardware damage, overheating, "
+    "crashes, data loss, or a voided warranty from a GPU power or clock "
+    "change. Saint prints the commands and does not run them. You choose "
+    "whether to proceed. Before you proceed, Saint shows the safety net: "
+    "stop the new setting, then use the rollback or fallback commands to "
+    "restore the previous GPU settings."
 )
 
 EXPERT_FEATURES = (
