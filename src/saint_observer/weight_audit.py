@@ -12,6 +12,9 @@ WEIGHT_EDIT_POLICY = (
     "Any future weight edit would be opt-in and labeled 'changes output'; "
     "this command does not perform edits."
 )
+WEIGHT_AUDIT_BOUNDARY = (
+    "Report only. This audit does not tune weights and does not edit weights."
+)
 
 
 def os_explanation(platform):
@@ -60,6 +63,7 @@ def build_report(path=None, platform=None):
         "weight_edits": False,
         "output_changes": False,
         "statement": "Saint makes zero weight edits.",
+        "boundary": WEIGHT_AUDIT_BOUNDARY,
         "future_edit_policy": WEIGHT_EDIT_POLICY,
         "safety": SAFETY_SENTENCE,
     }
@@ -101,6 +105,7 @@ def render_text(report):
     lines = [
         "Weight-level audit (report only)",
         report["statement"],
+        report["boundary"],
         "This command does not edit, rewrite, quantize, or save a model.",
         report["future_edit_policy"],
         report["safety"],

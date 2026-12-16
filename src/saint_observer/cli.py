@@ -685,10 +685,12 @@ def build_parser(prog=None):
     ui.add_argument("--dirs", action="append", default=None, metavar="DIR",
                     help="extra folder to search for models; repeatable")
 
-    fi = sp.add_parser("findings", help="advice only: Update 2 verified Laplace numbers, the --defer-ple rule and TensorFold-inspired hints",
+    fi = sp.add_parser("findings", help="advice only: Update 2 verified Laplace numbers, bounded open evidence, the --defer-ple rule and TensorFold-inspired hints",
                        description="Advice and recorded data only. Prints the Update 2 rows measured on Laplace (RTX 5060 Ti 16 GB, "
                                    "Qwen4-35B-A3B): Base, Update 1 and Update 2 on the same Q4_K_M file, plus the engine-swap rows "
-                                   "on stock NVFP4 weights, each labeled when it changes output. Also prints the --defer-ple rule "
+                                   "on stock NVFP4 weights, each labeled when it changes output. Also prints bounded open evidence "
+                                   "for items 22, 23, 24, 33, 35, and the roadmap line as not accepted yet, with no general identity, "
+                                   "speed win, or tuned-weights claim. Also prints the --defer-ple rule "
                                    "for ik_llama.cpp with NVFP4 and TensorFold-inspired advice (expert-hit telemetry, next-layer "
                                    "prefetch, layer-major prefill), each with plain-English what, pros, cons and who it suits. "
                                    "It never starts, stops or changes anything. Exit code: 0 ok, 1 a bench file disagrees (--check).",

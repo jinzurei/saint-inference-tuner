@@ -66,7 +66,7 @@ EXPERT_FEATURES = (
     ("memory", "Memory setting"),
     ("basalt", "Basalt knobs"),
     ("benchmarks", "Benchmarks: base vs update 1 vs update 2 and stack view"),
-    ("findings", "Update 2 findings (read-only)"),
+    ("findings", "Update 2 findings and bounded open evidence (read-only, not accepted)"),
     ("profile-slow", "Slow-spot review (existing measurements only)"),
     ("engine-catalog", "Semi-trusted engine catalog (advice only)"),
     ("roofline", "Roofline and drafting break-even (advice only)"),
