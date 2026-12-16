@@ -198,6 +198,7 @@ class TestSimpleView:
             "Daily observer report (Markdown preview, optional unique save)",
             "Find local models (read-only)",
             "Rotate logs (dry-run preview only, no changes)",
+            "One observer sample, printed (read-only, same as saint-tuner once)",
             "Back to simple view",
         ):
             assert title in out
@@ -652,12 +653,14 @@ class TestNewExpertFeatures:
             "find-models": [],
             "rotate-logs": [],
             "describe": [],
+            "once": [],
         }
         assert set(inputs) == {fid for fid, _ in cli_ui.EXPERT_FEATURES}
         scan = find_models.ScanResult(models=[], hardware=HW,
                                       searched=[], notes=[])
         deps = cli_ui.CliUiDeps(plan_fn=lambda: plan, os_sensor=sensor,
-                                scan_fn=lambda dirs: scan)
+                                scan_fn=lambda dirs: scan,
+                                once_fn=lambda: print("one sample (injected)"))
         for fid, answers in inputs.items():
             out = io.StringIO()
             ui = cli_ui.CliUi(stdin=io.StringIO("".join(a + "\n" for a in answers)),
@@ -760,3 +763,69 @@ class TestNewExpertFeatures:
         assert "truncated" in out
         assert "No speedup is claimed" in out
         assert "not confirmable" in out
+
+
+class TestOnceExpertEntry:
+    def test_once_prints_os_notes_before_one_sample_and_writes_nothing(
+            self, tmp_path):
+        calls = []
+
+        def fake_once():
+            calls.append(1)
+            print(json.dumps({"type": "once-sample",
+                              "ident": {"unit_active": "unknown"}}))
+
+        plan = make_oversized_plan()
+        state_dir = tmp_path / "once-state"
+        deps = cli_ui.CliUiDeps(plan_fn=lambda: plan,
+                                state_dir=str(state_dir), once_fn=fake_once)
+        rc, out, _ = run_ui(["1", menu_number("once"), BACK, "4"], deps)
+        assert rc == 0
+        assert "Saint detected Linux." in out
+        notes_at = out.find("OS notes (Saint detected: Linux)")
+        sample_at = out.find("One sample (same as saint-tuner once):")
+        assert notes_at != -1 and sample_at != -1 and notes_at < sample_at
+        assert '"once-sample"' in out
+        assert "Linux:" in out and "Windows:" in out and "macOS:" in out
+        # Exactly one sample: no poll loop, and no state file means no
+        # observer history line and no setting change was written.
+        assert calls == [1]
+        assert not state_dir.exists()
+        assert ("Read-only: no observer history line was written, the "
+                "poll loop was not started, and no setting was changed."
+                ) in out
+
+    @pytest.mark.parametrize("system,machine,expected", [
+        ("Linux", "x86_64", "Saint detected Linux."),
+        ("Windows", "AMD64", "Saint detected Windows."),
+        ("Darwin", "arm64", "Saint detected macOS"),
+        ("Plan9", "x86_64", "Saint could not confirm support on this machine, so it will not recommend this."),
+    ])
+    def test_once_os_notes_follow_detected_os(self, system, machine, expected):
+        sensor = oslayer.detect(platform_system=system, machine=machine,
+                                env={}, which=lambda n: None,
+                                read_text=lambda p: None)
+        deps = cli_ui.CliUiDeps(plan_fn=make_oversized_plan, os_sensor=sensor,
+                                once_fn=lambda: print("one sample"))
+        rc, out, _ = run_ui(["1", menu_number("once"), BACK, "4"], deps)
+        assert rc == 0
+        assert expected in out
+        assert "Linux:" in out and "Windows:" in out and "macOS:" in out
+        assert "\u2014" not in out and "\u2013" not in out
+
+    def test_once_default_path_prints_real_observer_sample(self, monkeypatch):
+        # No once_fn injection: the handler calls observer.once itself and
+        # prints the same payload as saint-tuner once.
+        from saint_observer import observer
+        printed = []
+
+        def fake_once(args):
+            printed.append(args)
+
+        monkeypatch.setattr(observer, "once", fake_once)
+        plan = make_oversized_plan()
+        deps = cli_ui.CliUiDeps(plan_fn=lambda: plan)
+        rc, out, _ = run_ui(["1", menu_number("once"), BACK, "4"], deps)
+        assert rc == 0
+        assert printed == [None]
+        assert "One sample (same as saint-tuner once):" in out

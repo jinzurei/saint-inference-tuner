@@ -17,7 +17,8 @@ head-to-head engine result comparison, the read-only GGUF integrity
 audit, the report-only weight-level tensor audit, the read-only
 snapshot contents report, the read-only server adapter contract check,
 and the preview-only daily observer report, plus the read-only
-saint-tuner describe JSON manifest with its os and os_notes fields.
+saint-tuner describe JSON manifest with its os and os_notes fields,
+and the read-only saint-tuner once single sample printed here.
 Live engine sweeps
 (saint-tuner tune), server slot writes (saint-tuner snapshot save and
 restore), and service restarts (saint-tuner apply and rollback) stay as
@@ -88,6 +89,7 @@ EXPERT_FEATURES = (
     ("find-models", "Find local models (read-only)"),
     ("rotate-logs", "Rotate logs (dry-run preview only, no changes)"),
     ("describe", "Describe this tool (JSON manifest, read-only, prints os and os_notes)"),
+    ("once", "One observer sample, printed (read-only, same as saint-tuner once)"),
 )
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
@@ -113,7 +115,7 @@ class CliUiDeps:
 
     def __init__(self, dirs=None, model=None, state_dir=None, hardware=None,
                  scan_fn=None, plan_fn=None, os_sensor=None, gpu_run=None,
-                 gpu_cards=None, export_fn=None, gpu_apply=None):
+                 gpu_cards=None, export_fn=None, gpu_apply=None, once_fn=None):
         self.dirs = dirs
         self.model = model
         self.state_dir = state_dir
@@ -125,6 +127,7 @@ class CliUiDeps:
         self.gpu_cards = gpu_cards
         self.gpu_apply = gpu_apply
         self.export_fn = export_fn
+        self.once_fn = once_fn
         self._sensor = None
 
     def sensor(self):
@@ -1092,6 +1095,42 @@ class CliUi:
         self.write(json.dumps(manifest, indent=2))
         self.write("Read-only: the manifest was printed to the terminal; "
                    "no file was written.")
+
+    def show_once(self):
+        from . import observer
+        sensor = self.deps.sensor()
+        self.write("OS notes for saint-tuner once (one sample of everything, "
+                   "printed here):")
+        for line in oslayer.engine_notes(
+                sensor, ("proc_sys_readings", "zram", "game_detection",
+                         "systemd_journal", "engine_unit_detection")):
+            self.write(line)
+        self.write("How Linux, Windows and macOS differ for once: the sample "
+                   "itself is read-only probing everywhere and never appends "
+                   "observer history, never starts the poll loop and never "
+                   "changes a setting. On Linux it reads /proc and /sys, "
+                   "engine health, and the systemd journal and unit state. "
+                   "On Windows and macOS there is no systemd journal and the "
+                   "engine service is not inspected, so the engine unit state "
+                   "and game detection can only warn and those fields may say "
+                   "unknown; the sample still prints. It may only warn when "
+                   "the OS or a reading cannot be confirmed. Windows and "
+                   "macOS notes are simulated only, not tested on a real "
+                   "machine.")
+        if sensor.get("os") == "unknown":
+            self.write(UNKNOWN_PHRASE)
+        self.write("")
+        self.write("One sample (same as saint-tuner once):")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            if self.deps.once_fn is not None:
+                self.deps.once_fn()
+            else:
+                observer.once(None)
+        if buf.getvalue():
+            self.write(buf.getvalue().rstrip("\n"))
+        self.write("Read-only: no observer history line was written, the "
+                   "poll loop was not started, and no setting was changed.")
 
 
 def guided_start_text(plan):
