@@ -10,12 +10,17 @@ def add_arguments(parser):
     parser.add_argument("model", metavar="GGUF",
                         help="local GGUF model file to inspect read-only")
     parser.add_argument("--recorded-results", metavar="JSON",
-                        help=("read recorded measured_current, upgrades and "
-                              "engine priors from a local JSON file"))
+                        help=("read recorded measured_current, upgrades, "
+                              "stacked runs (upgrade_ids, prompt_tps, "
+                              "decode_tps, basis) and engine priors from a "
+                              "local JSON file"))
     parser.add_argument("--json", action="store_true",
                         help="print recommendation data as JSON")
     parser.add_argument("--technical", action="store_true",
                         help="show optional technical detail inline")
+    parser.add_argument("--include-output-changing", action="store_true",
+                        help=("show recorded stacks that change output; "
+                              "these remain opt-in"))
 
 
 def _read_recorded_results(path):
@@ -24,7 +29,7 @@ def _read_recorded_results(path):
         data = json.load(f)
     if not isinstance(data, dict):
         raise ValueError("recorded results must be a JSON object")
-    allowed = {"measured_current", "upgrades", "priors"}
+    allowed = {"measured_current", "upgrades", "stacked", "priors"}
     unknown = set(data) - allowed
     if unknown:
         raise ValueError("recorded results have unknown field(s): %s"
@@ -38,6 +43,8 @@ def _read_recorded_results(path):
         raise ValueError("recorded upgrades must be an array")
     if "priors" in data and not isinstance(data["priors"], dict):
         raise ValueError("recorded priors must be an object")
+    if "stacked" in data and not isinstance(data["stacked"], dict):
+        raise ValueError("recorded stacked must be an object")
     return data
 
 
@@ -54,7 +61,10 @@ def cmd_engine_recommender(args, out=None, err=None, sensor=None,
         records = (_read_recorded_results(args.recorded_results)
                    if args.recorded_results else {})
         result = engine_recommender.recommend(
-            machine, facts, os_sensor=sensor, **records)
+            machine, facts, os_sensor=sensor,
+            include_output_changing=bool(
+                getattr(args, "include_output_changing", False)),
+            **records)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         print("error: could not build the engine recommendation: %s" % exc,
               file=err)

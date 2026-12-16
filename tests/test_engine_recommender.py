@@ -332,8 +332,9 @@ class TestAdviceOnlyChoice(unittest.TestCase):
         self.assertEqual(upgrade_row["shown_as"], "measured")
         self.assertEqual(engine_row["decode_tps"]["value"], 39.1)
         self.assertEqual(engine_row["shown_as"], "measured")
-        self.assertNotIn("stacked", [row["kind"]
-                                    for row in result["ladder"]["rows"]])
+        stacked = next(row for row in result["ladder"]["rows"]
+                       if row["kind"] == "stacked")
+        self.assertIsNotNone(stacked["no_estimate"])
 
 
 class TestTimingPlan(unittest.TestCase):

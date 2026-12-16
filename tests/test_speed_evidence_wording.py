@@ -150,7 +150,8 @@ class TestNoStackedLadderEstimate(unittest.TestCase):
             current=ladder_defaults.laplace_current(),
             upgrades=ladder_defaults.laplace_upgrades(),
         )
-        self.assertNotIn("stacked", [r["kind"] for r in ladder["rows"]])
+        stacked = next(r for r in ladder["rows"] if r["kind"] == "stacked")
+        self.assertIsNotNone(stacked["no_estimate"])
         self.assertNotIn("stacked:", speed_ladder.render_text(ladder))
 
     def test_method_speculative_drafting_pros_says_one_repetition(self):

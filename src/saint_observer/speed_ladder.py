@@ -40,7 +40,7 @@ TIGHT_MARGIN_BYTES = 512 * MIB
 # the free figure (a running server can hold most of the card).
 VRAM_RESERVE_BYTES = TIGHT_MARGIN_BYTES
 
-KINDS = ("current", "upgrade", "engine")
+KINDS = ("current", "upgrade", "engine", "stacked")
 
 
 def estimate(value, low=None, high=None):
@@ -307,6 +307,88 @@ def _engine_row(er):
                 note=note, extra={"engine": er["engine"]})
 
 
+def _stacked_row(stacked, upgrades, memory):
+    if stacked is None:
+        return _row(
+            "stacked upgrades", "stacked", None, None, None,
+            {"verdict": "unknown",
+             "detail": "no recorded stacked run; memory fit not checked"},
+            False, True,
+            no_estimate=("no recorded run of two or more upgrades was "
+                         "supplied; separate estimates are never multiplied"),
+            extra={"upgrade_ids": [], "upgrades": []})
+    if not isinstance(stacked, dict):
+        raise ValueError("stacked must be a recorded measurement object")
+    ids = stacked.get("upgrade_ids")
+    if (not isinstance(ids, list) or len(ids) < 2 or
+            any(not isinstance(upgrade_id, str) or not upgrade_id
+                for upgrade_id in ids) or len(set(ids)) != len(ids)):
+        raise ValueError("stacked.upgrade_ids must list at least two unique "
+                         "upgrade IDs")
+    by_id = {}
+    for upgrade in upgrades:
+        if not isinstance(upgrade, dict) or not isinstance(upgrade.get("id"), str):
+            continue
+        by_id[upgrade["id"]] = upgrade
+    unknown = [upgrade_id for upgrade_id in ids if upgrade_id not in by_id]
+    if unknown:
+        raise ValueError("stacked.upgrade_ids contains unknown upgrade(s): %s"
+                         % ", ".join(unknown))
+    basis = stacked.get("basis")
+    if basis not in BASES or basis == "cost model":
+        raise ValueError("stacked.basis must identify a recorded run, got %r"
+                         % basis)
+    if "prompt_tps" not in stacked or "decode_tps" not in stacked:
+        raise ValueError("stacked needs recorded prompt_tps and decode_tps")
+    parts = [by_id[upgrade_id] for upgrade_id in ids]
+    output_changes = (bool(stacked.get("changes_output")) or
+                      any(bool(part.get("changes_output")) for part in parts))
+    if basis == BASIS_MEASURED_HERE:
+        mem = {"verdict": "yes", "detail": "observed running on this machine"}
+    else:
+        needs = {}
+        any_needs = False
+        for field in ("needs_vram_bytes", "needs_ram_bytes"):
+            explicit = stacked.get(field)
+            if explicit is not None:
+                values = [explicit]
+                any_needs = True
+            else:
+                values = [part[field] for part in parts if field in part]
+                any_needs = any_needs or bool(values)
+            total = 0
+            for value in values:
+                if (isinstance(value, bool) or not isinstance(value, int)
+                        or value < 0):
+                    raise ValueError("stacked.%s must be a non-negative "
+                                     "integer" % field)
+                total += value
+            needs[field] = total
+        mem = (memory_fit(needs["needs_vram_bytes"],
+                          needs["needs_ram_bytes"], memory)
+               if any_needs else
+               {"verdict": "unknown",
+                "detail": "combined memory requirements were not supplied"})
+    extra = {
+        "upgrade_ids": list(ids),
+        "upgrades": [part.get("title") or part["id"] for part in parts],
+    }
+    if stacked.get("note"):
+        note = str(stacked["note"])
+    else:
+        note = "recorded run of the listed upgrades together"
+    row = _row(
+        "stacked upgrades", "stacked",
+        as_estimate(stacked["prompt_tps"], "stacked.prompt_tps"),
+        as_estimate(stacked["decode_tps"], "stacked.decode_tps"),
+        basis, mem, output_changes, True, note=note, extra=extra)
+    # A recorded result from elsewhere is still a recorded basis, but Saint
+    # must not imply it timed the run on this machine.
+    row["shown_as"] = ("measured" if basis == BASIS_MEASURED_HERE
+                       else "estimate")
+    return row
+
+
 def roofline_ceiling(bandwidth_bytes_per_s, bytes_per_token,
                      bandwidth_basis=None):
     """The memory-bandwidth roofline for batch-1 decode: ceiling tok/s =
@@ -375,7 +457,7 @@ def _fallback_lay(name):
 def _lay_for_row(row):
     """Return the lay dict for a row, falling back when no hints entry exists."""
     key = None
-    if row.get("kind") == "current":
+    if row.get("kind") in ("current", "stacked"):
         key = "ladder:" + row["kind"]
     elif row.get("upgrade_id"):
         key = "upgrade:" + row["upgrade_id"]
@@ -424,7 +506,7 @@ def render_technical_text(ladder):
 
 def build_ladder(current=None, upgrades=(), engine_rows=(), memory=None,
                  include_output_changing=False, roofline=None,
-                 draft_guard=None):
+                 draft_guard=None, stacked=None):
     """The full ladder for one computer + model pair.
 
     current: None or {"description", "prompt_tps", "decode_tps", "basis"?}
@@ -435,6 +517,9 @@ def build_ladder(current=None, upgrades=(), engine_rows=(), memory=None,
       "changes_output" (default False), "stackable" (default True),
       "needs_vram_bytes"/"needs_ram_bytes", "note", "no_estimate"}.
     engine_rows: rows from the step 41 recommender, each {"engine", ...}.
+    stacked: None or a recorded complete run with at least two "upgrade_ids",
+      absolute prompt_tps/decode_tps, and a recorded-run basis. Cost-model
+      factors are not accepted as a stacked result.
     memory: {"free_vram_bytes", "free_ram_bytes"} for fit verdicts, or None;
       "total_vram_bytes" / "server_vram_bytes" pick the VRAM basis (see
       memory_fit).
@@ -448,7 +533,7 @@ def build_ladder(current=None, upgrades=(), engine_rows=(), memory=None,
 
     "changes output" upgrades are hidden unless include_output_changing is
     True. Separate upgrades are never multiplied into a combined speedup;
-    record a measured combined run as its own input row when available.
+    provide an actual combined run as the stacked input row when available.
     """
     cur = _current_row(current)
     rows = [cur]
@@ -458,6 +543,9 @@ def build_ladder(current=None, upgrades=(), engine_rows=(), memory=None,
         rows.append(_upgrade_row(up, cur, memory))
     for er in engine_rows:
         rows.append(_engine_row(er))
+    stacked_row = _stacked_row(stacked, upgrades, memory)
+    if include_output_changing or not stacked_row["changes_output"]:
+        rows.append(stacked_row)
     for r in rows:
         r["lay"] = _lay_for_row(r)
     out = {
@@ -508,6 +596,11 @@ def render_text(ladder, technical=False):
             lines.extend(_lay_lines(lay))
             if technical:
                 lines.append("  technical detail: " + _technical_text(lay))
+        if r["kind"] == "stacked" and r.get("upgrades"):
+            parts = ["%s [%s]" % (title, upgrade_id)
+                     for title, upgrade_id in zip(r["upgrades"],
+                                                  r["upgrade_ids"])]
+            lines.append("  upgrades in stack: " + ", ".join(parts))
         if r["no_estimate"]:
             lines.append(("  reason: " + r["no_estimate"]).rstrip())
         if r["note"]:

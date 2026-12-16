@@ -21,12 +21,13 @@ class TestSpeedLadder(unittest.TestCase):
         upgrades = laplace_upgrades()
         ladder = build_ladder(current, upgrades, include_output_changing=True)
         rows = ladder["rows"]
-        # 1 current + 5 independent upgrades; no synthetic combination row.
+        # 1 current + 4 independent upgrades + the no-estimate stack row.
         self.assertEqual(len(rows), 6)
         self.assertEqual(rows[0]["kind"], "current")
-        for i in range(1, 6):
+        for i in range(1, 5):
             self.assertEqual(rows[i]["kind"], "upgrade")
-        self.assertNotIn("stacked", [row["kind"] for row in rows])
+        self.assertEqual(rows[-1]["kind"], "stacked")
+        self.assertEqual(rows[-1]["shown_as"], NO_ESTIMATE)
 
     def test_every_row_has_estimate_or_no_estimate_with_reason(self):
         current = laplace_current()
@@ -219,10 +220,65 @@ class TestNoSyntheticStack(unittest.TestCase):
                {"id": "b", "title": "B", "factor_decode": (1.0, 1.5, 2.0)}]
         ladder = build_ladder(CURRENT, ups)
         self.assertEqual([row["kind"] for row in ladder["rows"]],
-                         ["current", "upgrade", "upgrade"])
+                         ["current", "upgrade", "upgrade", "stacked"])
         self.assertAlmostEqual(ladder["rows"][1]["decode_tps"]["value"], 36.0)
         self.assertAlmostEqual(ladder["rows"][2]["decode_tps"]["value"], 45.0)
-        self.assertNotIn("stacked", [row["kind"] for row in ladder["rows"]])
+        stack = ladder["rows"][-1]
+        self.assertEqual(stack["shown_as"], NO_ESTIMATE)
+        self.assertIn("never multiplied", stack["no_estimate"])
+
+    def test_recorded_stack_uses_its_own_numbers_basis_and_upgrade_list(self):
+        upgrades = [{"id": "a", "title": "A", "factor_decode": (9, 9, 9)},
+                    {"id": "b", "title": "B", "factor_decode": (8, 8, 8)}]
+        stacked = {"upgrade_ids": ["a", "b"], "prompt_tps": 120,
+                   "decode_tps": 48, "basis": "published number"}
+        ladder = build_ladder(CURRENT, upgrades, stacked=stacked)
+        row = ladder["rows"][-1]
+        self.assertEqual(row["kind"], "stacked")
+        self.assertEqual(row["decode_tps"]["value"], 48)
+        self.assertEqual(row["prompt_tps"]["value"], 120)
+        self.assertEqual(row["basis"], "published number")
+        self.assertEqual(row["shown_as"], "estimate")
+        self.assertEqual(row["upgrade_ids"], ["a", "b"])
+        self.assertEqual(row["upgrades"], ["A", "B"])
+        self.assertEqual(row["memory_fit"]["verdict"], "unknown")
+
+    def test_local_recorded_stack_is_measured_and_propagates_output_change(self):
+        upgrades = [{"id": "a", "title": "A", "changes_output": False},
+                    {"id": "b", "title": "B", "changes_output": True}]
+        stacked = {"upgrade_ids": ["a", "b"], "prompt_tps": 120,
+                   "decode_tps": 48, "basis": BASIS_MEASURED_HERE}
+        ladder = build_ladder(CURRENT, upgrades, stacked=stacked,
+                              include_output_changing=True)
+        row = ladder["rows"][-1]
+        self.assertEqual(row["shown_as"], "measured")
+        self.assertTrue(row["changes_output"])
+        self.assertEqual(row["memory_fit"]["verdict"], "yes")
+        self.assertIn("why it helps:", render_text(ladder))
+        technical = render_technical_text(ladder)
+        self.assertIn("never multiplies", technical)
+
+    def test_output_changing_stack_is_hidden_until_opted_in(self):
+        upgrades = [{"id": "a", "title": "A"},
+                    {"id": "b", "title": "B", "changes_output": True}]
+        stacked = {"upgrade_ids": ["a", "b"], "prompt_tps": 120,
+                   "decode_tps": 48, "basis": "measured"}
+        ladder = build_ladder(CURRENT, upgrades, stacked=stacked)
+        self.assertEqual(ladder["rows"][-1]["shown_as"], NO_ESTIMATE)
+        shown = build_ladder(CURRENT, upgrades, stacked=stacked,
+                             include_output_changing=True)
+        row = shown["rows"][-1]
+        self.assertTrue(row["changes_output"])
+        self.assertEqual(row["shown_as"], "estimate")
+        self.assertIn("changes output", render_text(shown))
+
+    def test_cost_model_is_not_accepted_as_a_recorded_stack_basis(self):
+        upgrades = [{"id": "a", "title": "A"},
+                    {"id": "b", "title": "B"}]
+        stacked = {"upgrade_ids": ["a", "b"], "prompt_tps": 120,
+                   "decode_tps": 48, "basis": "cost model"}
+        with self.assertRaisesRegex(ValueError, "recorded run"):
+            build_ladder(CURRENT, upgrades, stacked=stacked)
 
 
 class TestEngineRowBranches(unittest.TestCase):
@@ -261,7 +317,8 @@ class TestEveryLevelShowsAnEstimate(unittest.TestCase):
         ladder = build_ladder(laplace_current(), laplace_upgrades(),
                               include_output_changing=True)
         kinds = [r["kind"] for r in ladder["rows"]]
-        self.assertEqual(kinds, ["current"] + ["upgrade"] * 5)
+        self.assertEqual(kinds, ["current"] + ["upgrade"] * 4 + ["stacked"])
+        self.assertIsNotNone(ladder["rows"][-1]["no_estimate"])
         for row in ladder["rows"]:
             has_number = isinstance(row["decode_tps"], dict) and \
                 "value" in row["decode_tps"] and isinstance(row["prompt_tps"], dict)
@@ -324,8 +381,7 @@ class TestLaplaceWiring(unittest.TestCase):
         output_neutral = set(u["id"] for u in ups if not u["changes_output"])
         self.assertEqual(output_neutral, {"ngram-mod", "expert-cache-3gib"})
         opt_in = set(u["id"] for u in ups if u["changes_output"])
-        self.assertEqual(opt_in, {"mtp-drafting", "dflash2-drafting",
-                                  "ngram-mod-mtp-stack"})
+        self.assertEqual(opt_in, {"mtp-drafting", "dflash2-drafting"})
 
 
 class TestRenderTextDetails(unittest.TestCase):

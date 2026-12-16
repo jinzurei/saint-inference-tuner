@@ -127,17 +127,91 @@ class EngineRecommenderCliTests(unittest.TestCase):
                        if row.get("upgrade_id") == "expert-cache-3gib")
         engine = next(row for row in ladder_rows
                       if row.get("engine") == "llama.cpp-crossover")
+        stacked = next(row for row in ladder_rows
+                       if row["kind"] == "stacked")
         self.assertEqual(upgrade["decode_tps"]["value"], 39.1)
         self.assertEqual(upgrade["shown_as"], "measured")
         self.assertEqual(engine["decode_tps"]["value"], 39.1)
         self.assertEqual(engine["shown_as"], "measured")
-        self.assertNotIn("stacked", [row["kind"] for row in ladder_rows])
+        self.assertEqual(stacked["shown_as"], "no estimate possible")
+        self.assertIn("never multiplied", stacked["no_estimate"])
+
+    def test_recorded_stacked_run_is_shown_with_measurement_and_technical_json(self):
+        test_root = tempfile.mkdtemp(
+            prefix="saint-engine-stacked-", dir=os.environ["TMPDIR"])
+        path = os.path.join(test_root, "recorded-results.json")
+        upgrades = ladder_defaults.laplace_upgrades()
+        records = {
+            "upgrades": upgrades,
+            "stacked": {
+                "upgrade_ids": ["ngram-mod", "mtp-drafting"],
+                "prompt_tps": 355.0,
+                "decode_tps": 41.2,
+                "basis": "measured on this machine",
+            },
+        }
+        with open(path, "x", encoding="utf-8") as f:
+            json.dump(records, f)
+        print("PERSISTENT_ENGINE_STACKED_TEST_PATH=" + path)
+        code, text, errors = self.run_recommender(
+            "--recorded-results", path, "--include-output-changing",
+            "--technical", "--json")
+        self.assertEqual((code, errors), (0, ""))
+        result = json.loads(text)
+        row = next(row for row in result["ladder"]["rows"]
+                   if row["kind"] == "stacked")
+        self.assertEqual(row["decode_tps"]["value"], 41.2)
+        self.assertEqual(row["basis"], "measured on this machine")
+        self.assertEqual(row["shown_as"], "measured")
+        self.assertTrue(row["changes_output"])
+        self.assertEqual(row["upgrade_ids"], ["ngram-mod", "mtp-drafting"])
+        self.assertEqual(row["memory_fit"]["verdict"], "yes")
+        self.assertIn("never multiplies", row["lay"]["technical"])
+        self.assertIn(
+            "upgrades in stack: ngram-mod drafting [ngram-mod], "
+            "greedy MTP drafting [mtp-drafting]", result["text"])
+        self.assertIn("why", row["lay"])
+        self.assertIn("pros", row["lay"])
+        self.assertIn("cons", row["lay"])
+        code, plain, errors = self.run_recommender(
+            "--recorded-results", path, "--include-output-changing",
+            "--technical")
+        self.assertEqual((code, errors), (0, ""))
+        self.assertIn("technical detail: Prompt and decode values come "
+                      "directly from the recorded combination", plain)
+
+    def test_external_stacked_measurement_is_not_labeled_measured_here(self):
+        test_root = tempfile.mkdtemp(
+            prefix="saint-engine-stacked-basis-", dir=os.environ["TMPDIR"])
+        path = os.path.join(test_root, "recorded-results.json")
+        records = {
+            "upgrades": ladder_defaults.laplace_upgrades(),
+            "stacked": {
+                "upgrade_ids": ["ngram-mod", "expert-cache-3gib"],
+                "prompt_tps": 355.0,
+                "decode_tps": 41.2,
+                "basis": "published number",
+            },
+        }
+        with open(path, "x", encoding="utf-8") as f:
+            json.dump(records, f)
+        print("PERSISTENT_ENGINE_STACKED_BASIS_TEST_PATH=" + path)
+        code, text, errors = self.run_recommender(
+            "--recorded-results", path, "--json")
+        self.assertEqual((code, errors), (0, ""))
+        row = next(row for row in json.loads(text)["ladder"]["rows"]
+                   if row["kind"] == "stacked")
+        self.assertEqual(row["basis"], "published number")
+        self.assertEqual(row["shown_as"], "estimate")
 
     def test_unknown_os_withholds_gated_adapters_and_prints_exact_warning(self):
         unknown = _sensor("Plan9")
         code, text, errors = self.run_recommender(sensor=unknown)
         self.assertEqual((code, errors), (0, ""))
         self.assertIn(oslayer.UNKNOWN_PHRASE, text)
+        self.assertIn(
+            "Saint could not confirm support on this machine, so it will not recommend this.",
+            text)
         self.assertIn("Linux:", text)
         self.assertIn("Windows:", text)
         self.assertIn("macOS:", text)

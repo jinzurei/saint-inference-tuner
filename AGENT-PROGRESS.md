@@ -212,3 +212,34 @@ Done:
 - The final worktree contains only the pre-existing untracked `BRIEF.md` and `copilot.log`; no push or merge was performed.
 
 Task complete.
+
+## LADDER-STACK-20261216-1024: Record-only stacked ladder row
+
+Branch: `copilot-ladder-stack-20261216-1024`
+TMPDIR: `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-ladder-stack-20261216-1024`
+
+### Step 1: Inspect existing behavior
+
+- Confirmed the branch is correct and the only pre-existing untracked paths are `BRIEF.md` and `copilot.log`; neither will be changed.
+- The engine recommender's recorded-results loader currently accepts `measured_current`, `upgrades`, and `priors`; the ladder has no stacked row.
+- The existing default upgrade data contains a combined ngram+MTP factor-based row. This is not a standalone upgrade and must be removed so combined speeds only enter through an explicit recorded stacked result.
+- No source files changed and no tests run yet.
+
+Next: add an explicit stacked-record input and an always-visible no-estimate fallback, then verify recorded basis, output-change propagation, memory fit, technical/JSON output, and OS notes.
+
+### Step 2: Add record-only stacked behavior
+
+- Added a stacked-row input requiring at least two known upgrade IDs, absolute prompt/decode values, and a recorded-run basis; cost-model bases are rejected.
+- The default stacked row explicitly says "no estimate possible" and explains why separate factors are never multiplied. Output-changing recorded stacks remain hidden until `--include-output-changing`.
+- Added recorded basis labeling, component-based changes-output propagation, stack memory verdicts, and lay/technical detail. The JSON result carries the same row and its technical text.
+- Removed the old ngram+MTP cost-model factor row and its stale hints so the defaults no longer imply a combined speed.
+- Added focused API/CLI tests for recorded and absent stacks, basis, output-change propagation, JSON technical detail, and unknown OS wording. Tests have not run yet.
+
+### Step 3: Verification and report
+
+- Focused ladder, recommender, catalog, engine, OS, CLI, hints, and guardrail pass: 259 tests passed. The added cost-model-basis rejection test was then validated with the ladder and recommender CLI rerun: 51 tests passed.
+- `git diff --check` passed. No benchmark or engine was started and no GPU computation or setting change was performed.
+- Retained logs: `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-ladder-stack-20261216-1024/test-run-20261216-1040/focused-tests.log`, `test-run-20261216-1045/recommender-cli.log`, `test-run-20261216-1048/final-stack-tests.log`; all generated fixture paths remain under this TMPDIR and are printed in those logs.
+- Wrote `LADDER-STACK-20261216-1024.md`.
+
+Next: inspect final status, stage only task files, and commit locally on this branch.

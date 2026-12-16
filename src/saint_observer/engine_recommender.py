@@ -462,7 +462,7 @@ def recommend(machine, model, detected=None, measured_current=None,
               memory=None, include_output_changing=False,
               include_timing_plan=True, bytes_per_token=None,
               measured_bandwidth_bytes_per_s=None, draft_guard=None,
-              available_files=None, os_sensor=None):
+              available_files=None, os_sensor=None, stacked=None):
     """The engine estimate table plus the speed ladder, as data and text.
 
     machine: {"gpu_name", "vram_mb", "ram_mb"} (a flat dict or a
@@ -478,6 +478,9 @@ def recommend(machine, model, detected=None, measured_current=None,
       {engine name: detect() dict}, or None to detect now (PATH / package
       lookups only).
     priors: {engine name: {"prompt_tps", "decode_tps", "basis", "source"?}}.
+    stacked: None or a recorded complete run of two or more upgrade IDs,
+      with absolute prompt/decode numbers and a recorded-run basis. Saint
+      never constructs stacked numbers from separate upgrade rows.
     memory: {"free_vram_bytes", "free_ram_bytes"} for the ladder's upgrade
       fit rows, or None. "total_vram_bytes" or "server_vram_bytes" (VRAM the
       running model server holds) give the fit check a fairer basis than a
@@ -555,7 +558,7 @@ def recommend(machine, model, detected=None, measured_current=None,
     ladder = speed_ladder.build_ladder(
         current=current, upgrades=upgrades, engine_rows=rows, memory=memory,
         include_output_changing=include_output_changing, roofline=roofline,
-        draft_guard=draft_guard)
+        draft_guard=draft_guard, stacked=stacked)
 
     plan = _timing_plan(rows, model) if include_timing_plan else None
     choice = engine_catalog.advice_choice(

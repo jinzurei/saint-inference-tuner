@@ -464,12 +464,6 @@ LAY = {
         "Drafted tokens come cheap when they land.",
         "Measured slower than no drafting in the Dec 10 sweep on this machine (29.3 versus 29.4 decode tok/s), changed output (1 of 6 prompts identical), and the measured stack with n-gram was slower still; needs a restart.",
         "Suits no one on this machine today; the numbers say skip it here."),
-    "upgrade:ngram-mod-mtp-stack": _lay(
-        "N-gram and MTP drafting stacked: both propose, the target verifies.",
-        "The Dec 10 sweep measured a decode ratio of 36.3 over 29.4 on this machine.",
-        "Changed output (1 of 6 prompts identical), so it stays opt-in, and it does not stack further; needs a restart.",
-        "Suits someone who accepts a possible output change for the extra speed. Skip it when output must stay identical."),
-
     # ---------------- the two hints in this module ------------------------
     "hint:ngram-ram-residency": _lay(
         "Keep the n-gram drafting table resident in RAM rather than memory-mapped while n-gram drafting runs.",
@@ -559,10 +553,10 @@ LAY.update({
         "Everyone, as the reference point before deciding whether to change anything."
     ),
     "ladder:stacked": _lay(
-        "An estimate of the speed you would get if you applied all the upgrades not flagged as changes output together, built by composing each upgrade's own speed factor into one combined projection.",
-        "It shows the combined headroom in one line so you can see the total upside without guessing, and it never claims the number was measured on your machine.",
-        "It is an estimate, upgrades can overlap or fight over the same memory bandwidth so the real result is usually lower, and it is only confirmed when the A/B speed check measures the combination. When the stack includes ngram-mod, output identity is unproven because the Dec 10 one-repetition result did not repeat in the later 3-repetition P14 and P5 runs, so the stack is excluded from the lossless Update 2 bar.",
-        "People deciding whether the combined non-output-changing estimate is worth a restart and a re-measurement session."
+        "A stacked row shows two or more upgrades applied together. Saint includes a speed only when the recorded results contain numbers for that complete combination; otherwise it says no estimate possible.",
+        "A real combined run can help when one upgrade removes a bottleneck left by another, and it shows the interaction directly instead of guessing from separate speed changes.",
+        "Upgrades may compete for the same memory bandwidth or memory capacity, so their combination can be slower than either one alone. A stack that changes output stays hidden until you opt in.",
+        "People comparing a recorded combination; skip an unmeasured stack rather than treating separate gains as additive."
     ),
 })
 
@@ -825,9 +819,6 @@ LAY_EXPLANATIONS = {
     "upgrade:dflash2-drafting": (
         "It is intended to help by proposing several likely next tokens for the target to verify, but it did not help in the recorded run.",
         "DFlash2 proposal plus target verification adds work when acceptance is insufficient; the local sweep measured it slower than no drafting."),
-    "upgrade:ngram-mod-mtp-stack": (
-        "It can help if combining two guess sources gives the target more acceptable tokens per step.",
-        "The stacked proposal path incurs both drafter costs; the local ratio is a cost-model estimate and output identity is changed."),
     "hint:ngram-ram-residency": (
         "It may help n-gram drafting by avoiding disk-backed table access while generating.",
         "Keeping the lookup table resident avoids memory-mapped page faults; this is one community run, not measured by Saint."),
@@ -874,8 +865,8 @@ LAY_EXPLANATIONS = {
         "It helps show what your current setup actually delivers before you decide whether to change anything.",
         "A live measurement establishes the baseline for comparison; it is one observed setup, not a prediction for other workloads."),
     "ladder:stacked": (
-        "It helps estimate the combined effect of compatible upgrades before spending time applying them.",
-        "The row composes individual cost-model factors; interactions are not measured, so the result remains an estimate."),
+        "A complete recorded run can show whether the upgrades help together or interfere, including contention for memory bandwidth; Saint never multiplies or composes separate speed estimates to create this row.",
+        "Prompt and decode values come directly from the recorded combination; Saint never multiplies separate factors. The memory verdict uses the stack's declared memory requirements, or reports unknown when those requirements are missing; only a Saint-timed run on this machine is labeled measured."),
     "hint:qwen3_draft": (
         "It can help a supported dense model by letting a small same-family model guess tokens cheaply.",
         "Draft-model proposals are checked by the target; the stated 2.08x result is a measured, greedy-settings result for this specific setup."),

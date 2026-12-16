@@ -133,7 +133,8 @@ class TestSeparateUpgradeRows(unittest.TestCase):
     def test_upgrades_remain_separate_until_a_combination_is_measured(self):
         ladder = speed_ladder.build_ladder(laplace_current(), laplace_upgrades())
         rows = ladder["rows"]
-        self.assertNotIn("stacked", [r["kind"] for r in rows])
+        self.assertEqual(rows[-1]["kind"], "stacked")
+        self.assertIsNotNone(rows[-1]["no_estimate"])
         cache = next(r for r in rows if r.get("upgrade_id") == "expert-cache-3gib")
         ngram = next(r for r in rows if r.get("upgrade_id") == "ngram-mod")
         self.assertEqual(cache["shown_as"], "measured")

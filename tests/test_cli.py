@@ -155,7 +155,8 @@ class DescribeTests(unittest.TestCase):
                        if item["name"] == "engine-recommender")
         flags = {flag["name"]: flag for flag in command["flags"]}
         self.assertEqual(set(flags), {
-            "model", "--recorded-results", "--json", "--technical"})
+            "model", "--recorded-results", "--json", "--technical",
+            "--include-output-changing"})
         self.assertTrue(flags["model"]["required"])
         codes = {entry["code"]: entry["subcommands"]
                  for entry in manifest["exit_codes"]}

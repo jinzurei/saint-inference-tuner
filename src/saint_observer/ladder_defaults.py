@@ -36,9 +36,6 @@ def laplace_upgrades():
     # stays the current row's.
     ngram_decode_factor = 35.8 / 29.4
 
-    # ngram-mod + MTP stack measured in the same sweep (decode only)
-    stack_decode_factor = 36.3 / 29.4
-
     upgrades = [
         {
             "id": "ngram-mod",
@@ -84,16 +81,6 @@ def laplace_upgrades():
             "stackable": False,  # measured stack with ngram-mod was slower (26.1 vs 29.4 tok/s)
             "changes_output": True,
             "note": "changes output on this build (1 of 6 prompts identical); ratio measured on this machine in the Dec 10 spec sweep, applied to the current row",
-        },
-        {
-            "id": "ngram-mod-mtp-stack",
-            "title": "ngram-mod + greedy MTP (measured stack)",
-            "factor_decode": (stack_decode_factor, stack_decode_factor, stack_decode_factor),
-            "basis": "cost model",
-            "restart": True,
-            "changes_output": True,
-            "stackable": False,
-            "note": "changes output (1 of 6 prompts identical); ratio measured on this machine in the Dec 10 spec sweep, applied to the current row",
         },
     ]
     return upgrades

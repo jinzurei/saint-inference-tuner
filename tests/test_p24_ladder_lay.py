@@ -22,7 +22,8 @@ class TestLadderRowLay(unittest.TestCase):
 
     def test_hints_table_has_the_two_ladder_keys_and_no_problems(self):
         self.assertIsNotNone(hints.lay("ladder:current"))
-        self.assertNotIn("stacked", self.rows)
+        self.assertIn("stacked", self.rows)
+        self.assertIsNotNone(self.rows["stacked"]["no_estimate"])
         self.assertEqual(hints.lay_problems(), [])
 
     def test_text_output_shows_the_real_text(self):
