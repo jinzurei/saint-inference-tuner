@@ -240,3 +240,56 @@ unknown OS (and does not recommend the feature there).
 - False alarms: 0 in every session, including cache-ram 0 (5 sessions, 0 warnings, zram never reached 3 GiB) and cache-ram 2048 (6 sessions, 5 warnings, all followed by a slowdown).
 - Kill criterion "no more lead than the existing zram level thresholds" was not met by these numbers; the false-alarm bar was met. The earlier PROGRESS line saying the real-log replay did not warn earlier describes the raw-log run in the first bullet, which cannot warn at all. Reported for a decision: item 32 stays open and nothing was dropped.
 - Tests: tests/test_cliff_warning.py (22), tests/test_cli.py and tests/test_oslayer.py (37) pass with PYTHONPATH on this worktree's src and TMPDIR on disk under /home/jin/saint-update2-20261210-1905. Detected OS: Linux (7.3.6-15-omarchy, x86_64). The live warning reads /sys/block/zram0/mm_stat, which is Linux only; Windows and macOS have no such file, so there the live warning is not supported and only the offline replay works, and they were simulated here, never tested on real machines. Unknown detection means support could not be confirmed and the feature is not recommended. Changes no engine setting without your explicit approval each time; every change is logged and reversible. No deletion, no push, no GPU/server/model process, no README or CHANGELOG edit, no version bump.
+
+
+# PROGRESS: read-only upgrade-stacker CLI (2026-12-16)
+
+## Task
+
+Expose the existing upgrade stacker as a read-only CLI command on branch
+kimi-stacker-20261216-0711 (base 7aa43af). TMPDIR on disk at
+/home/jin/saint-update2-20261210-1905/tmpdir-kimi-stacker-20261216-0711.
+
+## What is done
+
+- New module `src/saint_observer/upgrade_stacker_cli.py`: entry point
+  `show_upgrade_stacker(args, sensor=None, out=None, err=None)`. Reuses
+  `upgrade_stacker` only; takes no measurements, so nothing it prints is ever
+  labeled verified. Modes: `--engine NAME` only -> applicability matrix plus
+  stackable combinations; `--methods id,id` -> stack result via
+  `upgrade_stacker.stack` with no factors and no combo measurement;
+  `--json` for both. Output-changing methods are marked. Missing `--engine`
+  prints what the command needs plus the per-feature OS explanation to stderr
+  and exits 2; unknown method id exits 2 the same way; unknown engine fails
+  safe to unknown verdicts. Any OS name other than linux/windows/macos prints
+  exactly "Saint could not confirm support on this machine, so it will not
+  recommend this." Per-feature OS notes name the detected OS and give
+  Linux/Windows/macOS differences for llama_cpp_cuda, llama_cpp_metal, basalt
+  and cuda_server_engines, including when support is unknown.
+- `src/saint_observer/cli.py`: top docstring list, UPGRADE_STACKER_EXAMPLES,
+  parser registration (after turboquant), dispatch, usage_error_os_notes
+  branch, and the cli-ui description phrase "the read-only upgrade stacker".
+- `src/saint_observer/describe.py`: upgrade-stacker added to exit code 0 and
+  code 2 subcommand lists.
+- `src/saint_observer/cli_ui.py`: EXPERT_FEATURES entry
+  ("upgrade-stacker", ...) after turboquant, and CliUi.show_upgrade_stacker
+  (prompts for engine and optional methods, then calls the module handler).
+- Tests: `tests/test_cli.py` SUBCOMMANDS, `tests/test_cli_ui.py` expert OS
+  inputs map, `tests/test_cli_ui_menu_coverage.py` COMMAND_TO_FEATURE all
+  gained upgrade-stacker. New `tests/test_upgrade_stacker_cli.py` with 18
+  tests covering matrix/stack/json/conflict/missing-engine/unknown
+  method/unknown engine/unknown OS/cli-ui/guardrails.
+
+## Test results so far
+
+- tests/test_upgrade_stacker_cli.py: 18 passed, 20 subtests passed.
+- tests/test_cli.py, test_cli_ui_menu_coverage.py, test_upgrade_stacker.py,
+  test_turboquant.py: 62 passed, 209 subtests passed.
+- tests/test_cli_ui.py: 85 passed.
+- Full suite: running in background (SIGHUP ignored by the runner, as before).
+
+## Next steps
+
+- Wait for full suite, then checkpoint commit locally (git -c user.name=Jin
+  -c user.email=103797680+jinzurei@users.noreply.github.com commit), no push,
+  no merge into update-2-dev.

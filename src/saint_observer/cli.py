@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, autofit, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, loop-plan, memtruth, output-labels, identity, optane-snapshot, optane-experts, cliff-replay, profile-slow, specdecode, restart-manager, metrics-source, dio-check, headroom, draft-policy, cost-model, time-to-answer, speed-levers, turboquant, prompt-cache, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, autofit, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, loop-plan, memtruth, output-labels, identity, optane-snapshot, optane-experts, cliff-replay, profile-slow, specdecode, restart-manager, metrics-source, dio-check, headroom, draft-policy, cost-model, time-to-answer, speed-levers, turboquant, upgrade-stacker, prompt-cache, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -111,6 +111,12 @@ SPEED_LEVERS_EXAMPLES = """examples:
 TURBOQUANT_EXAMPLES = """examples:
   saint-tuner turboquant
   saint-tuner turboquant --json
+"""
+
+UPGRADE_STACKER_EXAMPLES = """examples:
+  saint-tuner upgrade-stacker --engine llama.cpp
+  saint-tuner upgrade-stacker --engine llama.cpp-crossover --methods prefix_reuse,speculative_drafting
+  saint-tuner upgrade-stacker --engine qwengine --json
 """
 
 PROMPT_CACHE_EXAMPLES = """examples:
@@ -409,6 +415,9 @@ def usage_error_os_notes(argv):
         if command == "turboquant":
             from . import turboquant
             return turboquant.os_explanation(sensor) + "\n" + joined(oslayer.engine_notes(sensor, turboquant.OS_FEATURES))
+        if command == "upgrade-stacker":
+            from . import upgrade_stacker_cli
+            return upgrade_stacker_cli.os_explanation(sensor)
         if command == "prompt-cache":
             from . import prompt_cache
             return prompt_cache.os_explanation(sensor) + "\n" + joined(oslayer.engine_notes(sensor, prompt_cache.OS_FEATURES))
@@ -1549,6 +1558,29 @@ def build_parser(prog=None):
         epilog=_ex(TURBOQUANT_EXAMPLES, prog), formatter_class=_Fmt)
     tq.add_argument("--json", action="store_true", help="print the report as JSON")
 
+    us = sp.add_parser(
+        "upgrade-stacker",
+        help="read-only: stackable upgrade methods per engine (applicability matrix and stack result)",
+        description=("Read-only front end for the upgrade stacker. Requires --engine NAME, an "
+                     "engine adapter name the stacker knows (for example llama.cpp); Saint does "
+                     "not invent an engine name. With only --engine it prints the applicability "
+                     "matrix and the stackable combinations for that engine. With --methods and "
+                     "comma-separated method ids it prints the stack result instead. Output-changing "
+                     "methods are marked changes output and stay opt-in. This command takes no "
+                     "measurements, so nothing it prints is ever labeled verified: an estimate is "
+                     "never presented as verified, and a stacked combination is never presented as "
+                     "verified without a caller-supplied measurement of that exact combination. "
+                     "It never measures, installs, starts or switches anything, and it uses stock "
+                     "weights only. If OS support cannot be confirmed, it prints exactly: Saint "
+                     "could not confirm support on this machine, so it will not recommend this. "
+                     "Exit code: 0 report printed, 2 missing or invalid input."),
+        epilog=_ex(UPGRADE_STACKER_EXAMPLES, prog), formatter_class=_Fmt)
+    us.add_argument("--engine", default=None, metavar="NAME",
+                    help="engine adapter name the stacker knows (required; Saint does not invent one)")
+    us.add_argument("--methods", default=None, metavar="IDS",
+                    help="comma-separated method ids to print a stack result instead of the matrix")
+    us.add_argument("--json", action="store_true", help="print the report as JSON")
+
     pc = sp.add_parser(
         "prompt-cache",
         help="read-only: advise on prompt cache reuse (cache_prompt, n_cache_reuse, --slot-save-path)",
@@ -1641,7 +1673,7 @@ def build_parser(prog=None):
                                     "break-even, cliff log replay, the opt-in GPU unlock yes-or-no flow, idle "
                                     "hardware advice, the idle-drafter CPU self-check, the read-only second-GPU inventory, CPU topology and NUMA placement advice, tensor-split advice, read-only NVFP4 file hints, the read-only shared-expert dedup loop plan, the opt-in output-labels list, Optane snapshot placement, a sanitize-and-preview export, bottleneck diagnosis, the "
                                     "Update 2 findings and bounded open evidence view, the engine recommender "
-                                    "and speed ladder, speed levers, prompt cache reuse, batch/threads/flash-attention advice, time to answer, output identity from two caller-supplied token files, warm-pair "
+                                    "and speed ladder, speed levers, the read-only upgrade stacker, prompt cache reuse, batch/threads/flash-attention advice, time to answer, output identity from two caller-supplied token files, warm-pair "
                                     "routing advice, the reasoning context guard, cold-expert and bandwidth-pool "
                                     "advice, the cold-stream cold-expert streaming self-check, the bandwidth-runtime two-scheme self-check, the opt-in thinking-budget hint, head-to-head engine results, GGUF integrity and weight audits, "
                                     "the read-only specdecode counter comparison, local metrics-path fallback parsing, direct-I/O recorded-pair keep-or-revert check, caller-supplied speculation memory headroom check, read-only per-workload draft policy from caller-supplied sweep records, snapshot contents, restore-proof, verify and speedup helpers, the read-only "
@@ -2185,6 +2217,9 @@ def main(argv=None):
     if cmd == "turboquant":
         from . import turboquant
         return turboquant.cmd_turboquant(a)
+    if cmd == "upgrade-stacker":
+        from . import oslayer, upgrade_stacker_cli
+        return upgrade_stacker_cli.show_upgrade_stacker(a, sensor=oslayer.detect())
     if cmd == "prompt-cache":
         from . import oslayer, prompt_cache
         return prompt_cache.cmd_prompt_cache(a, sensor=oslayer.detect())

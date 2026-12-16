@@ -829,6 +829,7 @@ class TestNewExpertFeatures:
             "engine-recommender": [model],
             "speed-levers": [],
             "turboquant": [],
+            "upgrade-stacker": ["llama.cpp", ""],
             "prompt-cache": [""],
             "batch-tuning": ["", "", "", "n"],
             "time-to-answer": [""],
