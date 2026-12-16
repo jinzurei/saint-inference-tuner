@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, optane-snapshot, optane-experts, cliff-replay, profile-slow, time-to-answer, speed-levers, turboquant, prompt-cache, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, optane-snapshot, optane-experts, cliff-replay, profile-slow, time-to-answer, speed-levers, turboquant, prompt-cache, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -205,6 +205,11 @@ ROOFLINE_EXAMPLES = """examples:
   saint-tuner roofline --acceptance 0.45 --draft-cost 0.2 --draft-k 3
 """
 
+NVFP4_HINTS_EXAMPLES = """examples:
+  saint-tuner nvfp4-hints --gpu-name "NVIDIA GeForce RTX 5090" --compute-capability 12.0 --model-file Qwen3-30B-A3B-Q4_K_M.gguf --quant Q4_K_M --published-nvfp4 Qwen3-30B-A3B-NVFP4.gguf
+  saint-tuner nvfp4-hints --gpu-name "NVIDIA RTX 6000 Blackwell" --compute-capability 10.0 --model-file Qwen3-30B-A3B-Q4_K_M.gguf --quant Q4_K_M --json
+"""
+
 FIND_MODELS_EXAMPLES = """examples:
   saint-tuner find-models
   saint-tuner find-models --dirs /data/models --json
@@ -295,7 +300,7 @@ def usage_error_os_notes(argv):
         break
     try:
         from . import oslayer
-        if command in ("npu-check", "igpu-check", "cpu-topology"):
+        if command in ("npu-check", "igpu-check", "cpu-topology", "nvfp4-hints"):
             sensor = oslayer.detect(which=lambda _name: None, run=lambda _argv: None)
         else:
             sensor = oslayer.detect()
@@ -430,6 +435,9 @@ def usage_error_os_notes(argv):
         if command == "cpu-topology":
             from . import cpu_topology
             return cpu_topology.usage_error_os_explanation(sensor)
+        if command == "nvfp4-hints":
+            from . import nvfp4_hints_cli
+            return nvfp4_hints_cli.os_explanation(sensor)
         if command == "second-gpu":
             from . import second_gpu
             return joined(second_gpu.os_notes(sensor))
@@ -1051,6 +1059,30 @@ def build_parser(prog=None):
     cpu_topology_parser.add_argument(
         "--prio", type=int, choices=range(4), default=None, metavar="0..3",
         help="optionally include llama-server priority 0 through 3")
+    nh = sp.add_parser(
+        "nvfp4-hints",
+        help="read-only NVFP4 file hint from caller-supplied GPU, quant and published files (changes output)",
+        description=("Compare a current GGUF model file and quant with caller-supplied published "
+                     "NVFP4 file names using nvfp4_hints.hint. Hints only when the GPU is "
+                     "Blackwell (compute capability 10.x or 12.x) and a supplied published file "
+                     "names the same base model. Labeled changes output: the documented win is "
+                     "prompt speed, a decode win is not established, and outputs differ from "
+                     "the current quant. Stock weights only: never downloads, converts, "
+                     "quantizes, merges, re-saves or edits weights, never searches the "
+                     "network, runs no GPU query or engine, and claims no measured speedup. "
+                     "Exit code: 0 ok, 2 missing or invalid input."),
+        epilog=_ex(NVFP4_HINTS_EXAMPLES, prog), formatter_class=_Fmt)
+    nh.add_argument("--gpu-name", default=None, metavar="NAME",
+                    help="caller-supplied GPU name (required; never detected or invented)")
+    nh.add_argument("--compute-capability", default=None, metavar="MAJOR.MINOR",
+                    help="caller-supplied CUDA compute capability, for example 12.0 or 10.0 (required)")
+    nh.add_argument("--model-file", default=None, metavar="FILE",
+                    help="current model file name or path (required; never opened)")
+    nh.add_argument("--quant", default=None, metavar="QUANT",
+                    help="current GGUF quant type, for example Q4_K_M (required)")
+    nh.add_argument("--published-nvfp4", action="append", default=None, metavar="FILE",
+                    help="caller-supplied published NVFP4 file name; repeat for each candidate")
+    nh.add_argument("--json", action="store_true", help="print the report as JSON")
     oexp = sp.add_parser(
         "optane-experts",
         help="read-only check whether a cold-expert or model directory is on a detected Optane drive",
@@ -1231,7 +1263,7 @@ def build_parser(prog=None):
                                     "setting, Basalt knobs, measured base vs update 1 vs update 2 benchmarks, "
                                     "slow-spot review, the semi-trusted engine catalog, roofline and drafting "
                                     "break-even, cliff log replay, the opt-in GPU unlock yes-or-no flow, idle "
-                                    "hardware advice, the idle-drafter CPU self-check, the read-only second-GPU inventory, CPU topology and NUMA placement advice, tensor-split advice, Optane snapshot placement, a sanitize-and-preview export, bottleneck diagnosis, the "
+                                    "hardware advice, the idle-drafter CPU self-check, the read-only second-GPU inventory, CPU topology and NUMA placement advice, tensor-split advice, read-only NVFP4 file hints, Optane snapshot placement, a sanitize-and-preview export, bottleneck diagnosis, the "
                                     "Update 2 findings and bounded open evidence view, the engine recommender "
                                     "and speed ladder, speed levers, prompt cache reuse, batch/threads/flash-attention advice, time to answer, warm-pair "
                                     "routing advice, the reasoning context guard, cold-expert and bandwidth-pool "
@@ -1801,6 +1833,9 @@ def main(argv=None):
         return idle_drafter.cmd_idle_drafter()
     if cmd == "cpu-topology":
         return _cpu_topology_main(a)
+    if cmd == "nvfp4-hints":
+        from . import nvfp4_hints_cli
+        return nvfp4_hints_cli.cmd_nvfp4_hints(a)
     if cmd == "diagnose":
         from . import diagnose
         return diagnose.cmd_diagnose(a)
