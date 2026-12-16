@@ -228,3 +228,23 @@ Next step:
   `tmp2vg3zi3a.jsonl`, `cliff-review-1hzlb6bx/log.jsonl`, `tmpq7p9wpku.jsonl`.
 - Next step: commit the replay script, output, report, and progress notes locally
   on `kimi-cliff-raw-20261216-0826` (no push, no merge into update-2-dev).
+
+# AGENT-PROGRESS: Update 2 item 32 cliff early warning — original-record precursor search (2026-12-16)
+
+Branch: kimi-cliff-source-20261216-0834 (base 41a22fd)
+TMPDIR: /home/jin/saint-update2-20261210-1905/tmpdir-kimi-cliff-source-20261216-0834
+
+## Step 1: Read original records and server logs in place for a dropped/unused precursor
+
+Done:
+- Reconfirmed the fresh replay counts from the ORIGINAL runs_*.jsonl read-only: amber 3 GiB 42 early / 4 late / 34 missed / 0 false alarms; red 6 GiB 46 / 0 / 34 / 0 (same as cliff-raw-20261216-0826).
+- Tested every field the flattening dropped or the replay never used: host_after (all 16 counters, 2/3/5-sample windows ending strictly before the episode, plus host_after->host_before gap rates), request-level tg_tps/pp_tps/wall_s/prompt_ms at lag 1-2, err, and kind/prompt_n/cache_n protocol shape.
+- Tested the server logs: the only recorded event lines are cache evictions; attributed each to a request ordinal via launch_slot_ ordering. The 5 cr0 sessions have zero evictions; non-cr0 sessions evict only from ordinal 3+ (after the @2 miss), with the 689 MiB evictions on the probe ordinals themselves.
+- Result: NO recorded field precedes each of the 34 missed episodes. Previous-sample perf fields overlap the normal range (best threshold covering all misses flags 191-736 normal samples); err is empty everywhere; host_after rates are far below non-miss maxima; misses are protocol-inherent uncached probes (13k tokens, cn=0), not host-driven.
+- Conclusion per the task rule: no trigger invented; detector unchanged. Report: CLIFF-SOURCE-20261216-0834.md. Evidence: cliff-source-20261216-0834/probe_search.py + probe_search.txt + probe_search_run2.txt.
+
+Files changed: cliff-source-20261216-0834/probe_search.py (new), cliff-source-20261216-0834/probe_search.txt (new), cliff-source-20261216-0834/probe_search_run2.txt (new), CLIFF-SOURCE-20261216-0834.md (new), AGENT-PROGRESS.md.
+
+Test results: focused cliff suite 44 tests passed (TMPDIR test-run-20261216-0855/cliff-tests.log).
+
+Next step: commit the evidence and report locally (no push, no merge into update-2-dev).
