@@ -127,9 +127,8 @@ class TestEvidenceActions(unittest.TestCase):
         plan = guided_start.build_plan(
             model="/models/Qwen4-35B-A3B-Q4_K_M.gguf", deps=_deps(models, hw),
             memory_cap_gib=15)
-        row = next(a for a in plan.actions
-                   if a["id"] == "evidence-basalt-packs")
-        self.assertIsNone(row.get("command"))
+        self.assertNotIn("evidence-basalt-packs",
+                         [a["id"] for a in plan.actions])
         self.assertTrue(any("launch plan could not be sketched" in n
                             for n in plan.notes))
 
