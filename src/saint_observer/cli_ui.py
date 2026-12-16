@@ -79,6 +79,7 @@ EXPERT_FEATURES = (
     ("memory", "Memory setting"),
     ("basalt", "Basalt knobs"),
     ("benchmarks", "Benchmarks: base vs update 1 vs update 2 and stack view"),
+    ("graph-bar", "Update 2 graph bar: retained lossless controls (read-only)"),
     ("findings", "Update 2 findings and bounded open evidence (read-only, not accepted)"),
     ("profile-slow", "Slow-spot review (existing measurements only)"),
     ("profile-store", "Profile store (caller-supplied JSONL, read-only)"),
@@ -535,12 +536,18 @@ class CliUi:
                        profile_store_cli,
                        reasoning_guard, report, results_export, roofline_cmd,
                        speed_levers, time_to_answer_cmd, warm_router)
-        if fid == "npu-check" and self.deps.os_sensor is None:
+        if fid == "graph-bar":
+            from . import graph_bar_cli
+            sensor = graph_bar_cli.detect_os_sensor()
+        elif fid == "npu-check" and self.deps.os_sensor is None:
             from . import npu_check
             sensor = npu_check.detect_os()
         else:
             sensor = self.deps.sensor()
-        if fid == "report":
+        if fid == "graph-bar":
+            from . import graph_bar_cli
+            self.write(graph_bar_cli.os_explanation(sensor))
+        elif fid == "report":
             self.write("\n".join(report.os_notes(sensor)))
         elif fid == "cliff-replay":
             self.write("\n".join(cliff_warning.replay_os_notes(sensor)))
@@ -1090,6 +1097,13 @@ class CliUi:
                 not_looped=not looped, json=False)
         loop_drafting_cli.cmd_loop_drafting(
             args, sensor=sensor, out=self.out, err=self.out)
+
+    def show_graph_bar(self):
+        from . import graph_bar_cli
+        sensor = graph_bar_cli.detect_os_sensor()
+        graph_bar_cli.cmd_graph_bar(
+            types.SimpleNamespace(json=False), sensor=sensor,
+            out=self.out, err=self.err)
 
     def show_autofit(self):
         from . import autofit_cli

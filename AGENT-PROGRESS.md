@@ -96,3 +96,14 @@ Next step:
 
 - Commit `aed7045` (`Add read-only loop-drafting CLI and audit Update 2 CLI coverage`) on branch `kimi-cli-coverage-20261216-0720`, parent `9b78f2b`. Not pushed, not merged into `update-2-dev`.
 - Task complete: coverage report written in `CLI-COVERAGE-20261216-0720.md`, looped-model drafting items 30 and 32 exposed read-only via `saint-tuner loop-drafting` and the `loop-drafting` expert entry, 279 focused tests and 248 subtests passing, and all scratch and test folders kept in place.
+
+## Graph bar task progress: copilot-graph-bar-20261216-1024
+
+- Confirmed the requested branch is checked out. Existing untracked `BRIEF.md` and `copilot.log` remain untouched.
+- Read the retained graph-v1 P14 result and summaries. The current bar is sourced from `bench/graph-update2-20261211-p14/update2-control-nodraft/summary.json`; the P14 `RESULT.md` records the base and Update 1 control rows; the sibling `update2/summary.json` records the disqualified ngram-mod candidate.
+- Implemented the no-probe, read-only `graph-bar` command and expert-menu entry, with text/JSON reports, OS-specific explanations, focused tests, and `GRAPH-BAR-20261216-1024.md`.
+- Added `graph_bar_cli.py`, wired `saint-tuner graph-bar` and its `--json` output, registered the expert-menu handler, and included the command in generated CLI metadata. Text and JSON smoke runs show the current P14 values sourced from retained files; no benchmark, engine, GPU, or model was used.
+- Added `tests/test_graph_bar_cli.py` for text/JSON evidence, output-changing disqualification, simulated OS notes, the unknown-OS phrase, and no-write/no-process behavior. `test_graph_bar_cli.py` plus `test_cli_ui_menu_coverage.py`: 8 passed, 145 subtests passed. `compileall` and `git diff --check` passed.
+- Test logs and scratch retained under the requested TMPDIR: `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-graph-bar-20261216-1024/graph-bar-tests-20261216-XUKoRx/pytest.log` and `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-graph-bar-20261216-1024/graph-bar-final-20261216-3DDjg7/pytest.log`.
+- An optional metadata smoke command mistakenly passed unsupported `--json` to `describe`; the existing usage-error path printed its OS/GPU inventory notes. It did not run a benchmark, start an engine, load a model, or change a setting. No further describe command was run.
+- Next: review the explicit staged file list, commit locally on this branch only, and verify commit/worktree state.

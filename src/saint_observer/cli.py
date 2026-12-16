@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, autofit, speedcheck, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, loop-plan, loop-drafting, memtruth, output-labels, identity, optane-snapshot, optane-experts, cliff-replay, profile-slow, profile-store, specdecode, restart-manager, metrics-source, dio-check, headroom, draft-policy, spec-candidates, cost-model, spec-policy, time-to-answer, speed-levers, turboquant, upgrade-stacker, prompt-cache, reuse-hints, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, graph-bar, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, autofit, speedcheck, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, loop-plan, loop-drafting, memtruth, output-labels, identity, optane-snapshot, optane-experts, cliff-replay, profile-slow, profile-store, specdecode, restart-manager, metrics-source, dio-check, headroom, draft-policy, spec-candidates, cost-model, spec-policy, time-to-answer, speed-levers, turboquant, upgrade-stacker, prompt-cache, reuse-hints, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -336,7 +336,7 @@ def usage_error_os_notes(argv):
     try:
         from . import oslayer
         if command in ("npu-check", "igpu-check", "cpu-topology", "nvfp4-hints",
-                       "loop-plan", "loop-drafting", "output-labels", "identity", "headroom", "draft-policy", "cost-model", "autofit", "spec-candidates", "speedcheck", "spec-policy", "reuse-hints"):
+                       "loop-plan", "loop-drafting", "output-labels", "identity", "headroom", "draft-policy", "cost-model", "autofit", "spec-candidates", "speedcheck", "spec-policy", "reuse-hints", "graph-bar"):
             sensor = oslayer.detect(which=lambda _name: None,
                                     read_text=lambda _path: None,
                                     run=lambda _argv: None)
@@ -439,6 +439,9 @@ def usage_error_os_notes(argv):
         if command == "reuse-hints":
             from . import reuse_hints_cli
             return reuse_hints_cli.os_explanation(sensor)
+        if command == "graph-bar":
+            from . import graph_bar_cli
+            return graph_bar_cli.os_explanation(sensor)
         if command == "batch-tuning":
             from . import batch_tuning
             return batch_tuning.os_explanation(sensor)
@@ -1764,6 +1767,9 @@ def build_parser(prog=None):
                     metavar="COUNT",
                     help="minimum shared prefix for the hint (default: %(default)s)")
 
+    from . import graph_bar_cli
+    graph_bar_cli.add_cli_parser(sp, prog)
+
     bt = sp.add_parser(
         "batch-tuning",
         help="read-only: propose batch, thread and flash-attention candidates for a paired A/B",
@@ -2401,6 +2407,9 @@ def main(argv=None):
     if cmd == "reuse-hints":
         from . import oslayer, reuse_hints_cli
         return reuse_hints_cli.show_reuse_hints(a, sensor=oslayer.detect())
+    if cmd == "graph-bar":
+        from . import graph_bar_cli
+        return graph_bar_cli.cmd_graph_bar(a)
     if cmd == "batch-tuning":
         from . import batch_tuning, oslayer
         return batch_tuning.cmd_batch_tuning(a, sensor=oslayer.detect())
