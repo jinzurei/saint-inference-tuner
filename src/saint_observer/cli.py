@@ -1140,8 +1140,8 @@ def main(argv=None):
         from . import diagnose
         return diagnose.cmd_diagnose(a)
     if cmd == "tune":
-        from . import basalt_tune
-        return basalt_tune.cmd_tune(a)
+        from . import basalt_tune, oslayer
+        return basalt_tune.cmd_tune(a, os_sensor=oslayer.detect())
     if cmd == "basalt":
         from . import basalt_tune
         return basalt_tune.cmd_basalt(a)
