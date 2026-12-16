@@ -353,7 +353,8 @@ def build_parser(prog=None):
 
     be = sp.add_parser("bench-engines", help="compare head-to-head engine results (decode, prefill, identical output)",
                        description="Reads a JSON file mapping engine name to a list of per-prompt run results (as written by "
-                                   "the engine runner) and prints a table against a baseline engine. Changes nothing.",
+                                   "the engine runner) and prints a table against a baseline engine, followed by per-feature "
+                                   "OS notes. Changes nothing.",
                        epilog=_ex(BENCH_ENGINES_EXAMPLES, prog), formatter_class=_Fmt)
     be.add_argument("--results", default=None, metavar="FILE")
     be.add_argument("--baseline", default="llama-server")
@@ -895,10 +896,14 @@ def _bench_engines_main(a, ap):
     try:
         with open(a.results) as f:
             data = json.load(f)
-        print(er.compare_table(er.summarize(data), a.baseline))
+        table = er.compare_table(er.summarize(data), a.baseline)
     except (ValueError, OSError, KeyError) as e:
         print("bench-engines: %s" % e, file=sys.stderr)
         return 2
+    from . import oslayer
+    print(table)
+    print("")
+    print("\n".join(oslayer.engine_notes(oslayer.detect())))
     return 0
 
 
