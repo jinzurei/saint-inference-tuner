@@ -167,6 +167,8 @@ def _render_run_lines(args, plan, runner):
         "Generated token IDs: %s" % " ".join(str(t) for t in result["tokens"]),
         "Generated tokens: %d" % result["n_generated"],
         "Tokens MD5: %s" % result["tokens_md5"],
+        "Path identity: %s" % result["path_identity"]["status"],
+        result["path_identity"]["note"],
         "Decode tok/s: %s (%s)"
         % (result["decode_tps"], result["speed_source"] or "not reported"),
         "Prefill tok/s: %s (%s)"
@@ -264,6 +266,8 @@ def render_with_status(args, sensor=None, runner=None):
                 "Explicit run command:" if is_run else "Copy-only command plan:",
                 shlex.join(plan["argv"]),
                 "Output label: " + plan["label"],
+                "Path identity: %s" % plan["path_identity"]["status"],
+                plan["path_identity"]["note"],
                 "Trust: " + plan["trust_tier"],
             ))
             if plan["lossy_flags"]:

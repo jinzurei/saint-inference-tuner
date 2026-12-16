@@ -159,6 +159,34 @@ class TestArgumentBuilding(BuckwellPathCase):
         self.assertIn("--route-tail-skip", plan["argv"])
         self.assertIn("--relaxed-drafting", plan["argv"])
 
+    def test_plan_records_request_and_does_not_claim_cross_path_identity(self):
+        plan = buckwell.launch_plan(
+            _sensor(),
+            model_path="/packs/stock.basalt",
+            tokens=[1, 2, 3],
+            max_new=24,
+            seed=7,
+            temperature=0.0,
+        )
+        self.assertEqual(
+            plan["generation_request"],
+            {
+                "path": "one-shot",
+                "prompt_tokens": [1, 2, 3],
+                "max_new": 24,
+                "sampling": {
+                    "seed": 7,
+                    "temperature": 0.0,
+                    "top_k": None,
+                    "top_p": None,
+                },
+            },
+        )
+        self.assertEqual(
+            plan["path_identity"]["status"],
+            "not-claimed-identical",
+        )
+
     def test_serve_command_and_memory_cap_scope(self):
         argv = buckwell.serve_command(
             model_path="/packs/stock.basalt", max_context=4096, kv="int8"
@@ -263,6 +291,11 @@ class TestExplicitInvocation(BuckwellPathCase):
         self.assertEqual(result["decode_tps"], 8.17)
         self.assertEqual(result["speed_source"], "engine-reported")
         self.assertEqual(result["label"], "changes output")
+        self.assertEqual(result["generation_request"]["max_new"], 3)
+        self.assertEqual(
+            result["path_identity"]["status"],
+            "not-claimed-identical",
+        )
 
     def test_run_generation_reports_nonzero_exit_and_stderr(self):
         def failing_runner(argv, **kwargs):
@@ -353,6 +386,25 @@ class TestResidentSession(BuckwellPathCase):
         with session:
             result = session.generate([1, 2, 3], 3, seed=7, temperature=0.0)
         self.assertEqual(result["tokens"], [4, 5, 6])
+        self.assertEqual(result["prompt_tokens"], [1, 2, 3])
+        self.assertEqual(
+            result["generation_request"],
+            {
+                "path": "resident --serve",
+                "prompt_tokens": [1, 2, 3],
+                "max_new": 3,
+                "sampling": {
+                    "temperature": 0.0,
+                    "top_k": None,
+                    "top_p": None,
+                    "seed": 7,
+                },
+            },
+        )
+        self.assertEqual(
+            result["path_identity"]["status"],
+            "not-claimed-identical",
+        )
         self.assertEqual(result["finish"], "length")
         self.assertEqual(result["drafts_accepted"], 2)
         self.assertEqual(result["decode_tps"], 30.0)
@@ -428,6 +480,7 @@ class TestCliEnginePath(unittest.TestCase):
         ])
         self.assertEqual(rc, 0)
         self.assertIn("--max-new 32 --kv int8 --seed 7", text)
+        self.assertIn("Path identity: not-claimed-identical", text)
         subproc.assert_not_called()
 
     def test_explicit_run_flag_executes_once_and_prints_tokens(self):
@@ -438,6 +491,7 @@ class TestCliEnginePath(unittest.TestCase):
         self.assertEqual(rc, 0)
         subproc.assert_called_once()
         self.assertIn("Generated token IDs: 4 5 6", text)
+        self.assertIn("Path identity: not-claimed-identical", text)
         self.assertIn("Decode tok/s: 8.17 (engine-reported)", text)
         self.assertIn("not a Saint speedup or output-identity result", text)
 
@@ -466,6 +520,11 @@ class TestCliEnginePath(unittest.TestCase):
         self.assertEqual(rc, 0)
         data = json.loads(text)
         self.assertEqual(data["result"]["tokens"], [4, 5, 6])
+        self.assertEqual(
+            data["result"]["path_identity"]["status"],
+            "not-claimed-identical",
+        )
+        self.assertEqual(data["result"]["generation_request"]["prompt_tokens"], [1, 2, 3])
         self.assertEqual(data["label"], "changes output")
 
     def test_usage_errors_on_invalid_new_flags(self):

@@ -22,6 +22,11 @@ BUCKWELL_STATUS = (
 )
 OUTPUT_LABEL = "changes output"
 TRUST_TIER = "semi-trusted, built locally; live smoke test generated tokens, not a speed or output-identity result"
+PATH_IDENTITY_STATUS = "not-claimed-identical"
+PATH_IDENTITY_NOTE = (
+    "One-shot and resident --serve generations are not claimed output-identical; "
+    "their request limits, defaults, and adaptive engine state can differ."
+)
 
 KV_TYPES = ("fp16", "int8", "nvfp4", "q4_0", "k8v4", "k8v5")
 MAX_NEW_LIMIT = 65536
@@ -258,6 +263,13 @@ def _generation_flags(
     return flags, lossy
 
 
+def _path_identity() -> dict[str, str]:
+    return {
+        "status": PATH_IDENTITY_STATUS,
+        "note": PATH_IDENTITY_NOTE,
+    }
+
+
 def launch_command(
     binary: str | None = None,
     model_path: str | None = None,
@@ -448,6 +460,18 @@ def launch_plan(
         "memory_cap_gib": memory_cap_gib,
         "model_path": os.path.expanduser(model_path or ""),
         "max_new": max_new,
+        "generation_request": {
+            "path": "one-shot",
+            "prompt_tokens": _validate_tokens(tokens),
+            "max_new": max_new,
+            "sampling": {
+                "seed": seed,
+                "temperature": temperature,
+                "top_k": top_k,
+                "top_p": top_p,
+            },
+        },
+        "path_identity": _path_identity(),
         "lossy_flags": lossy,
         "label": OUTPUT_LABEL,
         "trust_tier": TRUST_TIER,
@@ -617,9 +641,11 @@ def run_generation(
         if memory_cap_gib is None:
             memory_cap_gib = plan_or_argv.get("memory_cap_gib")
         label = plan_or_argv.get("label", OUTPUT_LABEL)
+        generation_request = plan_or_argv.get("generation_request")
     else:
         argv = [str(a) for a in plan_or_argv]
         label = OUTPUT_LABEL
+        generation_request = None
     if not argv:
         raise BuckwellError("Buckwell run requires a non-empty argv.")
     run_argv = scoped_argv(argv, memory_cap_gib=memory_cap_gib, environ=environ)
@@ -668,8 +694,11 @@ def run_generation(
         "returncode": completed.returncode,
         "wall_s": wall_s,
         "label": label,
+        "path_identity": _path_identity(),
         "stderr_tail": _stderr_excerpt(stderr) if stderr else "",
     })
+    if generation_request is not None:
+        parsed["generation_request"] = generation_request
     return parsed
 
 
@@ -802,8 +831,9 @@ class BuckwellSession:
     ) -> dict[str, Any]:
         if self._proc is None:
             raise BuckwellError("Buckwell session is not running.")
+        prompt_tokens = _validate_tokens(tokens)
         request = build_gen_request(
-            tokens,
+            prompt_tokens,
             max_new,
             temperature=temperature,
             top_k=top_k,
@@ -869,6 +899,19 @@ class BuckwellSession:
                 )
                 result.update({
                     "ok": True,
+                    "prompt_tokens": prompt_tokens,
+                    "generation_request": {
+                        "path": "resident --serve",
+                        "prompt_tokens": prompt_tokens,
+                        "max_new": max_new,
+                        "sampling": {
+                            "temperature": temperature,
+                            "top_k": top_k,
+                            "top_p": top_p,
+                            "seed": seed,
+                        },
+                    },
+                    "path_identity": _path_identity(),
                     "finish": value["finish"],
                     "drafts_accepted": value["drafts_accepted"],
                     "drafts_offered": value["drafts_offered"],

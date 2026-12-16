@@ -136,3 +136,12 @@ TMPDIR: `/home/jin/saint-update2-20261210-1905/tmpdir-kimi-buckwell-menu-2026121
 - Test scratch kept: `pytest-menu-20261216-0855-01` and `pytest-menu-20261216-0855-02` under the named TMPDIR.
 - Focused runs: menu coverage + Buckwell tests 45 passed / 186 subtests; cli_ui sweep (test_cli_ui, test_cli_ui_describe, test_crossos_cli_update2, test_advice_report_error_os_notes) 130 passed / 168 subtests.
 - Report: `BUCKWELL-MENU-20261216-0843.md`. Committed locally as `9f93924` on `kimi-buckwell-menu-20261216-0843` only (no push, no merge into update-2-dev).
+
+## Buckwell resident-path comparison (2026-12-16, copilot-buckwell-resident-20261216-0920)
+
+- Read existing one-shot and resident evidence without loading or starting the 34G pack. Both paths use the same eight prompt IDs. One-shot requested 24 tokens; resident `GEN` requested 8.
+- Read the local Basalt source: one-shot CLI defaults to greedy, while a resident `GEN` with omitted sampling keys also defaults to greedy. Neither recorded run enabled `--reproducible`; the engine says that flag fixes adaptive decisions that otherwise depend on measured costs and lets greedy requests replay text and expert placement. The first-token difference therefore does not identify an adapter defect or prove the prior adaptive-placement explanation.
+- Adapter request construction is correct; resident response metadata omitted its prompt IDs. Updated `BuckwellSession.generate` to retain prompt IDs and requested settings, and added structured `not-claimed-identical` metadata to one-shot plans/results and resident results. The CLI reports this status for both advice-only plans and explicit runs.
+- Existing outputs remain in `/home/jin/saint-update2-20261210-1905/buckwell-path-evidence-20261216-0826-01/`. No engine/model was run in this task.
+- Validation: 43 Buckwell tests and 25 CLI tests passed; `git diff --check` passed. Test-created folders were retained and listed in the report.
+- Report: `BUCKWELL-RESIDENT-20261216-0920.md`. Next: final status review and local commit with the requested identity.
