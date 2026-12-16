@@ -120,6 +120,21 @@ default. Environment variables for them: `SAINT_ADAPTER_CONF`, `SAINT_BACKEND`,
 `SAINT_UNIT`, `SAINT_LOG_SOURCE`, `SAINT_METRICS_PATH`, `SAINT_EXTRA_SKIP_PATHS`
 and `SAINT_METRIC_MAP` (see the `environment` array and `engine_adapters[].config`).
 
+## The `report` subcommand
+
+`saint-tuner report --date YYYY-MM-DD [--data-dir DIR] [--profiles FILE] [--out-dir DIR]`
+reads `observer-YYYY-MM-DD.jsonl` and writes a new Markdown and JSON report pair
+(never overwriting existing files: a numeric suffix `-1`, `-2`, ... is appended).
+The JSON object keeps its existing fields (`date`, `version`, `header`,
+`regime_budget`, `request_stats`, `guard_flags`, `cliff_findings`, `mismatch`,
+`data_quality`) and adds `os` and `os_notes`. The Markdown report adds a
+`7. OS support notes` section with the same lines. Both name the detected OS,
+explain per feature how Linux, Windows and macOS differ for reading observer
+data and writing the report, and say why it may not work. When OS detection is
+unknown, the notes include `Saint could not confirm support on this machine, so
+it will not recommend this.` Windows and macOS notes are simulated only, not
+tested on a real machine.
+
 ## The `apply` and `rollback` subcommands
 
 `saint-tuner apply [adapter settings] [--timeout S]` proposes exactly one setting,
