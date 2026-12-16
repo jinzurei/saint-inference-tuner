@@ -96,3 +96,37 @@ Next step:
 
 - Commit `aed7045` (`Add read-only loop-drafting CLI and audit Update 2 CLI coverage`) on branch `kimi-cli-coverage-20261216-0720`, parent `9b78f2b`. Not pushed, not merged into `update-2-dev`.
 - Task complete: coverage report written in `CLI-COVERAGE-20261216-0720.md`, looped-model drafting items 30 and 32 exposed read-only via `saint-tuner loop-drafting` and the `loop-drafting` expert entry, 279 focused tests and 248 subtests passing, and all scratch and test folders kept in place.
+
+## 2026-12-16 cliff-default-20261216-0742: promote a working default cliff warning
+
+Done:
+- Replayed the same crexp logs read-only (flat_prefix 12 sessions/32 episodes train,
+  flat_heavy 8 sessions/48 episodes held out) after flattening verbatim into
+  cliff-default-20261216-0742/flat_prefix and flat_heavy.
+- Grid-searched latched combined-rate candidates on train only. Rejected on measured
+  evidence: z5/d5 floors (fires on zram jitter in the signal-less cr0 sessions) and
+  the extreme-alone OR arm (fires 19-27x per cr0 session on drain noise; its 48/48
+  held-out "early" is an always-on alarm artifact). Longer latches add no fresh
+  signal, only 160-267 s stale tail coverage.
+- New default: CliffWarn, latched combined rule z>=10 MiB/s AND drain>=5 MiB/s over
+  the last 5 samples, 120 s latch. warn()/replay() now use it; the previous
+  instantaneous 100/50 rule is kept as warn_classic()/replay_classic(); the
+  experimental --experimental-latched path is unchanged and still works.
+- Results (module's own replay, amber 3 GiB / red 6 GiB): old default 2/32 + 0/48
+  early; experimental 13/32 + 23/48 (26 red); NEW default 14/32 + 24/48 (27 red),
+  3 late vs amber, 0 false alarms on both splits. Honesty breakdown: 36/80 fresh
+  trigger <=30 s, 10 latch-tail covers (61-267 s, reported), 34 no-signal (25 flat
+  cr0 + 9 early probes), per-episode evidence in CLIFF-DEFAULT-20261216-0742.md.
+- Tests: 40 passed across test_cliff_warning.py + test_cliff_warning_latched.py;
+  254 passed + 219 subtests in the adjacent observer/cli/web_ui/wording batch. Only
+  failure is the pre-existing test_wording em-dash scan on the untracked kimi.log
+  session file (predates this work; no em/en dashes in any file touched here).
+- CLI smoke: cliff-replay prints default + previous default (+ experimental with the
+  flag); --json carries previous_default.
+- Report: CLIFF-DEFAULT-20261216-0742.md. Scratch and flattened data kept in place
+  under cliff-default-20261216-0742/ (nothing deleted; flat_*.jsonl left untracked
+  on disk per the cliff32 convention).
+
+Next step:
+- Checkpoint commits with the required Jin identity on branch kimi-cliff-default-20261216-0742
+  (no push, no merge into update-2-dev).

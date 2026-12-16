@@ -1,0 +1,38 @@
+== train prefix ==
+  old default (classic instantaneous)        amber {"early": 2, "episodes": 32, "false_alarms": 0, "late": 0, "missed": 30}
+  old default (classic instantaneous)        red   {"early": 2, "episodes": 32, "false_alarms": 0, "late": 0, "missed": 30}
+  experimental latched z15 d10 L120          amber {"early": 13, "episodes": 32, "false_alarms": 0, "late": 0, "missed": 19}
+  experimental latched z15 d10 L120          red   {"early": 13, "episodes": 32, "false_alarms": 0, "late": 0, "missed": 19}
+  NEW default (latched combined z10 d5 L120) amber {"early": 14, "episodes": 32, "false_alarms": 0, "late": 0, "missed": 18}
+  NEW default (latched combined z10 d5 L120) red   {"early": 14, "episodes": 32, "false_alarms": 0, "late": 0, "missed": 18}
+
+== held-out heavy ==
+  old default (classic instantaneous)        amber {"early": 0, "episodes": 48, "false_alarms": 0, "late": 0, "missed": 48}
+  old default (classic instantaneous)        red   {"early": 0, "episodes": 48, "false_alarms": 0, "late": 0, "missed": 48}
+  experimental latched z15 d10 L120          amber {"early": 23, "episodes": 48, "false_alarms": 0, "late": 3, "missed": 22}
+  experimental latched z15 d10 L120          red   {"early": 26, "episodes": 48, "false_alarms": 0, "late": 0, "missed": 22}
+  NEW default (latched combined z10 d5 L120) amber {"early": 24, "episodes": 48, "false_alarms": 0, "late": 3, "missed": 21}
+  NEW default (latched combined z10 d5 L120) red   {"early": 27, "episodes": 48, "false_alarms": 0, "late": 0, "missed": 21}
+
+== NEW default, age of last trigger before each episode (s) ==
+  train/prefix_10_cr0 episodes=[2, 5, 26] trigger_ages=[None, None, None]
+  train/prefix_11_cr8192 episodes=[2, 16] trigger_ages=[0.0, 0.0]
+  train/prefix_12_cr1024 episodes=[2, 5, 26] trigger_ages=[None, 0.0, 17.6]
+  train/prefix_1_cr0 episodes=[2, 5, 26] trigger_ages=[None, None, None]
+  train/prefix_2_cr1024 episodes=[2, 5, 26] trigger_ages=[None, 0.9, 16.1]
+  train/prefix_3_cr2048 episodes=[2, 26] trigger_ages=[None, 0.9]
+  train/prefix_4_cr8192 episodes=[2, 13] trigger_ages=[None, 0.0]
+  train/prefix_5_cr1024 episodes=[2, 5, 26] trigger_ages=[None, None, 16.0]
+  train/prefix_6_cr8192 episodes=[2, 12] trigger_ages=[None, 2.1]
+  train/prefix_7_cr0 episodes=[2, 5, 26] trigger_ages=[None, None, None]
+  train/prefix_8_cr2048 episodes=[2, 26] trigger_ages=[None, 1.7]
+  train/prefix_9_cr2048 episodes=[2, 6, 9, 26] trigger_ages=[None, 0.4, 0.0, 11.9]
+  heldout/heavy_1_cr8192 episodes=[10, 12] trigger_ages=[1.5, 0.0]
+  heldout/heavy_2_cr2048 episodes=[9, 18, 27, 36, 45, 54, 63, 72] trigger_ages=[0.0, 6.5, 101.7, 172.8, 7.7, 19.8, 9.4, 93.0]
+  heldout/heavy_3_cr2048 episodes=[9, 18, 27, 36, 45, 54, 63, 72] trigger_ages=[4.0, 4.6, 86.4, 165.7, 4.3, 94.7, 186.5, 267.4]
+  heldout/heavy_4_cr8192 episodes=[10, 19] trigger_ages=[0.0, 3.2]
+  heldout/heavy_5_cr8192 episodes=[10, 12, 19, 28] trigger_ages=[1.5, 0.0, 5.1, 136.2]
+  heldout/heavy_6_cr2048 episodes=[9, 18, 27, 36, 45, 54, 63, 72] trigger_ages=[6.6, 4.1, 21.2, 16.2, 6.5, 80.2, 3.9, 10.4]
+  heldout/heavy_7_cr0 episodes=[9, 18, 27, 36, 45, 54, 63, 72] trigger_ages=[None, None, None, None, None, None, None, None]
+  heldout/heavy_8_cr0 episodes=[9, 18, 27, 36, 45, 54, 63, 72] trigger_ages=[None, None, None, None, None, None, None, None]
+breakdown: {"fresh": 36, "none": 34, "tail": 10}
