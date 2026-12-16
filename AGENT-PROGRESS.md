@@ -202,7 +202,7 @@ Step 1: Confirmed branch `copilot-spec-tmp-guard-20261216-1038`; the only pre-ex
 
 Step 2: Final requested suites pass: 123 tests and 141 subtests across `test_spec_run_cli.py`, `test_cli_ui.py`, and `test_cli_ui_menu_coverage.py`. Detected OS: Linux. No real engine or model was run. Logs: `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-spec-tmp-guard-20261216-1038/spec-tmp-guard-tests-20261216-104517-r1/pytest.log`, `.../spec-tmp-guard-tests-20261216-105047-r2/pytest.log`, and `.../spec-tmp-guard-tests-20261216-105400-r3/pytest.log`; basetemps are the sibling `basetemp` directories. Persistent test roots `saint-tests-o71sc8sc`, `saint-tests-ls0ges9j`, and `saint-tests-la4uwbzv` remain under the requested TMPDIR.
 
-Report: `SPEC-TMP-GUARD-20261216-1038.md`. `git diff --check` and local commit are pending.
+Report: `SPEC-TMP-GUARD-20261216-1038.md`. `git diff --check` passed and the implementation/report are committed locally as `f0c5552` (`Guard spec-run result paths under /tmp`); no push or merge.
 
 ## copilot-spec-result-path-20261216-1024
 
