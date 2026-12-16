@@ -9,7 +9,7 @@ measured stack view and base vs update 1 vs update 2 benchmarks, the
 existing slow-spot review,
 the semi-trusted engine catalog, roofline and drafting break-even,
 offline cliff log replay, the opt-in GPU unlock yes-or-no flow, idle
-hardware advice, the read-only integrated-GPU check, the read-only NPU check, the read-only idle-drafter CPU self-check, the read-only second-GPU inventory, the read-only tensor-split advisor, the read-only NVFP4 file hint (caller-supplied names, changes output), a sanitize-and-preview results export, bottleneck
+hardware advice, the read-only integrated-GPU check, the read-only NPU check, the read-only idle-drafter CPU self-check, the read-only second-GPU inventory, the read-only tensor-split advisor, the read-only NVFP4 file hint (caller-supplied names, changes output), the read-only shared-expert dedup loop plan (caller-supplied GGUF header and optional engine log), a sanitize-and-preview results export, bottleneck
 diagnosis, the engine recommender and speed ladder, speed levers, the
 read-only TurboQuant KV support report per engine, prompt cache reuse
 advice, batch, threads and flash-attention advice, time
@@ -84,6 +84,7 @@ EXPERT_FEATURES = (
     ("second-gpu", "Second GPU (read-only inventory and advice)"),
     ("cpu-topology", "CPU topology and NUMA placement (read-only, stock weights)"),
     ("nvfp4-hints", "NVFP4 file hint (caller-supplied names, read-only, changes output)"),
+    ("loop-plan", "Shared-expert dedup loop plan (caller-supplied GGUF header, read-only)"),
     ("tensor-split", "Tensor split (caller-supplied sizes, advice only)"),
     ("optane-snapshot", "Optane snapshot placement check (read-only)"),
     ("optane-experts", "Optane cold-expert placement check (read-only)"),
@@ -596,6 +597,9 @@ class CliUi:
         elif fid == "nvfp4-hints":
             from . import nvfp4_hints_cli
             self.write(nvfp4_hints_cli.os_explanation(sensor))
+        elif fid == "loop-plan":
+            from . import loop_plan_cli
+            self.write(loop_plan_cli.os_explanation(sensor))
 
     def _basalt_io(self):
         from . import basalt_tune
@@ -955,6 +959,23 @@ class CliUi:
             model_file=model_file, quant=quant,
             published_nvfp4=published or None, json=False)
         nvfp4_hints_cli.cmd_nvfp4_hints(
+            args, sensor=sensor, out=self.out, err=self.out)
+
+    def show_loop_plan(self):
+        from . import loop_plan_cli
+        sensor = self.deps.sensor()
+        self.write(loop_plan_cli.os_explanation(sensor))
+        gguf = self.ask("GGUF model path to inspect read-only "
+                        "(blank for missing input, Ctrl-D to cancel): ")
+        if gguf is None:
+            return
+        log = self.ask("Optional engine log path to scan "
+                       "(blank to skip): ")
+        if log is None:
+            return
+        args = types.SimpleNamespace(
+            gguf=gguf, engine_log=log or None, json=False)
+        loop_plan_cli.cmd_loop_plan(
             args, sensor=sensor, out=self.out, err=self.out)
 
     def show_optane_snapshot(self):
