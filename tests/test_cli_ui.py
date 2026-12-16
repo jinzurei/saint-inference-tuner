@@ -775,6 +775,7 @@ class TestNewExpertFeatures:
             "cliff-replay": ["/nonexistent/cliff.jsonl"],
             "gpu-unlock": ["n"],
             "idle-hardware": [],
+            "optane-snapshot": [""],
             "export": [""],
             "diagnose": ["2"],
             "engine-recommender": [model],
@@ -815,6 +816,15 @@ class TestNewExpertFeatures:
                 with monkeypatch.context() as patch:
                     patch.setattr(logrotate.oslayer, "detect",
                                   lambda: sensor)
+                    getattr(ui, "show_" + fid.replace("-", "_"))()
+            elif fid == "optane-snapshot":
+                from saint_observer import optane_snapshot
+                with monkeypatch.context() as patch:
+                    patch.setattr(optane_snapshot, "report",
+                                  lambda directory=None, sensor=None:
+                                  optane_snapshot.build_report(
+                                      [{"name": "nvme1n1", "model": "Optane"}],
+                                      sensor, directory))
                     getattr(ui, "show_" + fid.replace("-", "_"))()
             else:
                 getattr(ui, "show_" + fid.replace("-", "_"))()

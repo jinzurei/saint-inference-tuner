@@ -76,6 +76,7 @@ EXPERT_FEATURES = (
     ("cliff-replay", "Cliff log replay (report only)"),
     ("gpu-unlock", "GPU unlock (opt-in, at your own risk, yes or no)"),
     ("idle-hardware", "Idle hardware (advice only)"),
+    ("optane-snapshot", "Optane snapshot placement check (read-only)"),
     ("export", "Export a result (sanitize and preview, no upload)"),
     ("diagnose", "Diagnose bottlenecks (advice first; memory fix asks y/N)"),
     ("engine-recommender", "Engine recommender and speed ladder (advice only)"),
@@ -836,6 +837,16 @@ class CliUi:
         from . import idle_hardware
         rep = idle_hardware.report(sensor=self.deps.sensor())
         self.write(idle_hardware.render_text(rep))
+
+    def show_optane_snapshot(self):
+        from . import optane_snapshot
+        sensor = self.deps.sensor()
+        directory = self.ask("Snapshot directory to check (blank for detection only): ")
+        if directory is None:
+            return
+        result = optane_snapshot.report(
+            directory=directory.strip() or None, sensor=sensor)
+        self.write(optane_snapshot.render_text(result))
 
     def show_export(self):
         from . import results_export
