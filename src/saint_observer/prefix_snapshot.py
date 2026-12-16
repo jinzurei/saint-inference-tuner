@@ -495,8 +495,11 @@ def render_describe_text(result):
         lines.append("Container: llama.cpp sequence state file (header OK)")
         lines.append("State format version: %d" % result["version"])
         lines.append("Tokens captured: %d" % result["n_tokens"])
-        lines.append("State body: %d opaque bytes after the header and token ids"
-                     % result["body_bytes"])
+        if result["body_bytes"] is None:
+            lines.append("State body: not readable (%s)." % result.get("error"))
+        else:
+            lines.append("State body: %d opaque bytes after the header and "
+                         "token ids" % result["body_bytes"])
         if result.get("sha256"):
             lines.append("SHA-256: %s" % result["sha256"])
         lines.append("Recurrent Gated-DeltaNet state: not confirmable from the "

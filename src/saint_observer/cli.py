@@ -798,7 +798,9 @@ def _snapshot_main(a, ap):
                 ap.error("describe needs --file")
             result = ps.describe_snapshot(a.file)
             print(ps.render_describe_text(result))
-            return 0 if result["container"] == "llama-seq-state" else 1
+            if result["container"] != "llama-seq-state" or result.get("error"):
+                return 1
+            return 0
         if not a.filename:
             ap.error("--filename is required")
         if a.action == "verify":

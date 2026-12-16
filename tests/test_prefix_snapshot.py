@@ -334,6 +334,22 @@ class TestDescribeSnapshot(unittest.TestCase):
         self.assertIn("truncated", result["error"])
         self.assertIsNone(result["body_bytes"])
 
+    def test_truncated_body_rendered_not_raised(self):
+        import struct
+        tmpdir = tempfile.mkdtemp(dir=tempfile.gettempdir())
+        path = os.path.join(tmpdir, "trunc.bin")
+        with open(path, "wb") as f:
+            f.write(struct.pack("<III", prefix_snapshot.SEQ_STATE_MAGIC, 4,
+                                50))
+            f.write(b"\x00" * 8)  # far fewer bytes than 50 token ids need
+        text = prefix_snapshot.render_describe_text(
+            prefix_snapshot.describe_snapshot(path, platform="linux"))
+        self.assertIn("llama.cpp sequence state file", text)
+        self.assertIn("State body: not readable", text)
+        self.assertIn("truncated", text)
+        self.assertIn("not confirmable", text)
+        self.assertIn("No speedup is claimed", text)
+
     def test_missing_file(self):
         result = prefix_snapshot.describe_snapshot("/no/such/file.bin",
                                                    platform="linux")

@@ -537,3 +537,20 @@ class TestNewExpertFeatures:
         assert "not confirmable" in out
         assert "No speedup is claimed" in out
         assert open(snap, "rb").read() == before
+
+    def test_snapshot_describe_truncated_does_not_crash(self, tmp_path):
+        from saint_observer import prefix_snapshot
+        snap = tmp_path / "trunc.bin"
+        with open(snap, "wb") as f:
+            f.write(struct.pack("<III", prefix_snapshot.SEQ_STATE_MAGIC, 4, 50))
+            f.write(b"\x00" * 8)
+        plan = make_oversized_plan()
+        deps = cli_ui.CliUiDeps(plan_fn=lambda: plan)
+        rc, out, _ = run_ui(
+            ["1", menu_number("snapshot-describe"), str(snap), BACK, "4"],
+            deps)
+        assert rc == 0
+        assert "Snapshot contents report" in out
+        assert "truncated" in out
+        assert "No speedup is claimed" in out
+        assert "not confirmable" in out

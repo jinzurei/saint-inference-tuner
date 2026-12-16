@@ -37,6 +37,21 @@ class TestP20Cli(unittest.TestCase):
         self.assertIn("Tokens captured: 2", out)
         self.assertIn("No speedup is claimed", out)
 
+    def test_snapshot_describe_truncated_exits_1(self):
+        import struct
+        from saint_observer import prefix_snapshot
+        d = tempfile.mkdtemp(dir=tempfile.gettempdir())
+        path = os.path.join(d, "trunc.bin")
+        with open(path, "wb") as f:
+            f.write(struct.pack("<III", prefix_snapshot.SEQ_STATE_MAGIC, 4, 50))
+            f.write(b"\x00" * 8)
+        code, out = _run(["snapshot", "describe", "--file", path])
+        self.assertEqual(code, 1)
+        self.assertIn("Snapshot contents report", out)
+        self.assertIn("truncated", out)
+        self.assertIn("No speedup is claimed", out)
+        self.assertIn("not confirmable", out)
+
     def test_reasoning_guard_warns_near_full(self):
         code, out = _run(["reasoning-guard", "--n-ctx", "8192", "--prompt-tokens", "4000",
                           "--reasoning-tokens", "3800", "--json"])
