@@ -129,8 +129,9 @@ Done:
 Done:
 - `tests/test_cli_ui.py`, `tests/test_cli_ui_menu_coverage.py`, `tests/test_engine_catalog.py`, `tests/test_engine_catalog_cli.py`, and `tests/test_engine_recommender.py`: 162 passed, 139 subtests passed.
 - Wrote `CATALOG-MENU-20261216-1047.md` with the behavior, tradeoffs, technical-detail gate, OS behavior, and retained test/log paths.
-- `git diff --check` is pending final commit preparation.
-- Local commit remains pending; no push or merge.
+- `git diff --check` passed.
+- Implementation and report committed locally as `746b93e` (`Complete engine catalog menu`); no push or merge.
+- A final progress-record commit follows this completion note; no push or merge.
 
 Retained focused test paths:
 - `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-catalog-menu-20261216-1047/catalog-menu-run-20261216-1049`
