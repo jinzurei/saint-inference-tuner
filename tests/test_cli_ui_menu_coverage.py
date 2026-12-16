@@ -34,6 +34,7 @@ COMMAND_TO_FEATURE = {
     "rotate-logs": ("rotate-logs",),
     "gguf-audit": ("gguf-audit",),
     "weight-audit": ("weight-audit",),
+    "weight-tune": ("weight-tune",),
     "snapshot": ("snapshot-describe", "snapshot-verify", "snapshot-speedup",
                  "snapshot-restore-proof"),
     "reasoning-guard": ("reasoning-guard",),

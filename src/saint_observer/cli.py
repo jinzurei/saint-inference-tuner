@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, bandwidth-pool, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, cliff-replay, profile-slow, time-to-answer, speed-levers, engine-catalog, ternary-kernel, cli-ui. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, bandwidth-pool, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, cliff-replay, profile-slow, time-to-answer, speed-levers, engine-catalog, ternary-kernel, cli-ui. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -305,6 +305,10 @@ def usage_error_os_notes(argv):
             from . import weight_audit
             platform = sensor.get("os", "unknown") if isinstance(sensor, dict) else "unknown"
             return weight_audit.os_explanation(platform)
+        if command == "weight-tune":
+            from . import weight_tune
+            platform = sensor.get("os", "unknown") if isinstance(sensor, dict) else "unknown"
+            return weight_tune.os_explanation(platform)
         if command == "time-to-answer":
             from . import time_to_answer_cmd
             return time_to_answer_cmd.os_explanation(sensor)
@@ -476,6 +480,24 @@ def build_parser(prog=None):
     )
     wa.add_argument("path", nargs="?", help="GGUF file to inspect read-only")
     wa.add_argument("--json", action="store_true", help="print the report as JSON")
+
+    wt = sp.add_parser(
+        "weight-tune",
+        help="report tensors by default; explicitly approve an audited output edit",
+        description=(
+            "Report only by default. Editing requires a tensor name, an equal-length "
+            "replacement file, a new output path and typing exact y at the prompt. "
+            "The source GGUF is never modified. The output is labeled 'changes output'."
+        ),
+        epilog=_ex("examples:\n  saint-tuner weight-tune model.gguf\n"
+                   "  saint-tuner weight-tune model.gguf --tensor layer.weight "
+                   "--replacement replacement.bin --output edited.gguf\n", prog),
+        formatter_class=_Fmt,
+    )
+    wt.add_argument("path", nargs="?", help="source GGUF to inspect or copy")
+    wt.add_argument("--tensor", help="exact source tensor name to replace")
+    wt.add_argument("--replacement", help="file containing exactly the stored tensor bytes")
+    wt.add_argument("--output", help="new output GGUF path; existing paths are refused")
 
     sn = sp.add_parser("snapshot", help="save, restore, verify, speedup, describe or restore-proof a bit-exact disk prefix snapshot (llama-server slot cache)",
                        description="Saves or restores a llama-server slot to a file in the server's --slot-save-path so a long "
@@ -1353,6 +1375,9 @@ def main(argv=None):
     if cmd == "weight-audit":
         from . import weight_audit
         return weight_audit.cmd_weight_audit(a)
+    if cmd == "weight-tune":
+        from . import weight_tune
+        return weight_tune.cmd_weight_tune(a)
     if cmd == "route":
         return _route_main(a, ap)
     if cmd == "snapshot":

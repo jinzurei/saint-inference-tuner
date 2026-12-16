@@ -132,6 +132,30 @@ class CliUiDescribeTests(unittest.TestCase):
                 self.assertNotIn("\u2014", out)
                 self.assertNotIn("\u2013", out)
 
+    def test_weight_tune_expert_entry_explains_each_os(self):
+        labels = {
+            "linux": "Saint detected Linux.",
+            "windows": "Saint detected Windows.",
+            "macos": "Saint detected macOS",
+            "unknown": "Saint could not confirm support on this machine, "
+                       "so it will not recommend this.",
+        }
+        for name, sensor in SENSORS.items():
+            with self.subTest(platform=name):
+                rc, out, _ = run_ui(
+                    ["1", menu_number("weight-tune"), "", back_number(), "4"],
+                    make_deps(sensor))
+                self.assertEqual(rc, 0)
+                self.assertIn(labels[name], out)
+                for os_phrase in ("Linux uses", "Windows uses", "macOS uses"):
+                    self.assertIn(os_phrase, out)
+                if name == "unknown":
+                    self.assertIn(
+                        "Saint could not confirm support on this machine, "
+                        "so it will not recommend this.", out)
+                self.assertNotIn("\u2014", out)
+                self.assertNotIn("\u2013", out)
+
 
 if __name__ == "__main__":
     unittest.main()
