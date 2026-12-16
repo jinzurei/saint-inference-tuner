@@ -124,3 +124,13 @@ TMPDIR: `/home/jin/saint-update2-20261210-1905/tmpdir-kimi-buckwell-path-2026121
   - Resident `BuckwellSession` `--serve` `GEN 8 1,2,3,4,5,6,7,8`: 8 tokens, `finish=length`, clean `QUIT`. `llm-swap-proxy` stayed active and GPU power limit stayed 180 W.
 - Report: `BUCKWELL-PATH-20261216-0826.md`. Evidence: `/home/jin/saint-update2-20261210-1905/buckwell-path-evidence-20261216-0826-01/`.
 - Kept scratch: `pytest-buckwell-20261216-01`..`06` and `pytest-0*.out`/`.err` under the named TMPDIR. Nothing deleted.
+
+## Buckwell expert-menu entry (2026-12-16, kimi-buckwell-menu-20261216-0843)
+
+Branch: `kimi-buckwell-menu-20261216-0843` (base `9558169`)
+TMPDIR: `/home/jin/saint-update2-20261210-1905/tmpdir-kimi-buckwell-menu-20261216-0843`
+
+- Added the `buckwell` entry to `cli_ui.EXPERT_FEATURES` and a `CliUi.show_buckwell` handler. The handler is advice-only: it asks for an existing model path, explicit token IDs, optional --max-new and --kv, then prints `buckwell_cli.render_with_status` with `run=False`. It never executes anything; the explicit one-shot generation stays behind `saint-tuner buckwell ... --run` on the CLI.
+- Coverage maps updated: `COMMAND_TO_FEATURE` in `tests/test_cli_ui_menu_coverage.py` and the per-feature OS-explanation inputs in `tests/test_cli_ui.py`.
+- No GPU run started, no speedup claimed.
+- Test scratch kept: `pytest-menu-20261216-0855-01` and `pytest-menu-20261216-0855-02` under the named TMPDIR.

@@ -8,6 +8,7 @@ operating system notes, the memory size setting, Basalt knobs, the Update 2
 measured stack view and base vs update 1 vs update 2 benchmarks, the
 existing slow-spot review,
 the semi-trusted engine catalog, roofline and drafting break-even,
+the advice-only Buckwell launch plan (explicit --run stays on the CLI),
 offline cliff log replay, the opt-in GPU unlock yes-or-no flow, idle
 hardware advice, the read-only integrated-GPU check, the read-only NPU check, the read-only idle-drafter CPU self-check, the read-only second-GPU inventory, the read-only tensor-split advisor, the read-only NVFP4 file hint (caller-supplied names, changes output), the read-only shared-expert dedup loop plan (caller-supplied GGUF header and optional engine log), the read-only looped-model drafting planner (pass-p agreement probe and shorter-draft defaults), a sanitize-and-preview results export, bottleneck
 diagnosis, the engine recommender and speed ladder, speed levers, the
@@ -92,6 +93,7 @@ EXPERT_FEATURES = (
     ("dio-check", "Direct I/O keep-or-revert (recorded pairs only, read-only)"),
     ("headroom", "Speculation memory headroom (caller-supplied bytes, read-only)"),
     ("engine-catalog", "Semi-trusted engine catalog (advice only)"),
+    ("buckwell", "Buckwell launch plan (advice only; explicit --run stays on the CLI)"),
     ("roofline", "Roofline and drafting break-even (advice only)"),
     ("cliff-replay", "Cliff log replay (report only)"),
     ("gpu-unlock", "GPU unlock (opt-in, at your own risk, yes or no)"),
@@ -738,6 +740,52 @@ class CliUi:
         from . import engine_recommender
         result = engine_recommender.semi_trusted_catalog(self.deps.sensor())
         self.write(result["text"])
+
+    def show_buckwell(self):
+        import argparse
+
+        from . import buckwell_cli
+        from .engines import buckwell
+        sensor = self.deps.sensor()
+        self.write("Buckwell from this menu is advice only: Saint prints a "
+                   "copy-only launch plan and never starts the engine. The "
+                   "explicit one-shot generation run stays behind "
+                   "'saint-tuner buckwell --model PATH --tokens ID,ID --run'.")
+        model = self.ask("Existing .basalt model path (blank to skip): ")
+        if model is None:
+            return
+        model = model.strip() or None
+        raw_tokens = self.ask("Prompt token IDs, comma-separated "
+                              "(blank to skip): ")
+        if raw_tokens is None:
+            return
+        tokens = None
+        if raw_tokens.strip():
+            try:
+                tokens = buckwell_cli.parse_token_ids(raw_tokens)
+            except argparse.ArgumentTypeError as exc:
+                self.write("error: %s" % exc)
+                return
+        try:
+            max_new = _int_or_none(self.ask(
+                "Tokens to generate, 1..%d (blank for engine default): "
+                % buckwell.MAX_NEW_LIMIT), "--max-new")
+        except ValueError as exc:
+            self.write("error: %s" % exc)
+            return
+        kv = self.ask("KV cache format %s (blank for engine default): "
+                      % "/".join(buckwell.KV_TYPES))
+        if kv is None:
+            return
+        kv = kv.strip() or None
+        if kv is not None and kv not in buckwell.KV_TYPES:
+            self.write("error: --kv must be one of %s"
+                       % "/".join(buckwell.KV_TYPES))
+            return
+        args = types.SimpleNamespace(model=model, tokens=tokens,
+                                     max_new=max_new, kv=kv, run=False)
+        text, _rc = buckwell_cli.render_with_status(args, sensor=sensor)
+        self.write(text)
 
     def show_roofline(self):
         from . import roofline_cmd

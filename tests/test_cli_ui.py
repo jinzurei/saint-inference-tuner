@@ -847,6 +847,7 @@ class TestNewExpertFeatures:
             "dio-check": [""],
             "headroom": ["", "", "", "", "", "", ""],
             "engine-catalog": [],
+            "buckwell": ["", "", "", ""],
             "ternary-kernel": [],
             "roofline": ["1.0", "400", "", "", ""],
             "cliff-replay": ["/nonexistent/cliff.jsonl"],
