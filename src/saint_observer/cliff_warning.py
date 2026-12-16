@@ -443,6 +443,18 @@ def platform_note():
     return "\n".join(notes)
 
 
+def replay_os_notes(sensor):
+    """Per-feature OS lines for offline replay: the zram thresholds are Linux
+    readings, while replaying a saved log works on all three systems."""
+    from . import oslayer
+    sensor = sensor if isinstance(sensor, dict) else {"os": "unknown", "features": {}}
+    notes = oslayer.engine_notes(sensor, ("zram",))
+    notes.append(
+        "Offline replay reads a log file and works the same on Linux, Windows and "
+        "macOS; the live zram sampler behind the shipped warning is Linux only.")
+    return notes
+
+
 def cmd_cliff_replay(a):
     """saint-tuner cliff-replay LOGFILE: parse a log read-only and print the replay result."""
     path = getattr(a, "logfile", None)
@@ -455,11 +467,16 @@ def cmd_cliff_replay(a):
     except OSError as e:
         print("cliff-replay: cannot read %s: %s" % (path, e), file=sys.stderr)
         return 2
+    from . import oslayer
+    sensor = oslayer.detect()
+    os_notes = replay_os_notes(sensor)
     res = replay(samples)
     if getattr(a, "experimental_latched", False):
         res2 = replay_latched(samples)
         if getattr(a, "json", False):
-            print(json.dumps({"shipped": res, "experimental_latched": res2}, indent=1))
+            print(json.dumps({"shipped": res, "experimental_latched": res2,
+                              "os": sensor.get("os", "unknown"),
+                              "os_notes": os_notes}, indent=1))
         else:
             print("cliff replay of %s: %d slowdown episode(s), %d warned earlier than the "
                   "zram level thresholds, %d warned late, %d missed, %d false alarm(s), "
@@ -478,9 +495,11 @@ def cmd_cliff_replay(a):
             print("verdict (experimental): %s" % ("keep" if res2["kept"] else "do not keep it"))
             for r in res2["reasons"]:
                 print("  - %s" % r)
+            print("\n".join(os_notes))
         return 0
     if getattr(a, "json", False):
-        print(json.dumps(res, indent=1))
+        print(json.dumps({**res, "os": sensor.get("os", "unknown"),
+                          "os_notes": os_notes}, indent=1))
     else:
         print("cliff replay of %s: %d slowdown episode(s), %d warned earlier than the "
               "zram level thresholds, %d warned late, %d missed, %d false alarm(s), "
@@ -490,6 +509,7 @@ def cmd_cliff_replay(a):
         print("verdict: %s" % ("keep the approach-rate warning" if res["kept"] else "do not keep it"))
         for r in res["reasons"]:
             print("  - %s" % r)
+        print("\n".join(os_notes))
     return 0
 
 

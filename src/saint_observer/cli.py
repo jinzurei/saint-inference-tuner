@@ -773,7 +773,7 @@ def _gguf_audit_main(a, ap):
 
 def _route_main(a, ap):
     """Print a warm-pair routing decision (advice only); exit 0 ok, 2 bad input."""
-    from . import warm_router
+    from . import oslayer, warm_router
     try:
         cfg = warm_router.load_config_file(a.config) if a.config else warm_router.DEFAULT_CONFIG
         healthy = {n: False for n in a.down} if a.down else None
@@ -781,7 +781,15 @@ def _route_main(a, ap):
     except (ValueError, OSError, warm_router.NoBackendError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
-    print(warm_router.render_json(decision) if a.json else warm_router.render_text(decision))
+    sensor = oslayer.detect()
+    if a.json:
+        decision = dict(decision)
+        decision["os"] = sensor.get("os", "unknown")
+        decision["os_explanation"] = warm_router.os_explanation(sensor)
+        print(warm_router.render_json(decision))
+    else:
+        print(warm_router.render_text(decision))
+        print(warm_router.os_explanation(sensor))
     return 0
 
 
@@ -819,6 +827,7 @@ def _snapshot_main(a, ap):
 
 
 def _reasoning_guard_main(a, ap):
+    from . import oslayer
     from . import reasoning_guard as rgm
     try:
         t = rgm.ReasoningTracker(a.n_ctx, reserve_answer_tokens=a.reserve)
@@ -827,7 +836,15 @@ def _reasoning_guard_main(a, ap):
     except ValueError as e:
         print("reasoning-guard: %s" % e, file=sys.stderr)
         return 2
-    print(json.dumps(res, indent=2) if a.json else rgm.render_text(res))
+    sensor = oslayer.detect()
+    if a.json:
+        res = dict(res)
+        res["os"] = sensor.get("os", "unknown")
+        res["os_explanation"] = rgm.os_explanation(sensor)
+        print(json.dumps(res, indent=2))
+    else:
+        print(rgm.render_text(res))
+        print(rgm.os_explanation(sensor))
     return 0
 
 
@@ -885,13 +902,28 @@ def _export_results_main(a, ap):
 def _cold_experts_main(a, ap):
     """Print the read-only cold-expert plan (advice only); exit 0 ok, 2 bad input."""
     from . import cold_expert_tuner as cet
+    from . import oslayer
     try:
         plan = cet.analyze(a.model, vram_free_mib=a.vram_free_mib,
                            ram_free_mib=a.ram_free_mib)
     except (ValueError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
-    print(cet.render_json(plan) if a.json else cet.render_text(plan))
+    sensor = oslayer.detect()
+    notes = oslayer.engine_notes(sensor, ("direct_io",))
+    notes.append(
+        "The model file itself is read with ordinary file permissions on Linux, "
+        "drive-letter paths and ACLs on Windows, and POSIX permissions on macOS; "
+        "a missing or permission-protected file cannot be read on any of them.")
+    if a.json:
+        d = plan.to_dict() if hasattr(plan, "to_dict") else dict(plan)
+        d["os"] = sensor.get("os", "unknown")
+        d["os_notes"] = notes
+        print(json.dumps(d, indent=2, sort_keys=True))
+    else:
+        print(cet.render_text(plan))
+        print("")
+        print("\n".join(notes))
     return 0
 
 
@@ -939,6 +971,7 @@ def _roofline_main(a, ap):
 def _bandwidth_pool_main(a, ap):
     """Print the bandwidth-pooling plan (advice only); exit 0 ok, 2 bad input."""
     from . import bandwidth_pool as bp
+    from . import oslayer
     kwargs = {}
     for flag, key in (("vram_gbs", "vram_gbs"), ("ram_gbs", "ram_gbs"),
                       ("pcie_gbs", "pcie_gbs"),
@@ -963,7 +996,17 @@ def _bandwidth_pool_main(a, ap):
     except ValueError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
-    print(bp.render_json(plan) if a.json else bp.render_text(plan))
+    sensor = oslayer.detect()
+    notes = oslayer.engine_notes(sensor, ("optane_numa", "idle_hardware_probe"))
+    if a.json:
+        d = plan.to_dict() if hasattr(plan, "to_dict") else dict(plan)
+        d["os"] = sensor.get("os", "unknown")
+        d["os_notes"] = notes
+        print(json.dumps(d, indent=2, sort_keys=True))
+    else:
+        print(bp.render_text(plan))
+        print("")
+        print("\n".join(notes))
     return 0
 
 

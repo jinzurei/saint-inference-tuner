@@ -49,6 +49,27 @@ def build_report(paths):
     return {"responses": responses, "errors": errors}
 
 
+def os_explanation(sensor):
+    """Plain-language OS note for time-to-answer, or the exact unknown sentence.
+
+    Each saved response file is parsed the same way on Linux, Windows and
+    macOS; what differs per OS is file access, not the arithmetic.
+    """
+    from . import oslayer
+    os_name = (sensor or {}).get("os", "unknown")
+    if os_name == "unknown":
+        return "OS notes: " + oslayer.UNKNOWN_PHRASE
+    return (
+        "OS notes: %s Each saved response file is read and timed "
+        "the same way on Linux, Windows and macOS, and the OS does not change the "
+        "numbers. What differs is file access: Linux uses ordinary permissions and "
+        "mount access, Windows uses drive-letter paths and ACL permissions, and "
+        "macOS uses POSIX permissions that privacy controls can also block. A "
+        "moved, renamed or permission-protected file cannot be read on any of "
+        "them." % oslayer.detected_os_phrase(sensor)
+    )
+
+
 def render_text(report):
     lines = []
     for item in report["responses"]:
@@ -59,10 +80,16 @@ def render_text(report):
     return "\n".join(lines)
 
 
-def cmd_time_to_answer(args):
+def cmd_time_to_answer(args, os_sensor=None):
+    from . import oslayer
+    sensor = os_sensor if os_sensor is not None else oslayer.detect()
     report = build_report(args.responses)
     if args.json:
-        print(json.dumps(report, indent=2))
+        out = dict(report)
+        out["os"] = sensor.get("os", "unknown")
+        out["os_explanation"] = os_explanation(sensor)
+        print(json.dumps(out, indent=2))
     else:
         print(render_text(report))
+        print(os_explanation(sensor))
     return 2 if report["errors"] else 0

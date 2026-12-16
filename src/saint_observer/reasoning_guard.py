@@ -149,6 +149,25 @@ def suggest_thinking_budget(n_ctx, prompt_tokens, answer_reserve):
     return max(0, budget)
 
 
+def os_explanation(sensor):
+    """Plain-language OS note for the reasoning guard, or the exact unknown sentence.
+
+    The guard is arithmetic on the token counts the caller passes in, so it
+    behaves the same on Linux, Windows and macOS; nothing is claimed about a
+    real Windows or macOS test because nothing OS specific is exercised.
+    """
+    from . import oslayer
+    os_name = (sensor or {}).get("os", "unknown")
+    if os_name == "unknown":
+        return "OS notes: " + oslayer.UNKNOWN_PHRASE
+    return (
+        "OS notes: %s The reasoning guard is arithmetic on the token "
+        "counts you pass in, so it behaves the same on Linux, Windows and macOS and "
+        "the OS does not change the answer. It can only warn; it never truncates a "
+        "request or changes an engine setting." % oslayer.detected_os_phrase(sensor)
+    )
+
+
 def render_text(check_result):
     """Render a check result dict into a human-readable status string.
 
