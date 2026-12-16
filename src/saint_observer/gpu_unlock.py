@@ -10,8 +10,10 @@ commands at their own risk.
 The listing covers every GPU detected on the machine, NVIDIA or not.
 For NVIDIA cards it reports the power limits the card answers with and
 the power-limit headroom as a percentage; it never converts that
-headroom into a speed percentage, and it prints a speed percentage only
-when a saved unlock vs locked measurement exists (none does today).
+headroom into a speed percentage. Published power-limit speed results
+are listed with their sources and matched to detected GPUs by name,
+with an explicit note when no published result covers the unlock being
+offered. Saint still has no local unlock vs locked measurement.
 
 Any GPL-2.0 kernel module stays a separate project and is never imported here.
 
@@ -311,8 +313,8 @@ NO_MEASURED_SPEEDUP = (
 )
 
 NO_SPEED_MEASUREMENT = (
-    "Saint has not measured how much unlock helps speed on this GPU, so it "
-    "will not give a speed percentage."
+    "No published speed percentage was found for that case, and Saint has "
+    "not measured a speedup on this machine."
 )
 
 NOT_TUNABLE_REASON = (
@@ -320,16 +322,135 @@ NOT_TUNABLE_REASON = (
     "gpu-unlock only supports NVIDIA GPUs. No speed percentage is given."
 )
 
+PUBLISHED_SPEED_RESULTS = (
+    {
+        "gpu": "RTX 5060 Ti",
+        "case": "lower",
+        "source": "InventiveHQ",
+        "url": "https://www.inventivehq.com/blog/gpu-power-limit-tokens-per-watt",
+        "detail": (
+            "lowering the cap from the 180 W default to 150 W: generation "
+            "81.2 tok/s to 80.4 tok/s, under 1% loss (-1.0%)."
+        ),
+    },
+    {
+        "gpu": "RTX 5060 Ti",
+        "case": "lower",
+        "source": "IVYXON Labo",
+        "url": "https://labo.ivyxon.com/rtx5060ti-power-limit",
+        "detail": (
+            "180 W to 150 W: generation -0.4% to -1.2%, prompt reading "
+            "-2.6%. That article says that card's maximum was 198 W."
+        ),
+    },
+    {
+        "gpu": "RTX 3090",
+        "case": "restore",
+        "source": "Caleb Coffie",
+        "url": "https://calebcoffie.com/blog/how-much-do-power-limits-affect-llm-benchmark-tok-s",
+        "detail": (
+            "a card capped at 200 W versus 450 W ran Qwen3.6 27B Q4_K_M at "
+            "21.1 versus 38.7 tok/s, +83%. That restores a reduced cap; it "
+            "is not a gain from raising a card that is already at its default."
+        ),
+    },
+    {
+        "gpu": "RTX 4090",
+        "case": "raise",
+        "source": "RQLabsAI llama-bench",
+        "url": "https://ai.rqlabs.space/blog/benchmark-rtx4090-rtx5090",
+        "detail": (
+            "raising from the 500 W default toward 600 W left generation "
+            "nearly unchanged: +0.03% (Bielik 11B FP16 decode 39.79 tok/s "
+            "at 500 W and 39.80 tok/s at 600 W)."
+        ),
+    },
+    {
+        "gpu": "RTX 5090",
+        "case": "lower",
+        "source": "GPUwerk citing llama.cpp discussion",
+        "url": "https://gpuwerk.com/blog/rtx-5090-power-limit-llm/",
+        "detail": (
+            "400 W versus 600 W default: decode -1.4%, prefill -13.8%. "
+            "That is lowering from default, not raising above it."
+        ),
+    },
+)
+
 
 def measured_speed_gain_pct(gpu_entry):
-    """Saved measurement of unlock vs locked speed for one GPU, in percent.
+    """Local unlock vs locked speed measurement in percent, or None.
 
-    No benchmark in Saint records unlock vs locked speed before and after a
-    power or clock unlock, so this is always None today. Callers then print
-    NO_SPEED_MEASUREMENT instead of a number. Power-limit headroom is never
-    converted into a speed percentage.
+    Saint has no local benchmark that records unlock vs locked speed before
+    and after a power or clock unlock, so this is always None. Published
+    results are cited separately in PUBLISHED_SPEED_RESULTS. Power-limit
+    headroom is never converted into a speed percentage.
     """
     return None
+
+
+def _normalize_gpu_name(name):
+    text = (name or "").strip().lower()
+    for prefix in ("nvidia geforce ", "nvidia ", "geforce "):
+        if text.startswith(prefix):
+            text = text[len(prefix):].strip()
+    return text
+
+
+def match_published_results(gpu_name):
+    """Published speed entries whose GPU model exactly matches gpu_name."""
+    key = _normalize_gpu_name(gpu_name)
+    if not key:
+        return []
+    return [entry for entry in PUBLISHED_SPEED_RESULTS
+            if entry["gpu"].lower() == key]
+
+
+def render_published_catalog():
+    """Catalog of GPUs that have a published power-limit speed percentage."""
+    lines = ["Published GPU power-limit results (cited, not measured by Saint):"]
+    for entry in PUBLISHED_SPEED_RESULTS:
+        lines.append("  %s (%s): %s Source: %s"
+                     % (entry["gpu"], entry["source"], entry["detail"],
+                        entry["url"]))
+    return lines
+
+
+def _published_lines_for_gpu(gpu):
+    name = gpu.get("name") or "GPU"
+    matches = match_published_results(name)
+    if not matches:
+        return ["  speed: " + NO_SPEED_MEASUREMENT]
+
+    lines = []
+    for entry in matches:
+        lines.append("  published (%s, %s): %s Source: %s"
+                     % (entry["gpu"], entry["source"], entry["detail"],
+                        entry["url"]))
+
+    current = gpu.get("power_limit_w")
+    default = gpu.get("power_default_limit_w")
+    maximum = gpu.get("power_max_limit_w")
+    raising_above_default = (
+        current is None or default is None or current >= default)
+    if not raising_above_default and current is not None and default is not None:
+        lines.append(
+            "  speed case: raising %.0f W to %.0f W restores a reduced cap "
+            "toward the default." % (current, default))
+        if not any(entry["case"] == "restore" for entry in matches):
+            lines.append("  speed: " + NO_SPEED_MEASUREMENT)
+        return lines
+
+    if _normalize_gpu_name(name) == "rtx 5060 ti":
+        current_txt = "%.0f" % current if current is not None else "180"
+        max_txt = "%.0f" % maximum if maximum is not None else "216"
+        lines.append(
+            "  speed case: the published RTX 5060 Ti tests above lowered the "
+            "limit. They do not measure raising it from %s W toward %s W. "
+            % (current_txt, max_txt) + NO_SPEED_MEASUREMENT)
+    elif not any(entry["case"] == "raise" for entry in matches):
+        lines.append("  speed: " + NO_SPEED_MEASUREMENT)
+    return lines
 
 
 def _fmt_w(value):
@@ -367,19 +488,15 @@ def _render_one_gpu(gpu, number):
             % (headroom, current, maximum))
     else:
         lines.append("  power-limit headroom: none reported above the current limit.")
-    measured = measured_speed_gain_pct(gpu)
-    if measured is not None:
-        lines.append("  measured unlock speed gain: %.1f%% (saved measurement)." % measured)
-    else:
-        lines.append("  speed: " + NO_SPEED_MEASUREMENT)
+    lines.extend(_published_lines_for_gpu(gpu))
     return lines
 
 
 def render_gpu_lines(info):
     """Read-only listing lines: every detected GPU, its power facts when the
-    card reports them, and an honest speed statement. No numbers are invented:
-    power-limit headroom is labeled as headroom, and a speed percentage is
-    only printed when a saved measurement exists (none does today)."""
+    card reports them, matched published speed results, and the catalog of
+    GPUs with a published percentage. Power-limit headroom stays labeled as
+    headroom, never as a speed gain."""
     gpus = (info or {}).get("gpus") or []
     if not gpus and (info or {}).get("ok"):
         # Older flat preflight dict without a "gpus" list: list the one GPU.
@@ -398,6 +515,8 @@ def render_gpu_lines(info):
     lines = ["GPUs detected on this machine: %d" % len(gpus)]
     for number, gpu in enumerate(gpus, 1):
         lines.extend(_render_one_gpu(gpu, number))
+    lines.append("")
+    lines.extend(render_published_catalog())
     return lines
 
 
@@ -445,6 +564,10 @@ def main_flow(argv_accept, info, sensor=None, **kw):
         )
 
     lines = [WARNING_BANNER, ""]
+
+    if sensor is not None:
+        lines.extend(gate["lines"])
+        lines.append("")
 
     lines.extend(render_gpu_lines(info))
     if info.get("gpus"):

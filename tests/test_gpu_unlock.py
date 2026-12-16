@@ -185,12 +185,13 @@ class TestGpuListing(unittest.TestCase):
         text = "\n".join(lines)
         self.assertIsNone(gpu_unlock.measured_speed_gain_pct({}))
         self.assertIn(gpu_unlock.NO_SPEED_MEASUREMENT, text)
-        # The only percentage allowed in the listing is the power-limit
-        # headroom figure; no speed percentage is printed.
+        # Percentages are either power-limit headroom or sourced published
+        # results; no unsourced speed percentage is printed.
         for line in lines:
             if "%" in line:
-                self.assertIn("power-limit headroom", line,
-                              "percentage outside headroom leaked: " + line)
+                self.assertTrue(
+                    "power-limit headroom" in line or "Source: http" in line,
+                    "unsourced percentage leaked: " + line)
 
     def test_non_nvidia_gpu_says_unlock_does_not_apply(self):
         text = "\n".join(gpu_unlock.render_gpu_lines(self._info()))
@@ -216,6 +217,80 @@ class TestGpuListing(unittest.TestCase):
         text = "\n".join(gpu_unlock.render_gpu_lines(info))
         self.assertIn("GPUs detected on this machine: 1", text)
         self.assertIn("power-limit headroom: 25.0%", text)
+
+
+class TestPublishedSpeedResults(unittest.TestCase):
+    """Tests for the cited published GPU power-limit catalog."""
+
+    def test_catalog_covers_five_entries_with_sources(self):
+        text = "\n".join(gpu_unlock.render_published_catalog())
+        for url in (
+            "https://www.inventivehq.com/blog/gpu-power-limit-tokens-per-watt",
+            "https://labo.ivyxon.com/rtx5060ti-power-limit",
+            "https://calebcoffie.com/blog/how-much-do-power-limits-affect-llm-benchmark-tok-s",
+            "https://ai.rqlabs.space/blog/benchmark-rtx4090-rtx5090",
+            "https://gpuwerk.com/blog/rtx-5090-power-limit-llm/",
+        ):
+            self.assertIn(url, text)
+        for pct in ("under 1% loss", "-0.4% to -1.2%", "-2.6%", "+83%",
+                    "+0.03%", "-1.4%", "-13.8%"):
+            self.assertIn(pct, text)
+
+    def test_rtx_5060_ti_raise_says_tests_only_lowered_the_limit(self):
+        def fake_run(cmd):
+            return "NVIDIA GeForce RTX 5060 Ti, 570.00, 180, 180, 216, 3120, 14001"
+
+        info = gpu_unlock.preflight(run=fake_run, cards=[])
+        text = "\n".join(gpu_unlock.render_gpu_lines(info))
+        self.assertIn("power-limit headroom: 20.0%", text)
+        self.assertIn("not a measured speed gain", text)
+        self.assertIn("InventiveHQ", text)
+        self.assertIn("IVYXON Labo", text)
+        self.assertIn("do not measure raising it from 180 W toward 216 W", text)
+        self.assertIn(gpu_unlock.NO_SPEED_MEASUREMENT, text)
+
+    def test_rtx_3090_restoring_reduced_cap_labels_restore(self):
+        def fake_run(cmd):
+            return "NVIDIA GeForce RTX 3090, 535.129.03, 200, 450, 450, 1860, 9751"
+
+        info = gpu_unlock.preflight(run=fake_run, cards=[])
+        text = "\n".join(gpu_unlock.render_gpu_lines(info))
+        self.assertIn("restores a reduced cap toward the default", text)
+        self.assertIn("not a gain from raising a card that is already at its default", text)
+        self.assertIn("Caleb Coffie", text)
+        self.assertNotIn(gpu_unlock.NO_SPEED_MEASUREMENT, text.split(
+            "Published GPU power-limit results")[0])
+
+    def test_unknown_nvidia_gpu_says_no_published_percentage(self):
+        def fake_run(cmd):
+            return "NVIDIA GeForce RTX 5070, 570.00, 250, 250, 300, 3000, 14001"
+
+        info = gpu_unlock.preflight(run=fake_run, cards=[])
+        text = "\n".join(gpu_unlock.render_gpu_lines(info))
+        self.assertIn("No published speed percentage was found", text)
+
+    def test_name_matching_ignores_vendor_prefix_not_ti_suffix(self):
+        self.assertEqual(len(gpu_unlock.match_published_results(
+            "NVIDIA GeForce RTX 5060 Ti")), 2)
+        self.assertEqual(gpu_unlock.match_published_results("RTX 5060"), [])
+
+    def test_accepted_main_flow_explains_os(self):
+        from saint_observer import oslayer
+        sensor = oslayer.detect(
+            platform_system="Linux", machine="x86_64",
+            env={}, which=lambda n: "/usr/bin/nvidia-smi",
+            read_text=lambda p: "",
+            run=lambda argv: type("R", (), {
+                "returncode": 0, "stdout": "NVIDIA GeForce RTX 5060 Ti"})())
+        info = {"ok": True, "name": "NVIDIA GeForce RTX 5060 Ti",
+                "driver_version": "570.00", "power_limit_w": 180.0,
+                "power_default_limit_w": 180.0, "power_max_limit_w": 216.0,
+                "clocks_max_sm_mhz": 3120.0, "clocks_max_mem_mhz": 14001.0}
+        out = gpu_unlock.main_flow(True, info, sensor=sensor, power_limit_w=200.0)
+        self.assertIn("Saint detected Linux.", out)
+        self.assertIn("simulated only", out)
+        self.assertIn("sudo nvidia-smi -pl 200.0", out)
+        self.assertIn("To rollback changes, run:", out)
 
 
 class TestPlan(unittest.TestCase):

@@ -247,6 +247,42 @@ class TestStackView(unittest.TestCase):
         self.assertIn("50x", snap["u1_comparison"])
         self.assertIn("108x", snap["u1_comparison"])
 
+    def test_missing_sweep_rows_omit_dependent_stack_rows(self):
+        saved = list(uf.BASALT_KNOB_SWEEP_ROWS)
+        try:
+            uf.BASALT_KNOB_SWEEP_ROWS[:] = [
+                r for r in saved
+                if r["config"] not in ("U1-stq275-adapt-2-256-070",
+                                       "C2-stq275-maxrun4")
+            ]
+            rows = {row["id"]: row for row in uf.build_stack_rows()}
+            self.assertNotIn("basalt-stq-decode", rows)
+            self.assertNotIn("basalt-stq-concurrent-4", rows)
+            self.assertIn("basalt-stq-svgjs-spec12", rows)
+            text = uf.render_text()
+            self.assertNotIn("Basalt STQ 2.75-bit decode (P32 U1)", text)
+            data = json.loads(uf.as_json())
+            stack_ids = {r["id"] for r in data["stack_rows"]}
+            self.assertNotIn("basalt-stq-decode", stack_ids)
+            self.assertNotIn("basalt-stq-concurrent-4", stack_ids)
+        finally:
+            uf.BASALT_KNOB_SWEEP_ROWS[:] = saved
+
+    def test_unmeasured_sweep_rows_omit_dependent_stack_rows(self):
+        saved = list(uf.BASALT_KNOB_SWEEP_ROWS)
+        try:
+            uf.BASALT_KNOB_SWEEP_ROWS[:] = [
+                dict(r, decode_tps_median=None, conc=None)
+                if r["config"] in ("U1-stq275-adapt-2-256-070",
+                                   "C2-stq275-maxrun4") else r
+                for r in saved
+            ]
+            rows = {row["id"]: row for row in uf.build_stack_rows()}
+            self.assertNotIn("basalt-stq-decode", rows)
+            self.assertNotIn("basalt-stq-concurrent-4", rows)
+        finally:
+            uf.BASALT_KNOB_SWEEP_ROWS[:] = saved
+
     def test_render_stack_text_has_no_combined_claim_or_dashes(self):
         text = uf.render_stack_text()
         self.assertIn(uf.STACK_NO_COMBINED_SPEEDUP, text)

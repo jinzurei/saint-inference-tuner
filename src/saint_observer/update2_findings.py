@@ -1934,6 +1934,13 @@ def _sweep_by_config(config):
     raise ValueError("no sweep row with config " + repr(config))
 
 
+def _optional_sweep_by_config(config):
+    for row in BASALT_KNOB_SWEEP_ROWS:
+        if row["config"] == config:
+            return row
+    return None
+
+
 def _tps_stack_row(row_id, piece, title, metric, value, u1_value, u1_metric,
                    changes_output, source, reference=False, approx=None,
                    extra_vs=None, note=None):
@@ -1981,11 +1988,11 @@ def build_stack_rows():
     nvfp4 = _basalt_by_id("qwen4-35b-a3b-nvfp4-samewindow")
     stq = _basalt_by_id("qwen4-35b-a3b-stq-2.75")
     stq_spec = _basalt_by_id("qwen4-35b-a3b-stq-2.75-spec12")
-    stq_dec = _sweep_by_config("U1-stq275-adapt-2-256-070")
-    conc = _sweep_by_config("C2-stq275-maxrun4")
+    stq_dec = _optional_sweep_by_config("U1-stq275-adapt-2-256-070")
+    conc = _optional_sweep_by_config("C2-stq275-maxrun4")
     snap = DISK_SNAPSHOT_TTFT_ROW
 
-    return [
+    rows = [
         _tps_stack_row(
             "u1-decode", "decode", "Update 1 (crossover + 3 GiB cache)",
             "decode_tps", u1_decode, u1_decode, "decode", False,
@@ -2026,19 +2033,23 @@ def build_stack_rows():
             stq["source"], approx="10.5x",
             note=("structured-output decode prompt compared with Update 1 "
                   "graph-v1 median decode; the prompt mix differs")),
-        _tps_stack_row(
+    ]
+    if stq_dec is not None and stq_dec.get("decode_tps_median") is not None:
+        rows.append(_tps_stack_row(
             "basalt-stq-decode", "decode",
             "Basalt STQ 2.75-bit decode (P32 U1)", "decode_tps",
             stq_dec["decode_tps_median"], u1_decode, "decode", True,
-            BASALT_KNOB_SWEEP_SOURCE, approx="8.6x"),
-        _tps_stack_row(
-            "basalt-stq-svgjs-spec12", "SVG+JS",
-            "Basalt STQ 2.75-bit + --spec 12", "svgjs_tps",
-            stq_spec["svgjs_tps"], u1_decode, "decode", True,
-            stq_spec["source"], approx="8.6x",
-            note=("SVG+JS prompt compared with Update 1 graph-v1 median "
-                  "decode; Update 1 has no SVG+JS row")),
-        {
+            BASALT_KNOB_SWEEP_SOURCE, approx="8.6x"))
+    rows.append(_tps_stack_row(
+        "basalt-stq-svgjs-spec12", "SVG+JS",
+        "Basalt STQ 2.75-bit + --spec 12", "svgjs_tps",
+        stq_spec["svgjs_tps"], u1_decode, "decode", True,
+        stq_spec["source"], approx="8.6x",
+        note=("SVG+JS prompt compared with Update 1 graph-v1 median "
+              "decode; Update 1 has no SVG+JS row")))
+    if (conc is not None and conc.get("conc")
+            and conc["conc"].get("aggregate_tps_best") is not None):
+        rows.append({
             "id": "basalt-stq-concurrent-4",
             "piece": "concurrent aggregate",
             "title": "Basalt STQ 2.75-bit, 4 requests",
@@ -2056,27 +2067,27 @@ def build_stack_rows():
                      "155 tok/s; output identity unchecked, which counts as "
                      "changes output"),
             "source": BASALT_KNOB_SWEEP_SOURCE,
-        },
-        {
-            "id": snap["id"],
-            "piece": "time to first token",
-            "title": "Disk snapshot repeat long prompt",
-            "metric": "ttft_ms",
-            "value": snap["restored_ttft_ms"],
-            "unit": "ms",
-            "measured": "%.1f ms restored (%.1f ms cold)"
-                        % (snap["restored_ttft_ms"], snap["cold_ttft_ms"]),
-            "u1_value": None,
-            "u1_unit": "ms",
-            "ratio": None,
-            "u1_comparison": "about 50x start vs Update 1 warm; 108x vs cold",
-            "changes_output": False,
-            "label": "lossless",
-            "note": ("start time for a repeated long prompt, not generation "
-                     "speed; greedy tokens after restore matched in P20"),
-            "source": snap["source"],
-        },
-    ]
+        })
+    rows.append({
+        "id": snap["id"],
+        "piece": "time to first token",
+        "title": "Disk snapshot repeat long prompt",
+        "metric": "ttft_ms",
+        "value": snap["restored_ttft_ms"],
+        "unit": "ms",
+        "measured": "%.1f ms restored (%.1f ms cold)"
+                    % (snap["restored_ttft_ms"], snap["cold_ttft_ms"]),
+        "u1_value": None,
+        "u1_unit": "ms",
+        "ratio": None,
+        "u1_comparison": "about 50x start vs Update 1 warm; 108x vs cold",
+        "changes_output": False,
+        "label": "lossless",
+        "note": ("start time for a repeated long prompt, not generation "
+                 "speed; greedy tokens after restore matched in P20"),
+        "source": snap["source"],
+    })
+    return rows
 
 
 def _stack_os_lines(os_sensor):
