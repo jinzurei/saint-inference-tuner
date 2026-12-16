@@ -529,6 +529,27 @@ class CliUi:
         if err_buf.getvalue():
             self.write(err_buf.getvalue().rstrip("\n"))
 
+    def _gpu_can_touch_hardware(self):
+        # An injected query runner means a test or simulation. Do not touch
+        # the real GPU unless an apply step was injected too.
+        if self.deps.gpu_apply is not None:
+            return True
+        return self.deps.gpu_run is None
+
+    def _gpu_try_power(self, watts, index):
+        from . import gpu_unlock
+        apply_fn = self.deps.gpu_apply
+        if apply_fn is None and self.deps.gpu_run is not None:
+            return False, "no apply step was provided"
+        return gpu_unlock.try_power_limit(watts, apply_fn=apply_fn, index=index)
+
+    def _gpu_try_clock(self, mhz, index, reset=False):
+        from . import gpu_unlock
+        apply_fn = getattr(self.deps, "gpu_clock_apply", None)
+        if apply_fn is None and (self.deps.gpu_run is not None or self.deps.gpu_apply is not None):
+            return False, "no clock apply step was provided"
+        return gpu_unlock.try_sm_clock(mhz, apply_fn=apply_fn, index=index, reset=reset)
+
     def show_gpu_unlock(self):
         from . import gpu_unlock
         sensor = self.deps.sensor()
@@ -543,8 +564,6 @@ class CliUi:
             return
         self.write("\n".join(gate["lines"]))
         self.write(GPU_WARNING_PLAIN)
-        # Read-only listing of every GPU, shown before the yes or no so
-        # the decision is informed. Only the preflight query ever runs.
         info = gpu_unlock.preflight(run=self.deps.gpu_run,
                                     cards=self.deps.gpu_cards)
         if info.get("ok"):
@@ -552,71 +571,158 @@ class CliUi:
         else:
             self.write("GPU listing unavailable: %s"
                        % info.get("reason", "unknown error"))
-        self.write(gpu_unlock.NO_MEASURED_SPEEDUP)
-        self.write("Safety net if the change does not work out:")
-        self.write("  If the change does not work out, answer yes to undo.")
-        self.write("  Saint then restores the reported default power limit when it is allowed to.")
-        self.write("  Saint asks yes or no before any change, and asks yes or no before any undo.")
-        if not info.get("ok"):
             self.write("No GPU change can be offered. Nothing was changed.")
             return
-        current = info.get("power_limit_w")
-        maximum = info.get("power_max_limit_w")
-        default = info.get("power_default_limit_w")
-        if current is None or maximum is None:
-            self.write("The power limits are unknown, so Saint will not recommend a change.")
-            self.write("Nothing was changed.")
-            return
-        if maximum <= current:
-            self.write("The power limit is already at the card maximum of %.0f W."
-                       % maximum)
-        else:
-            self.write("Suggested change: raise the power limit from %.0f W to %.0f W."
-                       % (current, maximum))
-        answer = self.ask("Apply this GPU change? [y/N]: ")
-        changed = False
-        if not _apply.approved(answer):
-            self.write("No. Nothing was changed.")
-        else:
-            apply_fn = self.deps.gpu_apply
-            if apply_fn is None and self.deps.gpu_run is not None:
-                # Injected query runner means this is a test or simulation.
-                # Do not touch the real GPU.
-                ok, detail = False, "no apply step was provided"
+        self.write(gpu_unlock.NO_MEASURED_SPEEDUP)
+        self.write("Safety net if a change does not work out:")
+        self.write("  Saint asks yes or no for each GPU and for each part that can be updated.")
+        self.write("  Those parts are the power limit, the core clock, and the memory clock.")
+        self.write("  After a yes, Saint asks yes or no to undo that same part.")
+        self.write("  Undo restores the reported default power limit, or resets the core clock.")
+        self.write("  Saint does not change a memory clock, so there is no memory-clock undo from Saint.")
+
+        gpus = info.get("gpus") or []
+        if not gpus:
+            gpus = [info]
+        changed = []
+        asked = False
+        for number, gpu in enumerate(gpus, 1):
+            name = gpu.get("name") or "GPU"
+            if not gpu.get("tunable", gpu.get("vendor") == "nvidia"):
+                self.write("GPU %d: %s cannot be updated by GPU unlock." % (number, name))
+                reason = gpu.get("reason") or getattr(gpu_unlock, "NOT_TUNABLE_REASON", "")
+                if reason:
+                    self.write("  " + str(reason))
+                continue
+            index = gpu.get("index", 0)
+            self.write("")
+            self.write("GPU %d: %s" % (number, name))
+            self.write("  Saint detected this GPU. Each part below is a separate yes or no.")
+
+            current = gpu.get("power_limit_w")
+            maximum = gpu.get("power_max_limit_w")
+            default = gpu.get("power_default_limit_w")
+            self.write("  Power limit")
+            self.write("    current %s, default %s, maximum %s"
+                       % (gpu_unlock._fmt_w(current), gpu_unlock._fmt_w(default),
+                          gpu_unlock._fmt_w(maximum)))
+            headroom = gpu.get("power_limit_headroom_pct")
+            if headroom is not None and current is not None and maximum is not None:
+                self.write("    power-limit headroom: %.1f%% (from %.0f W up to %.0f W). "
+                           "This is electrical headroom, not a measured speed gain."
+                           % (headroom, current, maximum))
+            for line in gpu_unlock._published_lines_for_gpu(gpu):
+                if "memory clock" in line or "core clock" in line:
+                    continue
+                self.write("  " + line if not line.startswith("  ") else line)
+            if current is None or maximum is None:
+                self.write("    The power limits are unknown, so Saint will not recommend a power-limit change.")
             else:
-                ok, detail = gpu_unlock.try_power_limit(maximum, apply_fn=apply_fn)
-            if ok:
-                changed = True
-                self.write("Yes. The power limit was set to %.0f W." % maximum)
+                if maximum <= current:
+                    self.write("    The power limit is already at the card maximum of %.0f W." % maximum)
+                    target = current
+                else:
+                    target = maximum
+                    self.write("    Suggested change: raise the power limit from %.0f W to %.0f W."
+                               % (current, maximum))
+                asked = True
+                answer = self.ask(
+                    "Apply the power limit change on GPU %d (%s)%s? [y/N]: "
+                    % (number, name,
+                       "" if maximum <= current else ", from %.0f W to %.0f W" % (current, maximum)))
+                if not _apply.approved(answer):
+                    self.write("No. The power limit on GPU %d was not changed." % number)
+                else:
+                    ok, detail = self._gpu_try_power(target, index)
+                    if ok and maximum > current:
+                        changed.append(("power", number, name, index, default, current))
+                        self.write("Yes. The power limit on GPU %d was set to %.0f W." % (number, target))
+                    elif ok:
+                        self.write("Yes. The power limit on GPU %d was already %.0f W." % (number, target))
+                    else:
+                        self.write("Yes. The power limit on GPU %d was not changed." % number)
+                        self.write("Saint could not apply the power limit without administrator permission.")
+
+            sm = gpu.get("clocks_max_sm_mhz")
+            self.write("  Core clock")
+            if sm is None:
+                self.write("    The maximum core clock was not reported, so Saint will not recommend a core-clock change.")
             else:
-                self.write("Yes. The GPU was not changed.")
-                self.write("Saint could not apply the power limit without administrator permission.")
-                self.write("Nothing was changed.")
-        undo = self.ask("If a GPU change does not work out, undo it and restore "
-                        "the default power limit%s? [y/N]: "
-                        % ("" if default is None else " of %.0f W" % default))
-        if not _apply.approved(undo):
-            self.write("No undo. Nothing was changed." if not changed
-                       else "No undo. The current GPU setting was left as it is.")
+                self.write("    reported maximum core clock: %.0f MHz" % sm)
+                self.write("    A yes locks the core clock at that reported maximum.")
+                asked = True
+                answer = self.ask(
+                    "Apply the core clock lock on GPU %d (%s), at %.0f MHz? [y/N]: "
+                    % (number, name, sm))
+                if not _apply.approved(answer):
+                    self.write("No. The core clock on GPU %d was not changed." % number)
+                else:
+                    ok, detail = self._gpu_try_clock(sm, index, reset=False)
+                    if ok:
+                        changed.append(("core", number, name, index, None, sm))
+                        self.write("Yes. The core clock on GPU %d was locked at %.0f MHz." % (number, sm))
+                    else:
+                        self.write("Yes. The core clock on GPU %d was not changed." % number)
+                        self.write("Saint could not lock the core clock without administrator permission.")
+
+            mem = gpu.get("clocks_max_mem_mhz")
+            self.write("  Memory clock")
+            if mem is not None:
+                self.write("    reported maximum memory clock: %.0f MHz" % mem)
+            clocks = gpu_unlock.match_published_clock_results(name)
+            if clocks:
+                for entry in clocks:
+                    self.write("    published %s (%s, %s): %s Source: %s"
+                               % (entry["changed"], entry["gpu"], entry["source"],
+                                  entry["detail"], entry["url"]))
+            else:
+                self.write("    No published memory-clock speed result matched this GPU.")
+            self.write("    Saint does not change the memory clock.")
+            asked = True
+            answer = self.ask("Apply a memory clock change on GPU %d (%s)? [y/N]: "
+                              % (number, name))
+            if not _apply.approved(answer):
+                self.write("No. The memory clock on GPU %d was not changed." % number)
+            else:
+                self.write("Yes. The memory clock on GPU %d was not changed." % number)
+                self.write("Saint does not change the memory clock, so nothing was changed.")
+
+        if not asked:
+            self.write("No updatable GPU part was found. Nothing was changed.")
             return
+
         if not changed:
-            self.write("Yes. There is no GPU change from this session to undo.")
-            self.write("Nothing was changed.")
+            self.write("No GPU part was changed in this session, so there is nothing to undo.")
             return
-        if default is None:
-            self.write("The default power limit is unknown, so Saint will not guess a restore value.")
-            self.write("Nothing was changed.")
-            return
-        apply_fn = self.deps.gpu_apply
-        if apply_fn is None and self.deps.gpu_run is not None:
-            ok, detail = False, "no apply step was provided"
-        else:
-            ok, detail = gpu_unlock.try_power_limit(default, apply_fn=apply_fn)
-        if ok:
-            self.write("Yes. The power limit was restored to %.0f W." % default)
-        else:
-            self.write("Yes. Saint could not restore the power limit without administrator permission.")
-            self.write("The GPU setting was left as it is.")
+
+        for kind, number, name, index, default, previous in changed:
+            if kind == "power":
+                undo = self.ask(
+                    "Undo the power limit change on GPU %d (%s) and restore the default%s? [y/N]: "
+                    % (number, name, "" if default is None else " of %.0f W" % default))
+                if not _apply.approved(undo):
+                    self.write("No undo. The power limit on GPU %d was left as it is." % number)
+                    continue
+                if default is None:
+                    self.write("The default power limit is unknown, so Saint will not guess a restore value.")
+                    continue
+                ok, detail = self._gpu_try_power(default, index)
+                if ok:
+                    self.write("Yes. The power limit on GPU %d was restored to %.0f W." % (number, default))
+                else:
+                    self.write("Yes. Saint could not restore the power limit on GPU %d without administrator permission." % number)
+            else:
+                undo = self.ask(
+                    "Undo the core clock lock on GPU %d (%s) and reset the core clock? [y/N]: "
+                    % (number, name))
+                if not _apply.approved(undo):
+                    self.write("No undo. The core clock on GPU %d was left as it is." % number)
+                    continue
+                ok, detail = self._gpu_try_clock(None, index, reset=True)
+                if ok:
+                    self.write("Yes. The core clock on GPU %d was reset." % number)
+                else:
+                    self.write("Yes. Saint could not reset the core clock on GPU %d without administrator permission." % number)
 
     def show_idle_hardware(self):
         from . import idle_hardware

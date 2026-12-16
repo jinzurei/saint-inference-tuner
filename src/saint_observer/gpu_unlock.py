@@ -739,7 +739,7 @@ def main_flow(argv_accept, info, sensor=None, **kw):
     return "\n".join(lines)
 
 
-def try_power_limit(watts, apply_fn=None):
+def try_power_limit(watts, apply_fn=None, index=None):
     """Try to set the GPU power limit without sudo.
 
     Returns (ok, detail). Never uses sudo. Never raises.
@@ -749,7 +749,37 @@ def try_power_limit(watts, apply_fn=None):
             return apply_fn(watts)
         except Exception as exc:
             return False, str(exc)
-    cmd = ["nvidia-smi", "-pl", str(int(watts))]
+    cmd = ["nvidia-smi"]
+    if index is not None:
+        cmd.extend(["-i", str(int(index))])
+    cmd.extend(["-pl", str(int(watts))])
+    try:
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+    except (FileNotFoundError, subprocess.TimeoutExpired, OSError) as exc:
+        return False, str(exc)
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout or "nvidia-smi failed").strip()
+        return False, detail
+    return True, (result.stdout or "").strip()
+
+
+def try_sm_clock(mhz, apply_fn=None, index=None, reset=False):
+    """Try to lock or reset the core clock without sudo.
+
+    Returns (ok, detail). Never uses sudo. Never raises.
+    """
+    if apply_fn is not None:
+        try:
+            return apply_fn(mhz, reset=reset)
+        except Exception as exc:
+            return False, str(exc)
+    cmd = ["nvidia-smi"]
+    if index is not None:
+        cmd.extend(["-i", str(int(index))])
+    if reset:
+        cmd.append("-rgc")
+    else:
+        cmd.extend(["-lgc", "0,%d" % int(mhz)])
     try:
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
     except (FileNotFoundError, subprocess.TimeoutExpired, OSError) as exc:

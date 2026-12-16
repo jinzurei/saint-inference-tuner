@@ -261,12 +261,14 @@ class TestGpuUnlockGate:
                                 os_sensor=sensor, gpu_run=fake_run,
                                 gpu_cards=[self.AMD_IGPU_CARD])
         # Open expert settings (1), open GPU unlock, decline warning (n), back, quit (4).
-        rc, out, _ = run_ui(["1", menu_number("gpu-unlock"), "n", "n", BACK, "4"], deps)
+        rc, out, _ = run_ui(["1", menu_number("gpu-unlock"), "n", "n", "n", BACK, "4"], deps)
         assert rc == 0
         assert "Saint detected Linux." in out
         assert "WARNING: Changing GPU power limits" in out
-        assert "No. Nothing was changed." in out
-        assert "Apply this GPU change? [y/N]:" in out
+        assert "No. The power limit on GPU 1 was not changed." in out
+        assert "Apply the power limit change on GPU 1" in out
+        assert "Apply the core clock lock on GPU 1" in out
+        assert "Apply a memory clock change on GPU 1" in out
         assert "nvidia-smi -pl" not in out
         assert "To rollback changes, run:" not in out
         assert "To apply changes, run:" not in out
@@ -296,10 +298,12 @@ class TestGpuUnlockGate:
             applied.append(watts)
             return True, "ok"
         deps.gpu_apply = fake_apply
-        rc2, out2, _ = run_ui(["1", menu_number("gpu-unlock"), "y", "y", BACK, "4"], deps)
+        rc2, out2, _ = run_ui(["1", menu_number("gpu-unlock"), "y", "n", "n", "y", BACK, "4"], deps)
         assert rc2 == 0
-        assert "Yes. The power limit was set to 180 W." in out2
-        assert "Yes. The power limit was restored to 150 W." in out2
+        assert "Yes. The power limit on GPU 1 was set to 180 W." in out2
+        assert "Yes. The power limit on GPU 1 was restored to 150 W." in out2
+        assert "No. The core clock on GPU 1 was not changed." in out2
+        assert "No. The memory clock on GPU 1 was not changed." in out2
         assert applied == [180, 150]
         assert "nvidia-smi -pl" not in out2
         assert "To apply changes, run:" not in out2
