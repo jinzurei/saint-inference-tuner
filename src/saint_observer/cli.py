@@ -2532,49 +2532,43 @@ def main(argv=None):
         return _main(argv)
     technical = "--technical" in argv
     json_output = "--json" in argv
-    sensor = why_coverage.os_sensor()
-    if sensor.get("os") == "unknown":
-        if json_output:
-            print(json.dumps({
-                "why_coverage": why_coverage.explanation(
-                    feature, sensor=sensor, technical=technical)
-            }, indent=2))
-        else:
-            print(why_coverage.render_text(
-                feature, sensor=sensor, technical=technical))
-        return 0
+    # The real command always runs, on every OS; the why/pros/cons
+    # explanation is appended on success and never replaces command output.
     captured = io.StringIO()
-    with contextlib.redirect_stdout(captured):
-        result = _main(argv)
+    try:
+        with contextlib.redirect_stdout(captured):
+            result = _main(argv)
+    except SystemExit:
+        sys.stdout.write(captured.getvalue())
+        raise
+    if result is None:
+        result = 0
     output = captured.getvalue()
-    if result in (None, 0):
-        if feature == "graph-bar":
+    if result != 0 or feature == "graph-bar":
+        sys.stdout.write(output)
+        return result
+    sensor = why_coverage.os_sensor()
+    if json_output:
+        try:
+            report = json.loads(output)
+        except json.JSONDecodeError:
             sys.stdout.write(output)
-            return result
-        if json_output:
-            try:
-                report = json.loads(output)
-            except json.JSONDecodeError:
-                sys.stdout.write(output)
-                print("why-coverage: the command did not produce a JSON object "
-                      "for explanation metadata", file=sys.stderr)
-                return 2
-            else:
-                try:
-                    enriched = why_coverage.attach_json(
-                        report, feature, sensor=sensor, technical=technical)
-                except ValueError as error:
-                    print("why-coverage: %s" % error, file=sys.stderr)
-                    return 2
-                print(json.dumps(enriched, indent=2))
-        else:
-            sys.stdout.write(output)
-            if output and not output.endswith("\n"):
-                sys.stdout.write("\n")
-            sys.stdout.write(why_coverage.render_text(
-                feature, sensor=sensor, technical=technical) + "\n")
+            print("why-coverage: the command did not produce a JSON object "
+                  "for explanation metadata", file=sys.stderr)
+            return 2
+        try:
+            enriched = why_coverage.attach_json(
+                report, feature, sensor=sensor, technical=technical)
+        except ValueError as error:
+            print("why-coverage: %s" % error, file=sys.stderr)
+            return 2
+        print(json.dumps(enriched, indent=2))
     else:
         sys.stdout.write(output)
+        if output and not output.endswith("\n"):
+            sys.stdout.write("\n")
+        sys.stdout.write(why_coverage.render_text(
+            feature, sensor=sensor, technical=technical) + "\n")
     return result
 
 

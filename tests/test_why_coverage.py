@@ -83,17 +83,40 @@ class WhyCoverageTests(unittest.TestCase):
         self.assertIn(oslayer.UNKNOWN_PHRASE, report["os_explanation"])
         self.assertEqual(report["os"], "unknown")
 
-    def test_unknown_os_does_not_run_cli_advice(self):
+    def test_unknown_os_still_runs_cli_advice_and_adds_unknown_phrase(self):
+        # Unknown OS must never stop the real command: the wrapper runs it,
+        # passes its exit code through, and appends the plain explanation.
+        # The exact unknown-OS phrase comes from the command's own output
+        # (the mock prints it like a real command does); the appended
+        # explanation must not duplicate it.
         out = io.StringIO()
         with mock.patch.object(
                 why_coverage, "os_sensor",
                 return_value={"os": "unknown", "features": {}}), \
                 mock.patch.object(cli, "_main",
-                                  side_effect=AssertionError("advice ran")), \
+                                  side_effect=lambda _argv: (
+                                      print("advice ran\n" +
+                                            oslayer.UNKNOWN_PHRASE) or 0)), \
                 contextlib.redirect_stdout(out):
             rc = cli.main(["speed-levers"])
         self.assertEqual(rc, 0)
-        self.assertIn(oslayer.UNKNOWN_PHRASE, out.getvalue())
+        self.assertIn("advice ran", out.getvalue())
+        self.assertIn("Why it helps:", out.getvalue())
+        self.assertEqual(out.getvalue().count(oslayer.UNKNOWN_PHRASE), 1)
+
+    def test_cli_nonzero_exit_passes_output_and_code_through(self):
+        out = io.StringIO()
+        with mock.patch.object(
+                why_coverage, "os_sensor",
+                return_value={"os": "unknown", "features": {}}), \
+                mock.patch.object(cli, "_main",
+                                  side_effect=lambda _argv: (
+                                      print("usage problem") or 2)), \
+                contextlib.redirect_stdout(out):
+            rc = cli.main(["speed-levers"])
+        self.assertEqual(rc, 2)
+        self.assertIn("usage problem", out.getvalue())
+        self.assertNotIn("Why it helps:", out.getvalue())
 
     def test_json_detail_is_only_attached_when_requested(self):
         report = {"result": "ok"}
@@ -144,52 +167,59 @@ class WhyCoverageTests(unittest.TestCase):
                 self.assertEqual(
                     "technical_detail" in explanation, wants_technical)
 
-    def test_expert_menu_yes_no_prompt_controls_technical_detail(self):
-        for answer, expected in (("y", True), ("n", False)):
-            with self.subTest(answer=answer):
-                out = io.StringIO()
-                ui = cli_ui.CliUi(
-                    stdin=io.StringIO(answer + "\n"),
-                    stdout=out,
-                    stderr=io.StringIO(),
-                    deps=cli_ui.CliUiDeps(
-                        os_sensor={"os": "linux", "features": {}}),
-                    is_tty=lambda: True,
-                )
-                ui.show_why_coverage("graph-bar")
-                self.assertIn("Why it helps:", out.getvalue())
-                self.assertEqual("Technical detail:" in out.getvalue(), expected)
-
-    def test_unknown_os_expert_menu_withholds_feature_output(self):
-        feature_number = next(
-            index for index, (feature, _title) in enumerate(
-                cli_ui.EXPERT_FEATURES, 1) if feature == "graph-bar")
+    def test_expert_menu_shows_plain_explanation_without_extra_prompt(self):
+        # The menu prints the plain explanation after a feature without
+        # asking anything, so scripted answers still reach the same features;
+        # the technical detail section stays available via --technical.
         out = io.StringIO()
         ui = cli_ui.CliUi(
-            stdin=io.StringIO("%d\ny\n" % feature_number),
+            stdin=io.StringIO(""),
+            stdout=out,
+            stderr=io.StringIO(),
+            deps=cli_ui.CliUiDeps(
+                os_sensor={"os": "linux", "features": {}}),
+            is_tty=lambda: True,
+        )
+        ui.show_why_coverage("graph-bar")
+        text = out.getvalue()
+        self.assertIn("Why it helps:", text)
+        self.assertIn("Pros:", text)
+        self.assertIn("Cons:", text)
+        self.assertNotIn("Technical detail:", text)
+        self.assertIn("--technical", text)
+
+    def test_unknown_os_expert_menu_still_runs_the_feature(self):
+        feature_number = next(
+            index for index, (feature, _title) in enumerate(
+                cli_ui.EXPERT_FEATURES, 1) if feature == "speed-levers")
+        back = str(len(cli_ui.EXPERT_FEATURES) + 1)
+        out = io.StringIO()
+        ui = cli_ui.CliUi(
+            stdin=io.StringIO("%d\n%s\n" % (feature_number, back)),
             stdout=out,
             stderr=io.StringIO(),
             deps=cli_ui.CliUiDeps(os_sensor={"os": "unknown", "features": {}}),
             is_tty=lambda: True,
         )
         ui.run_expert()
-        self.assertIn(oslayer.UNKNOWN_PHRASE, out.getvalue())
-        self.assertNotIn("CURRENT BAR", out.getvalue())
+        text = out.getvalue()
+        self.assertIn(oslayer.UNKNOWN_PHRASE, text)
+        self.assertIn("Speed levers to get past about 350 tokens per second",
+                      text)
 
-    def test_graph_bar_cli_hides_technical_detail_until_requested(self):
+    def test_graph_bar_cli_keeps_default_technical_detail(self):
         sensor = {
             "os": "linux", "features": {}, "wsl": False,
             "chip": "x86_64", "gpu_backend": "none",
         }
-        for args, expected in ((["graph-bar"], False),
-                               (["graph-bar", "--technical"], True)):
+        for args in (["graph-bar"], ["graph-bar", "--technical"]):
             with self.subTest(args=args):
                 out = io.StringIO()
                 with mock.patch.object(oslayer, "detect", return_value=sensor), \
                         contextlib.redirect_stdout(out):
                     rc = cli.main(args)
                 self.assertEqual(rc, 0)
-                self.assertEqual("Technical detail:" in out.getvalue(), expected)
+                self.assertIn("Technical detail:", out.getvalue())
 
 
 if __name__ == "__main__":

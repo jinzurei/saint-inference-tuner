@@ -174,3 +174,41 @@ Next step:
 - No benchmark, engine, GPU, or model was run. No README change. Next:
   inspect final diff, create the requested local commit, and verify branch and
   worktree state.
+
+## 2026-12-16 why-fix batch (branch kimi-why-fix-20261216-1420)
+
+Report: WHY-FIX-20261216-1420.md in this worktree.
+
+### Part 1: Diagnose
+- Re-ran the five focused suites: 13 failed, 123 passed (matches the 11:06 review).
+- Re-ran the full suite: 106 failed (61 FAILED + 45 SUBFAILED), 2772 passed.
+- Root causes recorded in WHY-FIX-20261216-1420.md: the cli.main wrapper skipped
+  the real command on unknown OS; why_coverage.os_sensor() crashed under tests
+  that patch oslayer.detect with zero-arg lambdas; platform.system() tripped the
+  destructive-call scan; the expert menu skipped features on unknown OS and its
+  extra technical-detail prompt shifted scripted answers; graph-bar lost its
+  default technical detail and a test was flipped to assertNotIn.
+- Logs in /home/jin/saint-update2-20261210-1905/tmpdir-kimi-why-fix-20261216-1420/.
+
+### Part 2: Fix
+- cli.main wrapper: removed the unknown-OS skip; the real command always runs,
+  exit codes and SystemExit(2) usage errors pass through, stdout is captured and
+  restored; on success the plain why/pros/cons explanation is appended, with the
+  technical detail section only under --technical and JSON enrichment only under
+  --json; graph-bar passes through untouched.
+- why_coverage.os_sensor() now calls oslayer.detect() with no arguments; render_text()
+  prints "Detected OS: unknown" instead of duplicating the exact unknown-OS phrase.
+- Expert menu: removed the unknown-OS feature skip and the "Show technical detail?"
+  prompt; show_why_coverage() prints the plain explanation plus a pointer to
+  --technical, so scripted answers still reach the same features.
+- graph_bar_cli.py and tests/test_graph_bar_cli.py restored byte-for-byte to c6a937b.
+- tests/test_why_coverage.py: only the four tests that encoded the defective
+  behavior were replaced with corrected-behavior tests; nothing else weakened.
+
+### Part 3: Verify
+- Focused suites: 137 passed, 0 failed.
+- Full suite: 2834 passed, 5 skipped, 0 failed (was 106 failed).
+- Direct smoke checks confirmed: unknown OS runs commands and keeps exit codes,
+  the exact phrase appears without duplication, --technical gates the detail in
+  text and JSON, and the menu runs every feature on every OS with no extra prompt.
+- Committed locally on kimi-why-fix-20261216-1420; no push, no merge.

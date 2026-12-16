@@ -461,13 +461,6 @@ class CliUi:
             if choice == back:
                 return
             fid = EXPERT_FEATURES[choice - 1][0]
-            if fid in why_coverage.WHY_COVERAGE \
-                    and self.deps.sensor().get("os") == "unknown":
-                self.show_why_coverage(fid)
-                self.write("No recommendation was made because OS support "
-                           "could not be confirmed.")
-                self.write("")
-                continue
             handler = getattr(self, "show_" + fid.replace("-", "_"))
             try:
                 handler()
@@ -483,10 +476,8 @@ class CliUi:
         from . import why_coverage
         sensor = self.deps.sensor() if sensor is None else sensor
         self.write(why_coverage.render_text(feature, sensor=sensor))
-        answer = self.ask("Show technical detail? [y/N] ")
-        if _apply.approved(answer):
-            self.write("Technical detail: " +
-                           why_coverage.WHY_COVERAGE[feature][3])
+        self.write("Technical detail is available on request: "
+                   "saint-tuner %s --technical" % feature)
 
     def show_os(self):
         sensor = self.deps.sensor()

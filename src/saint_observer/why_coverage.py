@@ -1,7 +1,5 @@
 """Shared plain-language coverage for Update 2 advice features."""
 
-import platform
-
 from . import oslayer
 
 
@@ -348,15 +346,12 @@ OS_DIFFERENCES = (
 
 
 def os_sensor():
-    """Detect the OS without invoking commands or reading hardware files."""
-    platform_system = platform.system()
-    return oslayer.detect(
-        platform_system=platform_system,
-        machine=platform.machine(),
-        which=lambda _name: None,
-        read_text=lambda _path: None,
-        run=lambda _argv: None,
-    )
+    """Detect the OS the same way the commands do, so simulations match.
+
+    Calls oslayer.detect() with no arguments: tests simulate an OS by
+    replacing oslayer.detect, and the advice commands detect the same way.
+    """
+    return oslayer.detect()
 
 
 def explanation(feature, sensor=None, technical=False):
@@ -383,14 +378,22 @@ def explanation(feature, sensor=None, technical=False):
 
 
 def render_text(feature, sensor=None, technical=False):
-    """Render the plain-language section, with technical details only on request."""
+    """Render the plain-language section, with technical details only on request.
+
+    On an unknown OS the exact unknown-OS phrase is left to the feature's own
+    output (which always prints it), so this text never duplicates that phrase.
+    """
     report = explanation(feature, sensor=sensor, technical=technical)
+    if report["os"] == "unknown":
+        detected = "Detected OS: unknown"
+    else:
+        detected = "Detected OS: " + oslayer.detected_os_phrase(
+            sensor if isinstance(sensor, dict) else {"os": "unknown"})
     lines = [
         "Why it helps: " + report["why"],
         "Pros: " + report["pros"],
         "Cons: " + report["cons"],
-        "Detected OS: " + oslayer.detected_os_phrase(
-            sensor if isinstance(sensor, dict) else {"os": "unknown"}),
+        detected,
         "OS differences:",
     ]
     lines.extend("  " + note for note in OS_DIFFERENCES)
