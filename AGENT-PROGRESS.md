@@ -150,4 +150,4 @@ Kept test artifacts under `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-
 - Parent test roots: `saint-tests-6ygpn4bf`, `saint-tests-ocahlyry`, `saint-tests-w94r8lpl`, `saint-tests-avtr5y_f`, `saint-tests-frqtiokb`.
 - Logs: `hardware-tests-first.log`, `hardware-tests-second.log`, `hardware-tests-final.log`, `hardware-tests-final-2.log`, `hardware-tests-final-3.log`.
 
-Next: review final staged scope, commit locally on this branch, and verify the resulting commit and worktree without deleting any files.
+Completed: commit `beffe8a` (`Close hardware feature safety gaps`) is on `copilot-hardware-gaps-20261216-0826`, based on `66788e0`. The pre-existing untracked `BRIEF.md` and `copilot.log` remain untouched; no push or merge was performed.
