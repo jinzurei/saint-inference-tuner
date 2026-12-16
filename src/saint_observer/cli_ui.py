@@ -79,6 +79,7 @@ EXPERT_FEATURES = (
     ("memory", "Memory setting"),
     ("basalt", "Basalt knobs"),
     ("benchmarks", "Benchmarks: base vs update 1 vs update 2 and stack view"),
+    ("graph-bar", "Update 2 graph bar: retained lossless controls (read-only)"),
     ("findings", "Update 2 findings and bounded open evidence (read-only, not accepted)"),
     ("profile-slow", "Slow-spot review (existing measurements only)"),
     ("profile-store", "Profile store (caller-supplied JSONL, read-only)"),
@@ -446,6 +447,7 @@ class CliUi:
                 return 0
 
     def run_expert(self):
+        from . import why_coverage
         back = len(EXPERT_FEATURES) + 1
         quit_ = len(EXPERT_FEATURES) + 2
         while True:
@@ -462,11 +464,20 @@ class CliUi:
             handler = getattr(self, "show_" + fid.replace("-", "_"))
             try:
                 handler()
+                if fid in why_coverage.WHY_COVERAGE:
+                    self.show_why_coverage(fid)
             except (ValueError, OSError) as e:
                 self.write("error: %s" % e)
                 if fid not in ("route", "reasoning-guard"):
                     self._write_expert_os_notes(fid)
             self.write("")
+
+    def show_why_coverage(self, feature, sensor=None):
+        from . import why_coverage
+        sensor = self.deps.sensor() if sensor is None else sensor
+        self.write(why_coverage.render_text(feature, sensor=sensor))
+        self.write("Technical detail is available on request: "
+                   "saint-tuner %s --technical" % feature)
 
     def show_os(self):
         sensor = self.deps.sensor()
@@ -535,12 +546,19 @@ class CliUi:
                        profile_store_cli,
                        reasoning_guard, report, results_export, roofline_cmd,
                        speed_levers, time_to_answer_cmd, warm_router)
-        if fid == "npu-check" and self.deps.os_sensor is None:
+        if fid == "graph-bar":
+            from . import graph_bar_cli
+            sensor = (self.deps.os_sensor if self.deps.os_sensor is not None
+                      else graph_bar_cli.detect_os_sensor())
+        elif fid == "npu-check" and self.deps.os_sensor is None:
             from . import npu_check
             sensor = npu_check.detect_os()
         else:
             sensor = self.deps.sensor()
-        if fid == "report":
+        if fid == "graph-bar":
+            from . import graph_bar_cli
+            self.write(graph_bar_cli.os_explanation(sensor))
+        elif fid == "report":
             self.write("\n".join(report.os_notes(sensor)))
         elif fid == "cliff-replay":
             self.write("\n".join(cliff_warning.replay_os_notes(sensor)))
@@ -1090,6 +1108,14 @@ class CliUi:
                 not_looped=not looped, json=False)
         loop_drafting_cli.cmd_loop_drafting(
             args, sensor=sensor, out=self.out, err=self.out)
+
+    def show_graph_bar(self):
+        from . import graph_bar_cli
+        sensor = (self.deps.os_sensor if self.deps.os_sensor is not None
+                  else graph_bar_cli.detect_os_sensor())
+        graph_bar_cli.cmd_graph_bar(
+            types.SimpleNamespace(json=False), sensor=sensor,
+            out=self.out, err=self.err)
 
     def show_autofit(self):
         from . import autofit_cli

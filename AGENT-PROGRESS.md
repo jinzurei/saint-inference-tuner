@@ -218,3 +218,118 @@ No src/ or tests/ file was modified on this branch.
 Next step: commit OPEN-ITEMS-20261216-1420.md,
 open-items-cliff-verify-20261216-1420/ and this progress note locally with the
 required Jin identity (no push, no merge into update-2-dev).
+## Graph bar task progress: copilot-graph-bar-20261216-1024
+
+- Confirmed the requested branch is checked out. Existing untracked `BRIEF.md` and `copilot.log` remain untouched.
+- Read the retained graph-v1 P14 result and summaries. The current bar is sourced from `bench/graph-update2-20261211-p14/update2-control-nodraft/summary.json`; the P14 `RESULT.md` records the base and Update 1 control rows; the sibling `update2/summary.json` records the disqualified ngram-mod candidate.
+- Implemented the no-probe, read-only `graph-bar` command and expert-menu entry, with text/JSON reports, OS-specific explanations, focused tests, and `GRAPH-BAR-20261216-1024.md`.
+- Added `graph_bar_cli.py`, wired `saint-tuner graph-bar` and its `--json` output, registered the expert-menu handler, and included the command in generated CLI metadata. Text and JSON smoke runs show the current P14 values sourced from retained files; no benchmark, engine, GPU, or model was used.
+- Added `tests/test_graph_bar_cli.py` for text/JSON evidence, output-changing disqualification, simulated OS notes, the unknown-OS phrase, and no-write/no-process behavior. `test_graph_bar_cli.py` plus `test_cli_ui_menu_coverage.py`: 8 passed, 145 subtests passed. `compileall` and `git diff --check` passed.
+- Test logs and scratch retained under the requested TMPDIR: `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-graph-bar-20261216-1024/graph-bar-tests-20261216-XUKoRx/pytest.log` and `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-graph-bar-20261216-1024/graph-bar-final-20261216-3DDjg7/pytest.log`.
+- An optional metadata smoke command mistakenly passed unsupported `--json` to `describe`; the existing usage-error path printed its OS/GPU inventory notes. It did not run a benchmark, start an engine, load a model, or change a setting. No further describe command was run.
+- Committed locally as `381f2097d7c07f1c4015805ebc8ec2eefde48164` on `copilot-graph-bar-20261216-1024`; no push or merge. Final verification confirmed the branch and commit, `git diff HEAD^ --check` passed, and only the pre-existing untracked `BRIEF.md` and `copilot.log` remain.
+
+## Graph bar review fixes: copilot-graph-bar-fix-20261216-1038
+
+- Confirmed branch `copilot-graph-bar-fix-20261216-1038`; preserved the pre-existing untracked `BRIEF.md` and `copilot.log`.
+- Added `graph-bar` to the expert-feature OS coverage inputs. Its report requires no answers; the existing parametrized check exercises Linux, Windows, macOS, and Plan9, including the exact unknown-OS phrase and cross-platform notes. Added an explicit assertion that the menu output includes technical detail.
+- Added `graph-bar` to `tests/test_cli.py`'s subcommand manifest tuple after `reuse-hints` and before `batch-tuning`, matching parser registration order.
+- Updated the graph-bar menu handler and its error-path OS notes to honor an injected OS sensor while retaining the dedicated no-probe detector when no sensor is injected.
+- Current changes are in `src/saint_observer/cli_ui.py`, `tests/test_cli.py`, and `tests/test_cli_ui.py`. Next: run the four requested test files with persistent test temp/log paths, write the requested report, then commit locally on this branch.
+- Focused validation passed: `tests/test_cli_ui.py`, `tests/test_cli_ui_menu_coverage.py`, `tests/test_cli.py`, and `tests/test_graph_bar_cli.py`: 124 passed, 218 subtests passed. `git diff --check` passed.
+- Test run and log are retained at `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-graph-bar-fix-20261216-1038/graph-bar-review-uk60yf8o/`; pytest's `pytest-basetemp` and its per-test directories remain in place, and the log is `pytest.log` outside that basetemp.
+- No benchmark, engine, GPU, or model was run.
+- Implementation committed locally as `6f236831ef10ff346e8d15a49521e9195109a04d` (`Fix graph-bar CLI review coverage`) on this branch; it was not pushed or merged. Commit whitespace check passed. The worktree has only the pre-existing untracked `BRIEF.md` and `copilot.log`.
+
+## Why/pros/cons coverage audit: copilot-why-coverage-20261216-1047
+
+### Part 1: Inventory
+
+- Confirmed branch `copilot-why-coverage-20261216-1047`; pre-existing untracked
+  `BRIEF.md` and `copilot.log` remain untouched.
+- Inventoried 47 reachable Update 2 optimization/advice features and their CLI
+  and expert-menu entry points in `WHY-COVERAGE-20261216-1047.md`.
+- Read-only local reports identify per-step drafter mixing (item 25), the
+  upstream per-request patch (item 26), and live self-drafting from fewer
+  passes (looped item 31) as Update 3 work not built on this branch.
+- No source files changed and no tests run yet.
+- Next: audit each feature's default output and technical-detail path; then
+  implement the missing explanations and coverage test.
+
+### Part 2: Initial coverage audit
+
+- Recorded the initial per-feature status in `WHY-COVERAGE-20261216-1047.md`:
+  46 features lacked consistently labeled why/pros/cons and gated technical
+  detail; graph-bar had why/pros/cons but printed its technical section by
+  default.
+- Verified that the GPU unlock screen already warns about risks, shows
+  per-GPU controls and rollback guidance, and prompts separately for each GPU
+  and updatable part; its advice command executes no change.
+
+### Part 3: Fill-in implementation
+
+- Added `src/saint_observer/why_coverage.py` with why/pros/cons/technical
+  explanations for all 47 inventoried features.
+- Added gated CLI `--technical` options and JSON explanation metadata; the
+  expert menu now offers a yes/no technical-detail prompt.
+- Unknown OS now uses the shared `oslayer.UNKNOWN_PHRASE` and skips feature
+  advice in both CLI and expert menu.
+- Gated graph-bar's own technical detail and added `tests/test_why_coverage.py`.
+- Focused implementation checks passed: 13 tests passed across
+  `test_why_coverage` and `test_graph_bar_cli`. Test output and scratch are
+  retained under `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-why-coverage-20261216-1047/why-coverage-run-20261216-1050/`.
+- Next: run all specifically requested tests, broaden the suite if practical,
+  finalize the audit report, and commit locally.
+
+### Part 4: Coverage tests and verification
+
+- Added the coverage audit matrix to `WHY-COVERAGE-20261216-1047.md`; the test
+  now compares all 47 canonical IDs and asserts Pass for why, pros, cons, and
+  technical-detail path per feature.
+- Final validation passed: 95 tests across `test_why_coverage`,
+  `test_graph_bar_cli`, `test_gpu_unlock`, `test_cli`, `test_cli_ui`, and
+  `test_cli_ui_menu_coverage`, using the requested venv Python.
+- The full suite was not run: other test modules use auto-cleaning
+  `TemporaryDirectory` fixtures, which would violate the no-deletion rule.
+- Final log: `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-why-coverage-20261216-1047/why-coverage-run-20261216-1124/unittest-final.log`.
+- No benchmark, engine, GPU, or model was run. No README change. Next:
+  inspect final diff, create the requested local commit, and verify branch and
+  worktree state.
+
+## 2026-12-16 why-fix batch (branch kimi-why-fix-20261216-1420)
+
+Report: WHY-FIX-20261216-1420.md in this worktree.
+
+### Part 1: Diagnose
+- Re-ran the five focused suites: 13 failed, 123 passed (matches the 11:06 review).
+- Re-ran the full suite: 106 failed (61 FAILED + 45 SUBFAILED), 2772 passed.
+- Root causes recorded in WHY-FIX-20261216-1420.md: the cli.main wrapper skipped
+  the real command on unknown OS; why_coverage.os_sensor() crashed under tests
+  that patch oslayer.detect with zero-arg lambdas; platform.system() tripped the
+  destructive-call scan; the expert menu skipped features on unknown OS and its
+  extra technical-detail prompt shifted scripted answers; graph-bar lost its
+  default technical detail and a test was flipped to assertNotIn.
+- Logs in /home/jin/saint-update2-20261210-1905/tmpdir-kimi-why-fix-20261216-1420/.
+
+### Part 2: Fix
+- cli.main wrapper: removed the unknown-OS skip; the real command always runs,
+  exit codes and SystemExit(2) usage errors pass through, stdout is captured and
+  restored; on success the plain why/pros/cons explanation is appended, with the
+  technical detail section only under --technical and JSON enrichment only under
+  --json; graph-bar passes through untouched.
+- why_coverage.os_sensor() now calls oslayer.detect() with no arguments; render_text()
+  prints "Detected OS: unknown" instead of duplicating the exact unknown-OS phrase.
+- Expert menu: removed the unknown-OS feature skip and the "Show technical detail?"
+  prompt; show_why_coverage() prints the plain explanation plus a pointer to
+  --technical, so scripted answers still reach the same features.
+- graph_bar_cli.py and tests/test_graph_bar_cli.py restored byte-for-byte to c6a937b.
+- tests/test_why_coverage.py: only the four tests that encoded the defective
+  behavior were replaced with corrected-behavior tests; nothing else weakened.
+
+### Part 3: Verify
+- Focused suites: 137 passed, 0 failed.
+- Full suite: 2834 passed, 5 skipped, 0 failed (was 106 failed).
+- Direct smoke checks confirmed: unknown OS runs commands and keeps exit codes,
+  the exact phrase appears without duplication, --technical gates the detail in
+  text and JSON, and the menu runs every feature on every OS with no extra prompt.
+- Committed locally on kimi-why-fix-20261216-1420; no push, no merge.

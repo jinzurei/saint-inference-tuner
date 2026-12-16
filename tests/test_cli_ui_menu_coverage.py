@@ -52,6 +52,7 @@ COMMAND_TO_FEATURE = {
     "autofit": ("autofit",),
     "speedcheck": ("speedcheck",),
     "findings": ("findings", "benchmarks"),
+    "graph-bar": ("graph-bar",),
     "memory": ("memory",),
     "diagnose": ("diagnose",),
     "basalt": ("basalt",),

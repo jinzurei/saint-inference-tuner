@@ -1,9 +1,11 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, autofit, speedcheck, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, loop-plan, loop-drafting, memtruth, output-labels, identity, optane-snapshot, optane-experts, cliff-replay, profile-slow, profile-store, specdecode, restart-manager, metrics-source, dio-check, headroom, draft-policy, spec-candidates, cost-model, spec-policy, time-to-answer, speed-levers, turboquant, upgrade-stacker, prompt-cache, reuse-hints, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, graph-bar, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, autofit, speedcheck, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, loop-plan, loop-drafting, memtruth, output-labels, identity, optane-snapshot, optane-experts, cliff-replay, profile-slow, profile-store, specdecode, restart-manager, metrics-source, dio-check, headroom, draft-policy, spec-candidates, cost-model, spec-policy, time-to-answer, speed-levers, turboquant, upgrade-stacker, prompt-cache, reuse-hints, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
+import contextlib
+import io
 import json
 import os
 import sys
@@ -336,7 +338,7 @@ def usage_error_os_notes(argv):
     try:
         from . import oslayer
         if command in ("npu-check", "igpu-check", "cpu-topology", "nvfp4-hints",
-                       "loop-plan", "loop-drafting", "output-labels", "identity", "headroom", "draft-policy", "cost-model", "autofit", "spec-candidates", "speedcheck", "spec-policy", "reuse-hints"):
+                       "loop-plan", "loop-drafting", "output-labels", "identity", "headroom", "draft-policy", "cost-model", "autofit", "spec-candidates", "speedcheck", "spec-policy", "reuse-hints", "graph-bar"):
             sensor = oslayer.detect(which=lambda _name: None,
                                     read_text=lambda _path: None,
                                     run=lambda _argv: None)
@@ -439,6 +441,9 @@ def usage_error_os_notes(argv):
         if command == "reuse-hints":
             from . import reuse_hints_cli
             return reuse_hints_cli.os_explanation(sensor)
+        if command == "graph-bar":
+            from . import graph_bar_cli
+            return graph_bar_cli.os_explanation(sensor)
         if command == "batch-tuning":
             from . import batch_tuning
             return batch_tuning.os_explanation(sensor)
@@ -1764,6 +1769,9 @@ def build_parser(prog=None):
                     metavar="COUNT",
                     help="minimum shared prefix for the hint (default: %(default)s)")
 
+    from . import graph_bar_cli
+    graph_bar_cli.add_cli_parser(sp, prog)
+
     bt = sp.add_parser(
         "batch-tuning",
         help="read-only: propose batch, thread and flash-attention candidates for a paired A/B",
@@ -1860,6 +1868,13 @@ def build_parser(prog=None):
                               "subcommands and flags, environment variables, files written, exit codes "
                               "and installed engine adapters.",
                   epilog=_ex(DESCRIBE_EXAMPLES, prog), formatter_class=_Fmt)
+    from . import why_coverage
+    for command in why_coverage.CLI_FEATURES:
+        feature_parser = sp.choices.get(command)
+        if feature_parser is not None:
+            feature_parser.add_argument(
+                "--technical", action="store_true",
+                help="also print the technical detail section")
     return ap
 
 
@@ -2254,7 +2269,7 @@ def _engine_catalog_main(a, ap):
     return 0
 
 
-def main(argv=None):
+def _main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     ap = build_parser()
     if not argv or argv in (["-h"], ["--help"]):
@@ -2401,6 +2416,9 @@ def main(argv=None):
     if cmd == "reuse-hints":
         from . import oslayer, reuse_hints_cli
         return reuse_hints_cli.show_reuse_hints(a, sensor=oslayer.detect())
+    if cmd == "graph-bar":
+        from . import graph_bar_cli
+        return graph_bar_cli.cmd_graph_bar(a)
     if cmd == "batch-tuning":
         from . import batch_tuning, oslayer
         return batch_tuning.cmd_batch_tuning(a, sensor=oslayer.detect())
@@ -2502,6 +2520,56 @@ def main(argv=None):
         return 0
     ap.print_help()
     return 2
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if not argv or any(arg in ("-h", "--help") for arg in argv):
+        return _main(argv)
+    from . import why_coverage
+    feature = why_coverage.CLI_FEATURES.get(argv[0])
+    if feature is None:
+        return _main(argv)
+    technical = "--technical" in argv
+    json_output = "--json" in argv
+    # The real command always runs, on every OS; the why/pros/cons
+    # explanation is appended on success and never replaces command output.
+    captured = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(captured):
+            result = _main(argv)
+    except SystemExit:
+        sys.stdout.write(captured.getvalue())
+        raise
+    if result is None:
+        result = 0
+    output = captured.getvalue()
+    if result != 0 or feature == "graph-bar":
+        sys.stdout.write(output)
+        return result
+    sensor = why_coverage.os_sensor()
+    if json_output:
+        try:
+            report = json.loads(output)
+        except json.JSONDecodeError:
+            sys.stdout.write(output)
+            print("why-coverage: the command did not produce a JSON object "
+                  "for explanation metadata", file=sys.stderr)
+            return 2
+        try:
+            enriched = why_coverage.attach_json(
+                report, feature, sensor=sensor, technical=technical)
+        except ValueError as error:
+            print("why-coverage: %s" % error, file=sys.stderr)
+            return 2
+        print(json.dumps(enriched, indent=2))
+    else:
+        sys.stdout.write(output)
+        if output and not output.endswith("\n"):
+            sys.stdout.write("\n")
+        sys.stdout.write(why_coverage.render_text(
+            feature, sensor=sensor, technical=technical) + "\n")
+    return result
 
 
 if __name__ == "__main__":

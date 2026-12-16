@@ -834,6 +834,7 @@ class TestNewExpertFeatures:
             "memory": ["3"],
             "basalt": ["3"],
             "benchmarks": [],
+            "graph-bar": [],
             "findings": [],
             "profile-slow": [],
             "profile-store": [str(profile_store_path), ""],
@@ -957,6 +958,8 @@ class TestNewExpertFeatures:
             text = out.getvalue()
             assert expected in text, fid
             assert "Linux" in text and "Windows" in text and "macOS" in text, fid
+            if fid == "graph-bar":
+                assert "Technical detail:" in text
             assert "\u2014" not in text and "\u2013" not in text, fid
 
     def test_specdecode_expert_compares_two_caller_files(self, tmp_path):
