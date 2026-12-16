@@ -1,4 +1,5 @@
 import importlib.util
+import json
 from pathlib import Path
 
 import pytest
@@ -22,6 +23,19 @@ def make_ab(verdict, prompt_upper=0.1, prompt_n=4):
 def make_run(arm, decode_tps, prompt_tps, run_id):
     return {"arm": arm, "status": "complete", "run_id": run_id,
             "result": {"decode_tps": decode_tps, "prompt_tps": prompt_tps}}
+
+
+def recorded_run(arm, decode_tps, prompt_tps, run_id, status="complete"):
+    run = make_run(arm, decode_tps, prompt_tps, run_id)
+    run["prompt_token_md5"] = {
+        prompt_id: "same-%s" % prompt_id
+        for prompt_id in ("code", "math", "json", "prose", "agentic", "long")
+    }
+    if status == "aborted":
+        run.pop("result")
+        run["status"] = status
+        run["abort_reason"] = "available RAM below 3 GiB"
+    return run
 
 
 def test_decide_identity_differs_means_stay_on_mmap():
@@ -142,6 +156,85 @@ def test_analyze_runs_power_context_for_single_pair_is_not_assessable():
     assert ab["pair_sd"]["decode_tps"] is None
     assert all(info["pairs"] is None
                for info in ab["pairs_needed"]["decode_tps"].values())
+
+
+def test_recorded_result_replay_reports_identity_and_cross_zero_intervals():
+    runs = []
+    for pair_index, b_decode in enumerate((110.0, 90.0, 110.0, 90.0)):
+        order = ("A", "B") if pair_index % 2 == 0 else ("B", "A")
+        for arm in order:
+            decode = 100.0 if arm == "A" else b_decode
+            prompt = 1000.0 if arm == "A" else b_decode * 10
+            runs.append(recorded_run(
+                arm, decode, prompt, "run-%03d-%s" % (pair_index + 1, arm)))
+
+    result = RUNNER_MODULE.analyze_recorded_result({"runs": runs})
+
+    assert result["identity_ok"] is True
+    assert result["completed_pairs"] == 4
+    assert result["storage_decision"] == "inconclusive"
+    assert result["ab"]["intervals"]["decode_tps"]["lower"] < 0
+    assert result["ab"]["intervals"]["decode_tps"]["upper"] > 0
+    assert result["measurement_verdict"] == "inconclusive"
+    assert result["verdict"] == "inconclusive"
+    report = RUNNER_MODULE.render_report(result, runs)
+    assert "output identity across arms: identical" in report
+    assert "code: identical" in report
+    assert "storage decision: inconclusive" in report
+    assert "speed measurement verdict: inconclusive" in report
+
+
+def test_recorded_result_replay_keeps_partial_analysis_and_abort_reason():
+    runs = [
+        recorded_run("A", 50.0, 800.0, "run-001-A"),
+        recorded_run("B", 50.5, 810.0, "run-001-B"),
+        recorded_run("A", 50.0, 800.0, "run-002-A", status="aborted"),
+    ]
+
+    result = RUNNER_MODULE.analyze_recorded_result({"runs": runs})
+    report = RUNNER_MODULE.render_report(result, runs)
+
+    assert result["verdict"] == "inconclusive"
+    assert result["completed_pairs"] == 1
+    assert "available RAM below 3 GiB" in report
+    assert "95% anytime-valid intervals:" in report
+    assert "decode: " in report
+    assert "storage decision: inconclusive" in report
+    assert "speed measurement verdict:" in report
+
+
+def test_recorded_result_replay_does_not_decide_from_truncated_pair():
+    runs = [
+        recorded_run("A", 50.0, 800.0, "run-001-A"),
+        recorded_run("B", 50.5, 810.0, "run-001-B"),
+        recorded_run("A", 50.0, 800.0, "run-002-A"),
+    ]
+
+    result = RUNNER_MODULE.analyze_recorded_result({"runs": runs})
+
+    assert result["completed_pairs"] == 1
+    assert result["storage_decision"] == "inconclusive"
+    assert "trailing A/B run is incomplete" in result["reason"]
+
+
+def test_analyze_recorded_cli_does_not_run_benchmark(tmp_path, capsys):
+    source = tmp_path / "ab_result.json"
+    source_data = json.dumps({
+        "runs": [
+            recorded_run("A", 50.0, 800.0, "run-001-A"),
+            recorded_run("B", 50.5, 810.0, "run-001-B"),
+        ],
+    })
+    source.write_text(source_data)
+
+    exit_code = RUNNER_MODULE.main(["--analyze-recorded", str(source)])
+    output = capsys.readouterr().out
+
+    assert exit_code == 0
+    assert "output identity across arms: identical" in output
+    assert "95% anytime-valid intervals:" in output
+    assert "GPU busy" not in output
+    assert source.read_text() == source_data
 
 
 def test_write_result_includes_power_context(tmp_path):

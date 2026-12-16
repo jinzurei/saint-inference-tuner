@@ -97,6 +97,39 @@ Next step:
 - Commit `aed7045` (`Add read-only loop-drafting CLI and audit Update 2 CLI coverage`) on branch `kimi-cli-coverage-20261216-0720`, parent `9b78f2b`. Not pushed, not merged into `update-2-dev`.
 - Task complete: coverage report written in `CLI-COVERAGE-20261216-0720.md`, looped-model drafting items 30 and 32 exposed read-only via `saint-tuner loop-drafting` and the `loop-drafting` expert entry, 279 focused tests and 248 subtests passing, and all scratch and test folders kept in place.
 
+# AGENT-PROGRESS: item 33 recorded comparison replay (2026-12-16)
+
+Branch: copilot-ab33-feature-20261216-0826 (base 9b54f10)
+TMPDIR: /home/jin/saint-update2-20261210-1905/tmpdir-copilot-ab33-feature-20261216-0826
+
+## Implementation
+
+Done:
+- Added `--analyze-recorded AB_RESULT_JSON` to `bench/ab_step33/run_ab.py`.
+  This replays saved `ab_result.json` run records without GPU/game gates,
+  server startup, benchmarking, or input mutation.
+- Recompute complete paired speed intervals and identity from saved arm
+  records; report output identity per prompt, any arm abort reasons, and
+  storage decision separately from the speed measurement verdict.
+- Keep partial completed-pair analysis on abort, but do not claim a final
+  storage decision. Normalize the runner's string token hashes as one digest;
+  incomplete or malformed prompt coverage remains unassessed.
+- Documented the offline replay command in `bench/ab_step33/PLAN.md` and
+  recorded the feature in `AB33-FEATURE-20261216-0826.md`.
+- No GPU benchmark was started. No service, boot setting, or model setting
+  changed.
+
+Validation:
+- Focused analysis and memory tests: 30 passed.
+- `git diff --check` and Python compilation passed.
+- Test logs and scratch directories are retained under the task TMPDIR and
+  listed in `AB33-FEATURE-20261216-0826.md`.
+- A first pytest invocation used its basetemp directory for the output log;
+  pytest initialization cleared that log. The directory's later test artifacts
+  remain, and subsequent runs used a separate log path.
+
+Next: final diff/status review and local commit only; no push or merge.
+
 # AGENT-PROGRESS: item 33 looped-model storage A/B (2026-12-16)
 
 Branch: kimi-ab33-20261216-0742 (base update-2-dev 88ed17b)

@@ -12,6 +12,7 @@ no boot, service or engine setting.
 
 Standard library only, Python 3.9.
 """
+import argparse
 import json
 import math
 import os
@@ -335,13 +336,21 @@ def compare_output_identity(run_records):
         if arm not in hashes:
             return None, {}
         prompt_hashes = run.get("prompt_token_md5", {})
-        if set(prompt_hashes) != expected_prompts:
+        if (not isinstance(prompt_hashes, dict)
+                or set(prompt_hashes) != expected_prompts):
             return None, {}
-        if any(not digests or len(set(digests)) != 1
-               for digests in prompt_hashes.values()):
-            return None, {}
-        complete_arms[arm] += 1
+        normalized = {}
         for prompt_id, digests in prompt_hashes.items():
+            if isinstance(digests, str):
+                digests = [digests]
+            if (not isinstance(digests, (list, tuple))
+                    or len(digests) != 1
+                    or not isinstance(digests[0], str)
+                    or not digests[0]):
+                return None, {}
+            normalized[prompt_id] = digests
+        complete_arms[arm] += 1
+        for prompt_id, digests in normalized.items():
             hashes[run["arm"]].setdefault(prompt_id, set()).update(digests)
     if not complete_arms["A"] or not complete_arms["B"]:
         return None, {}
@@ -361,6 +370,70 @@ def compare_output_identity(run_records):
         for digests in by_prompt.values()
     )
     return identical, by_prompt
+
+
+def analyze_recorded_result(recorded):
+    """Recompute comparison results from an existing ab_result.json payload."""
+    if not isinstance(recorded, dict) or not isinstance(recorded.get("runs"), list):
+        raise ValueError("recorded result must be an object with a runs list")
+
+    runs = recorded["runs"]
+    for run in runs:
+        if (not isinstance(run, dict) or run.get("arm") not in ("A", "B")
+                or run.get("status") not in ("complete", "aborted")):
+            raise ValueError("each run must have arm A/B and complete/aborted status")
+        if run["status"] == "complete":
+            result = run.get("result")
+            if (not isinstance(result, dict)
+                    or any(not isinstance(result.get(metric), (int, float))
+                           or not math.isfinite(result[metric])
+                           for metric in ("decode_tps", "prompt_tps"))):
+                raise ValueError("each completed run must include finite speed metrics")
+
+    completed_pairs = []
+    incomplete_reason = None
+    for index in range(len(runs) // 2):
+        pair = runs[index * 2:index * 2 + 2]
+        if ({run["arm"] for run in pair} != {"A", "B"}
+                or any(run["status"] != "complete" for run in pair)):
+            incomplete_reason = "pair %d is incomplete" % (index + 1)
+            break
+        completed_pairs.extend(pair)
+    if incomplete_reason is None and len(runs) % 2:
+        incomplete_reason = "a trailing A/B run is incomplete"
+
+    identity_ok, identity_by_prompt = compare_output_identity(runs)
+    ab = analyze_runs(completed_pairs) if completed_pairs else None
+    aborted = [run for run in runs if run["status"] == "aborted"]
+    if aborted or incomplete_reason:
+        decision = "inconclusive"
+        reasons = [
+            "%s: %s" % (run.get("run_id", run["arm"]),
+                        run.get("abort_reason", "unknown reason"))
+            for run in aborted
+        ]
+        if incomplete_reason:
+            reasons.append(incomplete_reason)
+        reason = "; ".join(reasons)
+    elif ab is None:
+        decision = "inconclusive"
+        reason = "no complete A/B pair was recorded"
+    else:
+        decision, reason = decide(ab, identity_ok)
+
+    result = {
+        "verdict": decision,
+        "decision": decision,
+        "storage_decision": decision,
+        "measurement_verdict": ab["verdict"] if ab else "not assessed",
+        "reason": reason,
+        "completed_pairs": len(completed_pairs) // 2,
+        "identity_ok": identity_ok,
+        "identity_by_prompt": identity_by_prompt,
+        "runs": runs,
+        "ab": ab,
+    }
+    return result
 
 
 def sample_sd(values):
@@ -458,11 +531,10 @@ def analyze_runs(run_records):
     return result
 
 
-def write_result(out_dir, result, run_records, log):
-    with open(os.path.join(out_dir, "ab_result.json"), "x") as f:
-        json.dump(result, f, indent=1)
+def render_report(result, run_records):
     lines = ["# Step 33 A/B result", "",
-             "storage decision: %s" % result["verdict"],
+             "storage decision: %s" % result.get(
+                 "storage_decision", result.get("decision", result["verdict"])),
              "speed measurement verdict: %s"
              % result.get("measurement_verdict", "not assessed"),
              "reason: %s" % result["reason"],
@@ -475,10 +547,19 @@ def write_result(out_dir, result, run_records, log):
         if run.get("status") == "complete":
             got = run["result"]
             lines.append("- %s: %.2f decode, %.1f prompt" %
-                         (run["run_id"], got["decode_tps"], got["prompt_tps"]))
+                         (run.get("run_id", "arm " + run["arm"]),
+                          got["decode_tps"], got["prompt_tps"]))
         else:
             lines.append("- %s: aborted: %s" %
-                         (run["run_id"], run.get("abort_reason", "unknown reason")))
+                         (run.get("run_id", "arm " + run["arm"]),
+                          run.get("abort_reason", "unknown reason")))
+    if result.get("identity_by_prompt"):
+        lines.extend(["", "Output identity by prompt:"])
+        for prompt_id, hashes in sorted(result["identity_by_prompt"].items()):
+            a, b = hashes["A"], hashes["B"]
+            status = "identical" if len(a) == len(b) == 1 and a == b else "different"
+            lines.append("- %s: %s (A: %s; B: %s)" %
+                         (prompt_id, status, ", ".join(a), ", ".join(b)))
     if result.get("ab"):
         ab = result["ab"]
         med = ab["median_rel_diff"]
@@ -543,13 +624,36 @@ def write_result(out_dir, result, run_records, log):
             "- the inconclusive reason above explains why no speed verdict "
             "was reached.",
         ])
+    return "\n".join(lines) + "\n"
+
+
+def write_result(out_dir, result, run_records, log):
+    with open(os.path.join(out_dir, "ab_result.json"), "x") as f:
+        json.dump(result, f, indent=1)
     with open(os.path.join(out_dir, "report.md"), "x") as f:
-        f.write("\n".join(lines) + "\n")
-    log.write("verdict %s: %s\n" % (result["verdict"], result["reason"]))
+        f.write(render_report(result, run_records))
+    log.write("storage decision %s: %s\n" %
+              (result.get("storage_decision", result["verdict"]), result["reason"]))
     log.flush()
 
 
-def main():
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument(
+        "--analyze-recorded", metavar="AB_RESULT_JSON",
+        help="recompute and report a saved ab_result.json without starting a benchmark",
+    )
+    args = parser.parse_args(argv)
+    if args.analyze_recorded:
+        try:
+            with open(args.analyze_recorded, encoding="utf-8") as f:
+                recorded = json.load(f)
+            result = analyze_recorded_result(recorded)
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            fail(2, "cannot analyze recorded result: %s" % exc)
+        print(render_report(result, result["runs"]), end="")
+        return 0
+
     check_gates()
     stamp = "%s-%09d" % (time.strftime("%Y%m%d-%H%M%S"),
                           time.time_ns() % 1000000000)
@@ -605,6 +709,7 @@ def main():
             "identity_ok": identity_ok,
             "identity_by_prompt": identity_by_prompt,
             "decision": decision if not failure else "inconclusive",
+            "storage_decision": decision if not failure else "inconclusive",
             "verdict": verdict,
             "measurement_verdict": ab["verdict"] if ab else "not assessed",
             "reason": reason,

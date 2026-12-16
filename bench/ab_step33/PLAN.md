@@ -110,3 +110,14 @@ It deletes nothing and changes no boot, service
 or engine setting. Exit codes: 0 done, 2 usage, 3 GPU busy or unknown,
 4 game running, 5 output dir collision, 6 missing input, 7 a server failed to
 come up, 8 an arm was aborted by a safety/resource/benchmark condition.
+
+To re-check a saved comparison without starting a server or checking GPU/game
+gates, run:
+
+```
+python3 bench/ab_step33/run_ab.py --analyze-recorded path/to/ab_result.json
+```
+
+This prints a fresh report from the saved per-run records. The input file is
+read-only; incomplete pairs remain partial analysis and cannot produce a
+storage decision.
