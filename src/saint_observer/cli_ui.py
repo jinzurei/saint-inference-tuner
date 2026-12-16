@@ -76,6 +76,7 @@ EXPERT_FEATURES = (
     ("findings", "Update 2 findings and bounded open evidence (read-only, not accepted)"),
     ("profile-slow", "Slow-spot review (existing measurements only)"),
     ("specdecode", "Speculative-decoding counters (two local files, read-only)"),
+    ("restart-manager", "Restart manager rules (read-only, starts and stops nothing)"),
     ("engine-catalog", "Semi-trusted engine catalog (advice only)"),
     ("roofline", "Roofline and drafting break-even (advice only)"),
     ("cliff-replay", "Cliff log replay (report only)"),
@@ -565,6 +566,9 @@ class CliUi:
         elif fid == "specdecode":
             from . import specdecode_cli
             self.write(specdecode_cli.os_explanation(sensor))
+        elif fid == "restart-manager":
+            from . import restart_manager_cli
+            self.write(restart_manager_cli.os_explanation(sensor))
         elif fid == "memory":
             self._write_os_notes(memory_cap.MEMORY_OS_FEATURES)
         elif fid == "diagnose":
@@ -1382,6 +1386,18 @@ class CliUi:
         baseline = self.ask("Baseline engine name [llama-server]: ")
         self.write(er.compare_table(er.summarize(data),
                                     (baseline or "").strip() or "llama-server"))
+
+    def show_restart_manager(self):
+        from . import restart_manager_cli
+        sensor = self.deps.sensor()
+        self.write(restart_manager_cli.os_explanation(sensor))
+        journal = self.ask("Optional restart journal path to summarize "
+                           "(blank to skip): ")
+        if journal is None:
+            return
+        args = types.SimpleNamespace(journal=journal.strip() or None, json=False)
+        restart_manager_cli.cmd_restart_manager(args, os_sensor=sensor,
+                                                out=self.out, err=self.out)
 
     def show_specdecode(self):
         from . import specdecode_cli

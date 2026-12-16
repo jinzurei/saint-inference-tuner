@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, loop-plan, output-labels, optane-snapshot, optane-experts, cliff-replay, profile-slow, specdecode, time-to-answer, speed-levers, turboquant, prompt-cache, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, loop-plan, output-labels, optane-snapshot, optane-experts, cliff-replay, profile-slow, specdecode, restart-manager, time-to-answer, speed-levers, turboquant, prompt-cache, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -367,6 +367,9 @@ def usage_error_os_notes(argv):
         if command == "profile-slow":
             from . import profile_slow
             return joined(oslayer.engine_notes(sensor, profile_slow.PROFILE_SLOW_OS_FEATURES)) + "\n" + profile_slow.os_explanation(sensor)
+        if command == "restart-manager":
+            from . import restart_manager_cli
+            return restart_manager_cli.os_explanation(sensor)
         if command == "specdecode":
             from . import specdecode_cli
             return (specdecode_cli.missing_files_message() + "\n"
@@ -1277,6 +1280,24 @@ def build_parser(prog=None):
     sd.add_argument("--cost-ratio", type=float, default=None, metavar="RATIO",
                     help="optional verify-step to plain-step cost ratio")
 
+    rm = sp.add_parser(
+        "restart-manager",
+        help="read-only restart manager rules; does not start, stop, or restart a server",
+        description=("Explain the restart manager rules. Saint starts and stops only "
+                     "llama-server processes that Saint started itself in this session, "
+                     "and every start or restart needs explicit approval. This command "
+                     "does not start, stop, or restart a server and does not create a "
+                     "run directory. Optional --journal PATH reads a caller-supplied "
+                     "restarts journal and summarizes events. If OS support cannot be "
+                     "confirmed, prints exactly: Saint could not confirm support on "
+                     "this machine, so it will not recommend this."),
+        epilog=_ex("examples:\n  saint-tuner restart-manager\n"
+                   "  saint-tuner restart-manager --journal restarts.jsonl\n", prog),
+        formatter_class=_Fmt)
+    rm.add_argument("--journal", default=None, metavar="PATH",
+                    help="caller-supplied restart journal to summarize read-only")
+    rm.add_argument("--json", action="store_true", help="print the report as JSON")
+
     tta = sp.add_parser(
         "time-to-answer",
         help="report time to a finished answer from saved completion responses",
@@ -1915,6 +1936,9 @@ def main(argv=None):
     if cmd == "profile-slow":
         from . import profile_slow
         return profile_slow.cmd_profile_slow(a)
+    if cmd == "restart-manager":
+        from . import restart_manager_cli, oslayer
+        return restart_manager_cli.cmd_restart_manager(a, os_sensor=oslayer.detect())
     if cmd == "specdecode":
         from . import specdecode_cli, oslayer
         return specdecode_cli.cmd_specdecode(a, os_sensor=oslayer.detect())
