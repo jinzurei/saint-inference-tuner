@@ -71,7 +71,9 @@ FAKE_DEPS = {
         "notes": [], "searched": [], "lay": dict(FAKE_LAY)},
     "plan": lambda: {
         "actions": [dict({"id": "x", "step": 1, "title": "do the thing"},
-                         **FAKE_LAY)],
+                         **FAKE_LAY,
+                         expert="file size: 4.0 GiB; fit verdict: fits-gpu",
+                         command="llama-server -m demo.gguf")],
         "lay": dict(FAKE_LAY), "advice_only": True},
     "gpu_unlock": lambda: {
         "warning": web_ui.GPU_WARNING_TEXT,
@@ -137,6 +139,20 @@ class TestRoutes(ServerFixture):
         code, body = self.get("/")
         assert code == 200
         assert "<title>Saint</title>" in body
+        assert '<html lang="en" data-view="simple">' in body
+        assert 'id="simple-view"' in body and 'aria-pressed="true"' in body
+        assert 'id="expert-view"' in body
+        assert 'html[data-view="simple"] .expert-only { display: none; }' in body
+        assert 'function setView(mode)' in body
+        assert 'setView("expert")' in body
+        assert 'function drawPlan(d)' in body
+        assert 'if (a.expert)' in body
+        assert 'Expert details</b>' in body
+        assert 'Command (you run it; Saint never does)' in body
+        assert 'id="memory-card"' in body
+        assert 'id="basalt-knobs-card"' in body
+        assert 'id="gpu-card"' in body
+        assert 'id="os-card"' in body
         # Zero external resources: no remote src or href, no CDN, no
         # script or link tags pointing anywhere.
         assert not re.search(r"""src\s*=\s*["']https?:""", body)
@@ -155,6 +171,22 @@ class TestRoutes(ServerFixture):
         assert "Acceptance failed" in body
         assert "did not warn earlier than the current zram thresholds" in body
         assert "Saint could not confirm support on this machine, so it will not recommend this." in body
+
+    def test_expert_view_keeps_existing_plan_details_and_control_links(self):
+        code, body = self.get("/api/plan")
+        d = json.loads(body)
+        assert code == 200 and d["ok"] is True
+        assert d["actions"][0]["expert"] == (
+            "file size: 4.0 GiB; fit verdict: fits-gpu")
+        assert d["actions"][0]["command"] == "llama-server -m demo.gguf"
+        _, page = self.get("/")
+        for label in ("Memory setting", "Basalt knobs",
+                      "GPU unlock advice", "Operating system notes"):
+            assert label in page
+        assert 'class="card expert-only" id="memory-card"' in page
+        assert 'class="card expert-only" id="basalt-knobs-card"' in page
+        assert 'class="card expert-only" id="gpu-card"' in page
+        assert 'class="card expert-only" id="os-card"' in page
 
     def test_gpu_unlock_section_is_gated_and_marked(self):
         code, body = self.get("/")

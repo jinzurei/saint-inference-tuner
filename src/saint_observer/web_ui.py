@@ -416,7 +416,7 @@ def default_deps(dirs=None):
 
 
 PAGE = r"""<!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-view="simple">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -492,6 +492,7 @@ th { color: var(--gold); }
   padding: 0.9rem 1rem; font-weight: 700;
 }
 .hidden { display: none; }
+html[data-view="simple"] .expert-only { display: none; }
 code, pre {
   font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
   background: var(--bg); border-radius: 6px; padding: 0.1rem 0.35rem;
@@ -533,19 +534,28 @@ input[type="range"] { width: 100%; }
   <div class="halo" aria-hidden="true"></div>
   <div>
     <h1>Saint</h1>
-    <p class="subtitle">guided local inference tuning, advice first, nothing changed without your approval</p>
+    <p class="subtitle">A simple plan first. Expert details and controls are optional.</p>
   </div>
   <div style="margin-left:auto">
+    <button id="simple-view" type="button" aria-pressed="true">Simple view</button>
+    <button id="expert-view" type="button" aria-pressed="false">Expert settings</button>
     <button id="theme-toggle" type="button">toggle light / dark</button>
   </div>
 </header>
+
+<nav class="expert-only" aria-label="Expert settings">
+  <a href="#memory-card">Memory setting</a> |
+  <a href="#basalt-knobs-card">Basalt knobs</a> |
+  <a href="#gpu-card">GPU unlock advice</a> |
+  <a href="#os-card">Operating system notes</a>
+</nav>
 
 <section class="card" id="hardware-card">
   <h2>Your hardware and models</h2>
   <div id="hardware">loading...</div>
 </section>
 
-<section class="card" id="os-card">
+<section class="card expert-only" id="os-card">
   <h2>Operating system</h2>
   <p class="muted">Saint detected this OS and explains per feature how Linux, Windows and macOS differ and why a feature may not work or may only warn. Advice only; nothing is changed.</p>
   <div id="os-panel">loading...</div>
@@ -557,36 +567,36 @@ input[type="range"] { width: 100%; }
   <div id="plan">loading...</div>
 </section>
 
-<section class="card" id="memory-card">
+<section class="card expert-only" id="memory-card">
   <h2>Memory for Saint</h2>
   <p class="muted">One number: the most RAM Saint's engine launch may use. Saving asks for your confirmation and is logged with the old and new values; nothing else changes.</p>
   <div id="memory">loading...</div>
 </section>
 
-<section class="card" id="basalt-knobs-card">
+<section class="card expert-only" id="basalt-knobs-card">
   <h2>Basalt knobs</h2>
   <p class="muted">The same knobs the auto-tuner sweeps (saint-tuner tune basalt), as manual controls. Each save asks for your confirmation, validates against the safe range and is logged with the old and new values; every Basalt launch plan Saint prints then honors it. "reset to auto" hands the knob back to the engine and Saint defaults.</p>
   <div id="basalt-knobs">loading...</div>
 </section>
 
-<section class="card" id="bench-card">
+<section class="card expert-only" id="bench-card">
   <h2>Benchmarks: base vs update 1 vs update 2</h2>
   <div id="bench">loading...</div>
 </section>
 
-<section class="card" id="profile-slow-card">
+<section class="card expert-only" id="profile-slow-card">
   <h2>Slow-spot review (existing measurements only)</h2>
   <p class="muted">Reads existing local bench summaries. It starts no profiler, GPU, server or model, creates no files, and does not infer a cause when measurements are missing.</p>
   <div id="profile-slow">loading...</div>
 </section>
 
-<section class="card" id="engine-catalog-card">
+<section class="card expert-only" id="engine-catalog-card">
   <h2>Semi-trusted engine catalog (advice only)</h2>
   <p class="muted">Catalog entries retain their trust tier and changes-output labels. Saint never launches, downloads, installs or switches an engine.</p>
   <div id="engine-catalog">loading...</div>
 </section>
 
-<section class="card" id="roofline-card">
+<section class="card expert-only" id="roofline-card">
   <h2>Roofline and drafting break-even (advice only)</h2>
   <p class="muted">Enter values you already know. Blank inputs stay unknown. A spec-sheet GPU lookup is labeled as an estimate, not a measurement. Saint does not start a GPU, server or model.</p>
   <form id="roofline-form">
@@ -602,7 +612,7 @@ input[type="range"] { width: 100%; }
   <div id="roofline">loading...</div>
 </section>
 
-<section class="card" id="cliff-replay-card">
+<section class="card expert-only" id="cliff-replay-card">
   <h2>Cliff log replay (report only, not accepted)</h2>
   <p class="danger">The real-log replay did not warn earlier than the current zram thresholds. Acceptance failed. Saint does not recommend the approach-rate early warning.</p>
   <p class="muted">Select a local log path to replay its existing samples. The log is read only; nothing is written. The replay itself is offline.</p>
@@ -613,7 +623,7 @@ input[type="range"] { width: 100%; }
   <div id="cliff-replay">No log replay requested.</div>
 </section>
 
-<section class="card" id="gpu-card">
+<section class="card expert-only" id="gpu-card">
   <h2>GPU unlock (opt-in, at your own risk)</h2>
   <div class="danger" id="gpu-warning">WARNING: changing GPU power limits and clock speeds can crash your system, cause overheating, void your warranty, and may damage hardware.</div>
   <div id="gpu-ownership">
@@ -628,13 +638,13 @@ input[type="range"] { width: 100%; }
   <div id="gpu-commands" class="hidden"></div>
 </section>
 
-<section class="card" id="idle-card">
+<section class="card expert-only" id="idle-card">
   <h2>Idle hardware (advice only)</h2>
   <p class="muted">Whether an idle integrated GPU, NPU, Optane drive or second GPU was found. Saint starts nothing, changes nothing and has not measured any speedup from them.</p>
   <div id="idle-hardware">loading...</div>
 </section>
 
-<section class="card" id="export-card">
+<section class="card expert-only" id="export-card">
   <h2>Export a result</h2>
   <p class="muted">Paste one measurement JSON. It is sanitized here (paths, hosts and secrets redacted) and shown back to you. Nothing is uploaded and no file is written.</p>
   <textarea id="export-input" placeholder='{"hardware": {...}, "engine": {...}, "model": {...}, "results": [...]}'></textarea>
@@ -649,6 +659,22 @@ input[type="range"] { width: 100%; }
 <script>
 (function () {
   var root = document.documentElement;
+  function setView(mode) {
+    root.dataset.view = mode;
+    document.getElementById("simple-view").setAttribute(
+      "aria-pressed", mode === "simple" ? "true" : "false");
+    document.getElementById("expert-view").setAttribute(
+      "aria-pressed", mode === "expert" ? "true" : "false");
+    if (planData) {
+      document.getElementById("plan").innerHTML = drawPlan(planData);
+    }
+  }
+  document.getElementById("simple-view").addEventListener("click", function () {
+    setView("simple");
+  });
+  document.getElementById("expert-view").addEventListener("click", function () {
+    setView("expert");
+  });
   document.getElementById("theme-toggle").addEventListener("click", function () {
     root.dataset.theme = (root.dataset.theme === "dark") ? "light" : "dark";
   });
@@ -699,16 +725,40 @@ input[type="range"] { width: 100%; }
     return out;
   });
 
-  getJSON("/api/plan", "plan", function (d) {
+  var planData = null;
+  function drawPlan(d) {
     if (!d.actions || !d.actions.length) { return "<p class=\"muted\">No plan steps.</p>"; }
     var out = "<ol>";
     d.actions.forEach(function (a) {
       out += "<li><b>" + esc(a.title) + "</b>" +
-        (a.command ? "<br><code>" + esc(a.command) + "</code>" : "") +
-        layHtml(a) + "</li>";
+        (a.what ? "<p>" + esc(a.what) + "</p>" : "");
+      if (a.pros || a.cons || a.who) {
+        out += "<details><summary>Why this step?</summary><ul class=\"muted\">" +
+          (a.pros ? "<li><b>Good:</b> " + esc(a.pros) + "</li>" : "") +
+          (a.cons ? "<li><b>Trade-off:</b> " + esc(a.cons) + "</li>" : "") +
+          (a.who ? "<li><b>For:</b> " + esc(a.who) + "</li>" : "") +
+          "</ul></details>";
+      }
+      if (a.command || a.expert) {
+        out += "<div class=\"expert-only\"><b>Expert details</b>";
+        if (a.command) {
+          out += "<p>Command (you run it; Saint never does): <code>" +
+            esc(a.command) + "</code></p>";
+        }
+        if (a.expert) {
+          out += "<p>" + esc(a.expert) + "</p>";
+        }
+        out += "</div>";
+      }
+      out += "</li>";
     });
     return out + "</ol>";
+  }
+  getJSON("/api/plan", "plan", function (d) {
+    planData = d;
+    return drawPlan(d);
   });
+  setView(root.dataset.view || "simple");
 
   function fmtG(x) {
     return (Math.round(Number(x) * 100) / 100).toString();

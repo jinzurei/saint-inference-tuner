@@ -10,6 +10,7 @@ import json
 import os
 import sys
 import types
+import unittest
 
 import pytest
 
@@ -214,3 +215,16 @@ class TestCliWiring(object):
         assert code == 2
         assert "refused" in captured.err
         assert not os.path.exists(str(tmp_path / "st"))
+
+
+class TestStartCLIModes(unittest.TestCase):
+    def test_default_is_simple_and_expert_adds_numbers(self):
+        outputs = []
+        for flags in ([], ["--expert"]):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = cli.main(["start", "--dirs", "/dev/null", *flags])
+            self.assertEqual(code, 0)
+            outputs.append(out.getvalue())
+        self.assertNotIn("numbers:", outputs[0])
+        self.assertIn("numbers:", outputs[1])
