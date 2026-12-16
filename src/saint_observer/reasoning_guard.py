@@ -15,6 +15,8 @@ The rule stays absolute with zero cleanup actions."
 import math
 import urllib.request
 
+REASONING_GUARD_OS_FEATURES = ("hard_memory_cap",)
+
 REASONING_GUARD_LAY = {
     "what": (
         "A reasoning-context tracker that monitors token usage across "

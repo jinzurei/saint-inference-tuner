@@ -809,17 +809,19 @@ def run(args, out=None, err=None, deps=None):
     out = out if out is not None else sys.stdout
     err = err if err is not None else sys.stderr
     deps = deps or Deps()
+    from . import oslayer
+    sensor = oslayer.detect()
     try:
-        from . import oslayer
         plan = build_plan(dirs=getattr(args, "dirs", None),
                           model=getattr(args, "model", None),
                           expert=getattr(args, "expert", False), deps=deps,
                           memory_cap_gib=getattr(args, "memory_cap_gib",
                                                  None),
                           swift_opt_in=getattr(args, "swift", False),
-                          os_sensor=oslayer.detect())
+                          os_sensor=sensor)
     except ValueError as e:
         print("error: %s" % e, file=err)
+        print("\n".join(oslayer.engine_notes(sensor, GUIDED_OS_FEATURES)), file=err)
         return EXIT_REFUSED
     if getattr(args, "json", False):
         print(render_json(plan), file=out)

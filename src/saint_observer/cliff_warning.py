@@ -455,21 +455,23 @@ def replay_os_notes(sensor):
     return notes
 
 
-def cmd_cliff_replay(a):
+def cmd_cliff_replay(a, os_sensor=None):
     """saint-tuner cliff-replay LOGFILE: parse a log read-only and print the replay result."""
+    from . import oslayer
+    sensor = os_sensor if os_sensor is not None else oslayer.detect()
+    os_notes = replay_os_notes(sensor)
     path = getattr(a, "logfile", None)
     if not path:
         print("cliff-replay needs a log file: saint-tuner cliff-replay LOGFILE. "
               "The log is read read-only; nothing is changed.")
+        print("\n".join(os_notes))
         return 2
     try:
         samples = parse_log(path)
     except OSError as e:
         print("cliff-replay: cannot read %s: %s" % (path, e), file=sys.stderr)
+        print("\n".join(os_notes), file=sys.stderr)
         return 2
-    from . import oslayer
-    sensor = oslayer.detect()
-    os_notes = replay_os_notes(sensor)
     res = replay(samples)
     if getattr(a, "experimental_latched", False):
         res2 = replay_latched(samples)

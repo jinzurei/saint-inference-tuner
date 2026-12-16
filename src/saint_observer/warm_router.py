@@ -16,6 +16,8 @@ import json
 
 WORKLOADS = ("auto", "code", "json", "agentic", "math", "prose", "long_prefill")
 
+ROUTE_OS_FEATURES = ("llama_cpp_cuda", "llama_cpp_metal", "systemd_dropin_settings")
+
 WARM_ROUTER_LAY = {
     "what": "Saint looks at what kind of answer you asked for and how long you "
             "expect it to be, then says which of the two warm local servers "

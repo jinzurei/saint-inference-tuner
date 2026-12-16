@@ -25,7 +25,7 @@ UNKNOWN_OS_NOTE = (
 )
 
 
-def _os_notes(os_name):
+def os_notes(os_name):
     """Explain how this read-only audit accesses files on each supported OS."""
     detected = {
         "linux": "Saint detected Linux.",
@@ -406,7 +406,7 @@ def audit(path, pin=None, row_pins=None, hash_file=True, max_control_rows=64):
     """Audit a GGUF file. Returns a result dict."""
     findings = []
     platform = osport.platform_name()
-    notes = _os_notes(platform)
+    notes = os_notes(platform)
     lay = hints.lay("hint:gguf_audit") if platform in ("linux", "windows", "macos") else None
 
     # Compute file hash

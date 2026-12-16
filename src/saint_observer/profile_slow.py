@@ -15,6 +15,8 @@ SPECULATIVE_ADVICE = (
     "or replay cost. A profiler trace is needed to localize a possible upstream fix."
 )
 
+PROFILE_SLOW_OS_FEATURES = ("llama_cpp_cuda", "llama_cpp_metal")
+
 
 def default_bench_dir():
     return Path(__file__).resolve().parents[2] / "bench"
@@ -171,6 +173,9 @@ def cmd_profile_slow(args, os_sensor=None):
     except (OSError, ValueError) as error:
         import sys
         print("profile-slow: %s" % error, file=sys.stderr)
+        print("\n".join(oslayer.engine_notes(sensor, PROFILE_SLOW_OS_FEATURES)),
+              file=sys.stderr)
+        print(os_explanation(sensor), file=sys.stderr)
         return 2
     if args.json:
         out = dict(report)

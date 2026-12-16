@@ -33,6 +33,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
 
 from . import oslayer
 
@@ -273,6 +274,7 @@ def main(argv=None, parser=None, parsed=None):
     cfg = {}
     cfg_path = a.config or os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.join(os.path.expanduser("~"), ".config")), "saint-inference-tuner", "rotate-logs.conf")
     if a.config and not os.path.exists(a.config):
+        print(os_explanation(oslayer.detect()), file=sys.stderr)
         ap.error("config file not found: %s" % a.config)
     if os.path.exists(cfg_path):
         cfg = load_local_config(cfg_path)

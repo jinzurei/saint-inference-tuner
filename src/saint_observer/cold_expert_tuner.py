@@ -397,3 +397,14 @@ def render_json(plan):
     d = plan.to_dict() if hasattr(plan, "to_dict") else plan
     return json.dumps(d, indent=2, sort_keys=True)
 
+
+def os_notes(sensor):
+    """Per-feature OS lines for cold-experts: direct I/O plus reading the GGUF file."""
+    from . import oslayer
+    notes = oslayer.engine_notes(sensor, ("direct_io",))
+    notes.append(
+        "The model file itself is read with ordinary file permissions on Linux, "
+        "drive-letter paths and ACLs on Windows, and POSIX permissions on macOS; "
+        "a missing or permission-protected file cannot be read on any of them.")
+    return notes
+
