@@ -488,10 +488,17 @@ def to_json(bundle):
     return json.dumps(bundle, indent=2, sort_keys=True) + "\n"
 
 
-def to_markdown(bundle):
+def to_markdown(bundle, os_sensor=None):
     """Render a bundle as a Markdown report string."""
     lines = []
     lines.append("# Saint Benchmark Results")
+    lines.append("")
+
+    from . import oslayer
+    sensor = os_sensor if os_sensor is not None else oslayer.detect()
+    lines.append("## OS notes")
+    lines.append("")
+    lines.extend(oslayer.engine_notes(sensor))
     lines.append("")
 
     # Hardware table
