@@ -25,6 +25,7 @@ and the preview-only daily observer report, plus the read-only
 saint-tuner describe JSON manifest with its os and os_notes fields,
 the read-only local Prometheus speculative-decoding counter comparison,
 the read-only caller-supplied speculation memory headroom check,
+the caller-supplied per-workload draft policy,
 and the read-only saint-tuner once single sample printed here,
 plus the read-only snapshot verify and snapshot speedup helpers, and the
 read-only snapshot restore-proof token comparison.
@@ -77,6 +78,7 @@ EXPERT_FEATURES = (
     ("findings", "Update 2 findings and bounded open evidence (read-only, not accepted)"),
     ("profile-slow", "Slow-spot review (existing measurements only)"),
     ("specdecode", "Speculative-decoding counters (two local files, read-only)"),
+    ("draft-policy", "Draft policy (caller-supplied sweep records, read-only)"),
     ("restart-manager", "Restart manager rules (read-only, starts and stops nothing)"),
     ("metrics-source", "Metrics-path fallback (caller-supplied local files, read-only)"),
     ("dio-check", "Direct I/O keep-or-revert (recorded pairs only, read-only)"),
@@ -571,6 +573,9 @@ class CliUi:
         elif fid == "specdecode":
             from . import specdecode_cli
             self.write(specdecode_cli.os_explanation(sensor))
+        elif fid == "draft-policy":
+            from . import draft_policy_cli
+            self.write(draft_policy_cli.os_explanation(sensor))
         elif fid == "restart-manager":
             from . import restart_manager_cli
             self.write(restart_manager_cli.os_explanation(sensor))
@@ -1441,6 +1446,19 @@ class CliUi:
                                      tokens_per_step=None, cost_ratio=None)
         specdecode_cli.cmd_specdecode(args, os_sensor=self.deps.sensor(),
                                       out=self.out, err=self.out)
+
+    def show_draft_policy(self):
+        from . import draft_policy_cli
+        sensor = self.deps.sensor()
+        self.write(draft_policy_cli.os_explanation(sensor))
+        records = self.ask("Caller-supplied sweep records JSON path "
+                           "(blank to explain required input): ")
+        if records is None:
+            return
+        args = types.SimpleNamespace(records=records.strip(),
+                                     min_gain_pct=None)
+        draft_policy_cli.cmd_draft_policy(
+            args, sensor=sensor, out=self.out, err=self.out)
 
     def show_metrics_source(self):
         from . import metrics_source_cli

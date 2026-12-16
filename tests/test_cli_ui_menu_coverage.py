@@ -70,6 +70,7 @@ COMMAND_TO_FEATURE = {
     "cliff-replay": ("cliff-replay",),
     "profile-slow": ("profile-slow",),
     "specdecode": ("specdecode",),
+    "draft-policy": ("draft-policy",),
     "restart-manager": ("restart-manager",),
     "metrics-source": ("metrics-source",),
     "dio-check": ("dio-check",),
@@ -140,6 +141,7 @@ class CliUiMenuCoverageTests(unittest.TestCase):
                        "local metrics-path fallback parsing",
                        "direct-I/O recorded-pair keep-or-revert check",
                        "copy-only local agent-CLI launch snippets",
+                       "per-workload draft policy",
                        "one observer sample"):
             self.assertIn(phrase, help_text)
         self.assertNotIn("\u2014", help_text)
