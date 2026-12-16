@@ -517,6 +517,34 @@ def restore_os_explanation(sensor=None):
     ) % oslayer.detected_os_phrase(sensor)
 
 
+def restore_proof_os_explanation(sensor=None):
+    """Per-feature OS note for snapshot restore-proof, or the unknown sentence.
+
+    Restore-proof compares two supplied token-id lists with pure arithmetic, so
+    it is the same on Linux, Windows and macOS and never contacts a server or
+    touches a snapshot file. The OS difference is in producing the two runs and
+    reading any saved token records. sensor is an oslayer.detect() dict; None
+    detects the real machine.
+    """
+    if sensor is None:
+        sensor = oslayer.detect()
+    if not isinstance(sensor, dict) or sensor.get("os", "unknown") == "unknown":
+        return "OS notes: " + oslayer.UNKNOWN_PHRASE
+    return (
+        "OS notes: %s Restore-proof compares the two supplied token-id lists "
+        "with pure arithmetic, so it is the same on Linux, Windows and macOS "
+        "and never contacts a server or reads or writes a snapshot file. The "
+        "OS difference is in producing the two runs and reading any saved "
+        "token records: Linux reads local token logs with ordinary file "
+        "permissions and mount access, Windows uses drive-letter paths and "
+        "ACL permissions, and macOS uses POSIX permissions that privacy "
+        "controls can also block. A missing or permission-protected token "
+        "log, or comparing runs from different models, samplers, or "
+        "llama.cpp builds, can keep the proof from reproducing on any of "
+        "them. " + SIMULATED_NOTE
+    ) % oslayer.detected_os_phrase(sensor)
+
+
 def describe_snapshot(path, platform=None):
     """Describe a saved snapshot file. Report only; never contacts a server.
 
@@ -613,5 +641,128 @@ def render_describe_text(result):
         if result.get("error"):
             lines.append("Note: %s" % result["error"])
     lines.append("No speedup is claimed by this report.")
+    lines.append(result["os_explanation"])
+    return "\n".join(lines)
+
+
+def parse_token_ids(text):
+    """Parse comma- or whitespace-separated token ids into a list of ints.
+
+    Read-only helper; rejects empty input, negative ids, and non-integers.
+    """
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError("token-id list must not be empty")
+    tokens = []
+    for part in text.replace(",", " ").split():
+        try:
+            value = int(part, 10)
+        except ValueError:
+            raise ValueError("invalid token id: %r" % part)
+        if value < 0:
+            raise ValueError("token id must be non-negative: %d" % value)
+        tokens.append(value)
+    if not tokens:
+        raise ValueError("token-id list must contain at least one token")
+    return tokens
+
+
+def compare_restore_tokens(original, restored, sensor=None):
+    """Compare original and restored generated token-id lists (read-only).
+
+    This comparison is the proof path for recurrent-state restoration: a
+    same-model restore whose generated tokens match the original run. It never
+    contacts a server, never reads, writes, or deletes snapshot files, and
+    never inspects snapshot bytes for recurrent Gated-DeltaNet state.
+
+    Parameters
+    ----------
+    original : sequence of int
+        Generated token ids from the original run.
+    restored : sequence of int
+        Generated token ids after restoring the snapshot in the same model.
+    sensor : dict, optional
+        oslayer.detect() dict for the OS explanation.
+
+    Returns
+    -------
+    dict
+        Keys: report_only, matched, original_count, restored_count,
+        compared_tokens, first_diff_index, original_token, restored_token,
+        recurrent_state, recurrent_state_confirmed_from_bytes, os,
+        os_explanation, speedup_claimed, recurrent_note.
+    """
+    original = list(original)
+    restored = list(restored)
+    for label, seq in (("original", original), ("restored", restored)):
+        if not seq:
+            raise ValueError("%s token-id list must contain at least one token" % label)
+        for tok in seq:
+            if isinstance(tok, bool) or not isinstance(tok, int) or tok < 0:
+                raise ValueError("%s token ids must be non-negative integers: %r" % (label, tok))
+
+    n_orig = len(original)
+    n_rest = len(restored)
+    compared = min(n_orig, n_rest)
+    first_diff = None
+    orig_tok = None
+    rest_tok = None
+    for i in range(compared):
+        if original[i] != restored[i]:
+            first_diff = i
+            orig_tok = original[i]
+            rest_tok = restored[i]
+            break
+    if first_diff is None and n_orig != n_rest:
+        first_diff = compared
+        orig_tok = original[first_diff] if first_diff < n_orig else None
+        rest_tok = restored[first_diff] if first_diff < n_rest else None
+
+    matched = first_diff is None
+    sensor = oslayer.detect() if sensor is None else sensor
+    os_name = sensor.get("os", "unknown") if isinstance(sensor, dict) else "unknown"
+    return {
+        "report_only": True,
+        "matched": matched,
+        "original_count": n_orig,
+        "restored_count": n_rest,
+        "compared_tokens": compared,
+        "first_diff_index": first_diff,
+        "original_token": orig_tok,
+        "restored_token": rest_tok,
+        "recurrent_state": "unknown",
+        "recurrent_state_confirmed_from_bytes": False,
+        "os": os_name,
+        "os_explanation": restore_proof_os_explanation(sensor),
+        "speedup_claimed": False,
+        "recurrent_note": RECURRENT_NOTE,
+    }
+
+
+def render_restore_proof_text(result):
+    """Render a compare_restore_tokens result as plain English. Read-only."""
+    lines = ["Snapshot restore proof report (read-only token comparison, no server contact)."]
+    lines.append("Original run tokens: %d | Restored run tokens: %d | Compared tokens: %d"
+                 % (result["original_count"], result["restored_count"], result["compared_tokens"]))
+    if result["matched"]:
+        lines.append("The restored output matched the original run for those tokens (%d compared tokens)."
+                     % result["compared_tokens"])
+        lines.append("What the match proves: the restored output, not that the bytes were "
+                     "inspected for recurrent state. Recurrent Gated-DeltaNet state inclusion "
+                     "in the snapshot file remains unconfirmed from the file bytes alone.")
+    else:
+        orig = result["original_token"]
+        rest = result["restored_token"]
+        orig_text = str(orig) if orig is not None else "none (original run ended)"
+        rest_text = str(rest) if rest is not None else "none (restored run ended)"
+        lines.append("The restored output did NOT match the original run. First differing "
+                     "index: %d (original token id: %s, restored token id: %s)."
+                     % (result["first_diff_index"], orig_text, rest_text))
+        lines.append("Recurrent Gated-DeltaNet state inclusion is not established by this comparison.")
+    lines.append("Proof path: this comparison is the proof path (a same-model restore whose "
+                 "generated tokens match the original run). File bytes alone still cannot "
+                 "confirm recurrent Gated-DeltaNet state.")
+    lines.append(result["recurrent_note"])
+    lines.append("Read-only: no server was contacted and no snapshot file was read, written, or deleted.")
+    lines.append("No speedup is claimed by this comparison.")
     lines.append(result["os_explanation"])
     return "\n".join(lines)

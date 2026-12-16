@@ -52,6 +52,27 @@ class TestP20Cli(unittest.TestCase):
         self.assertIn("No speedup is claimed", out)
         self.assertIn("not confirmable", out)
 
+    def test_snapshot_restore_proof_match_and_mismatch(self):
+        code, out = _run(["snapshot", "restore-proof",
+                          "--original", "101, 102, 103",
+                          "--restored", "101, 102, 103"])
+        self.assertEqual(code, 0)
+        self.assertIn("The restored output matched the original run for those tokens", out)
+        self.assertIn("proof path", out)
+        self.assertIn("file bytes alone", out)
+        code, out = _run(["snapshot", "restore-proof",
+                          "--original", "101, 102, 103",
+                          "--restored", "101, 999, 103"])
+        self.assertEqual(code, 1)
+        self.assertIn("First differing index: 1 (original token id: 102, restored token id: 999)", out)
+        self.assertIn("proof path", out)
+
+    def test_snapshot_restore_proof_invalid_tokens_exit_2(self):
+        code, out = _run(["snapshot", "restore-proof",
+                          "--original", "abc", "--restored", "101"])
+        self.assertEqual(code, 2)
+        self.assertEqual(out, "")
+
     def test_reasoning_guard_warns_near_full(self):
         code, out = _run(["reasoning-guard", "--n-ctx", "8192", "--prompt-tokens", "4000",
                           "--reasoning-tokens", "3800", "--json"])

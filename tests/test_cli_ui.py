@@ -650,6 +650,7 @@ class TestNewExpertFeatures:
             "bandwidth-pool": "VRAM MiB available for resident expert",
             "weight-audit": "Path to the GGUF file to inspect",
             "snapshot-describe": "Path to the saved snapshot file",
+            "snapshot-restore-proof": "Original run token ids, comma-separated",
             "engine-recommender": "GGUF model path",
             "bench-engines": "Engine comparison:",
             "check": "Running server base URL",
@@ -789,6 +790,7 @@ class TestNewExpertFeatures:
             "once": [],
             "snapshot-verify": [""],
             "snapshot-speedup": ["15701", "145"],
+            "snapshot-restore-proof": ["101, 102", "101, 999"],
         }
         assert set(inputs) == {fid for fid, _ in cli_ui.EXPERT_FEATURES}
         scan = find_models.ScanResult(models=[], hardware=HW,

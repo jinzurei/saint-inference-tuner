@@ -63,6 +63,7 @@ class UsageErrorOsNotes(unittest.TestCase):
         ("snapshot-describe", ["snapshot", "describe"]),
         ("snapshot-verify", ["snapshot", "verify"]),
         ("snapshot-speedup", ["snapshot", "speedup"]),
+        ("snapshot-restore-proof", ["snapshot", "restore-proof"]),
         ("snapshot-save", ["snapshot", "save"]),
         ("memory", ["memory", "--set", "nope"]),
         ("gpu-unlock", ["gpu-unlock", "--power-limit", "nope"]),

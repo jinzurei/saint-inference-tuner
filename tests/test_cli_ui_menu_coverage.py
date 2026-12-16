@@ -34,7 +34,8 @@ COMMAND_TO_FEATURE = {
     "rotate-logs": ("rotate-logs",),
     "gguf-audit": ("gguf-audit",),
     "weight-audit": ("weight-audit",),
-    "snapshot": ("snapshot-describe", "snapshot-verify", "snapshot-speedup"),
+    "snapshot": ("snapshot-describe", "snapshot-verify", "snapshot-speedup",
+                 "snapshot-restore-proof"),
     "reasoning-guard": ("reasoning-guard",),
     "gpu-unlock": ("gpu-unlock",),
     "bench-engines": ("bench-engines",),
@@ -107,7 +108,8 @@ class CliUiMenuCoverageTests(unittest.TestCase):
             cli.build_parser("saint-tuner").parse_args(["cli-ui", "--help"])
         self.assertEqual(cm.exception.code, 0)
         help_text = " ".join(out.getvalue().split())
-        for phrase in ("Update 2 findings", "snapshot contents, verify and speedup",
+        for phrase in ("Update 2 findings",
+                       "snapshot contents, restore-proof, verify and speedup",
                        "find-models", "log rotation", "describe JSON manifest",
                        "one observer sample"):
             self.assertIn(phrase, help_text)
@@ -117,7 +119,7 @@ class CliUiMenuCoverageTests(unittest.TestCase):
         top_out = io.StringIO()
         with contextlib.redirect_stdout(top_out), self.assertRaises(SystemExit):
             cli.build_parser("saint-tuner").parse_args(["--help"])
-        self.assertIn("save, restore, verify, speedup or describe",
+        self.assertIn("save, restore, verify, speedup, describe or restore-proof",
                       " ".join(top_out.getvalue().split()))
 
 
