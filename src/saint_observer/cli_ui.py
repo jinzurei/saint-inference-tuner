@@ -573,10 +573,7 @@ class CliUi:
             self.write("\n".join(tensor_split_cli.os_explanation(sensor)))
         elif fid == "cpu-topology":
             from . import cpu_topology
-            explanation = cpu_topology.os_explanation(sensor)
-            if cpu_topology.UNKNOWN_PHRASE not in explanation:
-                self.write(cpu_topology.UNKNOWN_PHRASE)
-            self.write(explanation)
+            self.write(cpu_topology.usage_error_os_explanation(sensor))
 
     def _basalt_io(self):
         from . import basalt_tune

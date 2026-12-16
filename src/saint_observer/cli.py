@@ -1479,10 +1479,7 @@ def _cpu_topology_main(a):
         report = cpu_topology.build_report(sensor=sensor, prio=a.prio)
     except (ValueError, OSError) as e:
         print("cpu-topology: %s" % e, file=sys.stderr)
-        notes = cpu_topology.os_explanation(sensor)
-        if cpu_topology.UNKNOWN_PHRASE not in notes:
-            print(cpu_topology.UNKNOWN_PHRASE, file=sys.stderr)
-        print(notes, file=sys.stderr)
+        print(cpu_topology.usage_error_os_explanation(sensor), file=sys.stderr)
         return 2
     print(cpu_topology.render_text(report))
     return 0
