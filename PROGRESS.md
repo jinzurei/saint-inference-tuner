@@ -293,3 +293,16 @@ kimi-stacker-20261216-0711 (base 7aa43af). TMPDIR on disk at
 - Wait for full suite, then checkpoint commit locally (git -c user.name=Jin
   -c user.email=103797680+jinzurei@users.noreply.github.com commit), no push,
   no merge into update-2-dev.
+
+
+## Full suite result (2026-12-16)
+
+- Full suite: 2701 passed, 5 skipped, 937 subtests passed (51 s), with this
+  worktree's src on PYTHONPATH and TMPDIR on disk at
+  /home/jin/saint-update2-20261210-1905/tmpdir-kimi-stacker-20261216-0711.
+  Runner ignored SIGHUP, as before. No failures.
+- Checkpoint commit: 6a5f7d5 "Add read-only upgrade-stacker CLI" on branch
+  kimi-stacker-20261216-0711 only (9 files, 613 insertions, 5 deletions).
+  No push, no merge into update-2-dev.
+- Windows and macOS behavior covered by simulated platforms only, no real
+  machines. Nothing deleted; scratch left in place.
