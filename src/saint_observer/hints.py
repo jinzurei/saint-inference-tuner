@@ -310,8 +310,8 @@ LAY = {
         "Suits agent loops and long shared system prompts. Skip it for one-off prompts."),
     "method:speculative_drafting": _lay(
         "A drafter guesses the next few tokens and the target model verifies them, so accepted guesses cost almost nothing.",
-        "Faster decode when the guesses land; every kept token is the target's own greedy token, and the ngram-mod level measured token-identical on 6 out of 6 prompts here.",
-        "On a MoE model each drafted token the target checks pulls more experts through memory, so a verify step costs more than a plain step; long drafts can lose. Needs a restart.",
+        "Faster decode when the guesses land; every kept token is the target's own greedy token, and the ngram-mod level measured token-identical on 6 out of 6 prompts in the Dec 10 sweep.",
+        "On a MoE model each drafted token the target checks pulls more experts through memory, so a verify step costs more than a plain step; long drafts can lose; and the Dec 10 identity result did not repeat in the later 3-repetition P14 and P5 runs, so it is unproven and off the lossless Update 2 bar. Needs a restart.",
         "Suits decode-bound chat with decent acceptance. Skip it when measured acceptance stays below break-even; the draft guard then says off."),
 
     # ---------------- knobs (knobs.py) ------------------------------------
@@ -444,8 +444,8 @@ LAY = {
     # ---------------- ladder upgrades (ladder_defaults.py) ----------------
     "upgrade:ngram-mod": _lay(
         "N-gram drafting: repeated text patterns propose the next tokens, and the target model verifies each one.",
-        "Saint's default output-safe candidate: measured token-identical on 6 out of 6 prompts on this machine, with a decode ratio of 35.8 over 29.4 from the Dec 10 sweep.",
-        "The ratio is a cost-model estimate applied to the current row, and gains shrink on text that never repeats; needs a restart.",
+        "Saint's default spec candidate: measured token-identical on 6 out of 6 prompts on this machine in the Dec 10 one-repetition sweep, with a decode ratio of 35.8 over 29.4 from that sweep.",
+        "The ratio is a cost-model estimate applied to the current row, and gains shrink on text that never repeats; the Dec 10 identity result did not repeat in the later 3-repetition P14 and P5 runs (repetitions 1 and 2 diverged on 5 of 6 prompts), so identity is unproven and the level is excluded from the lossless Update 2 bar; needs a restart.",
         "Suits most decode-bound work on this machine. Skip it when the draft guard measures acceptance below break-even."),
     "upgrade:expert-cache-3gib": _lay(
         "A 3 GiB GPU cache for the MoE expert weights that live in RAM, with direct I/O off.",

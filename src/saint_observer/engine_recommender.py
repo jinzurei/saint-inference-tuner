@@ -555,10 +555,12 @@ def recommend(machine, model, detected=None, measured_current=None,
 
     advice = ADVICE_ONLY
     if _is_laplace_defaults(upgrades, measured_current):
-        advice = (advice + "; Saint's default output-safe spec candidate for "
-                  "this setup is " + ladder_defaults.DEFAULT_SPEC + " (the "
-                  "ngram-mod row in the ladder above; advice only, Saint "
-                  "never enables it)")
+        advice = (advice + "; Saint's default spec candidate for this "
+                  "setup is " + ladder_defaults.DEFAULT_SPEC + " (the "
+                  "ngram-mod row in the ladder above; its Dec 10 token "
+                  "identity did not repeat in the later 3-repetition P14 "
+                  "and P5 runs, so it is unproven and off the lossless "
+                  "Update 2 bar; advice only, Saint never enables it)")
 
     combos = [upgrade_stacker.stackable_combinations(r["engine"])
               for r in rows]

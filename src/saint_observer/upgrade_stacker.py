@@ -102,7 +102,10 @@ _SUPPORT = {
                                  "--spec-type is in the reference help text; "
                                  "the ngram-mod level was measured "
                                  "token-identical on 6/6 prompts on this "
-                                 "machine"),
+                                 "machine in the Dec 10 one-repetition "
+                                 "sweep, but the later 3-repetition P14 and "
+                                 "P5 runs were not repeatable, so identity "
+                                 "is unproven for stacking"),
     },
     "llama.cpp-crossover": {
         "quantization": (VERDICT_SUPPORTED,
