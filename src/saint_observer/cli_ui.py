@@ -491,6 +491,7 @@ class CliUi:
         report = profile_slow.build_report()
         self.write(profile_slow.render_text(report))
         self._write_os_notes(("llama_cpp_cuda", "llama_cpp_metal"))
+        self.write(profile_slow.os_explanation(self.deps.sensor()))
 
     def show_engine_catalog(self):
         from . import engine_recommender
@@ -844,6 +845,7 @@ class CliUi:
     def show_time_to_answer(self):
         from . import time_to_answer_cmd
         self._write_file_os_note()
+        self.write(time_to_answer_cmd.os_explanation(self.deps.sensor()))
         raw = self.ask("Saved completion response JSON file(s), separated by "
                        "spaces (blank to cancel): ")
         if not raw:
@@ -856,6 +858,7 @@ class CliUi:
         from . import warm_router
         self._write_os_notes(("llama_cpp_cuda", "llama_cpp_metal",
                               "systemd_dropin_settings"))
+        self.write(warm_router.os_explanation(self.deps.sensor()))
         config_path = self.ask("Path to a warm-pair JSON config (blank for "
                                "the default 8081/8082 pair): ")
         if config_path is None:
@@ -876,6 +879,7 @@ class CliUi:
     def show_reasoning_guard(self):
         from . import reasoning_guard
         self._write_os_notes(("hard_memory_cap",))
+        self.write(reasoning_guard.os_explanation(self.deps.sensor()))
         n_ctx = _number(self.ask("Context size n_ctx in tokens "
                                  "(blank to cancel): "))
         if n_ctx is None:
