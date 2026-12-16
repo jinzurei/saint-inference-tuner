@@ -175,6 +175,7 @@ class TestSimpleView:
             "Memory setting",
             "Basalt knobs",
             "Benchmarks: base vs update 1 vs update 2",
+            "Update 2 findings (read-only)",
             "Slow-spot review (existing measurements only)",
             "Semi-trusted engine catalog (advice only)",
             "Roofline and drafting break-even (advice only)",
@@ -474,6 +475,27 @@ class TestNewExpertFeatures:
         assert "No speed in this stack view was measured on a real macOS machine." in out
         assert "\u2014" not in out and "\u2013" not in out
 
+    @pytest.mark.parametrize("system,machine", [
+        ("Linux", "x86_64"),
+        ("Windows", "AMD64"),
+        ("Darwin", "arm64"),
+        ("Plan9", "x86_64"),
+    ])
+    def test_findings_entry_prints_same_update2_findings_with_os_notes(
+            self, system, machine):
+        from saint_observer import update2_findings
+        sensor = oslayer.detect(platform_system=system, machine=machine,
+                                env={}, which=lambda n: None,
+                                read_text=lambda p: None)
+        deps = cli_ui.CliUiDeps(plan_fn=make_oversized_plan, os_sensor=sensor)
+        rc, out, _ = run_ui(
+            ["1", menu_number("findings"), BACK, "4"], deps)
+        assert rc == 0
+        expected = update2_findings.render_text(os_sensor=sensor)
+        assert expected in out
+        assert "OS notes for this stack view:" in expected
+        assert "\u2014" not in out and "\u2013" not in out
+
     def test_speed_levers_labels_changes_output_and_unknown_os(self):
         plan = make_oversized_plan()
         deps = cli_ui.CliUiDeps(plan_fn=lambda: plan, os_sensor=unknown_sensor())
@@ -629,6 +651,7 @@ class TestNewExpertFeatures:
             "memory": ["3"],
             "basalt": ["3"],
             "benchmarks": [],
+            "findings": [],
             "profile-slow": [],
             "engine-catalog": [],
             "roofline": ["1.0", "400", "", "", ""],
