@@ -479,8 +479,10 @@ def stackable_combinations(engine):
 
     Walks the supported methods in canonical order and keeps each one that
     shares no lane with a method already kept; a method left out names the
-    kept method it clashes with. "neutral_stack" holds only the methods that
-    keep output identical. No speed numbers here: factors come from stack().
+    kept method it clashes with. "neutral_stack" holds only the methods not
+    flagged as changes output; on llama.cpp speculative_drafting output
+    identity is unproven after the Dec 10 one-repetition ngram-mod result
+    did not repeat. No speed numbers here: factors come from stack().
     """
     supported = [mid for mid in ORDER
                  if applicability(engine, mid)["verdict"] == VERDICT_SUPPORTED]
@@ -510,6 +512,13 @@ def combinations_text(combos):
             continue
         lines.append("    output-neutral stack: %s"
                      % (", ".join(c["neutral_stack"]) or "none"))
+        if "speculative_drafting" in c["neutral_stack"] and \
+                "unproven" in applicability(c["engine"], "speculative_drafting")["reason"]:
+            lines.append("    note: speculative_drafting output identity is "
+                         "unproven on %s: the Dec 10 one-repetition ngram-mod "
+                         "result did not repeat in the later 3-repetition P14 "
+                         "and P5 runs, so this stack is not established as "
+                         "lossless" % c["engine"])
         lines.append("    full stack%s: %s"
                      % (" (changes output, opt-in)"
                         if c["full_stack_changes_output"] else "",
@@ -555,4 +564,10 @@ def render_text(result):
             lines.append("    " + comb["note"])
     lines.append("  stack changes output: %s"
                  % ("yes" if result["changes_output"] else "no"))
+    if any(a["method"] == "speculative_drafting" and
+           "unproven" in a["reason"] for a in result["applied"]):
+        lines.append("  output identity: unproven for speculative_drafting "
+                     "(the Dec 10 one-repetition ngram-mod result did not "
+                     "repeat in the later 3-repetition P14 and P5 runs); "
+                     "run the identity check before relying on the stack")
     return "\n".join(lines)

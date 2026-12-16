@@ -199,8 +199,9 @@ def advice_rows(machine, model, available_files=None,
                        "for Qwen3-8B plus Qwen3-0.6B on this machine (P30 "
                        "run M1); this pair is not measured")
             label = "estimated"
-            output_note = ("output-identical to stock with greedy "
-                           "settings")
+            output_note = ("expected output-identical to stock with greedy "
+                           "settings, unproven for this unmeasured pair "
+                           "until the identity check passes")
         rows.append({
             "id": "same-family-draft",
             "title": "Speed up %s with the same-family draft %s"

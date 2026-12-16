@@ -4,8 +4,10 @@ computer + model pair, each with an estimate and its basis.
 Rows: the current measured setup; each Saint upgrade alone on the current
 engine (expert cache, direct I/O, speculative configs from spec_candidates,
 batch/threads, prompt cache, the NVFP4 hint labeled "changes output"); the
-output-neutral upgrades stacked; other engines (rows supplied by the step 41
-recommender). Every row carries prompt and decode tok/s with a low-high
+upgrades not flagged as changes output stacked (any part with unproven
+output identity, such as ngram-mod after the Dec 10 one-repetition result
+did not repeat in P14 and P5, marks the stack unproven); other engines
+(rows supplied by the step 41 recommender). Every row carries prompt and decode tok/s with a low-high
 range, the basis, a memory fit verdict, a changes-output flag and a restart
 flag. A row with no basis gets "no estimate possible" with the reason instead
 of a number; estimates are always labeled "estimate" and a row says
@@ -322,15 +324,20 @@ def _stacked_row(upgrades, rows, cur, memory, include_output_changing):
         fd = tuple(a * b for a, b in zip(fd, d))
     names = " + ".join(u["id"] for u, _p, _d in parts)
     stacked_extra = None
+    note = ("factors multiplied; the interaction between upgrades "
+            "is unverified until the A/B speed check measures the "
+            "combination")
     if any(u.get("output_identity") == "unproven" for u, _p, _d in parts):
         stacked_extra = {"output_identity": "unproven"}
+        note += ("; output identity is unproven because the Dec 10 "
+                 "one-repetition ngram-mod result did not repeat in the "
+                 "later 3-repetition P14 and P5 runs, so this stack is "
+                 "excluded from the lossless Update 2 bar")
     return _row("stacked: " + names, "stacked",
                 _scale(cur["prompt_tps"], fp), _scale(cur["decode_tps"], fd),
                 "cost model", mem, any(u.get("changes_output") for u, _p, _d in parts), True,
                 extra=stacked_extra,
-                note=("factors multiplied; the interaction between upgrades "
-                      "is unverified until the A/B speed check measures the "
-                      "combination"))
+                note=note)
 
 
 def _engine_row(er):

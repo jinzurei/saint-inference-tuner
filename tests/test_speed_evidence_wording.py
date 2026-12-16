@@ -72,7 +72,7 @@ class TestHintsNgramModWording(unittest.TestCase):
     def test_method_hint_states_the_repeatability_caveat(self):
         lay = hints.lay("method:speculative_drafting")
         self.assertIsNotNone(lay)
-        self.assertIn("Dec 10 sweep", lay["pros"])
+        self.assertIn("Dec 10 one-repetition sweep", lay["pros"])
         self.assertIn("did not repeat", lay["cons"])
         self.assertIn("unproven", lay["cons"])
 
@@ -143,6 +143,68 @@ class TestFindingsRowsMatchTheBarEvidence(unittest.TestCase):
                       rows["u2-nodraft-long-prefill"]["u1_comparison"])
         self.assertEqual(rows["u2-nodraft-decode"]["label"], "lossless")
         self.assertEqual(rows["u2-nodraft-long-prefill"]["label"], "lossless")
+
+
+class TestStackedLadderAndHintWording(unittest.TestCase):
+    def test_stacked_row_note_states_non_repeat_and_unproven_identity(self):
+        from saint_observer import speed_ladder
+        ladder = speed_ladder.build_ladder(
+            current=ladder_defaults.laplace_current(),
+            upgrades=ladder_defaults.laplace_upgrades(),
+        )
+        stacked = next(r for r in ladder["rows"] if r["kind"] == "stacked")
+        self.assertIn("ngram-mod", stacked["name"])
+        self.assertEqual(stacked.get("output_identity"), "unproven")
+        self.assertIn("did not repeat", stacked["note"])
+        self.assertIn("unproven", stacked["note"])
+        self.assertIn("lossless Update 2 bar", stacked["note"])
+        rendered = speed_ladder.render_text(ladder)
+        note_line = next(ln for ln in rendered.splitlines()
+                         if "output identity is unproven" in ln)
+        self.assertIn("did not repeat", note_line)
+
+    def test_stacked_lay_entry_does_not_call_unproven_stack_safe_or_neutral(self):
+        lay = hints.lay("ladder:stacked")
+        self.assertNotIn("output-neutral upgrades", lay["what"])
+        self.assertNotIn("safe upgrades", lay["who"])
+        self.assertIn("did not repeat", lay["cons"])
+        self.assertIn("unproven", lay["cons"])
+
+    def test_method_speculative_drafting_pros_says_one_repetition(self):
+        lay = hints.lay("method:speculative_drafting")
+        self.assertIn("one-repetition sweep", lay["pros"])
+        self.assertIn("did not repeat", lay["pros"])
+
+
+class TestStackerCombinationAndRenderWording(unittest.TestCase):
+    def test_combinations_text_flags_unproven_speculative_identity(self):
+        combos = [upgrade_stacker.stackable_combinations("llama.cpp")]
+        text = "\n".join(upgrade_stacker.combinations_text(combos))
+        self.assertIn("output-neutral stack:", text)
+        self.assertIn("unproven", text)
+        self.assertIn("did not repeat", text)
+
+    def test_render_text_flags_unproven_stack_identity(self):
+        result = upgrade_stacker.stack(
+            "llama.cpp", ["prefix_reuse", "speculative_drafting"])
+        text = upgrade_stacker.render_text(result)
+        self.assertIn("stack changes output: no", text)
+        self.assertIn("output identity: unproven", text)
+        self.assertIn("did not repeat", text)
+
+
+class TestUnmeasuredDraftPairWording(unittest.TestCase):
+    def test_unmeasured_draft_pair_does_not_assert_established_identity(self):
+        rows = engine_recommender.advice_rows(
+            {"gpu_name": "NVIDIA GeForce RTX 5060 Ti",
+             "vram_mb": 16311, "ram_mb": 15837},
+            {"file_name": "Qwen2-7B-Q4_K_M.gguf"},
+            available_files=["Qwen2-7B-Q4_K_M.gguf",
+                             "Qwen2-0.5B-Q8_0.gguf"])
+        draft = next(r for r in rows if r["id"] == "same-family-draft")
+        self.assertEqual(draft["label"], "estimated")
+        self.assertIn("expected output-identical", draft["output_note"])
+        self.assertIn("unproven", draft["output_note"])
 
 
 if __name__ == "__main__":

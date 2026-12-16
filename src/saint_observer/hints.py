@@ -310,7 +310,7 @@ LAY = {
         "Suits agent loops and long shared system prompts. Skip it for one-off prompts."),
     "method:speculative_drafting": _lay(
         "A drafter guesses the next few tokens and the target model verifies them, so accepted guesses cost almost nothing.",
-        "Faster decode when the guesses land; every kept token is the target's own greedy token, and the ngram-mod level measured token-identical on 6 out of 6 prompts in the Dec 10 sweep.",
+        "Faster decode when the guesses land; every kept token is the target's own greedy token, and the ngram-mod level measured token-identical on 6 out of 6 prompts in the Dec 10 one-repetition sweep, a result that did not repeat in P14 and P5.",
         "On a MoE model each drafted token the target checks pulls more experts through memory, so a verify step costs more than a plain step; long drafts can lose; and the Dec 10 identity result did not repeat in the later 3-repetition P14 and P5 runs, so it is unproven and off the lossless Update 2 bar. Needs a restart.",
         "Suits decode-bound chat with decent acceptance. Skip it when measured acceptance stays below break-even; the draft guard then says off."),
 
@@ -557,10 +557,10 @@ LAY.update({
         "Everyone, because it is the reference point before changing anything and the number you compare against after each upgrade."
     ),
     "ladder:stacked": _lay(
-        "An estimate of the speed you would get if you applied all the output-neutral upgrades together, built by composing each upgrade's own speed factor into one combined projection.",
+        "An estimate of the speed you would get if you applied all the upgrades not flagged as changes output together, built by composing each upgrade's own speed factor into one combined projection.",
         "It shows the combined headroom in one line so you can see the total upside without guessing, and it never claims the number was measured on your machine.",
-        "It is an estimate, upgrades can overlap or fight over the same memory bandwidth so the real result is usually lower, and it is only confirmed when the A/B speed check measures the combination.",
-        "People deciding whether the whole set of safe upgrades is worth a restart and a re-measurement session."
+        "It is an estimate, upgrades can overlap or fight over the same memory bandwidth so the real result is usually lower, and it is only confirmed when the A/B speed check measures the combination. When the stack includes ngram-mod, output identity is unproven because the Dec 10 one-repetition result did not repeat in the later 3-repetition P14 and P5 runs, so the stack is excluded from the lossless Update 2 bar.",
+        "People deciding whether the combined non-output-changing estimate is worth a restart and a re-measurement session."
     ),
 })
 
