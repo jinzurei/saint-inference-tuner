@@ -20,8 +20,9 @@ ternary (1.58-bit, 2-bit pack) versus Q4.
 
 Advice only: this module prints a plan and never changes any engine
 setting, never touches the GPU and never starts or stops anything.
-It is a planner, not runtime bandwidth pooling. Ternary kernels are
-not built here.
+It is a planner. The separate saint-tuner bandwidth-runtime command
+runs an in-process two-scheme self-check. The separate saint-tuner
+ternary-kernel command runs a packed ternary self-check.
 
 Delete-nothing rule (verbatim): "nothing under the project directories
 and nothing derived from measurements is ever deleted, and self-created
@@ -75,7 +76,7 @@ BANDWIDTH_POOL_LAY = {
         "and SSD as one pooled bandwidth budget and works out how many "
         "expert layers should live on the CPU versus the GPU, plus a "
         "check of which low-bit SIMD instructions your CPU has. This is "
-        "advice/planning only, not runtime bandwidth pooling."
+        "advice/planning only. Runtime pooling is the separate bandwidth-runtime self-check."
     ),
     "pros": (
         "Shows the decode speed ceiling of streaming expert weights over "
@@ -88,7 +89,7 @@ BANDWIDTH_POOL_LAY = {
         "and the planner does not model CPU compute time, only memory "
         "traffic. Each link is labeled spec sheet or measured; pass your "
         "own measured bandwidths to replace the spec-sheet defaults. "
-        "Ternary kernels are not built."
+        "The separate ternary-kernel command runs a packed ternary self-check."
     ),
     "who": (
         "Operators splitting a MoE model across GPU and CPU on consumer "

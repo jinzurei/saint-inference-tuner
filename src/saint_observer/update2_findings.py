@@ -1968,12 +1968,17 @@ BOUNDED_OPEN_EVIDENCE = [
         "status": "not accepted yet",
         "evidence": (
             "Opt-in GPU unlock is built with yes or no per GPU and per "
-            "component. Weight audit is report only and does not tune "
-            "weights. Disk snapshots cover llama-server slot files. "
-            "Bandwidth pooling is an advice planner, not runtime pooling. "
-            "Ternary kernels are not built."
+            "component. Weight audit is report only. Opt-in weight-tune "
+            "writes a new file only after exact y and leaves the source "
+            "GGUF unchanged. Disk snapshots cover llama-server slot files, "
+            "and restore-proof compares original and restored token IDs. "
+            "The bandwidth-pool command is an advice planner. The "
+            "bandwidth-runtime command runs an in-process two-scheme "
+            "self-check and claims no speedup. The ternary-kernel command "
+            "runs a packed ternary self-check and is not a llama.cpp "
+            "integration."
         ),
-        "not_claimed": "not tuned weights; not runtime bandwidth pooling; not ternary kernels",
+        "not_claimed": "not a speedup claim; not a llama.cpp ternary integration; not engine runtime pooling",
         "source": "ROADMAP-GAP-20261215-2239.md",
     },
 ]

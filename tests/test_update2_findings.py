@@ -207,7 +207,7 @@ class TestRendering(unittest.TestCase):
             "not a completed general identity claim; not a speedup claim",
             "not a speed win",
             "not a speed claim; not an identity claim",
-            "not tuned weights; not runtime bandwidth pooling; not ternary kernels",
+            "not a speedup claim; not a llama.cpp ternary integration; not engine runtime pooling",
         ):
             self.assertIn(needle, text)
         self.assertNotIn("\u2014", text)
