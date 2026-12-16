@@ -78,9 +78,17 @@ FAKE_DEPS = {
     "gpu_unlock": lambda: {
         "warning": web_ui.GPU_WARNING_TEXT,
         "ownership": dict(web_ui.GPU_OWNERSHIP),
-        "commands": {"apply": ["sudo nvidia-smi -pl 160"],
-                     "rollback": ["sudo nvidia-smi -pl 150"]},
-        "lay": dict(FAKE_LAY), "prints_only": True},
+        "lay": dict(FAKE_LAY),
+        "details_only": True,
+        "never_uses_sudo": True,
+        "memory_clock_changed": False,
+        "safety_net": [
+            "Stop the workload that is using the GPU.",
+            "Open saint-tuner cli-ui and answer yes to undo the changed part.",
+            "If the display or driver is unresponsive, reboot the machine.",
+            "Saint never changes the memory clock, voltage, or firmware.",
+        ],
+        "no_measured_speedup": "No measured speedup."},
     "export": lambda m: web_ui.default_deps()["export"](m),
     "profile_slow": lambda: {
         "report": {"report_only": True, "new_profile_run": False},
@@ -241,6 +249,11 @@ class TestRoutes(ServerFixture):
         assert "danger" in body                         # the red banner style
         assert "Apache 2.0" in body                     # license marking
         assert "kernel" in body                         # external patches note
+        assert "Saint never uses administrator privileges" in body
+        assert "never changes memory clock, voltage, or firmware" in body
+        assert "saint-tuner cli-ui" in body
+        assert "sudo nvidia-smi -pl" not in body
+        assert "suggested commands (you run these" not in body
 
     def test_hardware_and_models(self):
         code, body = self.get("/api/hardware-and-models")
@@ -325,7 +338,17 @@ class TestRoutes(ServerFixture):
         assert "WARNING" in d["warning"]
         assert "Apache 2.0" in d["ownership"]["saint_code"]
         assert "kernel" in d["ownership"]["external"]
-        assert d["prints_only"] is True
+        assert d["details_only"] is True
+        assert d["never_uses_sudo"] is True
+        assert d["memory_clock_changed"] is False
+        assert "commands" not in d
+        assert "nvidia-smi -pl" not in body
+        assert "nvidia-smi -lgc" not in body
+        assert "nvidia-smi -rgc" not in body
+        assert any("stop the workload" in line.lower() for line in d["safety_net"])
+        assert any("undo" in line.lower() for line in d["safety_net"])
+        assert any("reboot" in line.lower() for line in d["safety_net"])
+        assert any("never changes the memory clock" in line.lower() for line in d["safety_net"])
 
     def test_unknown_route_is_404(self):
         code, body = self.get("/no-such-page")
