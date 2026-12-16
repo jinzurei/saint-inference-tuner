@@ -1590,7 +1590,9 @@ def build_parser(prog=None):
                      "is report-only by default and does not create a run directory. "
                      "Optional --manage starts one loopback llama-server process owned "
                      "by this command; --approve-start is required, each restart and "
-                     "stop is confirmed interactively, and --run-dir must be fresh. "
+                     "stop is confirmed interactively, 'restart auto' selects a draft "
+                     "length from this server's measured acceptance, and --run-dir "
+                     "must be fresh. "
                      "It never uses systemd or port 8080. Optional --journal PATH reads "
                      "a caller-supplied restarts journal and summarizes events. If OS support cannot be "
                      "confirmed, prints exactly: Saint could not confirm support on "
@@ -1598,10 +1600,11 @@ def build_parser(prog=None):
         epilog=_ex("examples:\n  saint-tuner restart-manager\n"
                    "  saint-tuner restart-manager --journal restarts.jsonl\n"
                    "  saint-tuner restart-manager --manage --approve-start --model model.gguf "
-                   "--port 18190 --draft-length 4 --run-dir restarts-run\n", prog),
+                   "--port 18190 --draft-length 4 --run-dir restarts-run\n"
+                   "  managed prompt: restart auto\n", prog),
         formatter_class=_Fmt)
     rm.add_argument("--manage", action="store_true",
-                    help="start an owned loopback server and accept interactive draft-length restarts")
+                    help="start an owned loopback server and accept manual or measured draft-length restarts")
     rm.add_argument("--approve-start", action="store_true",
                     help="explicitly approve starting the server when --manage is selected")
     rm.add_argument("--model", metavar="PATH", help="existing GGUF model for managed mode")

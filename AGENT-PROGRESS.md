@@ -210,3 +210,24 @@ Implementation and verification:
 - Retained pytest roots and logs under `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-restart-inputs-20261216-0920/`; full paths are recorded in `RESTART-INPUTS-20261216-0920.md`. No server or service was started.
 - Wrote `RESTART-INPUTS-20261216-0920.md`.
 - Local commit: `5800717` (`Validate approved restart menu inputs`). No push or merge. Existing untracked `BRIEF.md` and `copilot.log` remain untouched.
+
+## Managed restart acceptance metrics (2026-12-16)
+
+In progress:
+- Branch `copilot-restart-metrics-20261216-0940`; preserved the existing untracked `BRIEF.md` and `copilot.log`.
+- Add `restart auto` to the explicitly managed path. Resolve fresh acceptance in order from that process's Prometheus counters, then its own timing log, and only then a previously journaled rate.
+- Persist newly measured rates, select a next draft length with the existing K policy, and keep output-change labeling and explicit restart approval.
+- Preserve the report-only default, speculative `none` default, and all system/port/model safety constraints.
+- Add fake-based tests, write `RESTART-METRICS-20261216-0940.md`, run the specified Python tests, and commit locally.
+
+Implementation update:
+- Added managed journal methods for recording and reading draft acceptance.
+- Added parsing of the managed server's `/metrics` counters and `draft acceptance = ... (accepted / generated)` timing-log lines, plus the `restart auto` command using the existing per-step K policy.
+- Fresh readings are journaled before restart approval and take precedence over older journal rates; no data produces an explicit manual-restart fallback without attempting a restart.
+- Verification:
+- Final restart-manager suite: 27 passed; CLI parser/help: 25 passed; CLI-menu coverage: 3 passed; restart-menu UI: 10 passed.
+- `git diff --check` passes. Run logs and generated test directories remain under `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-restart-metrics-20261216-0940/`; details are in `RESTART-METRICS-20261216-0940.md`.
+- No server, port 8080, production service, GPU setting, or boot service has been touched.
+
+Next:
+- Review the final diff and commit locally on this branch with the requested author identity. Do not push or merge.

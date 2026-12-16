@@ -6,6 +6,7 @@ it did not start: a stop checks both the pid and the kernel start time recorded 
 refused. Logs go to a fresh run directory; the journal is append-only. Nothing is ever deleted.
 """
 import json
+import math
 import os
 import signal
 import subprocess
@@ -82,6 +83,42 @@ class RestartManager(object):
         fields.update(event=event, ts=self.clock())
         with open(self.journal, "a", encoding="utf-8") as f:
             f.write(json.dumps(fields, sort_keys=True) + "\n")
+
+    def record_acceptance(self, acceptance_rate, source, server_log=None,
+                          accepted_tokens=None, draft_tokens=None):
+        """Append a measured speculative acceptance rate to the managed journal."""
+        self._log("draft_acceptance", acceptance_rate=acceptance_rate, source=source,
+                  server_log=server_log, accepted_tokens=accepted_tokens,
+                  draft_tokens=draft_tokens)
+
+    def latest_acceptance(self):
+        """Return the latest valid recorded acceptance rate, if one exists."""
+        try:
+            handle = open(self.journal, "r", encoding="utf-8")
+        except FileNotFoundError:
+            return None
+        latest = None
+        with handle:
+            for line_number, raw in enumerate(handle, 1):
+                if not raw.strip():
+                    continue
+                try:
+                    row = json.loads(raw)
+                except ValueError as error:
+                    raise ValueError("journal line %d is not JSON: %s"
+                                     % (line_number, error))
+                if not isinstance(row, dict) or row.get("event") != "draft_acceptance":
+                    continue
+                rate = row.get("acceptance_rate")
+                if isinstance(rate, bool) or not isinstance(rate, (int, float)) or \
+                        not math.isfinite(rate) or not 0.0 <= rate <= 1.0:
+                    raise ValueError("journal line %d has an invalid draft acceptance rate"
+                                     % line_number)
+                latest = {"acceptance_rate": float(rate), "source": "journal",
+                          "measurement_source": row.get("source"),
+                          "accepted_tokens": row.get("accepted_tokens"),
+                          "draft_tokens": row.get("draft_tokens")}
+        return latest
 
     def start(self, argv, env_extra, port, label, reason, health_timeout=900):
         text = "Saint wants to START its own server (%s): %s\n  reason: %s" % (label, describe(argv, env_extra), reason)

@@ -7,16 +7,89 @@ create a run directory. An optional caller-supplied journal is read and
 summarized. Managed mode is separately opt-in and interactive.
 """
 import json
+import math
 import os
+import re
 import socket
 import sys
 
 from . import oslayer
 from .knobs import SPEC_TYPES
+from . import metrics_source, specdecode
+from .spec_policy import KPolicy
 from .restart_manager import NotApproved, NotOurs, RestartManager
 
 UNKNOWN_PHRASE = oslayer.UNKNOWN_PHRASE
 CONFIRMED_OS = ("linux", "windows", "macos")
+_DRAFT_ACCEPTANCE = re.compile(
+    r"draft acceptance\s*=\s*[0-9.]+\s*\(\s*(\d+)\s+accepted\s*/\s*(\d+)\s+generated\s*\)",
+    re.IGNORECASE)
+_DRAFT_COUNTER_NAMES = {
+    "llamacpp:spec_decode_num_draft_tokens",
+    "llamacpp_spec_decode_num_draft_tokens",
+}
+_ACCEPTED_COUNTER_NAMES = {
+    "llamacpp:spec_decode_num_accepted_tokens",
+    "llamacpp_spec_decode_num_accepted_tokens",
+}
+
+
+def _valid_rate(accepted, drafted):
+    if not math.isfinite(accepted) or not math.isfinite(drafted) or drafted <= 0:
+        return None
+    rate = accepted / drafted
+    return rate if 0.0 <= rate <= 1.0 else None
+
+
+def _server_prometheus_acceptance(handle, fetch):
+    text = fetch(handle.url.rstrip("/") + "/metrics")
+    if text is None:
+        return None
+    samples = metrics_source.parse_prometheus(text)
+    names = {sample.get("name") for sample in samples}
+    if not names.intersection(_DRAFT_COUNTER_NAMES) or \
+            not names.intersection(_ACCEPTED_COUNTER_NAMES):
+        return None
+    counters = specdecode.extract(samples)
+    rate = _valid_rate(counters["accepted_tokens"], counters["draft_tokens"])
+    if rate is None:
+        return None
+    return {"acceptance_rate": rate, "source": "prometheus",
+            "accepted_tokens": counters["accepted_tokens"],
+            "draft_tokens": counters["draft_tokens"]}
+
+
+def _server_log_acceptance(handle):
+    path = getattr(handle, "log_path", None)
+    if not path:
+        return None
+    text = metrics_source.read_tail(path)
+    if not text:
+        return None
+    latest = None
+    for line in text.splitlines():
+        match = _DRAFT_ACCEPTANCE.search(line)
+        if not match:
+            continue
+        accepted, drafted = (float(match.group(1)), float(match.group(2)))
+        rate = _valid_rate(accepted, drafted)
+        if rate is not None:
+            latest = {"acceptance_rate": rate, "source": "timing log",
+                      "accepted_tokens": int(accepted), "draft_tokens": int(drafted)}
+    return latest
+
+
+def managed_server_acceptance(handle, metrics_fetch=None):
+    """Prefer live counters, then the owned server's timing log."""
+    fetch = metrics_fetch or metrics_source.default_fetch
+    return (_server_prometheus_acceptance(handle, fetch) or
+            _server_log_acceptance(handle))
+
+
+def auto_draft_length(acceptance_rate):
+    """Choose K from the measured rate using the existing conservative K policy."""
+    policy = KPolicy(prior_accept=acceptance_rate, calib_steps=0, explore_every=0)
+    return policy.best()
 
 
 def os_explanation(sensor):
@@ -175,8 +248,18 @@ def _managed_restart(args, os_name, stream, error_stream, input_fn, manager_fact
     except (NotApproved, OSError, ValueError) as error:
         print("restart-manager: could not start managed server (%s)" % error, file=error_stream)
         return 2
-    print("Managed server PID %s at %s; enter 'restart N' between bursts, or 'quit' to stop."
+    print("Managed server PID %s at %s; enter 'restart N', 'restart auto' "
+          "between bursts, or 'quit' to stop."
           % (handle.pid, handle.url), file=stream)
+
+    def argv_for_length(length):
+        command = ["llama-server", "-m", model, "--host", "127.0.0.1",
+                   "--port", str(port), "--spec-type", spec_type,
+                   "--spec-draft-n-max", str(length)]
+        if draft_model:
+            command.extend(["--model-draft", draft_model])
+        return command
+
     while True:
         print("restart-manager> ", end="", file=stream, flush=True)
         raw_command = input_fn()
@@ -198,6 +281,59 @@ def _managed_restart(args, os_name, stream, error_stream, input_fn, manager_fact
             print("Server remains managed; enter another command.", file=stream)
             continue
         parts = command.split()
+        if len(parts) == 2 and parts[0].lower() == "restart" and \
+                parts[1].lower() == "auto":
+            measurement = managed_server_acceptance(
+                handle, getattr(args, "metrics_fetch", None))
+            if measurement is not None:
+                manager.record_acceptance(
+                    measurement["acceptance_rate"], measurement["source"],
+                    server_log=getattr(handle, "log_path", None),
+                    accepted_tokens=measurement["accepted_tokens"],
+                    draft_tokens=measurement["draft_tokens"])
+            else:
+                try:
+                    measurement = manager.latest_acceptance()
+                except (OSError, ValueError) as error:
+                    print("restart-manager: could not read recorded draft acceptance "
+                          "(%s)" % error, file=error_stream)
+                    continue
+            if measurement is None:
+                print("No measured draft acceptance is available from the managed "
+                      "server's Prometheus counters, its timing log, or the restart "
+                      "journal. Auto fallback: enter 'restart N' to choose a draft "
+                      "length manually; no restart was attempted.", file=stream)
+                continue
+            rate = measurement["acceptance_rate"]
+            new_length = auto_draft_length(rate)
+            source = measurement.get("source", "journal")
+            if source == "journal":
+                source += " (%s)" % (measurement.get("measurement_source") or "prior measurement")
+            if new_length == draft_length:
+                print("Measured draft acceptance %.3f from %s; auto selected the "
+                      "current draft length %d. No restart is needed."
+                      % (rate, source, draft_length), file=stream)
+                continue
+            reason = ("restart auto used draft acceptance %.3f from %s to select "
+                      "draft length %d; speculative decoding changes output"
+                      % (rate, source, new_length))
+            print("Measured draft acceptance %.3f from %s; restart auto proposes "
+                  "draft length %d (changes output)."
+                  % (rate, source, new_length), file=stream)
+            try:
+                updated = manager.restart(
+                    handle, argv_for_length(new_length), {}, reason)
+            except (NotApproved, NotOurs, OSError, ValueError) as error:
+                print("restart-manager: restart failed (%s)" % error, file=error_stream)
+                continue
+            if updated is not None:
+                handle = updated
+                draft_length = new_length
+                print("Managed server restarted with draft length %d (PID %s)."
+                      % (new_length, handle.pid), file=stream)
+            else:
+                print("Restart was skipped; the current server remains running.", file=stream)
+            continue
         if len(parts) == 2 and parts[0].lower() == "restart":
             try:
                 new_length = int(parts[1])
@@ -206,28 +342,26 @@ def _managed_restart(args, os_name, stream, error_stream, input_fn, manager_fact
             except ValueError:
                 print("Enter a non-negative draft length: restart N", file=stream)
                 continue
-            new_argv = ["llama-server", "-m", model, "--host", "127.0.0.1",
-                        "--port", str(port), "--spec-type", spec_type,
-                        "--spec-draft-n-max", str(new_length)]
-            if draft_model:
-                new_argv.extend(["--model-draft", draft_model])
             try:
                 updated = manager.restart(
-                    handle, new_argv, {}, "approved CLI draft-length change")
+                    handle, argv_for_length(new_length), {},
+                    "approved CLI draft-length change (changes output)")
             except (NotApproved, NotOurs, OSError, ValueError) as error:
                 print("restart-manager: restart failed (%s)" % error, file=error_stream)
                 continue
             if updated is not None:
                 handle = updated
+                draft_length = new_length
                 print("Managed server restarted with draft length %d (PID %s)."
                       % (new_length, handle.pid), file=stream)
             else:
                 print("Restart was skipped; the current server remains running.", file=stream)
             continue
         if not command:
-            print("Enter 'restart N' or 'quit'.", file=stream)
+            print("Enter 'restart N', 'restart auto', or 'quit'.", file=stream)
         else:
-            print("Unknown command. Enter 'restart N' or 'quit'.", file=stream)
+            print("Unknown command. Enter 'restart N', 'restart auto', or 'quit'.",
+                  file=stream)
 
 
 def cmd_restart_manager(args, os_sensor=None, out=None, err=None):

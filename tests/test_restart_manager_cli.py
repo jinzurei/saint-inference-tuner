@@ -13,34 +13,53 @@ from saint_observer.oslayer import UNKNOWN_PHRASE
 
 
 class FakeHandle(object):
-    def __init__(self, pid, port):
+    def __init__(self, pid, port, log_path):
         self.pid = pid
         self.url = "http://127.0.0.1:%d" % port
+        self.log_path = log_path
 
 
 class FakeManager(object):
-    def __init__(self, run_dir, approve):
+    def __init__(self, run_dir, approve, log_text="", journal_acceptance=None):
         self.run_dir = run_dir
         self.approve = approve
         self.journal = os.path.join(run_dir, "restarts.jsonl")
+        self.log_text = log_text
+        self.acceptance = journal_acceptance
+        self.recorded_acceptance = []
         self.starts = []
         self.restarts = []
+        self.restart_attempts = []
         self.stops = []
 
     def start(self, argv, env, port, label, reason):
         if not self.approve("Saint wants to START the test server"):
             raise AssertionError("start was not approved")
         self.starts.append((argv, env, port, label, reason))
-        return FakeHandle(1101, port)
+        log_path = os.path.join(self.run_dir, "managed.server.log")
+        with open(log_path, "x", encoding="utf-8") as handle:
+            handle.write(self.log_text)
+        return FakeHandle(1101, port, log_path)
 
     def restart(self, handle, argv, env, reason):
+        self.restart_attempts.append((handle, argv, env, reason))
         if not self.approve("Saint wants to RESTART the test server"):
             return None
         self.restarts.append((handle, argv, env, reason))
-        return FakeHandle(1102, int(argv[argv.index("--port") + 1]))
+        return FakeHandle(1102, int(argv[argv.index("--port") + 1]),
+                          os.path.join(self.run_dir, "managed.server.log"))
 
     def stop(self, handle):
         self.stops.append(handle)
+
+    def record_acceptance(self, acceptance_rate, source, **fields):
+        self.recorded_acceptance.append({
+            "acceptance_rate": acceptance_rate, "source": source, **fields})
+        self.acceptance = {"acceptance_rate": acceptance_rate, "source": "journal",
+                           "measurement_source": source}
+
+    def latest_acceptance(self):
+        return self.acceptance
 
 
 class RestartManagerCliTests(unittest.TestCase):
@@ -114,6 +133,7 @@ class RestartManagerCliTests(unittest.TestCase):
         with open(model, "xb") as handle:
             handle.write(b"test model placeholder")
         run_dir = os.path.join(folder, "run")
+        os.mkdir(run_dir)
         managers = []
 
         def make_manager(path, approve):
@@ -141,6 +161,121 @@ class RestartManagerCliTests(unittest.TestCase):
         self.assertIn("Approve this restart?", out.getvalue())
         self.assertIn("Managed server stopped.", out.getvalue())
         self.assertEqual(manager.stops[0].pid, 1102)
+
+    def _run_auto(self, folder, metrics_text, log_text="", journal_acceptance=None,
+                  restart_approval="y"):
+        model = os.path.join(folder, "model.gguf")
+        with open(model, "xb") as handle:
+            handle.write(b"test model placeholder")
+        draft_model = os.path.join(folder, "draft.gguf")
+        with open(draft_model, "xb") as handle:
+            handle.write(b"test draft placeholder")
+        run_dir = os.path.join(folder, "run")
+        os.mkdir(run_dir)
+        managers = []
+
+        def make_manager(path, approve):
+            manager = FakeManager(path, approve, log_text, journal_acceptance)
+            managers.append(manager)
+            return manager
+
+        urls = []
+
+        def fetch(url):
+            urls.append(url)
+            return metrics_text
+
+        commands = iter(("restart auto\n", restart_approval + "\n", "quit\n", "y\n"))
+        out, err = io.StringIO(), io.StringIO()
+        args = SimpleNamespace(
+            manage=True, approve_start=True, model=model, port=18190,
+            draft_length=4, run_dir=run_dir, spec_type="draft-mtp",
+            draft_model=draft_model, input_fn=lambda: next(commands),
+            manager_factory=make_manager, metrics_fetch=fetch)
+        code = restart_manager_cli.cmd_restart_manager(
+            args, os_sensor={"os": "linux"}, out=out, err=err)
+        return code, out.getvalue(), err.getvalue(), managers[0], urls
+
+    def test_restart_auto_uses_fresh_prometheus_and_supersedes_journal(self):
+        folder = tempfile.mkdtemp(prefix="restart-manager-auto-prom-",
+                                  dir=os.environ.get("TMPDIR"))
+        print("kept auto Prometheus test directory: " + folder, file=sys.stderr)
+        metrics = ("llamacpp:spec_decode_num_draft_tokens 100\n"
+                   "llamacpp:spec_decode_num_accepted_tokens 90\n")
+        old = {"acceptance_rate": 0.1, "source": "journal",
+               "measurement_source": "timing log"}
+        code, output, error, manager, urls = self._run_auto(
+            folder, metrics, journal_acceptance=old)
+        self.assertEqual(code, 0)
+        self.assertEqual(error, "")
+        self.assertEqual(urls, ["http://127.0.0.1:18190/metrics"])
+        self.assertEqual(manager.recorded_acceptance[0]["source"], "prometheus")
+        self.assertEqual(manager.recorded_acceptance[0]["acceptance_rate"], 0.9)
+        self.assertIn("Measured draft acceptance 0.900 from prometheus", output)
+        self.assertEqual(manager.restarts[0][1][
+            manager.restarts[0][1].index("--spec-draft-n-max") + 1], "7")
+        self.assertIn("changes output", manager.restarts[0][3])
+        self.assertIn("Approve this restart?", output)
+
+    def test_restart_auto_falls_back_to_managed_timing_log(self):
+        folder = tempfile.mkdtemp(prefix="restart-manager-auto-log-",
+                                  dir=os.environ.get("TMPDIR"))
+        print("kept auto timing-log test directory: " + folder, file=sys.stderr)
+        old = {"acceptance_rate": 0.1, "source": "journal",
+               "measurement_source": "prometheus"}
+        log = ("slot print_timing: draft acceptance = 0.36164 "
+               "( 132 accepted / 365 generated), mean len = 2.08\n")
+        code, output, error, manager, _ = self._run_auto(
+            folder, None, log_text=log, journal_acceptance=old)
+        self.assertEqual(code, 0)
+        self.assertEqual(error, "")
+        self.assertEqual(manager.recorded_acceptance[0]["source"], "timing log")
+        self.assertAlmostEqual(manager.recorded_acceptance[0]["acceptance_rate"],
+                               132 / 365.0)
+        self.assertIn("from timing log", output)
+        self.assertEqual(manager.restarts[0][1][
+            manager.restarts[0][1].index("--spec-draft-n-max") + 1], "1")
+
+    def test_restart_auto_uses_journal_then_explains_manual_fallback(self):
+        journal_folder = tempfile.mkdtemp(prefix="restart-manager-auto-journal-",
+                                          dir=os.environ.get("TMPDIR"))
+        print("kept auto journal test directory: " + journal_folder, file=sys.stderr)
+        old = {"acceptance_rate": 0.5, "source": "journal",
+               "measurement_source": "prometheus"}
+        code, output, error, manager, _ = self._run_auto(
+            journal_folder, None, journal_acceptance=old)
+        self.assertEqual(code, 0)
+        self.assertEqual(error, "")
+        self.assertEqual(manager.recorded_acceptance, [])
+        self.assertIn("Measured draft acceptance 0.500 from journal", output)
+        self.assertEqual(manager.restarts[0][1][
+            manager.restarts[0][1].index("--spec-draft-n-max") + 1], "2")
+
+        empty_folder = tempfile.mkdtemp(prefix="restart-manager-auto-empty-",
+                                        dir=os.environ.get("TMPDIR"))
+        print("kept auto no-measurement test directory: " + empty_folder, file=sys.stderr)
+        code, output, error, manager, _ = self._run_auto(empty_folder, None)
+        self.assertEqual(code, 0)
+        self.assertEqual(error, "")
+        self.assertEqual(manager.restarts, [])
+        self.assertIn("Auto fallback: enter 'restart N'", output)
+        self.assertIn("no restart was attempted", output)
+
+    def test_restart_auto_change_still_requires_yes_no_approval(self):
+        folder = tempfile.mkdtemp(prefix="restart-manager-auto-decline-",
+                                  dir=os.environ.get("TMPDIR"))
+        print("kept auto declined-restart test directory: " + folder, file=sys.stderr)
+        metrics = ("llamacpp:spec_decode_num_draft_tokens 100\n"
+                   "llamacpp:spec_decode_num_accepted_tokens 90\n")
+        code, output, error, manager, _ = self._run_auto(
+            folder, metrics, restart_approval="n")
+        self.assertEqual(code, 0)
+        self.assertEqual(error, "")
+        self.assertEqual(manager.restarts, [])
+        self.assertIn("changes output", manager.restart_attempts[0][3])
+        self.assertIn("Approve this restart?", output)
+        self.assertIn("Restart was skipped; the current server remains running.", output)
+        self.assertEqual(manager.stops[0].pid, 1101)
 
     def test_manage_requires_start_approval_and_never_uses_port_8080(self):
         folder = tempfile.mkdtemp(prefix="restart-manager-refusal-",
