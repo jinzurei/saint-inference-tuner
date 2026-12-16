@@ -858,11 +858,15 @@ def main_flow(argv_accept, info, sensor=None, **kw):
             )
 
     if not argv_accept:
-        return (
-            f"{WARNING_BANNER}\n\n"
+        lines = [WARNING_BANNER, ""]
+        if sensor is not None:
+            lines.extend(gate["lines"])
+            lines.append("")
+        lines.append(
             "Re-run with --i-accept-the-risk to see the per-GPU, per-component "
             "details and the interactive yes or no flow. Nothing was changed."
         )
+        return "\n".join(lines)
 
     if not info.get("ok", False):
         return (

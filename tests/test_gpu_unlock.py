@@ -478,6 +478,58 @@ class TestMainFlow(unittest.TestCase):
         self.assertIn("--i-accept-the-risk", result)
         self.assertIn("Nothing was changed.", result)
 
+    def test_unaccepted_warning_includes_simulated_os_notes(self):
+        from saint_observer import oslayer
+
+        systems = {
+            "linux": ("Linux", "/usr/bin/nvidia-smi"),
+            "windows": ("Windows", None),
+            "macos": ("Darwin", None),
+            "unknown": ("Haiku", None),
+        }
+        for os_name, (platform_system, nvidia_smi) in systems.items():
+            with self.subTest(os=os_name):
+                def fake_run(argv):
+                    if nvidia_smi is None:
+                        return None
+                    return type("R", (), {
+                        "returncode": 0,
+                        "stdout": "NVIDIA GeForce RTX 3090",
+                    })()
+
+                sensor = oslayer.detect(
+                    platform_system=platform_system,
+                    machine="x86_64",
+                    env={},
+                    which=lambda name: nvidia_smi,
+                    read_text=lambda path: "",
+                    run=fake_run)
+                result = gpu_unlock.main_flow(False, self._valid_info(), sensor=sensor)
+                self.assertIn(gpu_unlock.WARNING_BANNER, result)
+                self.assertIn("OS notes (Saint detected:", result)
+                self.assertIn("Linux: gpu-unlock runs only on Linux with an NVIDIA GPU", result)
+                self.assertIn("Windows: gpu-unlock is Linux only", result)
+                self.assertIn("macOS: gpu-unlock is Linux only", result)
+                self.assertNotIn("nvidia-smi -pl", result)
+                self.assertNotIn("sudo", result)
+                if os_name == "linux":
+                    self.assertIn("Saint detected Linux.", result)
+                    rerun = (
+                        "Re-run with --i-accept-the-risk to see the per-GPU, "
+                        "per-component details and the interactive yes or no flow. "
+                        "Nothing was changed."
+                    )
+                    self.assertIn(rerun, result)
+                    self.assertLess(result.index("OS notes"), result.index(rerun))
+                elif os_name == "windows":
+                    self.assertIn("Saint detected Windows.", result)
+                    self.assertIn("Windows was simulated only.", result)
+                elif os_name == "macos":
+                    self.assertIn("Saint detected macOS on Intel.", result)
+                    self.assertIn("macOS was simulated only.", result)
+                else:
+                    self.assertIn(oslayer.UNKNOWN_PHRASE, result)
+
     def test_main_flow_accepted_with_valid_plan(self):
         """When accepted with valid params, returns component details and disclaimer."""
         info = self._valid_info()
