@@ -1162,7 +1162,7 @@ def main(a, command):
             return EXIT_DECLINED
         r = Run(ad, tty, timeout=a.timeout)
     try:
-        return r.apply() if command == "apply" else r.rollback(a.id)
+        rc = r.apply() if command == "apply" else r.rollback(a.id)
     except Refused as e:
         details = "\n".join(oslayer.engine_notes(
             sensor, ("systemd_dropin_settings", "typed_ahead_clear")))
@@ -1180,3 +1180,10 @@ def main(a, command):
             sensor, ("systemd_dropin_settings", "typed_ahead_clear")))
         _say_err(f"saint-tuner {command}: failed: {e}. See the apply log for what was logged.\n{details}")
         return EXIT_FAILED
+    # Completed paths (applied, declined, no change proposed) get the same OS
+    # explanation the refusal paths print, so the normal output always names
+    # the detected OS and the Linux, Windows and macOS differences.
+    details = "\n".join(oslayer.engine_notes(
+        sensor, ("systemd_dropin_settings", "typed_ahead_clear")))
+    print(details, file=sys.stderr)
+    return rc
