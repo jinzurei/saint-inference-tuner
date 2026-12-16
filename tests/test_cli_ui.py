@@ -875,6 +875,7 @@ class TestNewExpertFeatures:
             "turboquant": [],
             "upgrade-stacker": ["llama.cpp", ""],
             "prompt-cache": [""],
+            "reuse-hints": ["", "n", "", ""],
             "batch-tuning": ["", "", "", "n"],
             "time-to-answer": [""],
             "route": ["", "code", "256"],

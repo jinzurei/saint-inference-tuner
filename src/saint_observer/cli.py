@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, autofit, speedcheck, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, loop-plan, memtruth, output-labels, identity, optane-snapshot, optane-experts, cliff-replay, profile-slow, profile-store, specdecode, restart-manager, metrics-source, dio-check, headroom, draft-policy, spec-candidates, cost-model, spec-policy, time-to-answer, speed-levers, turboquant, upgrade-stacker, prompt-cache, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, autofit, speedcheck, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, loop-plan, memtruth, output-labels, identity, optane-snapshot, optane-experts, cliff-replay, profile-slow, profile-store, specdecode, restart-manager, metrics-source, dio-check, headroom, draft-policy, spec-candidates, cost-model, spec-policy, time-to-answer, speed-levers, turboquant, upgrade-stacker, prompt-cache, reuse-hints, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -330,7 +330,7 @@ def usage_error_os_notes(argv):
     try:
         from . import oslayer
         if command in ("npu-check", "igpu-check", "cpu-topology", "nvfp4-hints",
-                       "loop-plan", "output-labels", "identity", "headroom", "draft-policy", "cost-model", "autofit", "spec-candidates", "speedcheck", "spec-policy"):
+                       "loop-plan", "output-labels", "identity", "headroom", "draft-policy", "cost-model", "autofit", "spec-candidates", "speedcheck", "spec-policy", "reuse-hints"):
             sensor = oslayer.detect(which=lambda _name: None,
                                     read_text=lambda _path: None,
                                     run=lambda _argv: None)
@@ -430,6 +430,9 @@ def usage_error_os_notes(argv):
         if command == "prompt-cache":
             from . import prompt_cache
             return prompt_cache.os_explanation(sensor) + "\n" + joined(oslayer.engine_notes(sensor, prompt_cache.OS_FEATURES))
+        if command == "reuse-hints":
+            from . import reuse_hints_cli
+            return reuse_hints_cli.os_explanation(sensor)
         if command == "batch-tuning":
             from . import batch_tuning
             return batch_tuning.os_explanation(sensor)
@@ -1705,6 +1708,26 @@ def build_parser(prog=None):
                     help="server restarts this workload has lived through (default: 0)")
     pc.add_argument("--json", action="store_true", help="print the report as JSON")
 
+    from . import reuse_hints_cli
+    rh = sp.add_parser(
+        "reuse-hints",
+        help="read-only advice for n-gram RAM residency and prefix reuse",
+        description=("Print the existing n-gram RAM residency and prefix reuse "
+                     "hints for caller-supplied workload facts. Advice only: "
+                     "nothing is started or changed and no speedup is claimed. "
+                     "An unconfirmed OS withholds both recommendations."),
+        epilog=_ex(reuse_hints_cli.EXAMPLES, prog), formatter_class=_Fmt)
+    rh.add_argument("--spec-type", default=None, metavar="TYPE",
+                    help="caller-supplied speculative drafting type")
+    rh.add_argument("--agent-loop", action="store_true",
+                    help="the caller's workload is an agent loop")
+    rh.add_argument("--shared-prefix-tokens", type=reuse_hints_cli.non_negative_int, default=0,
+                    metavar="COUNT",
+                    help="caller-measured or estimated shared prefix length (default: %(default)s)")
+    rh.add_argument("--min-prefix-tokens", type=reuse_hints_cli.non_negative_int, default=512,
+                    metavar="COUNT",
+                    help="minimum shared prefix for the hint (default: %(default)s)")
+
     bt = sp.add_parser(
         "batch-tuning",
         help="read-only: propose batch, thread and flash-attention candidates for a paired A/B",
@@ -1777,7 +1800,7 @@ def build_parser(prog=None):
                                     "and speed ladder, paired speed check replay from caller-supplied recorded pairs, speed levers, the read-only upgrade stacker, prompt cache reuse, batch/threads/flash-attention advice, time to answer, output identity from two caller-supplied token files, warm-pair "
                                     "routing advice, the reasoning context guard, cold-expert and bandwidth-pool "
                                     "advice, the cold-stream cold-expert streaming self-check, the bandwidth-runtime two-scheme self-check, the opt-in thinking-budget hint, head-to-head engine results, GGUF integrity and weight audits, "
-                                    "the read-only specdecode counter comparison, local metrics-path fallback parsing, direct-I/O recorded-pair keep-or-revert check, caller-supplied speculation memory headroom check, read-only per-workload draft policy from caller-supplied sweep records, read-only speculative decoding candidates from caller-supplied build inputs, read-only per-step draft length policy and live early stop replay from caller-supplied observations, snapshot contents, restore-proof, verify and speedup helpers, the read-only "
+                                    "the read-only specdecode counter comparison, local metrics-path fallback parsing, direct-I/O recorded-pair keep-or-revert check, caller-supplied speculation memory headroom check, read-only per-workload draft policy from caller-supplied sweep records, read-only speculative decoding candidates from caller-supplied build inputs, read-only per-step draft length policy and live early stop replay from caller-supplied observations, snapshot contents, restore-proof, verify and speedup helpers, caller-supplied n-gram RAM residency and prefix reuse hints, the read-only "
                                     "copy-only local agent-CLI launch snippets, "
                                     "server adapter contract check, the preview-only daily observer report, "
                                     "find-models, dry-run log rotation, the describe JSON manifest, and one "
@@ -2336,6 +2359,9 @@ def main(argv=None):
     if cmd == "prompt-cache":
         from . import oslayer, prompt_cache
         return prompt_cache.cmd_prompt_cache(a, sensor=oslayer.detect())
+    if cmd == "reuse-hints":
+        from . import oslayer, reuse_hints_cli
+        return reuse_hints_cli.show_reuse_hints(a, sensor=oslayer.detect())
     if cmd == "batch-tuning":
         from . import batch_tuning, oslayer
         return batch_tuning.cmd_batch_tuning(a, sensor=oslayer.detect())

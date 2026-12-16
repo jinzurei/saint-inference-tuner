@@ -27,6 +27,7 @@ the read-only local Prometheus speculative-decoding counter comparison,
 the read-only caller-supplied speculation memory headroom check,
 the caller-supplied per-workload draft policy,
 the read-only caller-supplied speculative decoding candidate list,
+the caller-supplied n-gram RAM residency and prefix reuse hints,
 the read-only per-step draft length policy and live early stop replay,
 and the read-only saint-tuner once single sample printed here,
 plus the read-only snapshot verify and snapshot speedup helpers, and the
@@ -117,6 +118,7 @@ EXPERT_FEATURES = (
     ("turboquant", "TurboQuant KV support per engine (read-only, changes output, opt-in)"),
     ("upgrade-stacker", "Upgrade stacker (caller-supplied engine, read-only, stock weights)"),
     ("prompt-cache", "Prompt cache reuse advice (read-only, output-neutral)"),
+    ("reuse-hints", "N-gram RAM residency and prefix reuse hints (caller-supplied workload, read-only)"),
     ("batch-tuning", "Batch, threads and flash attention (read-only, output-neutral)"),
     ("time-to-answer", "Time to a finished answer (saved responses only)"),
     ("route", "Warm-pair routing advice (short vs long draft)"),
@@ -626,6 +628,9 @@ class CliUi:
         elif fid == "prompt-cache":
             from . import prompt_cache
             self.write(prompt_cache.os_explanation(sensor))
+        elif fid == "reuse-hints":
+            from . import reuse_hints_cli
+            self.write(reuse_hints_cli.os_explanation(sensor))
         elif fid == "batch-tuning":
             from . import batch_tuning
             self.write(batch_tuning.os_explanation(sensor))
@@ -1344,6 +1349,42 @@ class CliUi:
                 self.write("Cannot read %s: %s" % (path, exc))
         report = prompt_cache.build_report(prompts, sensor=sensor)
         self.write(prompt_cache.render_text(report))
+
+    def show_reuse_hints(self):
+        from . import reuse_hints_cli
+        sensor = self.deps.sensor()
+        self.write(reuse_hints_cli.os_explanation(sensor))
+        spec_type = self.ask("Caller-supplied drafting spec type "
+                             "(blank if no n-gram drafting): ")
+        if spec_type is None:
+            return
+        agent_loop = self.ask("Is this an agent-loop workload? [y/N]: ")
+        if agent_loop is None:
+            return
+        shared_prefix = self.ask("Caller-supplied shared prefix tokens "
+                                 "(blank for 0): ")
+        if shared_prefix is None:
+            return
+        minimum = self.ask("Minimum shared prefix tokens (blank for 512): ")
+        if minimum is None:
+            return
+        try:
+            shared_prefix_tokens = _int_or_none(
+                shared_prefix, "shared prefix tokens")
+            min_prefix_tokens = _int_or_none(minimum, "minimum prefix tokens")
+        except ValueError as error:
+            self.write("error: %s" % error)
+            self._write_expert_os_notes("reuse-hints")
+            return
+        args = types.SimpleNamespace(
+            spec_type=spec_type.strip() or None,
+            agent_loop=agent_loop.strip().lower() in ("y", "yes"),
+            shared_prefix_tokens=(0 if shared_prefix_tokens is None
+                                  else shared_prefix_tokens),
+            min_prefix_tokens=(512 if min_prefix_tokens is None
+                               else min_prefix_tokens))
+        reuse_hints_cli.show_reuse_hints(
+            args, sensor=sensor, out=self.out)
 
     def show_batch_tuning(self):
         from . import batch_tuning
