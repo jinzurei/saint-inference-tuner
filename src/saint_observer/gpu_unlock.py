@@ -11,9 +11,11 @@ The listing covers every GPU detected on the machine, NVIDIA or not.
 For NVIDIA cards it reports the power limits the card answers with and
 the power-limit headroom as a percentage; it never converts that
 headroom into a speed percentage. Published power-limit speed results
-are listed with their sources and matched to detected GPUs by name,
-with an explicit note when no published result covers the unlock being
-offered. Saint still has no local unlock vs locked measurement.
+and published memory/core clock results are listed with their sources
+and matched to detected GPUs by name, each labeled with what was
+changed. An explicit note is kept when no published result covers the
+power-limit unlock being offered. Saint still has no local unlock vs
+locked measurement.
 
 Any GPL-2.0 kernel module stays a separate project and is never imported here.
 
@@ -377,14 +379,76 @@ PUBLISHED_SPEED_RESULTS = (
     },
 )
 
+PUBLISHED_CLOCK_RESULTS = (
+    {
+        "gpu": "RTX 5060 Ti",
+        "changed": "memory clock",
+        "source": "Basalt 2x RTX 5060 Ti",
+        "url": "https://github.com/KimDaeHwan99/basalt-nvfp4-2x5060ti",
+        "detail": (
+            "memory clock offset +750 MHz (14001 to 14376 MHz) with power "
+            "limit left at the 180 W default and small +150/+175 MHz core "
+            "clock offsets locked for efficiency: decode +2.1% (118.6 to "
+            "121.1 tok/s), Korean text +2.3%, 10K prefill -1.6% (called "
+            "noise), one run each; answers stayed 40/40 and tool calls 5/5. "
+            "Raising the power limit to 198 W gave only +0.4% prefill, so "
+            "that raise was rejected."
+        ),
+    },
+    {
+        "gpu": "RTX 5060 Ti",
+        "changed": "memory clock",
+        "source": "MaciejCwalina home-llm-server",
+        "url": "https://github.com/MaciejCwalina/home-llm-server",
+        "detail": (
+            "4x RTX 5060 Ti VRAM memory clock offset (NVML units, power "
+            "limit not changed): offset 0 at 14001 MHz ran 252 tok/s at 1 "
+            "session and 554 tok/s at 3 sessions; offset +5000 at "
+            "16501 MHz ran 267 and 613 tok/s (about +10% at 3 sessions), "
+            "with greedy output identical 6/6; offset +6000 at 17001 MHz "
+            "ran 276 and 569 tok/s. Single run per figure (about +/-2-3% "
+            "noise)."
+        ),
+    },
+    {
+        "gpu": "RTX 5060 Ti",
+        "changed": "mixed memory clock, core clock and power limit",
+        "source": "thisisspartan NVML overclock gist",
+        "url": "https://gist.github.com/thisisspartan/b1d398bd4c3898cc99a96a44d5af1b4c",
+        "detail": (
+            "memory clock offset +5300 MHz, core (GPC) clock offset "
+            "+450 MHz and power limit 182 W: reasoning/thinking 66 to "
+            "91.5 tok/s. This mixes memory and core overclocking with a "
+            "power limit setting; it is not a power-limit-only percentage."
+        ),
+    },
+    {
+        "gpu": "RTX 5060 Ti",
+        "changed": "memory clock",
+        "source": "Strata community 2x RTX 5060 Ti benchmark",
+        "url": "https://git.nkp.pet/okami.mom/strata/ref/main/blob/bench/results/2026-10-02-community-2x5060ti/README.md",
+        "detail": (
+            "memory clock offset +1500 MHz on both cards (14001 to "
+            "15302 MHz) with power limit 90% (162 W) and core clock and "
+            "voltage unchanged: decode 8-10% faster (62.9 to 68.2, 56.4 to "
+            "61.8 and 56.8 to 61.1 tok/s), prompt reading within about 2%. "
+            "Caveat: draft acceptance was also higher and raises decode "
+            "speed on its own, so part of the gain may be run-to-run "
+            "variation; a +1000 MHz run with the same long-cold acceptance "
+            "decoded at 57.0 versus 61.8 tok/s."
+        ),
+    },
+)
+
 
 def measured_speed_gain_pct(gpu_entry):
     """Local unlock vs locked speed measurement in percent, or None.
 
     Saint has no local benchmark that records unlock vs locked speed before
     and after a power or clock unlock, so this is always None. Published
-    results are cited separately in PUBLISHED_SPEED_RESULTS. Power-limit
-    headroom is never converted into a speed percentage.
+    results are cited separately in PUBLISHED_SPEED_RESULTS and
+    PUBLISHED_CLOCK_RESULTS. Power-limit headroom is never converted into a
+    speed percentage.
     """
     return None
 
@@ -406,20 +470,38 @@ def match_published_results(gpu_name):
             if entry["gpu"].lower() == key]
 
 
+def match_published_clock_results(gpu_name):
+    """Published memory/core clock entries whose GPU model matches gpu_name."""
+    key = _normalize_gpu_name(gpu_name)
+    if not key:
+        return []
+    return [entry for entry in PUBLISHED_CLOCK_RESULTS
+            if entry["gpu"].lower() == key]
+
+
 def render_published_catalog():
-    """Catalog of GPUs that have a published power-limit speed percentage."""
+    """Catalog of published power-limit and memory/core clock speed results."""
     lines = ["Published GPU power-limit results (cited, not measured by Saint):"]
     for entry in PUBLISHED_SPEED_RESULTS:
         lines.append("  %s (%s): %s Source: %s"
                      % (entry["gpu"], entry["source"], entry["detail"],
                         entry["url"]))
+    lines.append("")
+    lines.append(
+        "Published GPU memory and core clock results (cited, not measured by "
+        "Saint; not power-limit gains):")
+    for entry in PUBLISHED_CLOCK_RESULTS:
+        lines.append("  published %s (%s, %s): %s Source: %s"
+                     % (entry["changed"], entry["gpu"], entry["source"],
+                        entry["detail"], entry["url"]))
     return lines
 
 
 def _published_lines_for_gpu(gpu):
     name = gpu.get("name") or "GPU"
     matches = match_published_results(name)
-    if not matches:
+    clock_matches = match_published_clock_results(name)
+    if not matches and not clock_matches:
         return ["  speed: " + NO_SPEED_MEASUREMENT]
 
     lines = []
@@ -439,17 +521,20 @@ def _published_lines_for_gpu(gpu):
             "toward the default." % (current, default))
         if not any(entry["case"] == "restore" for entry in matches):
             lines.append("  speed: " + NO_SPEED_MEASUREMENT)
-        return lines
-
-    if _normalize_gpu_name(name) == "rtx 5060 ti":
-        current_txt = "%.0f" % current if current is not None else "180"
-        max_txt = "%.0f" % maximum if maximum is not None else "216"
+    elif _normalize_gpu_name(name) == "rtx 5060 ti":
+        current_txt = "%.0f" % current if current is not None else "unknown"
+        max_txt = "%.0f" % maximum if maximum is not None else "unknown"
         lines.append(
-            "  speed case: the published RTX 5060 Ti tests above lowered the "
-            "limit. They do not measure raising it from %s W toward %s W. "
-            % (current_txt, max_txt) + NO_SPEED_MEASUREMENT)
-    elif not any(entry["case"] == "raise" for entry in matches):
+            "  speed case: the published RTX 5060 Ti power-limit tests above "
+            "lowered the limit. They do not measure raising it from %s W "
+            "toward %s W. " % (current_txt, max_txt) + NO_SPEED_MEASUREMENT)
+    elif matches and not any(entry["case"] == "raise" for entry in matches):
         lines.append("  speed: " + NO_SPEED_MEASUREMENT)
+
+    for entry in clock_matches:
+        lines.append("  published %s (%s, %s): %s Source: %s"
+                     % (entry["changed"], entry["gpu"], entry["source"],
+                        entry["detail"], entry["url"]))
     return lines
 
 
@@ -494,9 +579,9 @@ def _render_one_gpu(gpu, number):
 
 def render_gpu_lines(info):
     """Read-only listing lines: every detected GPU, its power facts when the
-    card reports them, matched published speed results, and the catalog of
-    GPUs with a published percentage. Power-limit headroom stays labeled as
-    headroom, never as a speed gain."""
+    card reports them, matched published power-limit and clock results, and
+    the catalog of published speed percentages. Power-limit headroom stays
+    labeled as headroom, never as a speed gain."""
     gpus = (info or {}).get("gpus") or []
     if not gpus and (info or {}).get("ok"):
         # Older flat preflight dict without a "gpus" list: list the one GPU.

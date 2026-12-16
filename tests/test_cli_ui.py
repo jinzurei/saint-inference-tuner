@@ -277,6 +277,13 @@ class TestGpuUnlockGate:
         assert "power-limit headroom: 20.0%" in out
         assert "not a measured speed gain" in out
         assert gpu_unlock.NO_SPEED_MEASUREMENT in out
+        # Published memory/core clock gains are shown before confirmation too,
+        # labeled with what changed and their source URLs.
+        assert "published memory clock (RTX 5060 Ti, Basalt 2x RTX 5060 Ti)" in out
+        assert "about +10% at 3 sessions" in out
+        assert "published mixed memory clock, core clock and power limit" in out
+        assert "draft acceptance was also higher" in out
+        assert "https://github.com/KimDaeHwan99/basalt-nvfp4-2x5060ti" in out
         # Only the read-only preflight query was ever passed to the runner.
         assert len(calls) == 1
         assert "--query-gpu=" in calls[0][1]
