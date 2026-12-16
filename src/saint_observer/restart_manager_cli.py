@@ -12,6 +12,7 @@ import socket
 import sys
 
 from . import oslayer
+from .knobs import SPEC_TYPES
 from .restart_manager import NotApproved, NotOurs, RestartManager
 
 UNKNOWN_PHRASE = oslayer.UNKNOWN_PHRASE
@@ -93,6 +94,18 @@ def _read_approval(prompt, out, input_fn):
     return input_fn().strip().lower() in ("y", "yes")
 
 
+def managed_port_error(port):
+    """Return a refusal reason unless port is a free managed loopback port."""
+    if not isinstance(port, int) or port < 1024 or port > 65535 or port == 8080:
+        return "port must be 1024..65535 and cannot be 8080"
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            probe.bind(("127.0.0.1", port))
+    except OSError as error:
+        return "managed port is already in use or unavailable (%s)" % error
+    return None
+
+
 def _managed_restart(args, os_name, stream, error_stream, input_fn, manager_factory):
     if os_name != "linux":
         print("restart-manager: managed restarts require confirmed Linux /proc ownership checks",
@@ -109,23 +122,32 @@ def _managed_restart(args, os_name, stream, error_stream, input_fn, manager_fact
     run_dir = getattr(args, "run_dir", None)
     port = getattr(args, "port", None)
     draft_length = getattr(args, "draft_length", None)
+    spec_type = getattr(args, "spec_type", None) or "none"
+    draft_model = getattr(args, "draft_model", None)
     if not model or not os.path.isfile(model):
         print("restart-manager: --model must name an existing model file", file=error_stream)
         return 2
     if not run_dir:
         print("restart-manager: managed mode requires --run-dir (a fresh directory)", file=error_stream)
         return 2
-    if not isinstance(port, int) or port < 1024 or port > 65535 or port == 8080:
-        print("restart-manager: --port must be 1024..65535 and cannot be 8080", file=error_stream)
+    port_error = managed_port_error(port)
+    if port_error:
+        print("restart-manager: --port %s" % port_error, file=error_stream)
         return 2
     if not isinstance(draft_length, int) or draft_length < 0:
         print("restart-manager: --draft-length must be a non-negative integer", file=error_stream)
         return 2
-    try:
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
-            probe.bind(("127.0.0.1", port))
-    except OSError as error:
-        print("restart-manager: managed port is already in use or unavailable (%s)" % error,
+    if spec_type not in SPEC_TYPES:
+        print("restart-manager: --spec-type must be one of %s"
+              % ", ".join(SPEC_TYPES), file=error_stream)
+        return 2
+    if spec_type.startswith("draft-"):
+        if not draft_model or not os.path.isfile(draft_model):
+            print("restart-manager: draft-based --spec-type requires an existing --draft-model",
+                  file=error_stream)
+            return 2
+    elif draft_model:
+        print("restart-manager: --draft-model requires a draft-based --spec-type",
               file=error_stream)
         return 2
 
@@ -143,7 +165,10 @@ def _managed_restart(args, os_name, stream, error_stream, input_fn, manager_fact
               file=error_stream)
         return 2
     argv = ["llama-server", "-m", model, "--host", "127.0.0.1",
-            "--port", str(port), "--spec-draft-n-max", str(draft_length)]
+            "--port", str(port), "--spec-type", spec_type,
+            "--spec-draft-n-max", str(draft_length)]
+    if draft_model:
+        argv.extend(["--model-draft", draft_model])
     print("Starting only the llama-server process launched by this command.", file=stream)
     try:
         handle = manager.start(argv, {}, port, "managed", "approved CLI-managed server")
@@ -182,7 +207,10 @@ def _managed_restart(args, os_name, stream, error_stream, input_fn, manager_fact
                 print("Enter a non-negative draft length: restart N", file=stream)
                 continue
             new_argv = ["llama-server", "-m", model, "--host", "127.0.0.1",
-                        "--port", str(port), "--spec-draft-n-max", str(new_length)]
+                        "--port", str(port), "--spec-type", spec_type,
+                        "--spec-draft-n-max", str(new_length)]
+            if draft_model:
+                new_argv.extend(["--model-draft", draft_model])
             try:
                 updated = manager.restart(
                     handle, new_argv, {}, "approved CLI draft-length change")

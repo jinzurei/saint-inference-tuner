@@ -225,10 +225,19 @@ class RestartManagerCliTests(unittest.TestCase):
     def test_parser_exposes_separate_opt_in_managed_mode(self):
         args = cli.build_parser().parse_args([
             "restart-manager", "--manage", "--approve-start", "--model", "model.gguf",
-            "--port", "18190", "--draft-length", "4", "--run-dir", "fresh-run"])
+            "--port", "18190", "--draft-length", "4", "--spec-type",
+            "draft-dflash2", "--draft-model", "draft.gguf",
+            "--run-dir", "fresh-run"])
         self.assertTrue(args.manage)
         self.assertTrue(args.approve_start)
         self.assertEqual(args.draft_length, 4)
+        self.assertEqual(args.spec_type, "draft-dflash2")
+        self.assertEqual(args.draft_model, "draft.gguf")
+
+    def test_parser_defaults_speculative_type_to_none(self):
+        args = cli.build_parser().parse_args(["restart-manager"])
+        self.assertEqual(args.spec_type, "none")
+        self.assertIsNone(args.draft_model)
 
     def test_usage_error_includes_os_notes(self):
         with self.assertRaises(SystemExit) as caught:

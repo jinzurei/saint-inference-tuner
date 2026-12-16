@@ -192,3 +192,20 @@ Verification complete:
 - `git diff --check` passes; README.md is unchanged.
 - pytest and all test artifacts/logs remain under `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-restart-menu-20261216-0904/`; no server was started.
 - Implementation and report are ready for a local commit on this branch only.
+
+## CLI UI approved restart inputs (2026-12-16)
+
+In progress:
+- Branch `copilot-restart-inputs-20261216-0920`, based on `001054b`; preserved pre-existing untracked `BRIEF.md` and `copilot.log`.
+- The existing menu allowed malformed port/draft inputs to appear in the final start-approval question. It also exposed neither a speculative type nor a draft model.
+- Add pre-approval validation for port range, port 8080, occupied loopback ports, and non-negative integer draft lengths. Preserve report-only and final yes/no approvals.
+- Add optional speculative type/draft model inputs, with `none` as the default. Draft-based speculative types require an explicit draft model.
+- Add focused fake-manager tests, a completion report, local commit, and progress mirror. No server, production service, GPU/boot setting, or port 8080 will be touched.
+
+Implementation and verification:
+- The menu now refuses malformed/out-of-range/8080/occupied ports and invalid or negative draft lengths before the final start approval; port availability is rechecked by the managed CLI after approval.
+- Added optional `--spec-type` and `--draft-model` prompts. Blank type means `none`; draft-based modes require an existing explicit draft model. Both are retained for approved draft-length restarts.
+- Extended the managed CLI parser and process argv. The default CLI remains report-only and defaults speculative type to `none`.
+- Final focused restart-menu/manager tests: 32 passed (`runner/final-focused-002.log`). CLI/UI/parser regression: 128 passed, 211 subtests passed (`runner/ui-cli-regression.log`). `git diff --check` passed.
+- Retained pytest roots and logs under `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-restart-inputs-20261216-0920/`; full paths are recorded in `RESTART-INPUTS-20261216-0920.md`. No server or service was started.
+- Wrote `RESTART-INPUTS-20261216-0920.md`. Next: final diff/status review and local-only commit.

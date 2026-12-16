@@ -10,6 +10,7 @@ import sys
 
 from . import __version__, adapters
 from .branding import PRODUCT_NAME
+from .knobs import SPEC_TYPES
 
 
 class _SaintParser(argparse.ArgumentParser):
@@ -1607,6 +1608,10 @@ def build_parser(prog=None):
     rm.add_argument("--port", type=int, metavar="N", help="managed server loopback port (never 8080)")
     rm.add_argument("--draft-length", type=int, metavar="N",
                     help="initial non-negative --spec-draft-n-max value")
+    rm.add_argument("--spec-type", choices=SPEC_TYPES, default="none",
+                    help="speculative decoding type (default: none)")
+    rm.add_argument("--draft-model", metavar="PATH",
+                    help="existing draft GGUF required for draft-* speculative types")
     rm.add_argument("--run-dir", metavar="PATH",
                     help="fresh directory for managed server logs and append-only journal")
     rm.add_argument("--journal", default=None, metavar="PATH",

@@ -1658,17 +1658,68 @@ class CliUi:
         if None in (model, port_text, draft_text, run_dir):
             self.write("Managed restart cancelled. No server was started.")
             return
-        port = _int_or_none(port_text, "Port")
-        draft_length = _int_or_none(draft_text, "Draft length")
+        try:
+            port = _int_or_none(port_text, "Port")
+        except ValueError as error:
+            self.write("Managed restart refused: %s. No server was started." % error)
+            return
+        if port is None:
+            self.write("Managed restart refused: port must be an integer. "
+                       "No server was started.")
+            return
+        port_error = restart_manager_cli.managed_port_error(port)
+        if port_error:
+            self.write("Managed restart refused: %s. No server was started."
+                       % port_error)
+            return
+        try:
+            draft_length = _int_or_none(draft_text, "Draft length")
+        except ValueError as error:
+            self.write("Managed restart refused: %s. No server was started." % error)
+            return
+        if draft_length is None or draft_length < 0:
+            self.write("Managed restart refused: draft length must be a "
+                       "non-negative integer. No server was started.")
+            return
+
+        spec_types = restart_manager_cli.SPEC_TYPES
+        spec_text = self.ask(
+            "Speculative type (blank for none; choices: %s): "
+            % ", ".join(spec_types))
+        draft_model_text = self.ask(
+            "Draft model GGUF path (required for draft-* types; blank otherwise): ")
+        if spec_text is None or draft_model_text is None:
+            self.write("Managed restart cancelled. No server was started.")
+            return
+        spec_type = spec_text.strip() or "none"
+        draft_model = draft_model_text.strip() or None
+        if spec_type not in spec_types:
+            self.write("Managed restart refused: unsupported speculative type %r. "
+                       "No server was started." % spec_type)
+            return
+        if spec_type.startswith("draft-"):
+            if not draft_model or not os.path.isfile(draft_model):
+                self.write("Managed restart refused: draft-based speculative types "
+                           "require an existing draft model file. No server was started.")
+                return
+        elif draft_model:
+            self.write("Managed restart refused: a draft model is only used with "
+                       "a draft-* speculative type. No server was started.")
+            return
+
         self.write("This will start llama-server on 127.0.0.1:%s with draft "
-                   "length %s. The run directory must be new: %s"
-                   % (port, draft_length, run_dir.strip()))
+                   "length %s, speculative type %s%s. The run directory must be "
+                   "new: %s"
+                   % (port, draft_length, spec_type,
+                      " and draft model %s" % draft_model if draft_model else "",
+                      run_dir.strip()))
         if not _apply.approved(self.ask("Approve starting this server? [y/N]: ")):
             self.write("Start declined. No server was started.")
             return
         managed_args = types.SimpleNamespace(
             manage=True, approve_start=True, model=model.strip(),
             port=port, draft_length=draft_length, run_dir=run_dir.strip(),
+            spec_type=spec_type, draft_model=draft_model,
             input_fn=self.stdin.readline)
         restart_manager_cli.cmd_restart_manager(
             managed_args, os_sensor=sensor, out=self.out, err=self.out)
