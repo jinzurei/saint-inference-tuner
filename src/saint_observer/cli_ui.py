@@ -1167,15 +1167,30 @@ class CliUi:
         snapshot_name = filename.strip()
         slot_path = slot_dir.strip()
         try:
+            if os.path.isdir(manifest_path):
+                raise IsADirectoryError(
+                    "manifest path is a directory, not a manifest file: %s"
+                    % manifest_path)
             if not os.path.isfile(manifest_path):
                 raise FileNotFoundError(
                     "manifest file not found: %s" % manifest_path)
             snapshot_path = os.path.join(slot_path, snapshot_name)
+            if os.path.isdir(snapshot_path):
+                raise IsADirectoryError(
+                    "snapshot path is a directory, not a snapshot file: %s"
+                    % snapshot_path)
             if not os.path.isfile(snapshot_path):
                 raise FileNotFoundError(
                     "snapshot file not found: %s" % snapshot_path)
-            ok = ps.SnapshotManifest(manifest_path).verify(
-                snapshot_name, slot_path)
+            snapshot_manifest = ps.SnapshotManifest(manifest_path)
+            if not any(entry["name"] == snapshot_name
+                       for entry in snapshot_manifest.entries):
+                self.write("Snapshot name is not in the manifest: %s"
+                           % snapshot_name)
+                self.write("Read-only: no server was contacted and nothing "
+                           "was changed.")
+                return
+            ok = snapshot_manifest.verify(snapshot_name, slot_path)
         except (OSError, ValueError, KeyError) as e:
             self.write("\nerror: %s" % e)
             return

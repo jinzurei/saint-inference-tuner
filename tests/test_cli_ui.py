@@ -965,3 +965,56 @@ class TestSnapshotVerifyAndSpeedupEntries:
              str(tmp_path), BACK, "4"], deps)
         assert rc == 0
         assert any(line.startswith("error: ") for line in out.splitlines())
+
+    def test_snapshot_verify_reports_directory_manifest(self, tmp_path):
+        manifest = tmp_path / "manifest.jsonl"
+        manifest.mkdir()
+        plan = make_oversized_plan()
+        deps = cli_ui.CliUiDeps(plan_fn=lambda: plan)
+        rc, out, _ = run_ui(
+            ["1", menu_number("snapshot-verify"), str(manifest), "long.bin",
+             str(tmp_path), BACK, "4"], deps)
+        assert rc == 0
+        assert "manifest path is a directory, not a manifest file" in out
+        assert "manifest file not found" not in out
+
+    def test_snapshot_verify_reports_directory_snapshot_path(self, tmp_path):
+        manifest = tmp_path / "manifest.jsonl"
+        manifest.write_text(json.dumps({
+            "name": "long.bin",
+            "prompt_sha256": "0" * 64,
+            "file_sha256": "0" * 64,
+            "n_tokens": 5,
+            "bytes": 1,
+            "created": "2026-12-15T00:00:00Z",
+        }) + "\n", encoding="utf-8")
+        snapshot_path = tmp_path / "long.bin"
+        snapshot_path.mkdir()
+        plan = make_oversized_plan()
+        deps = cli_ui.CliUiDeps(plan_fn=lambda: plan)
+        rc, out, _ = run_ui(
+            ["1", menu_number("snapshot-verify"), str(manifest), "long.bin",
+             str(tmp_path), BACK, "4"], deps)
+        assert rc == 0
+        assert "snapshot path is a directory, not a snapshot file" in out
+        assert "snapshot file not found" not in out
+
+    def test_snapshot_verify_reports_name_absent_from_manifest(self, tmp_path):
+        manifest = tmp_path / "manifest.jsonl"
+        manifest.write_text(json.dumps({
+            "name": "other.bin",
+            "prompt_sha256": "0" * 64,
+            "file_sha256": "0" * 64,
+            "n_tokens": 5,
+            "bytes": 1,
+            "created": "2026-12-15T00:00:00Z",
+        }) + "\n", encoding="utf-8")
+        (tmp_path / "long.bin").write_bytes(b"snapshot")
+        plan = make_oversized_plan()
+        deps = cli_ui.CliUiDeps(plan_fn=lambda: plan)
+        rc, out, _ = run_ui(
+            ["1", menu_number("snapshot-verify"), str(manifest), "long.bin",
+             str(tmp_path), BACK, "4"], deps)
+        assert rc == 0
+        assert "Snapshot name is not in the manifest: long.bin" in out
+        assert "MISMATCH: file differs from the manifest" not in out
