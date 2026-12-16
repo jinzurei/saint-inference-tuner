@@ -12,6 +12,36 @@ sys.path.insert(0, SRC)
 from saint_observer import hints
 
 
+class TestLayExplanations(unittest.TestCase):
+    def test_every_entry_has_why_technical_pros_and_cons(self):
+        required = ("why", "technical", "pros", "cons")
+        for key, entry in hints.LAY.items():
+            for field in required:
+                with self.subTest(key=key, field=field):
+                    self.assertIsInstance(entry.get(field), str)
+                    self.assertGreaterEqual(len(entry[field].strip()),
+                                            hints.LAY_MIN_LEN)
+            self.assertTrue(entry["why"].endswith("."),
+                            "%s: lay rationale should be a sentence" % key)
+            self.assertIn("not measured", entry["technical"].lower(),
+                          "%s: unmeasured effects must be labeled" % key)
+
+    def test_problem_checker_reports_each_missing_required_field(self):
+        for field in ("why", "technical", "pros", "cons"):
+            with self.subTest(field=field):
+                entry = {name: "A complete sentence for this field."
+                         for name in hints.LAY_FIELDS}
+                del entry[field]
+                problems = hints.lay_problems({"test:key": entry})
+                self.assertTrue(any(repr(field) in problem
+                                    for problem in problems))
+
+    def test_lay_lines_include_both_explanations(self):
+        lines = hints.lay_lines("method:quantization")
+        self.assertTrue(any(line.startswith("  why it helps: ") for line in lines))
+        self.assertTrue(any(line.startswith("  technical: ") for line in lines))
+
+
 class TestNgramRamResidencyHint(unittest.TestCase):
     def test_applies_when_ngram_drafting_is_in_use(self):
         for st in ("ngram-mod", "ngram-simple", "ngram-cache"):

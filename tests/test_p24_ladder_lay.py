@@ -14,7 +14,8 @@ class TestLadderRowLay(unittest.TestCase):
     def test_current_and_stacked_rows_have_real_lay_text(self):
         for kind in ("current", "stacked"):
             lay = self.rows[kind]["lay"]
-            self.assertEqual(set(lay), {"what", "pros", "cons", "who"})
+            self.assertEqual(set(lay), {
+                "what", "why", "technical", "pros", "cons", "who"})
             for field in lay.values():
                 self.assertNotIn("no plain-English entry", field)
                 self.assertNotIn("has not described", field)

@@ -96,3 +96,24 @@ Next step:
 
 - Commit `aed7045` (`Add read-only loop-drafting CLI and audit Update 2 CLI coverage`) on branch `kimi-cli-coverage-20261216-0720`, parent `9b78f2b`. Not pushed, not merged into `update-2-dev`.
 - Task complete: coverage report written in `CLI-COVERAGE-20261216-0720.md`, looped-model drafting items 30 and 32 exposed read-only via `saint-tuner loop-drafting` and the `loop-drafting` expert entry, 279 focused tests and 248 subtests passing, and all scratch and test folders kept in place.
+
+## Step 5: Add rationale to every LAY entry
+
+Done:
+- Added lay-speech `why` and `technical` explanations for all 95 entries in `src/saint_observer/hints.py`, retaining the existing `what`, `pros`, `cons`, and `who` text.
+- Technical explanations label speed effects that are not measured on this machine. `lay_problems()` now validates the new fields, and `lay_lines()` renders them.
+- Added tests that check every entry for rationale, technical explanation, pros, and cons, plus incomplete-field detection. Updated three existing schema assertions for the expanded LAY record.
+- No CLI menu code or README content changed.
+
+Validation:
+- Focused run: 446 passed across the LAY, ladder, recommender, findings, bandwidth, web UI and related consumer tests.
+- `git diff --check` passed; verified all 95 table keys have matching rationale data and no `lay_problems()`.
+- Retained scratch paths recorded in `.scratch-temp-paths.log`:
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-explanations-20261216-0755/saint-web-cliff-8w39lo5j`
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-explanations-20261216-0755/saint-web-cliff-provider-_vwsjf2q`
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-explanations-20261216-0755/saint-web-cliff-unknown-sbp2ux83`
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-explanations-20261216-0755/saint-web-cliff-wwgkcxwt`
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-explanations-20261216-0755/saint-web-cliff-provider-dielud_l`
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-explanations-20261216-0755/saint-web-cliff-unknown-v8dcn3gh`
+
+Next: commit these changes locally; do not push or merge.

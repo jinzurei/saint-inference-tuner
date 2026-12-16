@@ -15,9 +15,11 @@ and every change needs your explicit approval each time:
 
 The LAY table (P15) is the one source of truth for lay-terms text, keyed
 "engine:<name>", "method:<id>", "knob:<name>", "upgrade:<id>" and
-"hint:<id>". Every entry has four fields:
+"hint:<id>". Every entry has six fields:
 
   what   what it does, in one sentence a non-expert understands
+  why    why it helps, in one sentence a non-expert understands
+  technical  the mechanism in technical terms, with unmeasured claims labeled
   pros   perks beyond speed (quality, features, memory, context length)
   cons   the trade-offs (output identity, VRAM/RAM, start time, disk,
          stability, setup effort, restart)
@@ -120,7 +122,7 @@ def prefix_reuse_hint(agent_loop=False, shared_prefix_tokens=0,
 # Each lay field must hold at least a short sentence.
 LAY_MIN_LEN = 24
 
-LAY_FIELDS = ("what", "pros", "cons", "who")
+LAY_FIELDS = ("what", "why", "technical", "pros", "cons", "who")
 
 # Output-identity statements the renderers print next to each row.
 OUTPUT_SAME = ("output: the same prompt returns the same tokens "
@@ -633,6 +635,301 @@ LAY.update({
 LAY.update({ "hint:defer_ple": _lay("ik_llama.cpp's --defer-ple flag keeps the big NVFP4 n-gram table (called PLE) on disk and lets the kernel page it in and drop it, instead of copying the whole table into RAM.", "It fits under a 10 GiB memory cap, with a measured peak of 8.93 GiB on one Laplace run, needs no sudo, and leaves the output unchanged.", "It only matters for ik_llama.cpp with NVFP4 files that carry that table, disk reads can add latency on slow drives, and it was measured once on one machine.", "People on 16 GB or smaller RAM budgets running NVFP4 in ik_llama.cpp; skip it with other engines or quants."), "hint:expert_telemetry": _lay("Count which experts tokens route to so the hottest ones can stay in VRAM.", "It tells you where memory helps most and it is read-only, so it changes nothing about your run.", "It adds a small logging overhead, the advice only appears in Update 2, and the live cache is still Update 3 work.", "MoE users who offload experts to CPU or disk and want to know which ones to keep close."), "hint:next_layer_prefetch": _lay("Start reading the next layer's predicted experts from disk early, before the model asks for them.", "It is lossless and changes timing only, so the answers stay the same while reads happen sooner.", "It wastes reads when the forecast misses, it needs engine support, and a live version is Update 3 engine work.", "People streaming experts from SSD or Optane who want fewer stalls between layers."), "hint:layer_major_prefill": _lay("Process long prompts layer by layer so each expert is read once per layer, not once per token; TensorFold measured 147.7 to 51.0 MB per token on a phone.", "It is a big cut in bytes read during long prompts, which can mean faster warmup and less disk traffic.", "It needs engine support, the phone number may not carry over to a desktop GPU, and it has not been measured on Laplace.", "People with long prompts and experts offloaded to CPU or disk who want to reduce repeated reads.") })
 
 
+LAY_EXPLANATIONS = {
+    "engine:llama.cpp": (
+        "It helps by giving Saint a broadly compatible, known baseline before comparing alternatives.",
+        "GGUF loading and CPU/GPU backends make it a portable reference; no universal speed advantage is measured."),
+    "engine:llama.cpp-crossover": (
+        "It helps this model because its expert cache keeps frequently used weights closer to the GPU.",
+        "The measured cache placement reduces expert-transfer work on this workload; the listed speed result is specific to this machine and build."),
+    "engine:qwengine": (
+        "It can help supported Qwen4 users because its engine and weight pack are tailored to that model.",
+        "Its specialized kernels, NVFP4 weights, DFlash2, and prefix cache target Qwen4 inference; performance is not measured on this machine."),
+    "engine:basalt": (
+        "It can help a supported Blackwell setup by running model packs designed for that GPU generation.",
+        "Basalt places experts and uses pack-specific kernels for Blackwell; the cited results are workload-specific and do not establish a general speedup."),
+    "engine:vllm": (
+        "It can help when many requests share a server because it is designed to serve them together.",
+        "Continuous batching and automatic prefix caching can reuse accelerator work across requests; performance is not measured on this machine."),
+    "engine:sglang": (
+        "It can help agent workloads because it has features for repeated structured requests and shared prefixes.",
+        "Request scheduling, prefix caching, and supported drafting reduce repeated inference work in applicable workloads; performance is not measured here."),
+    "engine:ik_llama.cpp": (
+        "It can help CPU-heavy users because its low-bit formats and CPU paths target tight-memory systems.",
+        "Low-bit weights reduce bytes per parameter and CPU-focused execution can suit MoE offload; hybrid-GPU speed is not measured consistently here."),
+    "engine:buckwell": (
+        "It may help a Basalt user because its added tiers offer alternative expert-placement choices.",
+        "The patch changes expert loading and draft verification behavior; the cited tier speed is author-reported, not measured by Saint."),
+    "engine:tensorrt-llm": (
+        "It can help a tuned NVIDIA deployment by exposing hardware-specific inference optimizations.",
+        "TensorRT-LLM compiles and schedules inference for NVIDIA hardware; benefit for this model and machine is not measured."),
+    "engine:exllamav3-tabbyapi": (
+        "It can help a single-user, memory-limited GPU by using weight formats aimed at quality per byte.",
+        "EXL3 quantization reduces resident weight size, potentially allowing higher-quality weights within VRAM; performance is not measured here."),
+    "engine:ktransformers": (
+        "It can help large-model users with suitable Intel servers by splitting work between CPU and GPU.",
+        "CPU/GPU MoE placement can fit more experts in host memory, while AMX accelerates supported CPU operations; performance is not measured here."),
+    "engine:mlx": (
+        "It can help Mac users because it uses Apple's native acceleration for local models.",
+        "MLX maps tensor operations to Apple Silicon and Metal; performance on this machine is not measured and this host is unsupported."),
+    "engine:koboldcpp": (
+        "It can help casual chat users by bundling a simple interface with the inference engine.",
+        "The integrated server/UI reduces setup steps rather than establishing a decode-speed gain; speed is not measured here."),
+    "engine:mistral.rs": (
+        "It can help deployments that prefer a self-contained Rust program and load-time quantization.",
+        "ISQ converts weights to a selected lower precision during loading, trading startup work for lower runtime memory; performance is not measured here."),
+    "engine:aphrodite": (
+        "It can help serving workloads that need its broader set of model formats.",
+        "Format support expands compatible deployments, but its throughput focus may not benefit a single stream; performance is not measured here."),
+    "engine:mlc-llm": (
+        "It can help users on less common devices because it targets several kinds of hardware.",
+        "Model compilation maps operators to Vulkan, CUDA, ROCm, Metal, or WebGPU backends; performance is not measured here."),
+    "engine:powerinfer": (
+        "It can help compatible sparse models by keeping frequently used neurons on the GPU.",
+        "Sparse activation can reduce accelerator work when the model and runtime support it; benefit for this model is not measured."),
+    "engine:bitnet.cpp": (
+        "It can help BitNet users because its CPU runtime is built for that model family.",
+        "Ternary 1.58-bit weights reduce storage and memory traffic on compatible models; the published speedups are not measured on this machine."),
+    "engine:onnxruntime-genai": (
+        "It can help deployments that need Windows or NPU support across different hardware.",
+        "Execution providers dispatch ONNX graph operations to available CPU, GPU, or NPU backends; performance is not measured here."),
+    "engine:openvino-genai": (
+        "It can help Intel-only systems by using Intel's runtime for their processors and accelerators.",
+        "OpenVINO compiles and dispatches supported graph operations to Intel devices; performance is not measured here."),
+    "engine:tensorrt-edge-llm": (
+        "It can help edge-device users because it targets Jetson-class hardware rather than desktop servers.",
+        "Its runtime targets embedded NVIDIA accelerators and their resource limits; desktop performance is not measured here."),
+    "engine:strata": (
+        "It can help supported chat workloads because its curated engine and packs target those models and GPUs.",
+        "The curated runtime targets decode-bound workloads; long-prompt behavior and performance are not measured on this machine."),
+    "engine:seppia": (
+        "It can help users who need unusually long prompts to fit on a modest-memory GPU.",
+        "Its KV compression reduces cache residency per token, increasing feasible context; stability and speed are not measured here."),
+    "engine:tensorfold": (
+        "It can help Mac or AMD users who need an engine that does not depend on Python.",
+        "A compiled Zig runtime supports its own formats and backends; performance for this workload is not measured here."),
+    "engine:qengine": (
+        "It can help owners of its supported Qwen3.8 model because the engine is specialized for that model.",
+        "Model-specific DFlash2 drafting proposes tokens for target verification; performance is not measured on this machine."),
+    "engine:ninfer-4090": (
+        "It can help researchers reproduce a published Qwen3.8-27B setup on an RTX 4090.",
+        "The implementation is tuned for one model/GPU pair; its reported comparison is not measured on this machine."),
+    "engine:zedong-qwen38-decode": (
+        "It can help researchers study prefix reuse and tree drafting on its documented model and GPU.",
+        "The research code replays shared prefixes and tree candidates; it is not a general engine and performance is not measured here."),
+    "engine:hyperqwen": (
+        "It can help a busy server because its patches target many simultaneous requests.",
+        "Concurrent batching aggregates work across requests; its published high-concurrency throughput does not predict single-stream speed."),
+    "method:quantization": (
+        "It helps a memory-limited computer because a smaller model file needs less room while running.",
+        "Lower-bit weight representation reduces parameter bytes and memory traffic; any speed or quality effect is not measured unless stated."),
+    "method:expert_cache": (
+        "It helps by keeping frequently used experts in fast GPU memory instead of fetching them each time.",
+        "Caching reduces host-to-device expert transfers on cache hits; the cited result is measured only for this machine and cache level."),
+    "method:kv_cache_type": (
+        "It helps long conversations fit because saved attention history takes less memory.",
+        "Lower-precision K/V tensors reduce bytes per cached token; speed and quality effects are not measured generally."),
+    "method:attention_variant": (
+        "It can help by doing attention work with fewer memory transfers.",
+        "The alternate attention kernel changes tensor tiling and memory access; the cited baseline passed its identity check, but broader gains are unmeasured."),
+    "method:prefix_reuse": (
+        "It helps repeated conversations because the shared beginning need not be processed from scratch each time.",
+        "Reusing a matching KV prefix skips prefill computation for cached tokens; the same prompt remains output-neutral."),
+    "method:speculative_drafting": (
+        "It can help when the drafter guesses several next words correctly and the main model checks them together.",
+        "Speculative decoding amortizes target-model work over accepted draft tokens; acceptance and end-to-end gain are workload-dependent and unmeasured generally."),
+    "knob:verify_width": (
+        "It helps when the chosen number of guesses balances useful accepted tokens against wasted checks.",
+        "K controls the speculative verification span; the adaptive policy uses measured step times, while manual gains are not measured."),
+    "knob:drafter": (
+        "It helps when the selected drafter makes useful guesses cheaply for this kind of text.",
+        "Draft quality and proposal cost determine speculative acceptance throughput; no drafter is uniformly faster."),
+    "knob:early_stop": (
+        "It helps when weak guesses can be stopped before spending time on the rest.",
+        "Early termination reduces draft-side work when confidence falls; workload benefit is not measured."),
+    "knob:cache_prompt": (
+        "It helps repeated chats because the server can reuse a matching processed beginning.",
+        "A prefix-cache hit reuses stored KV states and avoids corresponding prompt prefill; performance depends on reuse and is not measured here."),
+    "knob:n_cache_reuse": (
+        "It helps when a returning prompt shifts slightly, because matching pieces may still be reused.",
+        "Chunked cache matching can recover partial prefix hits after token shifts; the useful threshold is workload-dependent and unmeasured."),
+    "knob:id_slot": (
+        "It helps one returning conversation by keeping it with the server slot that remembers its prompt.",
+        "Slot affinity preserves per-slot KV cache state across requests; it can reduce repeated prefill, but gains are not measured here."),
+    "knob:load_mode": (
+        "It can help when disk reads or RAM file caching are slowing model loading or generation.",
+        "Direct I/O bypasses page-cache behavior and residency avoids demand reads; the effect on this machine is not measured."),
+    "knob:moe_cache_mib": (
+        "It helps when a small GPU cache can hold the experts used most often.",
+        "The cache trades VRAM for fewer host-to-device expert transfers on hits; only the stated 3072 MiB result is measured here."),
+    "knob:moe_cache_cpu_share": (
+        "It may help when CPU work can cover some expert-cache misses instead of waiting for transfers.",
+        "CPU miss computation overlaps or substitutes for host-to-device movement; performance is not measured on this machine."),
+    "knob:cpu_moe": (
+        "It helps a model fit when its expert weights would otherwise exceed available GPU memory.",
+        "Placing MoE expert tensors in host RAM releases VRAM but adds CPU execution or transfer cost; no speed gain is claimed."),
+    "knob:n_cpu_moe": (
+        "It helps when moving only some experts to RAM frees enough GPU space without moving them all.",
+        "Partial layer offload trades VRAM residency for host-memory access and CPU work; speed depends on the selected layers."),
+    "knob:threads": (
+        "It helps CPU-assisted work when the server uses the number of cores that actually improves throughput.",
+        "Thread count affects parallel CPU kernels and synchronization overhead; the best value is machine-specific and unmeasured."),
+    "knob:threads_batch": (
+        "It can help long prompts by sharing prompt-processing work across more CPU threads.",
+        "Batch-thread parallelism can increase prompt-processing throughput until memory bandwidth or coordination becomes limiting; local gain is unmeasured."),
+    "knob:numa": (
+        "It can help multi-zone servers by keeping CPU work near the memory it uses.",
+        "NUMA placement reduces remote memory-zone access when locality is configured correctly; benefit is not measured on a single-zone machine."),
+    "knob:batch_size": (
+        "It can help long prompts or busy servers by processing more tokens together.",
+        "A larger logical batch can improve accelerator utilization and amortize launch overhead, subject to buffer and VRAM limits."),
+    "knob:ubatch_size": (
+        "It can help prompt processing by choosing a chunk size that fits memory and keeps the GPU busy.",
+        "Physical microbatching sets per-pass tensor sizes and memory use; throughput and recurrent-model identity effects are not measured here."),
+    "knob:flash_attn": (
+        "It can help by doing attention with less memory traffic, especially on long prompts.",
+        "Flash attention tiles attention computation to reduce intermediate memory reads/writes; the local baseline passed identity checks, broader effects are unmeasured."),
+    "knob:cache_type_k": (
+        "It helps long context fit because the saved keys use fewer bytes per token.",
+        "K-cache quantization reduces key-state storage; memory savings are structural, while speed and output effects are not measured generally."),
+    "knob:cache_type_v": (
+        "It helps long context fit because the saved values use fewer bytes per token.",
+        "V-cache quantization reduces value-state storage; actual use depends on the attention backend and its layout."),
+    "knob:tensor_split": (
+        "It helps when no one GPU has enough memory by spreading the model across several cards.",
+        "Tensor split assigns model tensors across devices, increasing aggregate available VRAM; interconnect overhead means speed is not guaranteed."),
+    "knob:split_mode": (
+        "It can help several GPUs share the model in the way that best matches their memory and connection.",
+        "Layer and row splits distribute different units of computation and communication; throughput depends on topology and is not measured here."),
+    "knob:model_draft": (
+        "It can help when a small related model makes good guesses for the larger model to verify.",
+        "The auxiliary draft model proposes candidate tokens; target verification preserves target decisions, while acceptance and speed are workload-dependent."),
+    "knob:spec_type": (
+        "It helps by letting a workload use the kind of draft guesses that fit its text and model.",
+        "Speculative algorithms differ in proposal generation and verification cost; no scheme is a general speed win and unmeasured schemes stay unclaimed."),
+    "knob:spec_draft_n_max": (
+        "It can help by choosing a draft length that captures useful guesses without checking too many rejected ones.",
+        "Draft length controls proposal work and target verification cost; the optimum depends on acceptance rate and is not measured here."),
+    "knob:ctx_size": (
+        "It helps when a prompt or conversation is longer than the current limit.",
+        "Context capacity sets the maximum token sequence and KV allocation; raising it consumes memory rather than increasing token generation speed."),
+    "upgrade:ngram-mod": (
+        "It can help on text with repeated patterns because prior token sequences provide cheap guesses.",
+        "N-gram lookup proposes candidates for target verification; recorded speed is a cost-model ratio and repeatable output identity is unproven."),
+    "upgrade:expert-cache-3gib": (
+        "It helps this model by keeping often-used experts in GPU memory rather than repeatedly fetching them.",
+        "A 3 GiB expert cache reduces transfer work on hits; the stated throughput is measured on this machine and configuration only."),
+    "upgrade:mtp-drafting": (
+        "It can help when the model's extra prediction head correctly guesses tokens the main path would produce.",
+        "MTP proposes candidates for greedy target verification; the reported speed ratio is measured here, but output changed in the sweep."),
+    "upgrade:dflash2-drafting": (
+        "It is intended to help by proposing several likely next tokens for the target to verify, but it did not help in the recorded run.",
+        "DFlash2 proposal plus target verification adds work when acceptance is insufficient; the local sweep measured it slower than no drafting."),
+    "upgrade:ngram-mod-mtp-stack": (
+        "It can help if combining two guess sources gives the target more acceptable tokens per step.",
+        "The stacked proposal path incurs both drafter costs; the local ratio is a cost-model estimate and output identity is changed."),
+    "hint:ngram-ram-residency": (
+        "It may help n-gram drafting by avoiding disk-backed table access while generating.",
+        "Keeping the lookup table resident avoids memory-mapped page faults; this is one community run, not measured by Saint."),
+    "hint:prefix-reuse": (
+        "It helps repeated long prompts because the shared beginning is processed once and reused.",
+        "Prefix caching reuses KV state and skips repeated prefill; the behavior is output-neutral for the same prompt."),
+    "engine:atomic-llama-cpp-turboquant": (
+        "It can help memory-limited users fit more context or a larger model by shrinking saved attention state.",
+        "TurboQuant compresses KV tensors; the stated footprint is from the project's README, and local speed/quality is not measured."),
+    "engine:prismml-llama.cpp": (
+        "It helps users run Bonsai models that ordinary llama.cpp builds cannot load.",
+        "Its custom tensor types and loader enable those model files; performance and quality are not measured on this machine."),
+    "engine:mlx-vlm": (
+        "It can help Mac users run local vision-and-text models with Apple hardware acceleration.",
+        "MLX maps multimodal model operations to Apple Silicon; speed and quality for this workload are not measured here."),
+    "engine:foundry-local": (
+        "It can help supported Windows or Mac users use local ONNX models and available NPUs.",
+        "ONNX execution providers dispatch graph operations to supported accelerators; performance with these models is not measured."),
+    "engine:litert-lm": (
+        "It can help supported device users run compatible Gemma models locally, including on an Intel NPU.",
+        "LiteRT-LM executes its model format through available platform backends; performance on this machine is not measured."),
+    "engine:geniex": (
+        "It can help Snapdragon laptop owners use their built-in NPU for compatible local models.",
+        "The runtime dispatches inference to Hexagon, Adreno, or CPU backends; model-specific NPU speed is not measured here."),
+    "engine:fastflowlm": (
+        "It can help AMD XDNA2 owners use their NPU with repeatable, pinned model installs.",
+        "Pinned artifacts improve install reproducibility and XDNA2 executes supported inference operations; performance is not measured here."),
+    "engine:lamq": (
+        "It can help fit large MoE models by offering compiled checkpoints with different memory footprints.",
+        "Quantized/compiled checkpoints and disk-streamed expert splits trade compute, storage, and memory; published speeds are not measured here."),
+    "method:turboquant_kv": (
+        "It can help fit a longer conversation or larger model by using less memory for attention history.",
+        "TurboQuant compresses KV tensors; the claimed footprint is from its README, while local speed and quality are not measured."),
+    "method:thinking_budget": (
+        "It can help finish sooner by asking a reasoning model to spend fewer tokens thinking.",
+        "The cap limits pre-answer generation, reducing total tokens rather than increasing per-token throughput; local quality impact is not measured."),
+    "hint:thinking_budget": (
+        "It helps when the wait is mostly the model thinking, by setting a limit on that phase.",
+        "A reasoning-token cap changes wall-clock work and output length, not tokens-per-second; local quality impact is not measured."),
+    "hint:gguf_audit": (
+        "It helps check whether a model file is the trusted one before it is loaded.",
+        "SHA-256 comparison verifies byte identity to a trusted pin, while header and tokenizer checks detect structural inconsistencies; it does not prove safety."),
+    "ladder:current": (
+        "It helps show what your current setup actually delivers before you decide whether to change anything.",
+        "A live measurement establishes the baseline for comparison; it is one observed setup, not a prediction for other workloads."),
+    "ladder:stacked": (
+        "It helps estimate the combined effect of compatible upgrades before spending time applying them.",
+        "The row composes individual cost-model factors; interactions are not measured, so the result remains an estimate."),
+    "hint:qwen3_draft": (
+        "It can help a supported dense model by letting a small same-family model guess tokens cheaply.",
+        "Draft-model proposals are checked by the target; the stated 2.08x result is a measured, greedy-settings result for this specific setup."),
+    "hint:near_optimal": (
+        "It helps avoid a risky tuning change when the measured stock setup is already close to the tuned plan.",
+        "The local comparison found no advantage beyond measurement variation for the tested prompt set; it is not a universal result."),
+    "hint:basalt_packs": (
+        "It can help supported Blackwell users by offering model packs tuned for that engine and GPU.",
+        "Pack-specific low-bit kernels and placement affect throughput and agreement; all cited results are for named local runs, not general guarantees."),
+    "hint:moe_cache_mib_warn": (
+        "It helps avoid enabling a cache that made the tested small-VRAM, narrow-link setup slower.",
+        "The measured configurations had zero cache hits and substantial PCIe traffic; the warning is limited to tested hardware and workload."),
+    "hint:measured_bandwidth": (
+        "It helps planners use the bandwidth this computer can really deliver instead of an optimistic label.",
+        "Measured read and transfer rates bound the memory model more accurately than peak specifications; measurements vary with load and conditions."),
+    "hint:autofit": (
+        "It helps a model that will not fit by finding a combination of settings that stays within available memory.",
+        "Auto-fit searches candidate offload, cache, context, and batch configurations; reported speeds remain estimates until benchmarked."),
+    "hint:time_to_answer": (
+        "It helps compare how long a complete answer takes, not just how quickly tokens appear.",
+        "Separating prefill, reasoning, and answer wall time captures phases that tokens-per-second omits; timing quality depends on available measurements."),
+    "hint:swift_pack": (
+        "It may help opted-in users on this workload, but the measured decode edge is within run-to-run noise.",
+        "The pack is fine-tuned and changes weights; the single-window timing comparison does not establish a reliable speedup."),
+    "hint:diagnose": (
+        "It helps turn existing measurements into a specific, checked fix instead of manual log hunting.",
+        "Evidence-based diagnosis proposes reversible changes and uses paired A/B measurement; estimates are only as reliable as their inputs."),
+    "control:memory": (
+        "It helps set a clear RAM limit so the model has room without guessing at a safe amount.",
+        "The launch memory cap constrains the process scope; a higher cap does not improve throughput if the workload does not use it."),
+    "hint:memory_ceiling": (
+        "It helps keep a small reserve for the operating system while setting a firm upper limit for the model.",
+        "The ceiling derives from total RAM minus a reserve; safety was verified on Laplace only and is not universal."),
+    "hint:defer_ple": (
+        "It helps lower RAM use by letting the operating system bring expert-table pages in only when needed.",
+        "Deferred PLE uses demand-paged file-backed mappings instead of eagerly resident table memory; 8.93 GiB is one measured run, with disk latency risk."),
+    "hint:expert_telemetry": (
+        "It helps show which experts are used most, so a later cache can prioritize the right ones.",
+        "Routing counts estimate expert frequency but do not change placement; telemetry overhead and any speed effect are not measured here."),
+    "hint:next_layer_prefetch": (
+        "It can help hide disk waits by starting likely expert reads before the next layer needs them.",
+        "Asynchronous prefetch overlaps storage I/O with current-layer computation; effectiveness depends on prediction accuracy and is not measured here."),
+    "hint:layer_major_prefill": (
+        "It can help long prompts by avoiding repeated reads of the same offloaded experts for every prompt token.",
+        "Layer-major traversal reuses loaded experts across token positions, reducing transfer bytes; the cited phone result does not measure this machine."),
+}
+
+for _key, (_why, _technical) in LAY_EXPLANATIONS.items():
+    LAY[_key]["why"] = _why
+    if "not measured" not in _technical.lower():
+        _technical += " Other speed effects are not measured on this machine."
+    LAY[_key]["technical"] = _technical
+
+
 
 def lay(key):
     """The lay-terms entry for key ("engine:x", "method:y", "knob:z",
@@ -642,12 +939,13 @@ def lay(key):
 
 
 def lay_lines(key, indent="  "):
-    """The entry as four render lines ("what:", "pros:", "cons:", "who it
-    suits:"), or an empty list when the key has no entry."""
+    """Render the entry's explanation and trade-off lines, or [] if unknown."""
     entry = LAY.get(key)
     if entry is None:
         return []
     return [indent + "what: " + entry["what"],
+            indent + "why it helps: " + entry["why"],
+            indent + "technical: " + entry["technical"],
             indent + "pros: " + entry["pros"],
             indent + "cons: " + entry["cons"],
             indent + "who it suits: " + entry["who"]]
