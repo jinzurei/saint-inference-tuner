@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, idle-drafter, second-gpu, optane-snapshot, cliff-replay, profile-slow, time-to-answer, speed-levers, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, idle-drafter, second-gpu, optane-snapshot, optane-experts, cliff-replay, profile-slow, time-to-answer, speed-levers, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -87,6 +87,10 @@ SECOND_GPU_EXAMPLES = """examples:
 OPTANE_SNAPSHOT_EXAMPLES = """examples:
   saint-tuner optane-snapshot
   saint-tuner optane-snapshot /var/lib/llama-server/slot-cache
+"""
+OPTANE_EXPERTS_EXAMPLES = """examples:
+  saint-tuner optane-experts
+  saint-tuner optane-experts /var/lib/cold-experts
 """
 
 IDLE_DRAFTER_EXAMPLES = """examples:
@@ -375,6 +379,9 @@ def usage_error_os_notes(argv):
         if command == "optane-snapshot":
             from . import optane_snapshot
             return joined(optane_snapshot.os_notes(sensor))
+        if command == "optane-experts":
+            from . import optane_experts
+            return joined(optane_experts.os_notes(sensor))
         if command == "idle-drafter":
             from . import idle_drafter
             return "\n".join(idle_drafter.os_explanation(sensor))
@@ -939,6 +946,19 @@ def build_parser(prog=None):
                     "macOS disk and mount APIs are not queried, so support cannot be confirmed there.",
         epilog=_ex(OPTANE_SNAPSHOT_EXAMPLES, prog), formatter_class=_Fmt)
     osnap.add_argument("directory", nargs="?", help="snapshot directory to check (read-only)")
+    oexp = sp.add_parser(
+        "optane-experts",
+        help="read-only check whether a cold-expert or model directory is on a detected Optane drive",
+        description="Detect Optane using the silicon disk probe, without querying GPUs. With no "
+                    "directory, report detection only. With a directory, use findmnt and lsblk "
+                    "to report whether its backing device is a detected Optane drive, and say "
+                    "that Optane could hold cold expert slices. No speedup is claimed. This check "
+                    "never writes, moves or deletes files, starts no engine, touches no GPU and "
+                    "never formats or mounts anything. Linux uses lsblk and findmnt; Windows "
+                    "storage APIs and macOS disk and mount APIs are not queried, so support "
+                    "cannot be confirmed there.",
+        epilog=_ex(OPTANE_EXPERTS_EXAMPLES, prog), formatter_class=_Fmt)
+    oexp.add_argument("directory", nargs="?", help="cold-expert or model directory to check (read-only)")
     sp.add_parser("idle-drafter", help="advice only: CPU n-gram draft self-check next to the idle-hardware report (no speed claim)",
                         description="Read-only self-check that reuses the idle-hardware detection (an idle "
                                     "integrated GPU, an NPU or a second discrete GPU) and then proposes draft "
@@ -1569,6 +1589,10 @@ def main(argv=None):
     if cmd == "optane-snapshot":
         from . import optane_snapshot
         print(optane_snapshot.render_text(optane_snapshot.report(directory=a.directory)))
+        return 0
+    if cmd == "optane-experts":
+        from . import optane_experts
+        print(optane_experts.render_text(optane_experts.report(directory=a.directory)))
         return 0
     if cmd == "idle-drafter":
         from . import idle_drafter

@@ -79,6 +79,7 @@ EXPERT_FEATURES = (
     ("idle-hardware", "Idle hardware (advice only)"),
     ("second-gpu", "Second GPU (read-only inventory and advice)"),
     ("optane-snapshot", "Optane snapshot placement check (read-only)"),
+    ("optane-experts", "Optane cold-expert placement check (read-only)"),
     ("idle-drafter", "Idle drafter self-check (CPU in-process, advice only)"),
     ("export", "Export a result (sanitize and preview, no upload)"),
     ("diagnose", "Diagnose bottlenecks (advice first; memory fix asks y/N)"),
@@ -869,6 +870,15 @@ class CliUi:
         result = optane_snapshot.report(
             directory=directory.strip() or None, sensor=sensor)
         self.write(optane_snapshot.render_text(result))
+    def show_optane_experts(self):
+        from . import optane_experts
+        sensor = self.deps.sensor()
+        directory = self.ask("Cold-expert or model directory to check (blank for detection only): ")
+        if directory is None:
+            return
+        result = optane_experts.report(
+            directory=directory.strip() or None, sensor=sensor)
+        self.write(optane_experts.render_text(result))
     def show_idle_drafter(self):
         from . import idle_drafter
         sensor = self.deps.sensor()

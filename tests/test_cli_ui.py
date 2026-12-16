@@ -778,6 +778,7 @@ class TestNewExpertFeatures:
             "second-gpu": [],
             "launch-snippets": [],
             "optane-snapshot": [""],
+            "optane-experts": [""],
             "idle-drafter": [],
             "export": [""],
             "diagnose": ["2"],
@@ -827,6 +828,15 @@ class TestNewExpertFeatures:
                     patch.setattr(optane_snapshot, "report",
                                   lambda directory=None, sensor=None:
                                   optane_snapshot.build_report(
+                                      [{"name": "nvme1n1", "model": "Optane"}],
+                                      sensor, directory))
+                    getattr(ui, "show_" + fid.replace("-", "_"))()
+            elif fid == "optane-experts":
+                from saint_observer import optane_experts
+                with monkeypatch.context() as patch:
+                    patch.setattr(optane_experts, "report",
+                                  lambda directory=None, sensor=None:
+                                  optane_experts.build_report(
                                       [{"name": "nvme1n1", "model": "Optane"}],
                                       sensor, directory))
                     getattr(ui, "show_" + fid.replace("-", "_"))()
