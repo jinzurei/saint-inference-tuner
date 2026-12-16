@@ -107,9 +107,11 @@ listed.
 
 `saint-tuner check [--adapter-config PATH] [--backend URL] [--unit U] [--log-source journal|file:PATH] [--metrics-path PATH] [--extra-skip-path PATH] [--json]`
 prints one line per requirement, in this order: `health`, `slots`, `metrics`,
-`timing`, `skip_list`. Each line starts with `PASS` or `FAIL`. With `--json`
+`timing`, `skip_list`. Each line starts with `PASS` or `FAIL`, followed by OS
+notes naming the detected OS, how Linux, Windows and macOS differ for the
+check and why timing may warn or fail. With `--json`
 it prints one object with `adapter`, `adapter_config` (file name or `null`), `backend`, `passed`, `requests` (the
-paths it requested) and `results` (a list of `{requirement, passed, detail}`).
+paths it requested), `results` (a list of `{requirement, passed, detail}`), `os` and `os_notes`.
 It makes only the GETs listed in the adapter's `request_paths` and, apart from appending one line to `check-log.jsonl` (see History below), changes
 nothing. Exit 0 only if all five pass, otherwise 4.
 

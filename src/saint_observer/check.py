@@ -17,7 +17,7 @@ import json
 import os
 import sys
 
-from . import adapters, observer, statelog
+from . import adapters, observer, oslayer, statelog
 
 TAIL_BYTES = 1 << 20
 CONTENT_HINTS = {"prompt", "generated", "generation", "text", "content", "params", "response", "output", "next_token"}
@@ -158,22 +158,44 @@ def run_check(ad, backend, log_spec=None, unit=None):
     return [health, slots, metrics, timing, skip], trace
 
 
+def os_notes(sensor):
+    """Per-feature OS lines for check: the systemd journal is Linux only, while the
+    HTTP probes and a log-file timing source work on all three systems."""
+    sensor = sensor if isinstance(sensor, dict) else {"os": "unknown", "features": {}}
+    notes = oslayer.engine_notes(sensor, ("systemd_journal",))
+    notes.append(
+        "The health, slots, metrics and skip_list checks use read-only HTTP GETs and "
+        "adapter rules that work the same on Linux, Windows and macOS. Timing from a "
+        "log file also works on all three: Linux uses ordinary file permissions and "
+        "mount access, Windows uses drive-letter paths and ACL permissions, and macOS "
+        "uses POSIX permissions that privacy controls can also block. An unreachable "
+        "server or an unreadable log file fails the check on any of them. Windows and "
+        "macOS notes come from simulated platforms only, not from a real Windows or "
+        "macOS machine.")
+    return notes
+
+
 def main(a):
     ad = adapters.load(a)
     backend = ad.backend
     conf = os.path.basename(ad.conf_file) if ad.conf_file else None
+    sensor = oslayer.detect()
+    notes = os_notes(sensor)
     for w in statelog.warning_lines():            # a read of the apply log; stderr only, the exit code is unchanged
         print(w, file=sys.stderr)
     results, trace = run_check(ad, backend)
     ok = all(r["passed"] for r in results)
     if a.json:
         print(json.dumps({"adapter": ad.name, "adapter_config": conf, "backend": backend, "requests": trace,
-                          "passed": ok, "results": results}, indent=2))
+                          "passed": ok, "results": results, "os": sensor.get("os", "unknown"),
+                          "os_notes": notes}, indent=2))
     else:
         print(f"saint-tuner check: adapter={ad.name} backend={backend}" + (f" config={conf}" if conf else ""))
         for r in results:
             print(f"{'PASS' if r['passed'] else 'FAIL'} {r['requirement']:<9} {r['detail']}")
         print(f"Result: {sum(r['passed'] for r in results)}/{len(results)} requirements passed")
+        print()
+        print("\n".join(notes))
     code = 0 if ok else adapters.EXIT_CHECK_FAILED
     if not statelog.record_check(ad.name, results, code):
         print("saint-tuner check: the check history (check-log.jsonl) could not be appended to; the result above "
