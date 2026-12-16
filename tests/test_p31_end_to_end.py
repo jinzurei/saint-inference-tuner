@@ -52,11 +52,11 @@ GGUF = "Qwen4-35B-A3B-Q4_K_M.gguf"
 PACK = "Qwen4-35B-A3B-NVFP4.basalt"
 
 
-def oversized_facts():
+def oversized_facts(models_dir):
     """A MoE GGUF bigger than the card plus the memory setting: 48
     layers x 0.55 GiB of experts = 26.4 GiB plus 2.5 GiB of other
     weights, against 15.9 GiB of VRAM."""
-    return {"name": GGUF, "path": "/models/" + GGUF,
+    return {"name": GGUF, "path": os.path.join(models_dir, GGUF),
             "file_bytes": int(28.9 * GIB), "other_bytes": 2.5 * GIB,
             "layers": [{"index": i, "expert_bytes": int(0.55 * GIB),
                         "passes": 1} for i in range(48)],
@@ -66,9 +66,10 @@ def oversized_facts():
                    "guessed": False}}
 
 
-def _model(name, gib, fmt, verdict):
+def _model(name, gib, fmt, verdict, models_dir):
     return find_models.FoundModel(
-        path="/models/" + name, size_bytes=int(gib * GIB), format=fmt,
+        path=os.path.join(models_dir, name), size_bytes=int(gib * GIB),
+        format=fmt,
         source="models-dir", label=name,
         fit={"verdict": verdict, "reason": "fake"},
         lay=find_models.format_lay(fmt))
@@ -94,9 +95,13 @@ def fake_bench_responses():
 
 class TestEndToEndFlow(unittest.TestCase):
     def setUp(self):
-        self.dir = tempfile.mkdtemp(prefix="p31-e2e-")
+        worktree = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        self.dir = tempfile.mkdtemp(prefix="p31-e2e-", dir=worktree)
+        self.models_dir = os.path.join(self.dir, "models")
+        os.mkdir(self.models_dir)
         self._env = mock.patch.dict(os.environ,
-                                    {"SAINT_STATE_DIR": self.dir})
+                                    {"SAINT_STATE_DIR": self.dir,
+                                     "SAINT_MEMORY_CAP_GIB": ""})
         self._env.start()
         self.addCleanup(self._env.stop)
 
@@ -127,7 +132,8 @@ class TestEndToEndFlow(unittest.TestCase):
         self.assertEqual(saved, 12.5)
 
         # ---- 3. the auto-fit plan for the oversized model -----------
-        plan = autofit.plan(oversized_facts(), HW["vram_total_mib"],
+        facts = oversized_facts(self.models_dir)
+        plan = autofit.plan(facts, HW["vram_total_mib"],
                             saved, total_ram_mib=HW["ram_total_mib"])
         self.assertTrue(plan["fits"])
         self.assertIn("on the GPU", plan["split"])
@@ -152,11 +158,12 @@ class TestEndToEndFlow(unittest.TestCase):
         self.assertNotIn("317.95", basalt_row["numbers"])  # Swift opt-in
 
         # ---- 5. start --apply with an approval stub -----------------
-        models = [_model(GGUF, 20.0, "gguf", "too-big"),
-                  _model(PACK, 30.0, "basalt", "fits-with-cpu-offload")]
+        models = [_model(GGUF, 20.0, "gguf", "too-big", self.models_dir),
+                  _model(PACK, 30.0, "basalt", "fits-with-cpu-offload",
+                         self.models_dir)]
         scan = find_models.ScanResult(models=models, notes=[],
                                       hardware=dict(HW))
-        facts = oversized_facts()
+        facts = oversized_facts(self.models_dir)
 
         def fake_autofit(chosen, hw, cap_gib):
             return autofit.plan(facts, hw["vram_total_mib"], cap_gib,
@@ -170,7 +177,8 @@ class TestEndToEndFlow(unittest.TestCase):
             clock=lambda: ("20261215-010000", "2026-12-15T01:00:00Z"),
             autofit_fn=fake_autofit)
         args = types.SimpleNamespace(
-            dirs=None, model="/models/" + GGUF, expert=True, apply=True,
+            dirs=None, model=os.path.join(self.models_dir, GGUF),
+            expert=True, apply=True,
             yes=True, json=False, memory_cap_gib=None, state_dir=self.dir,
             swift=False)
         out = io.StringIO()
@@ -192,7 +200,8 @@ class TestEndToEndFlow(unittest.TestCase):
         basalt_action = next(a for a in profile["actions"]
                              if a["id"] == "evidence-basalt-packs")
         self.assertIn("MemoryMax=12800M", basalt_action["command"])
-        self.assertIn("serve /models/" + PACK, basalt_action["command"])
+        self.assertIn("serve " + os.path.join(self.models_dir, PACK),
+                      basalt_action["command"])
 
         # ---- 6. bench result parsing (time to a finished answer) ----
         records = [time_to_answer.from_openai_response(

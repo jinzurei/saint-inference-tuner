@@ -570,6 +570,8 @@ def _evidence_actions(chosen, hw, scan_result, add, notes,
                 total_ram_mib=hw.get("ram_total_mib"),
                 memory_cap_gib=memory_cap_gib,
                 allow_swift=swift_opt_in)
+            if command is None:
+                continue
         act = add("evidence-%s" % row["id"], row["title"],
                   {k: lay.get(k) or LAY_ENGINE_FALLBACK[k] for k in
                    ("what", "pros", "cons", "who")},
