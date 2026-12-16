@@ -156,8 +156,10 @@ class RestartManagerCliTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(err.getvalue(), "")
         self.assertIn("--spec-draft-n-max", manager.starts[0][0])
-        self.assertEqual(manager.starts[0][0][-1], "4")
-        self.assertEqual(manager.restarts[0][1][-1], "7")
+        self.assertEqual(manager.starts[0][0][
+            manager.starts[0][0].index("--spec-draft-n-max") + 1], "4")
+        self.assertEqual(manager.restarts[0][1][
+            manager.restarts[0][1].index("--spec-draft-n-max") + 1], "7")
         self.assertIn("Approve this restart?", out.getvalue())
         self.assertIn("Managed server stopped.", out.getvalue())
         self.assertEqual(manager.stops[0].pid, 1102)
@@ -189,7 +191,7 @@ class RestartManagerCliTests(unittest.TestCase):
         out, err = io.StringIO(), io.StringIO()
         args = SimpleNamespace(
             manage=True, approve_start=True, model=model, port=18190,
-            draft_length=4, run_dir=run_dir, spec_type="draft-mtp",
+            draft_length=4, gpu_layers=0, gpu_layers_draft=0, run_dir=run_dir, spec_type="draft-mtp",
             draft_model=draft_model, input_fn=lambda: next(commands),
             manager_factory=make_manager, metrics_fetch=fetch)
         code = restart_manager_cli.cmd_restart_manager(
@@ -200,8 +202,8 @@ class RestartManagerCliTests(unittest.TestCase):
         folder = tempfile.mkdtemp(prefix="restart-manager-auto-prom-",
                                   dir=os.environ.get("TMPDIR"))
         print("kept auto Prometheus test directory: " + folder, file=sys.stderr)
-        metrics = ("llamacpp:spec_decode_num_draft_tokens 100\n"
-                   "llamacpp:spec_decode_num_accepted_tokens 90\n")
+        metrics = ("llamacpp:spec_decode_num_draft_tokens_total 100\n"
+                   "llamacpp:spec_decode_num_accepted_tokens_total 90\n")
         old = {"acceptance_rate": 0.1, "source": "journal",
                "measurement_source": "timing log"}
         code, output, error, manager, urls = self._run_auto(
@@ -209,11 +211,21 @@ class RestartManagerCliTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(error, "")
         self.assertEqual(urls, ["http://127.0.0.1:18190/metrics"])
+        self.assertIn("--metrics", manager.starts[0][0])
+        self.assertEqual(manager.starts[0][0][
+            manager.starts[0][0].index("--gpu-layers") + 1], "0")
+        self.assertEqual(manager.starts[0][0][
+            manager.starts[0][0].index("--gpu-layers-draft") + 1], "0")
         self.assertEqual(manager.recorded_acceptance[0]["source"], "prometheus")
         self.assertEqual(manager.recorded_acceptance[0]["acceptance_rate"], 0.9)
         self.assertIn("Measured draft acceptance 0.900 from prometheus", output)
         self.assertEqual(manager.restarts[0][1][
             manager.restarts[0][1].index("--spec-draft-n-max") + 1], "7")
+        self.assertIn("--metrics", manager.restarts[0][1])
+        self.assertEqual(manager.restarts[0][1][
+            manager.restarts[0][1].index("--gpu-layers") + 1], "0")
+        self.assertEqual(manager.restarts[0][1][
+            manager.restarts[0][1].index("--gpu-layers-draft") + 1], "0")
         self.assertIn("changes output", manager.restarts[0][3])
         self.assertIn("Approve this restart?", output)
 
@@ -360,12 +372,15 @@ class RestartManagerCliTests(unittest.TestCase):
     def test_parser_exposes_separate_opt_in_managed_mode(self):
         args = cli.build_parser().parse_args([
             "restart-manager", "--manage", "--approve-start", "--model", "model.gguf",
-            "--port", "18190", "--draft-length", "4", "--spec-type",
+            "--port", "18190", "--draft-length", "4", "--gpu-layers", "0",
+            "--gpu-layers-draft", "0", "--spec-type",
             "draft-dflash2", "--draft-model", "draft.gguf",
             "--run-dir", "fresh-run"])
         self.assertTrue(args.manage)
         self.assertTrue(args.approve_start)
         self.assertEqual(args.draft_length, 4)
+        self.assertEqual(args.gpu_layers, 0)
+        self.assertEqual(args.gpu_layers_draft, 0)
         self.assertEqual(args.spec_type, "draft-dflash2")
         self.assertEqual(args.draft_model, "draft.gguf")
 

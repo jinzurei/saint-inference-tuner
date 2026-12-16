@@ -1611,6 +1611,10 @@ def build_parser(prog=None):
     rm.add_argument("--port", type=int, metavar="N", help="managed server loopback port (never 8080)")
     rm.add_argument("--draft-length", type=int, metavar="N",
                     help="initial non-negative --spec-draft-n-max value")
+    rm.add_argument("--gpu-layers", type=int, metavar="N",
+                    help="optional non-negative llama-server GPU layer count")
+    rm.add_argument("--gpu-layers-draft", type=int, metavar="N",
+                    help="optional non-negative llama-server draft-model GPU layer count")
     rm.add_argument("--spec-type", choices=SPEC_TYPES, default="none",
                     help="speculative decoding type (default: none)")
     rm.add_argument("--draft-model", metavar="PATH",

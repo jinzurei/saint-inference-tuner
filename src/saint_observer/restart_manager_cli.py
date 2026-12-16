@@ -27,10 +27,14 @@ _DRAFT_ACCEPTANCE = re.compile(
 _DRAFT_COUNTER_NAMES = {
     "llamacpp:spec_decode_num_draft_tokens",
     "llamacpp_spec_decode_num_draft_tokens",
+    "llamacpp:spec_decode_num_draft_tokens_total",
+    "llamacpp_spec_decode_num_draft_tokens_total",
 }
 _ACCEPTED_COUNTER_NAMES = {
     "llamacpp:spec_decode_num_accepted_tokens",
     "llamacpp_spec_decode_num_accepted_tokens",
+    "llamacpp:spec_decode_num_accepted_tokens_total",
+    "llamacpp_spec_decode_num_accepted_tokens_total",
 }
 
 
@@ -195,8 +199,11 @@ def _managed_restart(args, os_name, stream, error_stream, input_fn, manager_fact
     run_dir = getattr(args, "run_dir", None)
     port = getattr(args, "port", None)
     draft_length = getattr(args, "draft_length", None)
+    gpu_layers = getattr(args, "gpu_layers", None)
+    gpu_layers_draft = getattr(args, "gpu_layers_draft", None)
     spec_type = getattr(args, "spec_type", None) or "none"
     draft_model = getattr(args, "draft_model", None)
+    argv_draft_layers = []
     if not model or not os.path.isfile(model):
         print("restart-manager: --model must name an existing model file", file=error_stream)
         return 2
@@ -210,6 +217,14 @@ def _managed_restart(args, os_name, stream, error_stream, input_fn, manager_fact
     if not isinstance(draft_length, int) or draft_length < 0:
         print("restart-manager: --draft-length must be a non-negative integer", file=error_stream)
         return 2
+    if gpu_layers is not None and (not isinstance(gpu_layers, int) or gpu_layers < 0):
+        print("restart-manager: --gpu-layers must be a non-negative integer", file=error_stream)
+        return 2
+    if gpu_layers_draft is not None and \
+            (not isinstance(gpu_layers_draft, int) or gpu_layers_draft < 0):
+        print("restart-manager: --gpu-layers-draft must be a non-negative integer",
+              file=error_stream)
+        return 2
     if spec_type not in SPEC_TYPES:
         print("restart-manager: --spec-type must be one of %s"
               % ", ".join(SPEC_TYPES), file=error_stream)
@@ -219,8 +234,14 @@ def _managed_restart(args, os_name, stream, error_stream, input_fn, manager_fact
             print("restart-manager: draft-based --spec-type requires an existing --draft-model",
                   file=error_stream)
             return 2
+        if gpu_layers_draft is not None:
+            argv_draft_layers = ["--gpu-layers-draft", str(gpu_layers_draft)]
     elif draft_model:
         print("restart-manager: --draft-model requires a draft-based --spec-type",
+              file=error_stream)
+        return 2
+    elif gpu_layers_draft is not None:
+        print("restart-manager: --gpu-layers-draft requires a draft-based --spec-type",
               file=error_stream)
         return 2
 
@@ -239,7 +260,10 @@ def _managed_restart(args, os_name, stream, error_stream, input_fn, manager_fact
         return 2
     argv = ["llama-server", "-m", model, "--host", "127.0.0.1",
             "--port", str(port), "--spec-type", spec_type,
-            "--spec-draft-n-max", str(draft_length)]
+            "--spec-draft-n-max", str(draft_length), "--metrics"]
+    if gpu_layers is not None:
+        argv.extend(["--gpu-layers", str(gpu_layers)])
+    argv.extend(argv_draft_layers)
     if draft_model:
         argv.extend(["--model-draft", draft_model])
     print("Starting only the llama-server process launched by this command.", file=stream)
@@ -255,7 +279,10 @@ def _managed_restart(args, os_name, stream, error_stream, input_fn, manager_fact
     def argv_for_length(length):
         command = ["llama-server", "-m", model, "--host", "127.0.0.1",
                    "--port", str(port), "--spec-type", spec_type,
-                   "--spec-draft-n-max", str(length)]
+                   "--spec-draft-n-max", str(length), "--metrics"]
+        if gpu_layers is not None:
+            command.extend(["--gpu-layers", str(gpu_layers)])
+        command.extend(argv_draft_layers)
         if draft_model:
             command.extend(["--model-draft", draft_model])
         return command
