@@ -1,5 +1,8 @@
-"""CLI help, --version and describe manifest tests. Runs the CLI as a subprocess with
-temporary working and config directories, so no real data or config is touched."""
+"""CLI help, --version and describe manifest tests.
+
+Each test uses a unique persistent working directory below TMPDIR; it is logged
+and left in place, and the subprocesses do not touch real config or data.
+"""
 import json
 import os
 import subprocess
@@ -8,7 +11,7 @@ import tempfile
 import unittest
 
 SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src")
-SUBCOMMANDS = ("run", "once", "check", "report", "rotate-logs", "apply", "rollback", "gguf-audit", "weight-audit", "weight-tune", "snapshot", "reasoning-guard", "gpu-unlock", "bench-engines", "route", "export-results", "cold-experts", "cold-stream", "bandwidth-pool", "bandwidth-runtime", "roofline", "find-models", "start", "ui", "findings", "memory", "diagnose", "tune", "basalt", "os", "idle-hardware", "igpu-check", "npu-check", "second-gpu", "optane-snapshot", "optane-experts", "idle-drafter", "cliff-replay", "profile-slow", "time-to-answer", "speed-levers", "turboquant", "engine-catalog", "ternary-kernel", "launch-snippets", "cli-ui", "describe")
+SUBCOMMANDS = ("run", "once", "check", "report", "rotate-logs", "apply", "rollback", "gguf-audit", "weight-audit", "weight-tune", "snapshot", "reasoning-guard", "gpu-unlock", "bench-engines", "route", "export-results", "cold-experts", "cold-stream", "bandwidth-pool", "bandwidth-runtime", "roofline", "find-models", "start", "ui", "findings", "memory", "diagnose", "tune", "basalt", "os", "idle-hardware", "igpu-check", "npu-check", "second-gpu", "tensor-split", "optane-snapshot", "optane-experts", "idle-drafter", "cliff-replay", "profile-slow", "time-to-answer", "speed-levers", "turboquant", "engine-catalog", "ternary-kernel", "launch-snippets", "cli-ui", "describe")
 TOP_FIELDS = ("schema_version", "program", "version", "subcommands", "environment",
               "files_written", "exit_codes", "engine_adapters", "safety")
 
@@ -23,21 +26,22 @@ def run_cli(*args, cwd=None):
 
 class HelpTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-
-    def tearDown(self):
-        self.tmp.cleanup()   # only this test's own temp fixture
+        path = tempfile.mkdtemp(prefix="saint-cli-test-",
+                                dir=os.environ.get("TMPDIR",
+                                                   tempfile.gettempdir()))
+        print("PERSISTENT_CLI_TEST_TEMP_PATH=%s" % path, flush=True)
+        self.tmp = path
 
     def test_help_has_no_stale_usage_or_stray_command_line(self):
         for argv in (["--help"], ["report", "--help"]):
-            self.assertNotIn("saint_report.py", run_cli(*argv, cwd=self.tmp.name).stdout)
-        top = run_cli("--help", cwd=self.tmp.name).stdout
+            self.assertNotIn("saint_report.py", run_cli(*argv, cwd=self.tmp).stdout)
+        top = run_cli("--help", cwd=self.tmp).stdout
         self.assertNotIn("\n  <command>", top)
         self.assertIn("check", top)
 
     def test_top_help_lists_all_subcommands(self):
         for flag in ("--help", "-h"):
-            p = run_cli(flag, cwd=self.tmp.name)
+            p = run_cli(flag, cwd=self.tmp)
             self.assertEqual(p.returncode, 0, p.stderr)
             self.assertIn("usage:", p.stdout)
             for c in SUBCOMMANDS:
@@ -46,14 +50,14 @@ class HelpTests(unittest.TestCase):
             self.assertNotIn("\u2014", p.stdout)
 
     def test_no_arguments_prints_help(self):
-        p = run_cli(cwd=self.tmp.name)
+        p = run_cli(cwd=self.tmp)
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertIn("usage:", p.stdout)
 
     def test_each_subcommand_help(self):
         for c in SUBCOMMANDS:
             with self.subTest(command=c):
-                p = run_cli(c, "--help", cwd=self.tmp.name)
+                p = run_cli(c, "--help", cwd=self.tmp)
                 self.assertEqual(p.returncode, 0, p.stderr)
                 self.assertIn("usage: saint-tuner " + c, p.stdout)
                 self.assertIn("examples:", p.stdout)
@@ -61,13 +65,13 @@ class HelpTests(unittest.TestCase):
                 self.assertNotIn("\u2014", p.stdout)
 
     def test_subcommand_help_shows_defaults(self):
-        p = run_cli("run", "--help", cwd=self.tmp.name)
+        p = run_cli("run", "--help", cwd=self.tmp)
         self.assertIn("(default: 5.0)", p.stdout)
-        p = run_cli("report", "--help", cwd=self.tmp.name)
+        p = run_cli("report", "--help", cwd=self.tmp)
         self.assertIn("(default: data)", " ".join(p.stdout.split()))
 
     def test_adapter_help_explains_unit_and_journal_os_limits(self):
-        p = run_cli("check", "--help", cwd=self.tmp.name)
+        p = run_cli("check", "--help", cwd=self.tmp)
         text = " ".join(p.stdout.split())
         self.assertIn("Linux systemd user unit", text)
         self.assertIn("Windows services and macOS launchd are not inspected", text)
@@ -75,16 +79,16 @@ class HelpTests(unittest.TestCase):
         self.assertIn("configure file:PATH there", text)
 
     def test_version(self):
-        p = run_cli("--version", cwd=self.tmp.name)
+        p = run_cli("--version", cwd=self.tmp)
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertEqual(p.stdout.strip(), "saint-tuner 0.1.0")
 
     def test_unknown_command_exits_2(self):
-        p = run_cli("no-such-command", cwd=self.tmp.name)
+        p = run_cli("no-such-command", cwd=self.tmp)
         self.assertEqual(p.returncode, 2)
 
     def test_report_without_data_exits_1(self):
-        p = run_cli("report", "--date", "2000-01-01", cwd=self.tmp.name)
+        p = run_cli("report", "--date", "2000-01-01", cwd=self.tmp)
         self.assertEqual(p.returncode, 1)
         self.assertIn("no data", p.stderr)
         self.assertNotIn("Traceback", p.stderr)
@@ -92,13 +96,14 @@ class HelpTests(unittest.TestCase):
 
 class DescribeTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-
-    def tearDown(self):
-        self.tmp.cleanup()   # only this test's own temp fixture
+        path = tempfile.mkdtemp(prefix="saint-cli-test-",
+                                dir=os.environ.get("TMPDIR",
+                                                   tempfile.gettempdir()))
+        print("PERSISTENT_CLI_TEST_TEMP_PATH=%s" % path, flush=True)
+        self.tmp = path
 
     def manifest(self):
-        p = run_cli("describe", cwd=self.tmp.name)
+        p = run_cli("describe", cwd=self.tmp)
         self.assertEqual(p.returncode, 0, p.stderr)
         return json.loads(p.stdout), p.stdout
 

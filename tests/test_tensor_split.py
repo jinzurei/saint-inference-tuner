@@ -100,6 +100,17 @@ class Propose(unittest.TestCase):
             ts.propose(good, 1, True)
         with self.assertRaises(ValueError):
             ts.propose([{"name": "a"}, gpu("b", 24000, 900.0)], 1, 1)
+        with self.assertRaises(ValueError):
+            ts.propose([gpu("a", float("nan"), 900.0),
+                        gpu("b", 24000, 900.0)], 1, 1)
+        with self.assertRaises(ValueError):
+            ts.propose(good, float("inf"), 1)
+
+    def test_zero_total_size_is_not_offered(self):
+        result = ts.propose(
+            [gpu("a", 24000, 900.0), gpu("b", 24000, 900.0)], 0, 0)
+        self.assertFalse(result["offered"])
+        self.assertIn("greater than zero", result["reason"])
 
 
 if __name__ == "__main__":

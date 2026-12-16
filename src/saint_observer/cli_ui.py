@@ -9,7 +9,7 @@ measured stack view and base vs update 1 vs update 2 benchmarks, the
 existing slow-spot review,
 the semi-trusted engine catalog, roofline and drafting break-even,
 offline cliff log replay, the opt-in GPU unlock yes-or-no flow, idle
-hardware advice, the read-only integrated-GPU check, the read-only NPU check, the read-only idle-drafter CPU self-check, the read-only second-GPU inventory, a sanitize-and-preview results export, bottleneck
+hardware advice, the read-only integrated-GPU check, the read-only NPU check, the read-only idle-drafter CPU self-check, the read-only second-GPU inventory, the read-only tensor-split advisor, a sanitize-and-preview results export, bottleneck
 diagnosis, the engine recommender and speed ladder, speed levers, the
 read-only TurboQuant KV support report per engine, time
 to a finished answer, warm-pair routing advice, the reasoning context
@@ -81,6 +81,7 @@ EXPERT_FEATURES = (
     ("igpu-check", "Integrated GPU check (read-only, no drafter run)"),
     ("npu-check", "NPU check (read-only inventory, no engine started)"),
     ("second-gpu", "Second GPU (read-only inventory and advice)"),
+    ("tensor-split", "Tensor split (caller-supplied sizes, advice only)"),
     ("optane-snapshot", "Optane snapshot placement check (read-only)"),
     ("optane-experts", "Optane cold-expert placement check (read-only)"),
     ("idle-drafter", "Idle drafter self-check (CPU in-process, advice only)"),
@@ -561,6 +562,9 @@ class CliUi:
         elif fid == "second-gpu":
             from . import second_gpu
             self.write("\n".join(second_gpu.os_notes(sensor)))
+        elif fid == "tensor-split":
+            from . import tensor_split_cli
+            self.write("\n".join(tensor_split_cli.os_explanation(sensor)))
 
     def _basalt_io(self):
         from . import basalt_tune
@@ -1094,6 +1098,46 @@ class CliUi:
                                          out=self.out)
         if rc != 0:
             self.write("Cold-stream streamed and in-memory expert outputs did not match.")
+
+    def show_tensor_split(self):
+        from . import tensor_split, tensor_split_cli
+        sensor = tensor_split_cli.os_sensor_without_gpu_probe(
+            self.deps.os_sensor)
+        gpus = []
+        while True:
+            description = self.ask(
+                "GPU description NAME,FREE_VRAM_MIB,BANDWIDTH_GBPS "
+                "(blank when finished): ")
+            if not description:
+                break
+            try:
+                gpus.append(tensor_split_cli.parse_gpu_description(description))
+            except ValueError as error:
+                self.write(tensor_split_cli.render_report(
+                    None, sensor, "error: %s" % error))
+                return
+
+        if len(gpus) < 2:
+            try:
+                result = tensor_split.propose(gpus, 0, 0)
+            except ValueError as error:
+                self.write(tensor_split_cli.render_report(
+                    None, sensor, "error: %s" % error))
+            else:
+                self.write(tensor_split_cli.render_report(result, sensor))
+            return
+
+        model = self.ask("Model size in bytes (blank to cancel): ")
+        kv = self.ask("KV cache size in bytes (blank to cancel): ")
+        try:
+            if not model or not kv:
+                raise ValueError("model and KV cache sizes are required")
+            result = tensor_split.propose(gpus, float(model), float(kv))
+        except ValueError as error:
+            self.write(tensor_split_cli.render_report(
+                None, sensor, "Tensor split not offered: %s." % error))
+            return
+        self.write(tensor_split_cli.render_report(result, sensor))
 
     def show_bandwidth_pool(self):
         from . import bandwidth_pool as bp

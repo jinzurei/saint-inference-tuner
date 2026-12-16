@@ -12,6 +12,7 @@ Nothing here queries a GPU; every result carries "untested on hardware".
 With fewer than 2 GPUs the answer is "not offered". Saint only proposes;
 the restart manager applies behind approval.
 """
+import math
 
 MIB = 1 << 20
 
@@ -24,25 +25,41 @@ CAVEAT = "untested on hardware"
 def _check_gpus(gpus):
     out = []
     for g in gpus:
+        if not isinstance(g, dict):
+            raise ValueError("each GPU description must be an object")
         name = g.get("name", "gpu%d" % len(out))
+        numbers = {}
         for key in ("free_vram_mib", "bandwidth_gbps"):
             v = g.get(key)
             if isinstance(v, bool) or not isinstance(v, (int, float)):
                 raise ValueError("gpu %r: %s must be a number, got %r"
                                  % (name, key, v))
-        if g["free_vram_mib"] < 0:
+            try:
+                numbers[key] = float(v)
+            except OverflowError:
+                raise ValueError("gpu %r: %s must be finite" % (name, key))
+            if not math.isfinite(numbers[key]):
+                raise ValueError("gpu %r: %s must be finite" % (name, key))
+        if numbers["free_vram_mib"] < 0:
             raise ValueError("gpu %r: free_vram_mib must be >= 0" % (name,))
-        if g["bandwidth_gbps"] <= 0:
+        if numbers["bandwidth_gbps"] <= 0:
             raise ValueError("gpu %r: bandwidth_gbps must be > 0" % (name,))
-        out.append({"name": name, "free_vram_mib": float(g["free_vram_mib"]),
-                    "bandwidth_gbps": float(g["bandwidth_gbps"])})
+        out.append({"name": name,
+                    "free_vram_mib": numbers["free_vram_mib"],
+                    "bandwidth_gbps": numbers["bandwidth_gbps"]})
     return out
 
 
 def _check_bytes(name, v):
     if isinstance(v, bool) or not isinstance(v, (int, float)) or v < 0:
         raise ValueError("%s must be a number >= 0, got %r" % (name, v))
-    return float(v)
+    try:
+        value = float(v)
+    except OverflowError:
+        raise ValueError("%s must be finite" % name)
+    if not math.isfinite(value):
+        raise ValueError("%s must be finite" % name)
+    return value
 
 
 def split_shares(total_bytes, capacities_bytes, bandwidths):
@@ -97,6 +114,10 @@ def propose(gpus, model_bytes, kv_bytes, margin_mib=MARGIN_MIB):
                           % len(gpus)}
 
     total = model_bytes + kv_bytes
+    if total == 0:
+        return {"offered": False, "decision": "not offered", "label": LABEL,
+                "caveat": CAVEAT,
+                "reason": "model plus KV size must be greater than zero"}
     caps = [(g["free_vram_mib"] - margin_mib) * MIB for g in gpus]
     bws = [g["bandwidth_gbps"] for g in gpus]
     shares = split_shares(total, caps, bws)
