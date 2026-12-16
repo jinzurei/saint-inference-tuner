@@ -780,6 +780,7 @@ class TestNewExpertFeatures:
             "specdecode": ["", ""],
             "restart-manager": [""],
             "metrics-source": ["", ""],
+            "dio-check": [""],
             "engine-catalog": [],
             "ternary-kernel": [],
             "roofline": ["1.0", "400", "", "", ""],

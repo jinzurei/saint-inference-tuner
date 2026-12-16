@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, loop-plan, output-labels, optane-snapshot, optane-experts, cliff-replay, profile-slow, specdecode, restart-manager, metrics-source, time-to-answer, speed-levers, turboquant, prompt-cache, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, loop-plan, output-labels, optane-snapshot, optane-experts, cliff-replay, profile-slow, specdecode, restart-manager, metrics-source, dio-check, time-to-answer, speed-levers, turboquant, prompt-cache, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -379,6 +379,10 @@ def usage_error_os_notes(argv):
             return (metrics_source_cli.missing_files_message() + "\n"
                     + metrics_source_cli.fallback_paths_text() + "\n"
                     + metrics_source_cli.os_explanation(sensor))
+        if command == "dio-check":
+            from . import dio_check_cli
+            return (dio_check_cli.missing_measurements_message() + "\n"
+                    + dio_check_cli.os_explanation(sensor))
         if command == "memory":
             from . import memory_cap
             return joined(oslayer.engine_notes(sensor, memory_cap.MEMORY_OS_FEATURES))
@@ -1319,6 +1323,17 @@ def build_parser(prog=None):
                     help="caller-supplied local Prometheus text metrics file")
     ms.add_argument("--log-file", metavar="PATH",
                     help="caller-supplied local llama.cpp timing log")
+    dc = sp.add_parser(
+        "dio-check",
+        help="replay caller-supplied direct I/O A/B measurements (read-only)",
+        description=("Replay already recorded paired current and direct-I/O prompt_tps and "
+                     "decode_tps measurements from a caller-supplied JSON file. Each pair "
+                     "also needs identity_ok. This does not benchmark, start an engine, use "
+                     "the GPU, apply a setting, or restart anything."),
+        epilog=_ex("examples:\n  saint-tuner dio-check --measurements recorded-pairs.json\n", prog),
+        formatter_class=_Fmt)
+    dc.add_argument("--measurements", metavar="PATH",
+                    help="caller-supplied JSON file of at least 3 paired recorded measurements")
 
     tta = sp.add_parser(
         "time-to-answer",
@@ -1454,7 +1469,7 @@ def build_parser(prog=None):
                                     "and speed ladder, speed levers, prompt cache reuse, batch/threads/flash-attention advice, time to answer, warm-pair "
                                     "routing advice, the reasoning context guard, cold-expert and bandwidth-pool "
                                     "advice, the cold-stream cold-expert streaming self-check, the bandwidth-runtime two-scheme self-check, the opt-in thinking-budget hint, head-to-head engine results, GGUF integrity and weight audits, "
-                                    "the read-only specdecode counter comparison, local metrics-path fallback parsing, snapshot contents, restore-proof, verify and speedup helpers, the read-only "
+                                    "the read-only specdecode counter comparison, local metrics-path fallback parsing, direct-I/O recorded-pair keep-or-revert check, snapshot contents, restore-proof, verify and speedup helpers, the read-only "
                                     "copy-only local agent-CLI launch snippets, "
                                     "server adapter contract check, the preview-only daily observer report, "
                                     "find-models, dry-run log rotation, the describe JSON manifest, and one "
@@ -1967,6 +1982,9 @@ def main(argv=None):
     if cmd == "metrics-source":
         from . import metrics_source_cli, oslayer
         return metrics_source_cli.cmd_metrics_source(a, os_sensor=oslayer.detect())
+    if cmd == "dio-check":
+        from . import dio_check_cli, oslayer
+        return dio_check_cli.cmd_dio_check(a, os_sensor=oslayer.detect())
     if cmd == "time-to-answer":
         from . import time_to_answer_cmd
         return time_to_answer_cmd.cmd_time_to_answer(a)
