@@ -11,6 +11,8 @@ The manifest is JSON with schema_version 1. Top-level fields (stable names):
   exit_codes       list of {code, subcommands, meaning}
   engine_adapters  list of {id, name, read_only, writes, verification: {status, date}, request_paths, skip_paths,
                    timing_source, description, config: {file, file_flag, file_env, precedence, keys}}
+  os               detected operating system
+  os_notes         per-feature operating system explanations for the command-line interface
   safety           one sentence: Saint changes no engine setting without your explicit approval each time; every change is logged and reversible
 Defaults that depend on the home directory are written with $HOME, never an expanded path.
 """
@@ -18,10 +20,11 @@ import argparse
 import json
 import os
 
-from . import __version__, adapters
+from . import __version__, adapters, oslayer
 from .branding import CLI_COMMAND
 
 MANIFEST_SCHEMA_VERSION = 1
+OS_SIMULATION_NOTE = "Windows and macOS notes are simulated only, not tested on a real machine."
 SAFETY = ("Saint changes no engine setting without your explicit approval each time; every change is logged and reversible. "
           "The observer, check and report never send inference requests; only apply does, and only after an "
           "explicit y on the terminal.")
@@ -286,10 +289,24 @@ def subcommands_from_parser(ap):
     return [{"name": name, "help": helps.get(name) or "", "flags": _flags(p)} for name, p in subs.items()]
 
 
+def _os_notes(sensor):
+    lines = oslayer.render_os_report(sensor).splitlines()
+    lines.extend((
+        "",
+        "Command-line interface differences:",
+        "  Linux: Uses systemd integration and POSIX terminal and path interfaces.",
+        "  Windows: Uses Windows paths and console input; Saint does not inspect Windows services.",
+        "  macOS: Uses POSIX paths and terminal input; Saint does not inspect launchd jobs.",
+        "  " + OS_SIMULATION_NOTE,
+    ))
+    return lines
+
+
 def build_manifest(ap=None):
     if ap is None:
         from .cli import build_parser
         ap = build_parser(CLI_COMMAND)
+    sensor = oslayer.detect()
     return {
         "schema_version": MANIFEST_SCHEMA_VERSION,
         "program": CLI_COMMAND,
@@ -300,6 +317,8 @@ def build_manifest(ap=None):
         "exit_codes": EXIT_CODES,
         "engine_adapters": engine_adapters(),
         "safety": SAFETY,
+        "os": sensor.get("os", "unknown"),
+        "os_notes": _os_notes(sensor),
     }
 
 

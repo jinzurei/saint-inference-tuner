@@ -535,9 +535,18 @@ class TestMainFlow(unittest.TestCase):
         self.assertIn("Fallback if a hardware change does not work:", result)
         self.assertIn("Power-limit undo restores the reported default of 180 W.", result)
         self.assertIn("Core-clock undo resets the core clock lock", result)
-        self.assertIn("Saint does not change GPU power limits, clocks, voltage, or firmware.", result)
+        self.assertIn("This read-only command does not change GPU power limits, clocks, voltage, or firmware.", result)
         self.assertNotIn("To apply changes, run:", result)
         self.assertNotIn("sudo nvidia-smi", result)
+
+    def test_fallback_qualifies_gpu_changes_by_command_and_component(self):
+        text = "\n".join(gpu_unlock.fallback_lines({"ok": True, "power_default_limit_w": 180}))
+        self.assertIn("In `saint-tuner cli-ui`, a yes for the power limit or the core clock on one GPU can change that part.", text)
+        self.assertIn("Saint tries the change without administrator privileges.", text)
+        self.assertIn("If permission is missing, Saint says the GPU was not changed.", text)
+        self.assertIn("Saint never changes the memory clock, voltage, or firmware.", text)
+        self.assertNotIn("Saint does not change GPU power limits, clocks", text)
+        self.assertNotIn("Saint never changes GPU power limits, clocks", text)
 
     def test_fallback_does_not_invent_unknown_default_power(self):
         lines = gpu_unlock.fallback_lines({"ok": True, "power_default_limit_w": None})

@@ -812,7 +812,10 @@ def fallback_lines(info):
     """
     lines = [
         "Fallback if a hardware change does not work:",
-        "Saint does not change GPU power limits, clocks, voltage, or firmware.",
+        "This read-only command does not change GPU power limits, clocks, voltage, or firmware.",
+        "In `saint-tuner cli-ui`, a yes for the power limit or the core clock on one GPU can change that part.",
+        "Saint tries the change without administrator privileges. If permission is missing, Saint says the GPU was not changed.",
+        "Saint never changes the memory clock, voltage, or firmware.",
         "If a power or clock change made in `saint-tuner cli-ui` fails, crashes, overheats, or does not help, put the GPU back:",
         "  1. Stop the workload that is using the GPU.",
         "  2. Open `saint-tuner cli-ui`, choose expert GPU unlock, and answer yes to undo the changed part.",
