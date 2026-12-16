@@ -160,3 +160,22 @@ Done:
 - Wrote `SPEC-IDENTITY-20261216-0742.md` covering what works (bounded K=0 no-draft identity and K=3/K=7 equal-width stock speculative parity, plus the CPU-verified fixes), what still fails (upstream K>0 no-draft drift, no schedule-matched stock reference for adaptive mode, live GPU early-stop check still needed, no speedup on this GPU), what changed, and the exact deferred GPU run needed.
 - Verified `SPEC-IDENTITY-20261216-0742.md` has no em/en dashes, README.md line 7 is untouched, and items 22, 23, 24 remain `[~]` in `UPDATE-2-NOTES.md`.
 - Final full CPU test run: 2831 passed, 5 skipped, 1000 subtests passed. No GPU run started, no push, no merge into `update-2-dev`.
+
+## Step 4: Review interrupted saint-spec changes (2026-12-16)
+
+Done:
+- Preserved and reviewed the five interrupted changes in `engine/saint-spec/policy_test.cpp`, `engine/saint-spec/saint-spec-server.cpp`, `engine/saint-spec/saint_loop.h`, `tests/test_saint_spec_engine.py`, and `tests/test_spec_policy.py`.
+- Confirmed fixed-K clamping is surfaced, drafter sampling receives target temp/seed, and checkpoint partial-acceptance replay is logged. Existing policy-cycle/replay tests cover backoff, state transitions, and one-accounting-per-step behavior.
+- Fixed a strict-input edge case in both HTTP endpoints: `max_tokens: null` no longer falls back to startup default; JSON signed/unsigned values are range-checked without narrowing overflow. Reused one parser helper for both routes.
+- Focused unittest run passed: 27 tests, including fresh builds of both engine binaries and the C++ policy test. The pytest executable/module is unavailable in this environment, so ran the repository's unittest modules directly.
+- Small CPU-only Qwen3-0.6B HTTP check passed: both endpoints rejected strings, floats, null, zero, negative values, and oversized signed/unsigned integers with HTTP 400 (14 cases total). No 35B model, GPU run, or production service was used.
+- `git diff --check` passes. No changes to README, README line 7, or the Update 2 checklist. K>0 identity remains explicitly bounded; no general output-identity claim is made.
+
+Kept test and build artifacts under the requested TMPDIR:
+- `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-spec-finish-20261216-0920/pytest-20261216-0918-r1` (pytest unavailable)
+- `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-spec-finish-20261216-0920/unittest-20261216-0919-r1` (initial unittest import-path failure)
+- `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-spec-finish-20261216-0920/unittest-20261216-0919-r2` (passing tests, build outputs, and logs)
+- `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-spec-finish-20261216-0920/cpu-http-20261216-0919-r1` (unsupported startup flag; retained)
+- `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-spec-finish-20261216-0920/cpu-http-20261216-0919-r2` (passing HTTP check and server log)
+
+The finish report is `SPEC-FINISH-20261216-0920.md`. Changes are prepared for a local-only commit on `kimi-spec-review-20261216-0801`; no push or merge is planned.

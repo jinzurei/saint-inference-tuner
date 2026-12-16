@@ -24,7 +24,9 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <cstdint>
 #include <ctime>
+#include <limits>
 #include <mutex>
 #include <sstream>
 #include <string>
@@ -52,6 +54,27 @@ static bool parse_k_set(const std::string & text, std::vector<int> & out) {
         out.push_back(k);
     }
     return !out.empty();
+}
+
+static bool parse_max_tokens(const nlohmann::json & body, int default_value, int & out) {
+    if (!body.contains("max_tokens")) {
+        out = default_value;
+        return out >= 1;
+    }
+
+    const auto & value = body["max_tokens"];
+    if (value.is_number_unsigned()) {
+        const uint64_t mt = value.get<uint64_t>();
+        if (mt < 1 || mt > (uint64_t) std::numeric_limits<int>::max()) return false;
+        out = (int) mt;
+        return true;
+    }
+    if (!value.is_number_integer()) return false;
+
+    const int64_t mt = value.get<int64_t>();
+    if (mt < 1 || mt > std::numeric_limits<int>::max()) return false;
+    out = (int) mt;
+    return true;
 }
 
 int main(int argc, char ** argv) {
@@ -251,11 +274,11 @@ int main(int argc, char ** argv) {
             send_error(res, 400, "prompt must be a non-empty string");
             return;
         }
-        int max_tokens = params.n_predict;
-        if (body.contains("max_tokens") && body["max_tokens"].is_number_integer()) {
-            max_tokens = body["max_tokens"].get<int>();
+        int max_tokens = 0;
+        if (!parse_max_tokens(body, params.n_predict, max_tokens)) {
+            send_error(res, 400, "max_tokens must be an integer >= 1");
+            return;
         }
-        if (max_tokens < 1) { send_error(res, 400, "max_tokens must be >= 1"); return; }
 
         auto prompt_tokens = common_tokenize(engine.ctx(), body["prompt"].get<std::string>(), true, true);
         nlohmann::json usage;
@@ -291,11 +314,11 @@ int main(int argc, char ** argv) {
             send_error(res, 400, "messages must be a non-empty array");
             return;
         }
-        int max_tokens = params.n_predict;
-        if (body.contains("max_tokens") && body["max_tokens"].is_number_integer()) {
-            max_tokens = body["max_tokens"].get<int>();
+        int max_tokens = 0;
+        if (!parse_max_tokens(body, params.n_predict, max_tokens)) {
+            send_error(res, 400, "max_tokens must be an integer >= 1");
+            return;
         }
-        if (max_tokens < 1) { send_error(res, 400, "max_tokens must be >= 1"); return; }
 
         common_chat_templates_inputs inputs;
         for (const auto & m : body["messages"]) {

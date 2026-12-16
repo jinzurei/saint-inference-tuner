@@ -59,6 +59,20 @@ class EngineSourceInvariants(unittest.TestCase):
         self.assertIn("repeat_penalty", src)
         self.assertIn("logit_bias", src)
 
+    def test_server_rejects_malformed_max_tokens_in_both_endpoints(self):
+        # Every present value must be an in-range integer; null and oversized
+        # unsigned JSON integers must not fall back or overflow.
+        src = read_engine("saint-spec-server.cpp")
+        self.assertIn("max_tokens must be an integer >= 1", src)
+        self.assertIn("static bool parse_max_tokens(", src)
+        self.assertIn("value.is_number_unsigned()", src)
+        self.assertEqual(src.count("parse_max_tokens(body, params.n_predict, max_tokens)"), 2)
+
+    def test_engine_warns_when_fixed_k_is_clamped_to_n_max(self):
+        src = read_engine("saint_loop.h")
+        self.assertIn("exceeds --spec-draft-n-max", src)
+        self.assertIn("clamping to", src)
+
 
 class PolicyTestBinary(unittest.TestCase):
     def test_policy_test_compiles_and_passes(self):

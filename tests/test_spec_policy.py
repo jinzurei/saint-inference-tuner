@@ -132,6 +132,44 @@ class Switch(unittest.TestCase):
         s.observe(1.2, 2, 1.5, 1.0)
         self.assertAlmostEqual(s.last_u, 0.8)
 
+    def test_full_hysteresis_backoff_cycle(self):
+        # off -> probe on -> off -> failed probe (backoff doubles) -> off -> probe on
+        s = sp.SessionSwitch(window=2, n_bad=2, hysteresis=0.05, backoff0=2,
+                             backoff_max=8)
+        for _ in range(4):
+            s.observe(1.2, 3, 1.5, 1.0)
+        self.assertFalse(s.drafting())
+        self.assertAlmostEqual(s.last_u, 0.8)
+        for _ in range(2):
+            s.observe(1, 0, 1.0, 1.0)
+        self.assertTrue(s.drafting())
+        self.assertTrue(s.probing)
+        for _ in range(2):
+            s.observe(1.1, 2, 1.0, 1.0)
+        self.assertTrue(s.drafting())
+        self.assertFalse(s.probing)          # probe passed the hysteresis margin
+        for _ in range(4):
+            s.observe(1.2, 3, 1.5, 1.0)
+        self.assertFalse(s.drafting())
+        for _ in range(2):
+            s.observe(1, 0, 1.0, 1.0)
+        self.assertTrue(s.probing)
+        for _ in range(2):
+            s.observe(1.0, 1, 1.0, 1.0)
+        self.assertFalse(s.drafting())
+        self.assertEqual(s.backoff, 4)       # failed probe doubles the backoff
+        for _ in range(4):
+            s.observe(1, 0, 1.0, 1.0)
+        self.assertTrue(s.probing)
+        for _ in range(2):
+            s.observe(2.0, 3, 1.0, 1.0)
+        self.assertTrue(s.drafting())
+        self.assertFalse(s.probing)
+        self.assertEqual(s.backoff, 2)
+        self.assertAlmostEqual(s.last_u, 2.0)
+        self.assertEqual(s.events,
+                         ["off", "probe", "on", "off", "probe", "off", "probe", "on"])
+
 
 class StepAccount(unittest.TestCase):
     def test_single_pass_step(self):

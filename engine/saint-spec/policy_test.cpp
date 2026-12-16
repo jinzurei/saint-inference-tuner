@@ -52,7 +52,35 @@ int main() {
       sw.observe((double) a.tokens, a.k, 1.5, 1.0);
       CHECK(!sw.drafting());
       CHECK(a.drafted == 3); CHECK(a.accepted == 0); CHECK(a.tokens == 1); }
+    { // full hysteresis/backoff cycle: off, probe on, off, failed probe (backoff doubles), off, probe on
+      SessionSwitch s(2, 2, 0.05, 2, 8);
+      for (int i = 0; i < 4; ++i) s.observe(1.2, 3, 1.5, 1.0);
+      CHECK(!s.drafting()); CHECK(std::fabs(s.last_u - 0.8) < 1e-12);
+      for (int i = 0; i < 2; ++i) s.observe(1, 0, 1.0, 1.0);
+      CHECK(s.drafting()); CHECK(s.probing);
+      for (int i = 0; i < 2; ++i) s.observe(1.1, 2, 1.0, 1.0);
+      CHECK(s.drafting()); CHECK(!s.probing);   // probe passed the hysteresis margin
+      for (int i = 0; i < 4; ++i) s.observe(1.2, 3, 1.5, 1.0);
+      CHECK(!s.drafting());
+      for (int i = 0; i < 2; ++i) s.observe(1, 0, 1.0, 1.0);
+      CHECK(s.probing);
+      for (int i = 0; i < 2; ++i) s.observe(1.0, 1, 1.0, 1.0);
+      CHECK(!s.drafting()); CHECK(s.backoff == 4);   // failed probe doubles the backoff
+      for (int i = 0; i < 4; ++i) s.observe(1, 0, 1.0, 1.0);
+      CHECK(s.probing);
+      for (int i = 0; i < 2; ++i) s.observe(2.0, 3, 1.0, 1.0);
+      CHECK(s.drafting()); CHECK(!s.probing); CHECK(s.backoff == 2);
+      CHECK(std::fabs(s.last_u - 2.0) < 1e-12);
+      const char * want[] = {"off", "probe", "on", "off", "probe", "off", "probe", "on"};
+      CHECK(s.events.size() == 8);
+      for (size_t i = 0; i < 8; ++i) { CHECK(s.events[i] == want[i]); } }
     { SpecStepAccount a; a.begin(2); CHECK(throws_invalid([&] { a.finish_tokens(1); })); }
+    { // a second replay request on the same step is collapsed (the engine never replays twice)
+      SpecStepAccount a; a.begin(3);
+      CHECK(a.record_verify(3, 1, true));
+      CHECK(!a.record_verify(3, 1, true));
+      CHECK(a.drafted == 3); CHECK(a.accepted == 1);
+      a.finish_tokens(2); }
     std::printf(fails ? "policy_test: %d FAILED\n" : "policy_test: all passed\n", fails);
     return fails ? 1 : 0;
 }

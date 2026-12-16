@@ -96,6 +96,10 @@ public:
         // K=0 can never draft: skip the drafter entirely, so the target graph,
         // output buffers and prompt path match a plain llama-server run with no -md
         spec_off = (eff_mode == "fixed" && fixed_k_ == 0) || (eff_mode == "adaptive" && k_set.size() == 1);
+        if (eff_mode == "fixed" && !spec_off && lp.fixed_k > n_max_param) {
+            LOG_WRN("saint-spec: fixed K %d exceeds --spec-draft-n-max %d; clamping to %d\n",
+                    lp.fixed_k, n_max_param, fixed_k_);
+        }
         pol = KPolicy(k_set);
 
         const auto output_limits = common_speculative_get_output_limits(params.n_batch, params.n_parallel, spec_off ? 0 : n_max_param);
@@ -126,6 +130,8 @@ public:
 
         use_ckpt_tgt = common_context_can_seq_rm(ctx_tgt) == COMMON_CONTEXT_SEQ_RM_TYPE_FULL;
         use_ckpt_dft = ctx_dft && common_context_can_seq_rm(ctx_dft) == COMMON_CONTEXT_SEQ_RM_TYPE_FULL;
+        LOG_INF("saint-spec: context partial seq removal: tgt=%s dft=%s (FULL means no partial removal, partial acceptance replays from a checkpoint)\n",
+                use_ckpt_tgt ? "no" : "yes", ctx_dft ? (use_ckpt_dft ? "no" : "yes") : "n/a");
 
         smpl.reset(common_sampler_init(model_tgt, params.sampling));
         if (!spec_off) {
@@ -272,6 +278,11 @@ public:
                         /* .id_last  = */ id_last,
                         /* .prompt   = */ &prompt_tgt,
                         /* .result   = */ &draft,
+                        /* .result_q = */ nullptr,
+                        // same as llama-server: probabilistic drafters sample with the target's
+                        // temp/seed, so identical requests draft identical tokens (server-context.cpp)
+                        /* .temp     = */ params.sampling.temp,
+                        /* .seed     = */ params.sampling.seed,
                     };
                     common_speculative_draft(spec);
                     if ((int) draft.size() > n_draft_max) draft.resize(n_draft_max);
@@ -324,6 +335,8 @@ public:
             if (use_ckpt_tgt && ids.size() - 1 < n_draft) {
                 // partial acceptance on a context without partial removal: keep the original draft/accept
                 // counts in acct, restore the checkpoint, and replay the accepted tokens as the next draft
+                LOG_INF("saint-spec: partial acceptance %d/%d on a no-partial-removal context: restoring checkpoint and replaying\n",
+                        (int) ids.size() - 1, (int) n_draft);
                 acct.record_verify((int) n_draft, (int) ids.size() - 1, true);
                 draft = std::move(ids);
                 GGML_ASSERT(ckpt.load_tgt(ctx_tgt, seq_id, LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY));
