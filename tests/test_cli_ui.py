@@ -781,6 +781,7 @@ class TestNewExpertFeatures:
             "igpu-check": [],
             "npu-check": [],
             "second-gpu": [],
+            "cpu-topology": [],
             "tensor-split": [""],
             "launch-snippets": [],
             "optane-snapshot": [""],
