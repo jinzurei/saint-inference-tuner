@@ -30,7 +30,7 @@ ADVICE_ONLY = ("advice only: Saint never installs, starts, or switches an "
 # Engines whose rows are labeled "changes output": qwengine runs the stock
 # NVFP4 file and Basalt serves its own .basalt packs, whose numerics both
 # differ from the GGUF the user runs today.
-CHANGES_OUTPUT_ENGINES = ("qwengine", "basalt")
+CHANGES_OUTPUT_ENGINES = ("qwengine", "basalt", "buckwell")
 
 # Engines that can spill weights to host RAM llama.cpp-style.
 OFFLOAD_ENGINES = ("llama.cpp", "llama.cpp-crossover")
@@ -403,15 +403,20 @@ def _timing_plan(rows, model):
     steps = []
     for r in cands:
         argv = None
+        launch_note = None
+        launch_error = None
         try:
             argv = engines.build_argv(r["engine"], model.get("file_name") or "MODEL.gguf")
-        except ValueError:
-            pass
+        except (ValueError, RuntimeError) as exc:
+            launch_error = str(exc)
         if isinstance(argv, dict):  # a config sketch with a note (qwengine)
+            launch_note = argv.get("note")
             argv = argv.get("argv")
         steps.append({
             "engine": r["engine"],
             "launch_config": argv,
+            "launch_note": launch_note,
+            "launch_error": launch_error,
             "steps": [
                 "you start the engine yourself with the launch config above "
                 "(Saint never starts it)",
@@ -553,6 +558,10 @@ def recommend(machine, model, detected=None, measured_current=None,
         draft_guard=draft_guard)
 
     plan = _timing_plan(rows, model) if include_timing_plan else None
+    choice = engine_catalog.advice_choice(
+        machine, model, rows, os_sensor=os_sensor,
+        current_engine=current_engine,
+        include_output_changing=include_output_changing)
 
     advice = ADVICE_ONLY
     if _is_laplace_defaults(upgrades, measured_current):
@@ -586,6 +595,7 @@ def recommend(machine, model, detected=None, measured_current=None,
         "model": {k: model.get(k) for k in ("file_name", "architecture",
                                             "quant", "file_size", "looped")},
         "engine_rows": rows,
+        "choice": choice,
         "ranked": ranked,
         "not_supported": not_supported,
         "not_installed": not_installed,
@@ -602,7 +612,9 @@ def recommend(machine, model, detected=None, measured_current=None,
     return out
 
 
-def semi_trusted_catalog(os_sensor=None):
+def semi_trusted_catalog(os_sensor=None, machine=None, model=None,
+                         detected=None, measured_current=None, priors=None,
+                         current_engine="llama.cpp", upgrades=()):
     """The semi-trusted engine catalog (engines/catalog.py) as advice data.
 
     ADVICE ONLY: it never installs, downloads, or switches anything. Every
@@ -614,7 +626,12 @@ def semi_trusted_catalog(os_sensor=None):
     os_sensor: an oslayer.detect() dict, or None. When given the text ends
     with the OS notes (which OS was detected and how Linux, Windows and macOS
     differ for the hardware and engines the catalog names).
+    machine and model: optional pair of local hardware/model facts. When
+    supplied, the catalog also returns the recommender's advice-only engine
+    choice; an unknown OS withholds that choice.
     """
+    if (machine is None) != (model is None):
+        raise ValueError("machine and model must be supplied together")
     from saint_observer.engines import buckwell
     available, buckwell_note = buckwell.availability(os_sensor)
     catalog_rows = [
@@ -634,6 +651,22 @@ def semi_trusted_catalog(os_sensor=None):
         notes = oslayer.engine_notes(os_sensor)
         out["os_notes"] = notes
         text = text + "\n\n" + "\n".join(notes)
+    if machine is not None:
+        recommendation = recommend(
+            machine, model, detected=detected,
+            measured_current=measured_current, priors=priors,
+            current_engine=current_engine, upgrades=upgrades,
+            include_timing_plan=False, os_sensor=os_sensor)
+        out["machine"] = recommendation["machine"]
+        out["model"] = recommendation["model"]
+        out["choice"] = recommendation["choice"]
+        choice = recommendation["choice"]
+        text += "\n\nadvice-only engine choice: "
+        if choice["engine"]:
+            text += "%s (%s)" % (choice["engine"], choice["status"])
+        else:
+            text += "withheld (%s)" % choice["reason"]
+        text += "\n  reason: " + choice["reason"]
     out["text"] = text
     return out
 
@@ -651,6 +684,15 @@ def render_text(result, technical=False):
                     mo.get("architecture") or "arch unknown",
                     mo.get("quant") or "quant unknown",
                     ", looped" if mo.get("looped") else ""))
+    choice = result.get("choice")
+    if choice is not None:
+        if choice.get("engine"):
+            lines.append("advice-only engine choice: %s (%s)"
+                         % (choice["engine"], choice["status"]))
+        else:
+            lines.append("advice-only engine choice withheld: %s"
+                         % choice["reason"])
+        lines.append("  reason: %s" % choice["reason"])
     lines.append("")
     lines.append(speed_ladder.render_text(result["ladder"],
                                           technical=technical))
@@ -723,6 +765,11 @@ def render_text(result, technical=False):
             lines.append("  %s:" % c["engine"])
             if c.get("launch_config"):
                 lines.append("    launch: %s" % " ".join(map(str, c["launch_config"])))
+            if c.get("launch_note"):
+                lines.append("    launch note: %s" % c["launch_note"])
+            if c.get("launch_error"):
+                lines.append("    launch config unavailable: %s"
+                             % c["launch_error"])
             for s in c["steps"]:
                 lines.append("    - " + s)
     return "\n".join(lines)

@@ -294,6 +294,48 @@ class TestMeasuredCurrent(unittest.TestCase):
         self.assertEqual(crow["shown_as"], "measured")
 
 
+class TestAdviceOnlyChoice(unittest.TestCase):
+    def test_unknown_os_withholds_choice(self):
+        result = _recommend(os_sensor={"os": "unknown", "features": {}})
+        self.assertEqual(result["choice"]["status"], "withheld")
+        self.assertIsNone(result["choice"]["engine"])
+        self.assertIn("could not confirm support", result["choice"]["reason"])
+
+    def test_without_comparative_records_choice_is_keep_current(self):
+        result = _recommend(os_sensor={"os": "linux", "features": {}})
+        self.assertEqual(result["choice"]["engine"], "llama.cpp")
+        self.assertEqual(result["choice"]["status"], "keep current")
+        self.assertTrue(result["choice"]["advice_only"])
+
+    def test_measured_compatible_engine_can_win_without_combining_components(self):
+        detected = dict(DETECTED)
+        detected["llama.cpp-crossover"] = {
+            "engine": "llama.cpp-crossover", "installed": True,
+            "install_hint": None}
+        from saint_observer import ladder_defaults
+        result = _recommend(
+            detected=detected,
+            measured_current=ladder_defaults.laplace_current(),
+            upgrades=ladder_defaults.laplace_upgrades(),
+            os_sensor={"os": "linux",
+                       "features": {"cuda_server_engines": True}})
+        self.assertEqual(result["choice"]["engine"], "llama.cpp-crossover")
+        self.assertEqual(result["choice"]["status"], "measured candidate")
+        self.assertEqual(result["choice"]["basis"], "measured on this machine")
+        current_row = result["ladder"]["rows"][0]
+        upgrade_row = next(row for row in result["ladder"]["rows"]
+                           if row.get("upgrade_id") == "expert-cache-3gib")
+        engine_row = next(row for row in result["ladder"]["rows"]
+                          if row.get("engine") == "llama.cpp-crossover")
+        self.assertEqual(current_row["shown_as"], "measured")
+        self.assertEqual(upgrade_row["decode_tps"]["value"], 39.1)
+        self.assertEqual(upgrade_row["shown_as"], "measured")
+        self.assertEqual(engine_row["decode_tps"]["value"], 39.1)
+        self.assertEqual(engine_row["shown_as"], "measured")
+        self.assertNotIn("stacked", [row["kind"]
+                                    for row in result["ladder"]["rows"]])
+
+
 class TestTimingPlan(unittest.TestCase):
     def test_plan_covers_installed_supported_unmeasured_engines_only(self):
         det = dict(DETECTED)

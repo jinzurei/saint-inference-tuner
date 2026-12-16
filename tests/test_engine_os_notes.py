@@ -35,7 +35,8 @@ MODEL = {"file_name": "m.gguf", "architecture": "qwen35moe", "quant": "Q4_K_M",
          "file_size": 20 * 2 ** 30, "unique_bytes": 20 * 2 ** 30}
 MACHINE = {"gpu_name": "NVIDIA GeForce RTX 5060 Ti", "vram_mb": 16384, "ram_mb": 65536}
 DET = {n: {"engine": n, "name": n, "installed": True, "install_hint": None}
-       for n in ("llama.cpp", "llama.cpp-crossover", "qwengine", "basalt", "vllm", "sglang")}
+       for n in ("llama.cpp", "llama.cpp-crossover", "qwengine", "basalt",
+                 "buckwell", "vllm", "sglang")}
 
 
 def _recommend(sensor):
@@ -78,7 +79,7 @@ class TestRecommenderOs(unittest.TestCase):
 
     def test_unknown_os_says_could_not_confirm_and_does_not_recommend(self):
         res = _recommend(_unknown_sensor())
-        for name in ("basalt", "qwengine", "vllm", "sglang"):
+        for name in ("basalt", "buckwell", "qwengine", "vllm", "sglang"):
             self.assertEqual(res["os_blocked"].get(name), "unknown", name)
             self.assertNotIn(name, [r["engine"] for r in res["engine_rows"]])
             reasons = [x["reason"] for x in res["not_supported"] if x["engine"] == name]

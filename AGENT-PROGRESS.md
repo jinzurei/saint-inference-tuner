@@ -169,3 +169,43 @@ Validation:
 - README line 7 was not changed. No services were started, stopped, or restarted; no model service was enabled; no speed bar was run.
 
 Next: commit these scoped changes locally with the requested identity and message. Do not push or merge.
+
+## Engine gaps follow-up (2026-12-16)
+
+Branch: `copilot-engine-gaps-20261216-0826` (base `2f860c8`)
+TMPDIR: `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-engine-gaps-20261216-0826`
+
+### Step 1: Inspect existing behavior
+
+Done:
+- Confirmed the branch and base commit. Preserved pre-existing untracked `BRIEF.md` and `copilot.log`.
+- Read the engine specs, adapters, recommender/catalog interfaces, speed ladder, and focused tests.
+- Found per-engine format/hardware `supports()` checks and launch-config builders for Basalt, vLLM, SGLang, qwengine, and llama.cpp; Buckwell currently has a separate launch path but is not in the shared engine registry.
+- Found that the catalog is static and only gates Buckwell by OS; it does not accept a local model or machine facts to produce a tailored choice.
+- Found that `speed_ladder.build_ladder()` currently creates a numeric stacked-upgrades row by multiplying separate factors, contrary to this task's requirement.
+- No source files changed and no tests run yet.
+
+Next: implement the common Buckwell adapter path, a model/hardware-aware advice-only catalog choice with OS gating, and a ladder containing separate current/upgrade/engine rows only. Add focused tests and a completion report; do not run the speed bar or claim new speed numbers.
+
+### Step 2: Complete adapter, catalog, recommender and ladder behavior
+
+Done:
+- Added Buckwell to the common engine registry with a configured executable-path check, Basalt-compatible support checks, explicit-token command data, and no server endpoints.
+- Added a reusable catalog advice-choice function. It uses adapter-checked engine rows, withholds choice on unknown OS, avoids unmeasured speed rankings, and keeps output-changing engines opt-in by default.
+- Added optional local GGUF input to `engine-catalog`, plus `--recorded-results JSON` to `engine-recommender` for read-only current, upgrade, and engine results.
+- Removed the ladder's synthetic stacked row and factor multiplication; each current/upgrade/engine result is a separate row.
+- Added tests for all six named engine families, Buckwell path/support behavior, unknown OS gating, output-changing opt-in, local-model/hardware catalog advice, recorded ladder rows, and no synthetic stack.
+
+Validation:
+- Final focused set: 333 tests passed (engine adapters, Buckwell, recommender/catalog APIs and CLIs, OS gates, speed ladder, CLI manifest/menu coverage, guardrails, engine runner, stacker, web UI).
+- `git diff --check` passed. `tests.test_cli_ui` was not included because the environment has no `pytest`; menu coverage and web UI tests passed.
+- No speed bar, live engine, or generation benchmark was run; no new speed measurements or numbers were created.
+- Retained test roots: `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-engine-gaps-20261216-0826/saint-tests-arcu9xet`, `saint-tests-6nbc_kgm`, `saint-tests-vqfipe3k`, `saint-tests-h89pl602`, `saint-tests-pu7o4q50`, and `saint-tests-ly4wdf_i`; detailed nested paths and final output are in `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-engine-gaps-20261216-0826/verify-engine-gaps-20261216-0826-Rdt5Jr/final-verification.log`. Recorded-results fixture remains at `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-engine-gaps-20261216-0826/saint-tests-ly4wdf_i/saint-engine-records-08p21mnk/recorded-results.json`.
+
+### Step 3: Report and local checkpoint
+
+Done:
+- Wrote `ENGINE-GAPS-20261216-0826.md` with the adapter coverage matrix, feature boundaries, validation result, and retained test paths.
+- Preserved unrelated untracked `BRIEF.md` and `copilot.log`; README and all services remain untouched.
+
+Next: verify final diff/status, stage only this task's source/tests/progress/report and retained path log, then commit locally with `-m`. Do not push or merge.

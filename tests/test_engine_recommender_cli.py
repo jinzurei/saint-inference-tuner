@@ -4,6 +4,7 @@ import io
 import json
 import os
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -11,7 +12,7 @@ SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                    "src")
 sys.path.insert(0, SRC)
 
-from saint_observer import cli, oslayer
+from saint_observer import cli, ladder_defaults, oslayer
 
 
 MODEL = {
@@ -80,6 +81,7 @@ class EngineRecommenderCliTests(unittest.TestCase):
         for os_name in ("Linux:", "Windows:", "macOS:"):
             self.assertIn(os_name, text)
         self.assertIn("advice only", text)
+        self.assertIn("advice-only engine choice: llama.cpp", text)
 
     def test_technical_option_reveals_detail_without_inventing_speeds(self):
         code, text, errors = self.run_recommender("--technical")
@@ -104,6 +106,33 @@ class EngineRecommenderCliTests(unittest.TestCase):
             self.assertNotIn("decode_tps", row)
             self.assertTrue(row["no_estimate"])
 
+    def test_recorded_results_fill_current_upgrade_and_engine_rows_separately(self):
+        test_root = tempfile.mkdtemp(
+            prefix="saint-engine-records-", dir=os.environ["TMPDIR"])
+        path = os.path.join(test_root, "recorded-results.json")
+        records = {
+            "measured_current": ladder_defaults.laplace_current(),
+            "upgrades": ladder_defaults.laplace_upgrades(),
+        }
+        with open(path, "x", encoding="utf-8") as f:
+            json.dump(records, f)
+        print("PERSISTENT_ENGINE_RESULTS_TEST_PATH=" + path)
+        code, text, errors = self.run_recommender(
+            "--recorded-results", path, "--json")
+        self.assertEqual((code, errors), (0, ""))
+        result = json.loads(text)
+        ladder_rows = result["ladder"]["rows"]
+        self.assertEqual(ladder_rows[0]["shown_as"], "measured")
+        upgrade = next(row for row in ladder_rows
+                       if row.get("upgrade_id") == "expert-cache-3gib")
+        engine = next(row for row in ladder_rows
+                      if row.get("engine") == "llama.cpp-crossover")
+        self.assertEqual(upgrade["decode_tps"]["value"], 39.1)
+        self.assertEqual(upgrade["shown_as"], "measured")
+        self.assertEqual(engine["decode_tps"]["value"], 39.1)
+        self.assertEqual(engine["shown_as"], "measured")
+        self.assertNotIn("stacked", [row["kind"] for row in ladder_rows])
+
     def test_unknown_os_withholds_gated_adapters_and_prints_exact_warning(self):
         unknown = _sensor("Plan9")
         code, text, errors = self.run_recommender(sensor=unknown)
@@ -116,6 +145,9 @@ class EngineRecommenderCliTests(unittest.TestCase):
         self.assertNotIn("  sglang |", text)
         self.assertIn("not supported here:", text)
         self.assertIn("llama.cpp", text)
+        result = json.loads(self.run_recommender("--json", sensor=unknown)[1])
+        self.assertIsNone(result["choice"]["engine"])
+        self.assertEqual(result["choice"]["status"], "withheld")
 
     def test_bad_model_reports_error_and_os_explanation(self):
         output = io.StringIO()

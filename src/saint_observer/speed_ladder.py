@@ -3,11 +3,9 @@ computer + model pair, each with an estimate and its basis.
 
 Rows: the current measured setup; each Saint upgrade alone on the current
 engine (expert cache, direct I/O, speculative configs from spec_candidates,
-batch/threads, prompt cache, the NVFP4 hint labeled "changes output"); the
-upgrades not flagged as changes output stacked (any part with unproven
-output identity, such as ngram-mod after the Dec 10 one-repetition result
-did not repeat in P14 and P5, marks the stack unproven); other engines
-(rows supplied by the step 41 recommender). Every row carries prompt and decode tok/s with a low-high
+batch/threads, prompt cache, the NVFP4 hint labeled "changes output"); and
+other engines (rows supplied by the step 41 recommender). Combined upgrades
+are not multiplied into an unmeasured stack. Every row carries prompt and decode tok/s with a low-high
 range, the basis, a memory fit verdict, a changes-output flag and a restart
 flag. A row with no basis gets "no estimate possible" with the reason instead
 of a number; estimates are always labeled "estimate" and a row says
@@ -42,7 +40,7 @@ TIGHT_MARGIN_BYTES = 512 * MIB
 # the free figure (a running server can hold most of the card).
 VRAM_RESERVE_BYTES = TIGHT_MARGIN_BYTES
 
-KINDS = ("current", "upgrade", "stacked", "engine")
+KINDS = ("current", "upgrade", "engine")
 
 
 def estimate(value, low=None, high=None):
@@ -276,70 +274,6 @@ def _upgrade_row(up, cur, memory):
                 basis or "cost model", mem, **kw)
 
 
-def _implied_factors(est, base):
-    """The factor triple that takes the current-row estimate base to the
-    upgrade-row estimate est, componentwise."""
-    return (est["low"] / base["low"], est["value"] / base["value"],
-            est["high"] / base["high"])
-
-
-def _stacked_row(upgrades, rows, cur, memory, include_output_changing):
-    """All stackable upgrades at once: factor rows multiply their ranges;
-    rows with absolute numbers join as their implied factors against the
-    current row (multiplicative on decode; prefill changes only when a
-    component carries a prefill figure). The basis stays "cost model" and the
-    note says the interaction is unverified."""
-    parts = []
-    for up, row in zip(upgrades, rows):
-        if row["kind"] != "upgrade" or row["no_estimate"] is not None:
-            continue
-        if up.get("changes_output") and not include_output_changing:
-            continue
-        if not up.get("stackable", True):
-            continue
-        fp = up.get("factor_prompt")
-        fd = up.get("factor_decode")
-        if fp is None and fd is None:
-            # Absolute rows stack as implied factors vs the current row.
-            if cur["prompt_tps"] is None or row["prompt_tps"] is None:
-                continue
-            fp = _implied_factors(row["prompt_tps"], cur["prompt_tps"])
-            fd = _implied_factors(row["decode_tps"], cur["decode_tps"])
-        fp = _check_factor(fp or (1.0, 1.0, 1.0), "stack")
-        fd = _check_factor(fd or (1.0, 1.0, 1.0), "stack")
-        parts.append((up, fp, fd))
-    mem = memory_fit(
-        sum(u.get("needs_vram_bytes") or 0 for u, _p, _d in parts),
-        sum(u.get("needs_ram_bytes") or 0 for u, _p, _d in parts),
-        memory)
-    if len(parts) < 2:
-        return _row("stacked upgrades", "stacked", None, None, None, mem,
-                    False, True,
-                    no_estimate="fewer than two upgrades carry an estimate "
-                                "that can stack, so there is nothing to stack")
-    fp = (1.0, 1.0, 1.0)
-    fd = (1.0, 1.0, 1.0)
-    for _up, p, d in parts:
-        fp = tuple(a * b for a, b in zip(fp, p))
-        fd = tuple(a * b for a, b in zip(fd, d))
-    names = " + ".join(u["id"] for u, _p, _d in parts)
-    stacked_extra = None
-    note = ("factors multiplied; the interaction between upgrades "
-            "is unverified until the A/B speed check measures the "
-            "combination")
-    if any(u.get("output_identity") == "unproven" for u, _p, _d in parts):
-        stacked_extra = {"output_identity": "unproven"}
-        note += ("; output identity is unproven because the Dec 10 "
-                 "one-repetition ngram-mod result did not repeat in the "
-                 "later 3-repetition P14 and P5 runs, so this stack is "
-                 "excluded from the lossless Update 2 bar")
-    return _row("stacked: " + names, "stacked",
-                _scale(cur["prompt_tps"], fp), _scale(cur["decode_tps"], fd),
-                "cost model", mem, any(u.get("changes_output") for u, _p, _d in parts), True,
-                extra=stacked_extra,
-                note=note)
-
-
 def _engine_row(er):
     for k in ("engine",):
         if k not in er:
@@ -441,7 +375,7 @@ def _fallback_lay(name):
 def _lay_for_row(row):
     """Return the lay dict for a row, falling back when no hints entry exists."""
     key = None
-    if row.get("kind") in ("current", "stacked"):
+    if row.get("kind") == "current":
         key = "ladder:" + row["kind"]
     elif row.get("upgrade_id"):
         key = "upgrade:" + row["upgrade_id"]
@@ -513,20 +447,15 @@ def build_ladder(current=None, upgrades=(), engine_rows=(), memory=None,
       supplied the ladder carries the drafting on/off verdict, advice only.
 
     "changes output" upgrades are hidden unless include_output_changing is
-    True (they never join the stacked row either way unless opted in).
+    True. Separate upgrades are never multiplied into a combined speedup;
+    record a measured combined run as its own input row when available.
     """
     cur = _current_row(current)
     rows = [cur]
-    up_rows = []
     for up in upgrades:
         if up.get("changes_output") and not include_output_changing:
             continue
-        r = _upgrade_row(up, cur, memory)
-        rows.append(r)
-        up_rows.append((up, r))
-    rows.append(_stacked_row([u for u, _r in up_rows],
-                             [r for _u, r in up_rows], cur, memory,
-                             include_output_changing))
+        rows.append(_upgrade_row(up, cur, memory))
     for er in engine_rows:
         rows.append(_engine_row(er))
     for r in rows:

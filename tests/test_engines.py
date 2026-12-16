@@ -5,10 +5,13 @@ import ast
 import json
 import os
 import re
+import sys
 import unittest
+from unittest import mock
 
 from saint_observer import engines
-from saint_observer.engines import base, llama_cpp, qwengine, basalt, vllm, sglang
+from saint_observer.engines import (base, buckwell, llama_cpp, qwengine,
+                                    basalt, vllm, sglang)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REF_HELP = os.path.join(ROOT, "bench", "kimi-prompts", "ref",
@@ -58,14 +61,18 @@ class DetectTests(unittest.TestCase):
         self.assertIn("fresh venv", d["install_hint"])
         self.assertIn("approval", d["install_hint"])
 
-    def test_detect_all_covers_six_engines(self):
-        names = [d["engine"] for d in engines.detect_all(
-            which=fake_which({}), find_spec=fake_find_spec(()))]
+    def test_detect_all_covers_registry_engines(self):
+        with mock.patch.dict(os.environ,
+                             {buckwell.BUCKWELL_LAUNCH_ENV: ""}):
+            names = [d["engine"] for d in engines.detect_all(
+                which=fake_which({}), find_spec=fake_find_spec(()))]
         self.assertEqual(names, ["llama.cpp", "llama.cpp-crossover",
-                                 "qwengine", "basalt", "vllm", "sglang"])
+                                 "qwengine", "basalt", "buckwell", "vllm",
+                                 "sglang"])
 
     def test_by_name(self):
         self.assertIs(engines.by_name("vllm"), vllm.SPEC)
+        self.assertIs(engines.by_name("buckwell"), buckwell.SPEC)
         with self.assertRaises(ValueError):
             engines.by_name("tensorrt")
 
@@ -132,6 +139,8 @@ class ArgvTests(unittest.TestCase):
         ep = base.endpoints(llama_cpp.SPEC, port=1234)
         self.assertEqual(ep["health"], "http://127.0.0.1:1234/health")
         self.assertEqual(ep["metrics"], "http://127.0.0.1:1234/metrics")
+        self.assertEqual(base.endpoints(buckwell.SPEC),
+                         {"health": None, "metrics": None})
 
 
 class ParseSpeedTests(unittest.TestCase):
@@ -212,6 +221,31 @@ class SupportTests(unittest.TestCase):
         self.assertEqual(engines.supports("basalt", pack, unknown_cc)[0],
                          "unknown")
 
+    def test_buckwell_shares_basalt_model_and_hardware_requirements(self):
+        pack = {"format": "basalt",
+                "file_name": "Qwen4-35B-A3B-NVFP4.basalt"}
+        blackwell = {"compute_cap": "12.0", "platform": "linux"}
+        self.assertEqual(engines.supports("buckwell", pack, blackwell)[0],
+                         "yes")
+        self.assertEqual(engines.supports("buckwell", QWEN4_FACTS,
+                                          blackwell)[0], "no")
+        self.assertEqual(engines.supports(
+            "buckwell", pack,
+            {"compute_cap": "12.0", "platform": "windows"})[0], "no")
+
+    def test_buckwell_detection_and_launch_config_check_only_local_path(self):
+        path = sys.executable
+        status = buckwell.detect({buckwell.BUCKWELL_LAUNCH_ENV: path})
+        self.assertTrue(status["installed"])
+        self.assertEqual(status["binaries"][0]["path"], path)
+        self.assertFalse(buckwell.detect({})["installed"])
+        with mock.patch.dict(
+                os.environ, {buckwell.BUCKWELL_LAUNCH_ENV: path}):
+            argv = engines.build_argv(
+                "buckwell", "/models/stock.basalt", tokens=[1, 2, 3])
+        self.assertEqual(argv, [path, "--model", "/models/stock.basalt",
+                                "--tokens", "1,2,3"])
+
 
 class FitTests(unittest.TestCase):
     def test_vram_fit_verdicts(self):
@@ -254,6 +288,16 @@ class GuardrailTests(unittest.TestCase):
     def test_python_39_syntax(self):
         for name, src in self.module_sources():
             ast.parse(src, feature_version=(3, 9))
+
+    def test_buckwell_adapter_has_no_execution_or_delete_primitives(self):
+        from saint_observer import guardrails
+        path = os.path.join(ROOT, "src", "saint_observer", "engines",
+                            "buckwell.py")
+        with open(path, encoding="utf-8") as f:
+            src = f.read()
+        self.assertEqual(guardrails.python_delete_calls(src), [])
+        self.assertNotIn("subprocess", src)
+        self.assertNotIn("os.system", src)
 
 
 if __name__ == "__main__":

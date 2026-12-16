@@ -1,4 +1,4 @@
-"""P24 tests: ladder current and stacked rows carry real lay terms; the known-GPU table accessor."""
+"""P24 tests: ladder current row carries real lay terms; known-GPU table accessor."""
 import unittest
 
 from saint_observer import gpu_bandwidth, hints
@@ -11,19 +11,18 @@ class TestLadderRowLay(unittest.TestCase):
         self.rows = {r["kind"]: r for r in
                      sl.build_ladder(laplace_current(), laplace_upgrades())["rows"]}
 
-    def test_current_and_stacked_rows_have_real_lay_text(self):
-        for kind in ("current", "stacked"):
-            lay = self.rows[kind]["lay"]
-            self.assertEqual(set(lay), {
-                "what", "why", "technical", "pros", "cons", "who"})
-            for field in lay.values():
-                self.assertNotIn("no plain-English entry", field)
-                self.assertNotIn("has not described", field)
-                self.assertGreaterEqual(len(field.strip()), 60)
+    def test_current_row_has_real_lay_text(self):
+        lay = self.rows["current"]["lay"]
+        self.assertEqual(set(lay), {
+            "what", "why", "technical", "pros", "cons", "who"})
+        for field in lay.values():
+            self.assertNotIn("no plain-English entry", field)
+            self.assertNotIn("has not described", field)
+            self.assertGreaterEqual(len(field.strip()), 60)
 
     def test_hints_table_has_the_two_ladder_keys_and_no_problems(self):
         self.assertIsNotNone(hints.lay("ladder:current"))
-        self.assertIsNotNone(hints.lay("ladder:stacked"))
+        self.assertNotIn("stacked", self.rows)
         self.assertEqual(hints.lay_problems(), [])
 
     def test_text_output_shows_the_real_text(self):
