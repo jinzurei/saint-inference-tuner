@@ -20,7 +20,11 @@ tokens for the same prompt. Saint only builds the candidate and the numbers;
 the restart manager applies behind approval.
 """
 
+import json
+import sys
 from statistics import median
+
+from . import oslayer
 
 LABEL = "output-neutral"
 
@@ -32,6 +36,31 @@ MEASUREMENT_PLAN = (
     "measure prompt t/s and time-to-first-token on repeated-prefix workloads, "
     "before and after, on the same prompts, and keep the change only when both "
     "improve and the identity check passes")
+
+OS_FEATURES = ("systemd_dropin_settings", "cuda_server_engines")
+
+NEEDS_PROMPTS = (
+    "No prompts supplied. This command analyzes recent request prompts from "
+    "one workload and advises on cache_prompt, n_cache_reuse and "
+    "--slot-save-path. Pass them with one or more --prompt \"your prompt\" "
+    "arguments or --prompt-file PATH with one prompt per line. Saint does not "
+    "invent prompts. Nothing is sent, applied, restarted or edited either way.")
+
+OS_DIFFERENCES = (
+    "Linux: llama-server usually runs under a systemd user unit here, so the "
+    "restart manager can add --cache-prompt, --cache-reuse N or "
+    "--slot-save-path PATH at the next restart. Saint has not verified or "
+    "measured this on this machine.",
+    "Windows: llama-server runs as a service or from a PowerShell window, so "
+    "the same flags are written into a launcher script or service definition "
+    "instead of a systemd drop-in. Saint has not verified or measured this on "
+    "Windows.",
+    "macOS: llama-server is usually started by launchd or from a terminal, so "
+    "the same flags go into a launchd plist or shell snippet. Saint has not "
+    "verified or measured this on macOS.",
+    "When the OS itself is unknown, Saint cannot confirm any of these paths, "
+    "so it will not recommend the feature.",
+)
 
 
 def as_tokens(prompt):
@@ -181,3 +210,133 @@ def analyze(prompts, chunk_size=DEFAULT_CHUNK_SIZE,
         "reason": "; ".join(reasons),
         "measurement_plan": MEASUREMENT_PLAN,
     }
+
+
+def os_explanation(sensor):
+    """Explain which OS was detected and how Linux, Windows and macOS differ
+    for carrying these llama-server flags into a restart.
+
+    Prints oslayer.UNKNOWN_PHRASE when OS support cannot be confirmed.
+    """
+    if not isinstance(sensor, dict):
+        sensor = {"os": "unknown", "features": {}}
+    os_name = sensor.get("os", "unknown")
+    lines = ["OS support for prompt cache reuse:"]
+    if os_name in ("linux", "windows", "macos"):
+        lines.append(oslayer.detected_os_phrase(sensor))
+    else:
+        lines.append(oslayer.UNKNOWN_PHRASE)
+    lines.extend("  " + text for text in OS_DIFFERENCES)
+    return "\n".join(lines)
+
+
+def read_prompt_file(path):
+    """Read a prompt file: one prompt per line, blank lines skipped."""
+    with open(path, "r", encoding="utf-8", errors="replace") as f:
+        return [line.rstrip("\n").rstrip("\r") for line in f
+                if line.strip()]
+
+
+def build_report(prompts, restarts_seen=0, sensor=None):
+    """Build the read-only report: the analyze() verdicts plus the OS
+    explanation. prompts may be empty; the report then only explains what
+    the command needs and how the OSes differ."""
+    if sensor is None:
+        sensor = oslayer.detect()
+    if not isinstance(sensor, dict):
+        sensor = {"os": "unknown", "features": {}}
+    os_name = sensor.get("os", "unknown")
+    prompts = list(prompts or [])
+    return {
+        "label": LABEL,
+        "stock_weights_only": True,
+        "advice_only": True,
+        "read_only": True,
+        "applied": False,
+        "started_nothing": True,
+        "changed_nothing": True,
+        "sent_nothing": True,
+        "measured_speedup": None,
+        "prompts_supplied": bool(prompts),
+        "n_requests": len(prompts),
+        "needs_prompts": None if prompts else NEEDS_PROMPTS,
+        "analysis": analyze(prompts, restarts_seen=restarts_seen) if prompts else None,
+        "os": os_name,
+        "os_confirmed": os_name in ("linux", "windows", "macos"),
+        "os_explanation": os_explanation(sensor),
+        "engine_os_notes": oslayer.engine_notes(sensor, OS_FEATURES),
+    }
+
+
+def render_text(report):
+    """Render the report as plain ASCII text, keeping the output-neutral
+    label and never claiming a measured speedup."""
+    lines = [
+        "Prompt cache reuse advice (read-only, %s)" % report["label"],
+        "Stock weights only: nothing is sent, applied, restarted or edited, "
+        "and no measured speedup is claimed.",
+        "",
+        report["os_explanation"],
+        "",
+    ]
+    if not report.get("prompts_supplied"):
+        lines.append(report["needs_prompts"])
+        return "\n".join(lines)
+    a = report["analysis"]
+    lines.extend(report.get("engine_os_notes", []))
+    lines.extend((
+        "",
+        "requests analyzed: %d" % a["n_requests"],
+        "median shared prefix between consecutive requests: %.2f"
+        % a["median_shared_prefix"],
+        "expected prefill tokens reusable: %d"
+        % a["expected_prefill_saved_tokens"],
+        "shared prefix across all requests: %d tokens"
+        % a["shared_prefix_all_requests"],
+        "shifted edit detected: %s" % a["shifted_edit_detected"],
+        "",
+        "cache_prompt (per-request field, %s): %s" % (
+            a["cache_prompt"]["label"],
+            "recommended" if a["cache_prompt"]["recommended"]
+            else "not recommended"),
+        "n_cache_reuse (per-request field, %s): %s" % (
+            a["n_cache_reuse"]["label"],
+            ("recommended with value %d" % a["n_cache_reuse"]["value"])
+            if a["n_cache_reuse"]["recommended"] else "not recommended"),
+        "--slot-save-path (restart flag, %s): %s" % (
+            a["slot_save_path"]["label"],
+            "recommended" if a["slot_save_path"]["recommended"]
+            else "not recommended"),
+        "  note: " + a["slot_save_path"]["note"],
+        "",
+        "reason: " + a["reason"],
+        "measurement plan: " + a["measurement_plan"],
+    ))
+    return "\n".join(lines)
+
+
+def cmd_prompt_cache(args, sensor=None):
+    """Entry point for `saint-tuner prompt-cache`; exit 0 on success, 2 on a
+    bad prompt file. Never sends, applies, restarts or edits anything."""
+    prompts = list(getattr(args, "prompt", None) or [])
+    for path in (getattr(args, "prompt_file", None) or []):
+        try:
+            prompts.extend(read_prompt_file(path))
+        except OSError as exc:
+            print("saint-tuner prompt-cache: cannot read %s: %s" % (path, exc),
+                  file=sys.stderr)
+            if sensor is None:
+                try:
+                    from . import oslayer
+                    sensor = oslayer.detect()
+                except Exception:
+                    sensor = {"os": "unknown", "features": {}}
+            print(os_explanation(sensor), file=sys.stderr)
+            return 2
+    restarts_seen = getattr(args, "restarts_seen", 0) or 0
+    report = build_report(prompts, restarts_seen=restarts_seen, sensor=sensor)
+    if getattr(args, "json", False):
+        print(json.dumps(report, indent=2))
+    else:
+        print(render_text(report))
+    return 0

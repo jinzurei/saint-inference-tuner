@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, optane-snapshot, optane-experts, cliff-replay, profile-slow, time-to-answer, speed-levers, turboquant, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, optane-snapshot, optane-experts, cliff-replay, profile-slow, time-to-answer, speed-levers, turboquant, prompt-cache, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -111,6 +111,12 @@ SPEED_LEVERS_EXAMPLES = """examples:
 TURBOQUANT_EXAMPLES = """examples:
   saint-tuner turboquant
   saint-tuner turboquant --json
+"""
+
+PROMPT_CACHE_EXAMPLES = """examples:
+  saint-tuner prompt-cache --prompt "system prompt question one" --prompt "system prompt question two"
+  saint-tuner prompt-cache --prompt-file recent-prompts.txt
+  saint-tuner prompt-cache --prompt-file recent-prompts.txt --restarts-seen 2 --json
 """
 
 ENGINE_CATALOG_EXAMPLES = """examples:
@@ -349,6 +355,9 @@ def usage_error_os_notes(argv):
         if command == "turboquant":
             from . import turboquant
             return turboquant.os_explanation(sensor) + "\n" + joined(oslayer.engine_notes(sensor, turboquant.OS_FEATURES))
+        if command == "prompt-cache":
+            from . import prompt_cache
+            return prompt_cache.os_explanation(sensor) + "\n" + joined(oslayer.engine_notes(sensor, prompt_cache.OS_FEATURES))
         if command == "engine-catalog":
             return joined(oslayer.engine_notes(sensor))
         if command in ("gguf-audit",):
@@ -1079,6 +1088,29 @@ def build_parser(prog=None):
         epilog=_ex(TURBOQUANT_EXAMPLES, prog), formatter_class=_Fmt)
     tq.add_argument("--json", action="store_true", help="print the report as JSON")
 
+    pc = sp.add_parser(
+        "prompt-cache",
+        help="read-only: advise on prompt cache reuse (cache_prompt, n_cache_reuse, --slot-save-path)",
+        description=("Read-only analysis of recent request prompts from one workload, passed in "
+                     "by the caller. Reuses prompt_cache.analyze to advise on the cache_prompt "
+                     "and n_cache_reuse per-request fields and the --slot-save-path restart "
+                     "flag. Every knob is labeled output-neutral: cache reuse returns the same "
+                     "tokens for the same prompt. Accepts prompts from one or more --prompt "
+                     "arguments or --prompt-file PATH with one prompt per line; with no prompts "
+                     "it explains what the command needs. Saint does not invent prompts, does "
+                     "not send a request, restart a server, apply a setting or edit weights, and "
+                     "claims no measured speedup. If OS support cannot be confirmed, Saint "
+                     "prints exactly: Saint could not confirm support on this machine, so it "
+                     "will not recommend this."),
+        epilog=_ex(PROMPT_CACHE_EXAMPLES, prog), formatter_class=_Fmt)
+    pc.add_argument("--prompt", action="append", default=None, metavar="TEXT",
+                    help="one recent request prompt; repeatable")
+    pc.add_argument("--prompt-file", action="append", default=None, metavar="PATH",
+                    help="file with one prompt per line; repeatable")
+    pc.add_argument("--restarts-seen", type=int, default=0, metavar="N",
+                    help="server restarts this workload has lived through (default: 0)")
+    pc.add_argument("--json", action="store_true", help="print the report as JSON")
+
     ec = sp.add_parser(
         "engine-catalog",
         help="advice only: list semi-trusted inference engines and their trust/output labels",
@@ -1618,6 +1650,9 @@ def main(argv=None):
     if cmd == "turboquant":
         from . import turboquant
         return turboquant.cmd_turboquant(a)
+    if cmd == "prompt-cache":
+        from . import oslayer, prompt_cache
+        return prompt_cache.cmd_prompt_cache(a, sensor=oslayer.detect())
     if cmd == "engine-catalog":
         return _engine_catalog_main(a, ap)
     if cmd == "ternary-kernel":
