@@ -53,6 +53,7 @@ COMMAND_TO_FEATURE = {
     "basalt": ("basalt",),
     "os": ("os",),
     "idle-hardware": ("idle-hardware",),
+    "second-gpu": ("second-gpu",),
     "optane-snapshot": ("optane-snapshot",),
     "idle-drafter": ("idle-drafter",),
     "cliff-replay": ("cliff-replay",),
