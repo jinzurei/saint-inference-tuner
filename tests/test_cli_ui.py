@@ -748,6 +748,8 @@ class TestNewExpertFeatures:
     ])
     def test_every_expert_feature_explains_os_in_its_own_output(
             self, tmp_path, system, machine, expected, monkeypatch):
+        print("PERSISTENT_EXPERT_OS_TEST_TEMP_PATH=%s" % tmp_path,
+              file=sys.stderr, flush=True)
         from saint_observer import prefix_snapshot
         from saint_observer import find_models, logrotate
         sensor = oslayer.detect(platform_system=system, machine=machine,
@@ -777,6 +779,7 @@ class TestNewExpertFeatures:
             "profile-slow": [],
             "specdecode": ["", ""],
             "restart-manager": [""],
+            "metrics-source": ["", ""],
             "engine-catalog": [],
             "ternary-kernel": [],
             "roofline": ["1.0", "400", "", "", ""],

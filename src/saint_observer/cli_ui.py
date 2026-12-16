@@ -77,6 +77,7 @@ EXPERT_FEATURES = (
     ("profile-slow", "Slow-spot review (existing measurements only)"),
     ("specdecode", "Speculative-decoding counters (two local files, read-only)"),
     ("restart-manager", "Restart manager rules (read-only, starts and stops nothing)"),
+    ("metrics-source", "Metrics-path fallback (caller-supplied local files, read-only)"),
     ("engine-catalog", "Semi-trusted engine catalog (advice only)"),
     ("roofline", "Roofline and drafting break-even (advice only)"),
     ("cliff-replay", "Cliff log replay (report only)"),
@@ -569,6 +570,9 @@ class CliUi:
         elif fid == "restart-manager":
             from . import restart_manager_cli
             self.write(restart_manager_cli.os_explanation(sensor))
+        elif fid == "metrics-source":
+            from . import metrics_source_cli
+            self.write(metrics_source_cli.os_explanation(sensor))
         elif fid == "memory":
             self._write_os_notes(memory_cap.MEMORY_OS_FEATURES)
         elif fid == "diagnose":
@@ -1407,6 +1411,15 @@ class CliUi:
                                      tokens_per_step=None, cost_ratio=None)
         specdecode_cli.cmd_specdecode(args, os_sensor=self.deps.sensor(),
                                       out=self.out, err=self.out)
+
+    def show_metrics_source(self):
+        from . import metrics_source_cli
+        metrics_file = self.ask("Prometheus metrics file path (blank to skip): ")
+        log_file = self.ask("llama.cpp timing log path (blank to skip): ")
+        args = types.SimpleNamespace(metrics_file=metrics_file or None,
+                                     log_file=log_file or None)
+        metrics_source_cli.cmd_metrics_source(
+            args, os_sensor=self.deps.sensor(), out=self.out, err=self.out)
 
     def show_gguf_audit(self):
         from . import gguf_audit

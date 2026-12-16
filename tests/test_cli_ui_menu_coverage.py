@@ -70,6 +70,7 @@ COMMAND_TO_FEATURE = {
     "profile-slow": ("profile-slow",),
     "specdecode": ("specdecode",),
     "restart-manager": ("restart-manager",),
+    "metrics-source": ("metrics-source",),
     "time-to-answer": ("time-to-answer",),
     "speed-levers": ("speed-levers",),
     "turboquant": ("turboquant",),
@@ -133,6 +134,7 @@ class CliUiMenuCoverageTests(unittest.TestCase):
                        "snapshot contents, restore-proof, verify and speedup",
                        "find-models", "log rotation", "describe JSON manifest",
                        "specdecode counter comparison",
+                       "local metrics-path fallback parsing",
                        "copy-only local agent-CLI launch snippets",
                        "one observer sample"):
             self.assertIn(phrase, help_text)
