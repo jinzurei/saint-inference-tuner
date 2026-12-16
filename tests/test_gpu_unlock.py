@@ -274,6 +274,100 @@ class TestPublishedSpeedResults(unittest.TestCase):
             "NVIDIA GeForce RTX 5060 Ti")), 2)
         self.assertEqual(gpu_unlock.match_published_results("RTX 5060"), [])
 
+    def test_catalog_includes_published_clock_results_with_sources(self):
+        text = "\n".join(gpu_unlock.render_published_catalog())
+        self.assertIn("not measured by Saint; not power-limit gains", text)
+        for url in (
+            "https://github.com/KimDaeHwan99/basalt-nvfp4-2x5060ti",
+            "https://github.com/MaciejCwalina/home-llm-server",
+            "https://gist.github.com/thisisspartan/b1d398bd4c3898cc99a96a44d5af1b4c",
+            "https://git.nkp.pet/okami.mom/strata/ref/main/blob/bench/results/2026-10-02-community-2x5060ti/README.md",
+        ):
+            self.assertIn(url, text)
+        for needle in ("+2.1%", "+0.4% prefill", "about +10% at 3 sessions",
+                       "identical 6/6", "66 to 91.5 tok/s", "8-10% faster",
+                       "draft acceptance was also higher"):
+            self.assertIn(needle, text)
+        self.assertEqual(len(gpu_unlock.match_published_clock_results(
+            "NVIDIA GeForce RTX 5060 Ti")), 4)
+        self.assertEqual(gpu_unlock.match_published_clock_results("RTX 5060"), [])
+
+    def test_clock_gains_listed_separately_from_power_limit(self):
+        def fake_run(cmd):
+            return "NVIDIA GeForce RTX 5060 Ti, 570.00, 180, 180, 216, 3120, 14001"
+
+        info = gpu_unlock.preflight(run=fake_run, cards=[])
+        text = "\n".join(gpu_unlock.render_gpu_lines(info))
+        listing = text.split("Published GPU power-limit results")[0]
+        # The 180 W to 216 W power-limit case still has no published percentage.
+        self.assertIn("do not measure raising it from 180 W toward 216 W", listing)
+        self.assertIn(gpu_unlock.NO_SPEED_MEASUREMENT, listing)
+        # Published memory and core clock results are shown with their changes.
+        for line in listing.splitlines():
+            if line.startswith("  published memory clock"):
+                self.assertIn("memory clock", line)
+                self.assertIn("Source: https://", line)
+                self.assertNotIn("from 180 W toward 216 W", line)
+        for needle in (
+            "Basalt 2x RTX 5060 Ti",
+            "14001 to 14376 MHz",
+            "decode +2.1% (118.6 to 121.1 tok/s)",
+            "Korean text +2.3%",
+            "40/40",
+            "5/5",
+            "Raising the power limit to 198 W gave only +0.4% prefill",
+            "MaciejCwalina home-llm-server",
+            "16501 MHz ran 267 and 613 tok/s",
+            "about +10% at 3 sessions",
+            "greedy output identical 6/6",
+            "offset +6000 at 17001 MHz ran 276 and 569 tok/s",
+            "thisisspartan NVML overclock gist",
+            "core (GPC) clock offset +450 MHz",
+            "power limit 182 W",
+            "reasoning/thinking 66 to 91.5 tok/s",
+            "not a power-limit-only percentage",
+            "Strata community 2x RTX 5060 Ti benchmark",
+            "14001 to 15302 MHz",
+            "power limit 90% (162 W)",
+            "decode 8-10% faster",
+            "prompt reading within about 2%",
+            "draft acceptance was also higher",
+            "run-to-run variation",
+        ):
+            self.assertIn(needle, listing)
+
+    def test_missing_power_limit_values_say_unknown_not_180_or_216(self):
+        for current, default, maximum, expected in (
+            (None, None, None, "from unknown W toward unknown W"),
+            (180.0, 180.0, None, "from 180 W toward unknown W"),
+            (None, 180.0, 216.0, "from unknown W toward 216 W"),
+        ):
+            info = {
+                "ok": True,
+                "name": "NVIDIA GeForce RTX 5060 Ti",
+                "driver_version": "570.00",
+                "power_limit_w": current,
+                "power_default_limit_w": default,
+                "power_max_limit_w": maximum,
+                "clocks_max_sm_mhz": 3120.0,
+                "clocks_max_mem_mhz": 14001.0,
+            }
+            text = "\n".join(gpu_unlock.render_gpu_lines(info))
+            self.assertIn(expected, text)
+            if maximum is None:
+                self.assertNotIn("from 180 W toward 216 W", text)
+            if current is None:
+                self.assertNotIn("from 180 W toward", text)
+
+    def test_published_clock_results_have_no_em_or_en_dashes(self):
+        for entry in gpu_unlock.PUBLISHED_CLOCK_RESULTS:
+            for value in entry.values():
+                self.assertNotIn("\u2014", value)
+                self.assertNotIn("\u2013", value)
+        catalog = "\n".join(gpu_unlock.render_published_catalog())
+        self.assertNotIn("\u2014", catalog)
+        self.assertNotIn("\u2013", catalog)
+
     def test_accepted_main_flow_explains_os(self):
         from saint_observer import oslayer
         sensor = oslayer.detect(
