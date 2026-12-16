@@ -784,6 +784,7 @@ class TestNewExpertFeatures:
             "reasoning-guard": ["4096", "100", "100", "0", "512"],
             "cold-experts": [model, "", ""],
             "bandwidth-pool": [""],
+            "bandwidth-runtime": [],
             "bench-engines": ["2", str(results), ""],
             "gguf-audit": [""],
             "weight-audit": [model],

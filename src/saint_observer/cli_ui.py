@@ -13,6 +13,7 @@ hardware advice, a sanitize-and-preview results export, bottleneck
 diagnosis, the engine recommender and speed ladder, speed levers, time
 to a finished answer, warm-pair routing advice, the reasoning context
 guard, cold-expert cache planning, the bandwidth-pool expert split,
+the read-only bandwidth-runtime two-scheme self-check,
 and the read-only ternary-kernel self-check,
 head-to-head engine result comparison, the read-only GGUF integrity
 audit, the report-only weight-level tensor audit, the read-only
@@ -84,6 +85,7 @@ EXPERT_FEATURES = (
     ("reasoning-guard", "Reasoning context guard (advice only)"),
     ("cold-experts", "Cold-expert cache plan (read-only GGUF advice)"),
     ("bandwidth-pool", "Bandwidth pool and expert-layer split (advice only)"),
+    ("bandwidth-runtime", "Bandwidth runtime self-check (two schemes, bytes moved, read-only)"),
     ("ternary-kernel", "Ternary kernel self-check (read-only, no speed claim)"),
     ("bench-engines", "Head-to-head engine results and engine list"),
     ("gguf-audit", "GGUF integrity audit (read-only, stock weights)"),
@@ -495,6 +497,9 @@ class CliUi:
             self.write("\n".join(roofline_cmd.os_notes(sensor)))
         elif fid == "bandwidth-pool":
             self.write("\n".join(bandwidth_pool.os_notes(sensor)))
+        elif fid == "bandwidth-runtime":
+            from . import bandwidth_runtime
+            self.write(bandwidth_runtime.os_explanation(sensor))
         elif fid == "ternary-kernel":
             from . import ternary_kernel
             self.write(ternary_kernel.os_explanation(sensor))
@@ -1114,6 +1119,14 @@ class CliUi:
         rc = ternary_kernel.cmd_ternary_kernel(os_sensor=sensor, out=self.out)
         if rc != 0:
             self.write("Ternary packed and reference self-check did not match.")
+
+    def show_bandwidth_runtime(self):
+        from . import bandwidth_runtime
+        sensor = self.deps.sensor()
+        rc = bandwidth_runtime.cmd_bandwidth_runtime(os_sensor=sensor,
+                                                     out=self.out)
+        if rc != 0:
+            self.write("Bandwidth-runtime schemes 1 and 2 did not match.")
 
     def show_snapshot_describe(self):
         from . import prefix_snapshot as ps
