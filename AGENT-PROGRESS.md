@@ -164,3 +164,14 @@ TMPDIR: `/home/jin/saint-update2-20261210-1905/tmpdir-kimi-buckwell-menu-2026121
 - Final report: `BUCKWELL-MATCH-20261216-0940.md`.
 - Feature commit: `3a20c92` (`Add read-only matched Buckwell comparison plan`) on the requested branch only; not pushed or merged.
 - Original untracked `BRIEF.md` and `copilot.log` remain untouched. No engine/model was started or loaded.
+
+## Buckwell menu matched-plan follow-up (2026-12-16, copilot-buckwell-menu-match-20261216-0956)
+
+- Started on the requested branch at `c9d1bac`; pre-existing untracked `BRIEF.md` and `copilot.log` are untouched.
+- The CLI already builds the read-only matched comparison plan from explicit token IDs and `--max-new`, but the expert-menu handler only exposed ordinary advice inputs.
+- Added the expert-menu yes/no choice. A yes requires explicit prompt token IDs and `max_new` validated with the CLI's range parser, then prints the matched plan through `buckwell_cli.render_with_status`; menu args always set `run=False`.
+- Added tests for matched plan output (shared request values, `not-claimed-identical`, no run call), missing required values, and unchanged ordinary menu flow.
+- Focused validation passed: 97 tests and 141 subtests across `tests/test_cli_ui.py` and `tests/test_cli_ui_menu_coverage.py`; `git diff --check` passed.
+- Retained pytest basetemp: `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-buckwell-menu-match-20261216-0956/pytest-buckwell-menu-match-20261216-0956-01`. Log kept outside the basetemp at `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-buckwell-menu-match-20261216-0956/pytest-buckwell-menu-match-20261216-0956-01.log`.
+- No Basalt execution, model load, or production service action was performed. No README changes.
+- Local commit pending final status review.

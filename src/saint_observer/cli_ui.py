@@ -751,6 +751,17 @@ class CliUi:
                    "copy-only launch plan and never starts the engine. The "
                    "explicit one-shot generation run stays behind "
                    "'saint-tuner buckwell --model PATH --tokens ID,ID --run'.")
+        matched_answer = self.ask(
+            "Show the read-only matched one-shot/resident comparison plan? (yes/no): ")
+        if matched_answer is None:
+            return
+        if matched_answer.lower() in ("y", "yes"):
+            matched_plan = True
+        elif matched_answer.lower() in ("n", "no"):
+            matched_plan = False
+        else:
+            self.write("error: answer yes or no")
+            return
         model = self.ask("Existing .basalt model path (blank to skip): ")
         if model is None:
             return
@@ -766,11 +777,27 @@ class CliUi:
             except argparse.ArgumentTypeError as exc:
                 self.write("error: %s" % exc)
                 return
+        if matched_plan and tokens is None:
+            self.write("error: matched comparison requires explicit prompt token IDs")
+            return
+        raw_max_new = self.ask(
+            "Tokens to generate, 1..%d%s: "
+            % (buckwell.MAX_NEW_LIMIT,
+               " (required for matched comparison)" if matched_plan
+               else " (blank for engine default)"))
+        if raw_max_new is None:
+            return
         try:
-            max_new = _int_or_none(self.ask(
-                "Tokens to generate, 1..%d (blank for engine default): "
-                % buckwell.MAX_NEW_LIMIT), "--max-new")
-        except ValueError as exc:
+            if matched_plan:
+                if not raw_max_new.strip():
+                    self.write(
+                        "error: matched comparison requires explicit --max-new")
+                    return
+                max_new = buckwell_cli.parse_int_in_range(
+                    1, buckwell.MAX_NEW_LIMIT, "--max-new")(raw_max_new)
+            else:
+                max_new = _int_or_none(raw_max_new, "--max-new")
+        except (ValueError, argparse.ArgumentTypeError) as exc:
             self.write("error: %s" % exc)
             return
         kv = self.ask("KV cache format %s (blank for engine default): "
@@ -783,7 +810,8 @@ class CliUi:
                        % "/".join(buckwell.KV_TYPES))
             return
         args = types.SimpleNamespace(model=model, tokens=tokens,
-                                     max_new=max_new, kv=kv, run=False)
+                                     max_new=max_new, kv=kv, run=False,
+                                     matched_plan=matched_plan)
         text, _rc = buckwell_cli.render_with_status(args, sensor=sensor)
         self.write(text)
 

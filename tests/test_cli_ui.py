@@ -425,6 +425,52 @@ class TestNonTerminalAndWrites:
 
 
 class TestNewExpertFeatures:
+    def test_buckwell_menu_prints_matched_plan_without_running_engine(self, monkeypatch):
+        from saint_observer import buckwell_cli
+        from saint_observer.engines import buckwell
+
+        sensor = {"os": "linux", "features": {"basalt": True}}
+        deps = cli_ui.CliUiDeps(os_sensor=sensor)
+        out = io.StringIO()
+        answers = ("yes\n/models/stock.basalt\n7,42\n24\n\nyes\n")
+        ui = cli_ui.CliUi(stdin=io.StringIO(answers), stdout=out,
+                          stderr=io.StringIO(), deps=deps,
+                          is_tty=lambda: True)
+        monkeypatch.setenv("SAINT_BUCKWELL_BIN", "/local/buckwell")
+        monkeypatch.setattr(buckwell_cli.os.path, "isfile", lambda _path: True)
+        monkeypatch.setattr(buckwell.os, "access", lambda *_args: True)
+        monkeypatch.setattr(
+            buckwell, "run_generation",
+            lambda *_args, **_kwargs: pytest.fail("menu must never run Buckwell"))
+
+        ui.show_buckwell()
+
+        text = out.getvalue()
+        assert "Matched comparison plan (read only; nothing is executed):" in text
+        assert "Matched prompt token IDs: 7,42" in text
+        assert "Matched max_new: 24" in text
+        assert "Resident GEN request: GEN 24 7,42" in text
+        assert "Path identity: not-claimed-identical" in text
+
+    @pytest.mark.parametrize(("tokens", "max_new", "message"), [
+        ("", "24", "matched comparison requires explicit prompt token IDs"),
+        ("7,42", "", "matched comparison requires explicit --max-new"),
+    ])
+    def test_buckwell_menu_requires_explicit_matched_inputs(
+            self, tokens, max_new, message):
+        sensor = {"os": "linux", "features": {"basalt": True}}
+        deps = cli_ui.CliUiDeps(os_sensor=sensor)
+        out = io.StringIO()
+        answers = "yes\n/models/stock.basalt\n%s\n%s\n" % (tokens, max_new)
+        ui = cli_ui.CliUi(stdin=io.StringIO(answers), stdout=out,
+                          stderr=io.StringIO(), deps=deps,
+                          is_tty=lambda: True)
+
+        ui.show_buckwell()
+
+        assert message in out.getvalue()
+        assert "Matched comparison plan" not in out.getvalue()
+
     @pytest.mark.parametrize("system,machine,expected", [
         ("Linux", "x86_64", "Saint detected Linux."),
         ("Windows", "AMD64", "Saint detected Windows."),
@@ -847,7 +893,7 @@ class TestNewExpertFeatures:
             "dio-check": [""],
             "headroom": ["", "", "", "", "", "", ""],
             "engine-catalog": [],
-            "buckwell": ["", "", "", ""],
+            "buckwell": ["no", "", "", "", ""],
             "ternary-kernel": [],
             "roofline": ["1.0", "400", "", "", ""],
             "cliff-replay": ["/nonexistent/cliff.jsonl"],
