@@ -74,6 +74,7 @@ COMMAND_TO_FEATURE = {
     "specdecode": ("specdecode",),
     "draft-policy": ("draft-policy",),
     "cost-model": ("cost-model",),
+    "spec-policy": ("spec-policy",),
     "restart-manager": ("restart-manager",),
     "metrics-source": ("metrics-source",),
     "dio-check": ("dio-check",),
@@ -146,6 +147,7 @@ class CliUiMenuCoverageTests(unittest.TestCase):
                        "copy-only local agent-CLI launch snippets",
                        "output identity from two caller-supplied token files",
                        "per-workload draft policy",
+                       "per-step draft length policy and live early stop replay",
                        "one observer sample"):
             self.assertIn(phrase, help_text)
         self.assertNotIn("\u2014", help_text)
