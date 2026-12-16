@@ -96,3 +96,39 @@ Next step:
 
 - Commit `aed7045` (`Add read-only loop-drafting CLI and audit Update 2 CLI coverage`) on branch `kimi-cli-coverage-20261216-0720`, parent `9b78f2b`. Not pushed, not merged into `update-2-dev`.
 - Task complete: coverage report written in `CLI-COVERAGE-20261216-0720.md`, looped-model drafting items 30 and 32 exposed read-only via `saint-tuner loop-drafting` and the `loop-drafting` expert entry, 279 focused tests and 248 subtests passing, and all scratch and test folders kept in place.
+
+# AGENT-PROGRESS: Engine recommender menu (2026-12-16)
+
+Branch: `copilot-recommender-menu-20261216-1024`
+TMPDIR: `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-recommender-menu-20261216-1024`
+
+## Implementation and verification complete
+
+- Confirmed `saint-tuner` has no `engine-recommender` subcommand on this branch; kept the change in the expert menu only.
+- Added a lay renderer with why/pros/cons and OS notes, keeping the existing full technical renderer behind a yes/no prompt. Retained OS notes before the first prompt for existing cancellation-path behavior.
+- Added optional recorded-results JSON loading with schema checks and clear read/parse/data errors; values pass into `recommend()` as measured current speed, ladder upgrades, and engine priors.
+- Corrected the speed ladder's output-change gate so output-changing engine rows as well as upgrade rows stay hidden by default. Explicitly included rows carry the `changes output` label.
+- Added menu coverage for technical yes/no, recorded results, missing/invalid data, and simulated Linux/Windows/macOS/unknown OS notes.
+- Nothing has been run, installed, switched, or changed on hardware by this advice-only flow.
+
+Validation:
+- Focused recommender menu tests: 11 passed.
+- `tests/test_speed_ladder.py`: 48 passed.
+- `tests/test_engine_recommender.py`: 32 passed.
+- `tests/test_cli_ui.py tests/test_cli_ui_menu_coverage.py`: 104 passed, 139 subtests passed.
+- `py_compile` and `git diff --check` passed.
+- Report: `RECOMMENDER-MENU-20261216-1024.md`.
+
+Retained test temporary paths under the requested TMPDIR:
+- `pytest-recommender-focused-20261216-1026`
+- `pytest-recommender-focused-20261216-1028`
+- `pytest-recommender-focused-20261216-1031`
+- `pytest-speed-ladder-20261216-1032`
+- `pytest-recommender-ui-20261216-1027` (first UI run exposed an OS-note-before-prompt compatibility test; fixed before final run)
+- `pytest-recommender-ui-20261216-1029`
+- `pytest-recommender-ui-20261216-1033`
+- `pytest-engine-recommender-20261216-1035` (the first run revealed an old assertion expecting an output-changing row by default; updated to assert opt-in behavior)
+- `pytest-engine-recommender-20261216-1036`
+- `saint-tests-3effatjj`, `saint-tests-m6mhc83l`
+
+No test log was written; output was captured in the terminal. Next: review the final diff and commit locally on this branch only.

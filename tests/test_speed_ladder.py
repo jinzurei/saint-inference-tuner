@@ -79,6 +79,24 @@ class TestSpeedLadder(unittest.TestCase):
         self.assertIn(LABEL_CHANGES, mtp_row["note"])
         self.assertIn(LABEL_CHANGES, dflash_row["note"])
 
+    def test_output_changing_engine_rows_are_opt_in_and_labeled(self):
+        engine = {
+            "engine": "experimental-engine",
+            "changes_output": True,
+            "prompt_tps": 12,
+            "decode_tps": 34,
+            "basis": "published number",
+        }
+        hidden = build_ladder(engine_rows=[engine])
+        self.assertFalse(any(row.get("engine") == "experimental-engine"
+                             for row in hidden["rows"]))
+        shown = build_ladder(engine_rows=[engine],
+                             include_output_changing=True)
+        row = next(row for row in shown["rows"]
+                   if row.get("engine") == "experimental-engine")
+        self.assertTrue(row["changes_output"])
+        self.assertIn("changes output", render_text(shown))
+
     def test_render_text_runs(self):
         current = laplace_current()
         upgrades = laplace_upgrades()

@@ -506,6 +506,8 @@ def build_ladder(current=None, upgrades=(), engine_rows=(), memory=None,
                              [r for _u, r in up_rows], cur, memory,
                              include_output_changing))
     for er in engine_rows:
+        if er.get("changes_output") and not include_output_changing:
+            continue
         rows.append(_engine_row(er))
     for r in rows:
         r["lay"] = _lay_for_row(r)

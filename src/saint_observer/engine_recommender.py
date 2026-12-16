@@ -725,3 +725,29 @@ def render_text(result):
             for s in c["steps"]:
                 lines.append("    - " + s)
     return "\n".join(lines)
+
+
+def render_lay_text(result):
+    """The recommendation's plain-language explanation, without ladder data."""
+    lines = [result["advice"], ""]
+    machine = result["machine"]
+    model = result["model"]
+    lines.append("For %s on %s (VRAM %s MiB, RAM %s MiB):"
+                 % (model.get("file_name") or model.get("name") or "this model",
+                    machine.get("gpu_name") or "this machine",
+                    machine.get("vram_mb"), machine.get("ram_mb")))
+    lines.append("Why it may help, with pros and cons:")
+    for row in result["ladder"]["rows"]:
+        if row["changes_output"]:
+            label = "changes output"
+        elif row.get("output_identity") == "unproven":
+            label = "output identity unproven"
+        else:
+            label = "output unchanged"
+        lines.append("  %s [%s]" % (row["name"], label))
+        lay = row.get("lay") or {}
+        for field in ("what", "pros", "cons", "who"):
+            if lay.get(field):
+                lines.append("    %s: %s" % (
+                    "who it suits" if field == "who" else field, lay[field]))
+    return "\n".join(lines)
