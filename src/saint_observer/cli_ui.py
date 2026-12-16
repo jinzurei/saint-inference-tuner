@@ -8,14 +8,15 @@ operating system notes, the memory size setting, Basalt knobs, the Update 2
 measured stack view and base vs update 1 vs update 2 benchmarks, the
 existing slow-spot review,
 the semi-trusted engine catalog, roofline and drafting break-even,
-offline cliff log replay, the opt-in GPU unlock command printer, idle
+offline cliff log replay, the opt-in GPU unlock yes-or-no flow, idle
 hardware advice, a sanitize-and-preview results export, bottleneck
 diagnosis, the engine recommender and speed ladder, speed levers, time
 to a finished answer, warm-pair routing advice, the reasoning context
 guard, cold-expert cache planning, the bandwidth-pool expert split,
 head-to-head engine result comparison, the read-only GGUF integrity
-audit, the report-only weight-level tensor audit, and the read-only
-snapshot contents report. Live engine sweeps
+audit, the report-only weight-level tensor audit, the read-only
+snapshot contents report, the read-only server adapter contract check,
+and the preview-only daily observer report. Live engine sweeps
 (saint-tuner tune), server slot writes (saint-tuner snapshot save and
 restore), and service restarts (saint-tuner apply and rollback) stay as
 separate commands so this UI never starts an engine or service.
@@ -80,6 +81,8 @@ EXPERT_FEATURES = (
     ("gguf-audit", "GGUF integrity audit (read-only, stock weights)"),
     ("weight-audit", "Weight-level tensor audit (report only, zero edits)"),
     ("snapshot-describe", "Snapshot contents report (read-only, no server contact)"),
+    ("check", "Server adapter contract check (read-only GETs, PASS/FAIL report)"),
+    ("report", "Daily observer report (Markdown preview, never overwrites files)"),
 )
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
@@ -978,6 +981,79 @@ class CliUi:
         result = ps.describe_snapshot(path.strip(),
                                       platform=self.deps.sensor().get("os"))
         self.write(ps.render_describe_text(result))
+
+    def show_check(self):
+        from . import adapters, check
+        sensor = self.deps.sensor()
+        self.write("\n".join(check.os_notes(sensor)))
+        try:
+            ad = adapters.load()
+        except ValueError as e:
+            self.write("error: %s" % e)
+            return
+        raw_backend = self.ask(
+            "Running server base URL (blank for %s): " % ad.backend)
+        if raw_backend is None:
+            return
+        raw_log = self.ask(
+            "Timing log file path (blank uses the adapter's configured log "
+            "source): ")
+        if raw_log is None:
+            return
+        backend = raw_backend.strip() or ad.backend
+        if not re.match(r"^https?://\S+$", backend):
+            self.write("error: backend must be an http:// or https:// URL")
+            return
+        backend = backend.rstrip("/")
+        log_spec = raw_log.strip()
+        if log_spec and not log_spec.startswith("file:"):
+            log_spec = "file:" + log_spec
+        results, trace = check.run_check(ad, backend, log_spec=log_spec or None)
+        conf = os.path.basename(ad.conf_file) if ad.conf_file else None
+        self.write("saint-tuner check: adapter=%s backend=%s%s"
+                   % (ad.name, backend, " config=%s" % conf if conf else ""))
+        for r in results:
+            self.write("%s %-9s %s" % ("PASS" if r["passed"] else "FAIL",
+                                       r["requirement"], r["detail"]))
+        self.write("Result: %d/%d requirements passed"
+                   % (sum(1 for r in results if r["passed"]), len(results)))
+        self.write("Read-only report: only the observer GETs were sent (%s). "
+                   "No inference was sent, no engine was started or changed, "
+                   "and no check-log.jsonl history line was written."
+                   % (", ".join(trace) or "none"))
+
+    def show_report(self):
+        from . import report
+        sensor = self.deps.sensor()
+        self.write("\n".join(report.os_notes(sensor)))
+        raw_date = self.ask("Day to report, YYYY-MM-DD (blank to cancel): ")
+        if not raw_date or not raw_date.strip():
+            self.write("Cancelled.")
+            return
+        date = raw_date.strip()
+        if not re.match(r"^\d{4}-\d{2}-\d{2}$", date):
+            self.write("error: date must be YYYY-MM-DD")
+            return
+        raw_data_dir = self.ask("Observer data folder (blank for data): ")
+        if raw_data_dir is None:
+            return
+        data_dir = raw_data_dir.strip() or "data"
+        raw_profiles = self.ask(
+            "Profiles JSON file (blank for profiles/profiles.example.json): ")
+        if raw_profiles is None:
+            return
+        profiles_path = raw_profiles.strip() or "profiles/profiles.example.json"
+        try:
+            rep = report.build_report(date, data_dir, profiles_path,
+                                      os_sensor=sensor)
+        except (FileNotFoundError, ValueError) as e:
+            self.write("error: %s" % e)
+            return
+        self.write(report.render_md(rep))
+        self.write("Preview only: no report files were written or overwritten. "
+                   "To save uniquely named report files, run "
+                   "'saint-tuner report --date %s --data-dir %s'."
+                   % (date, data_dir))
 
 
 def guided_start_text(plan):
