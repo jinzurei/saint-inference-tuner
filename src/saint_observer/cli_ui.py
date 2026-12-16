@@ -9,7 +9,7 @@ measured stack view and base vs update 1 vs update 2 benchmarks, the
 existing slow-spot review,
 the semi-trusted engine catalog, roofline and drafting break-even,
 offline cliff log replay, the opt-in GPU unlock yes-or-no flow, idle
-hardware advice, a sanitize-and-preview results export, bottleneck
+hardware advice, the read-only idle-drafter CPU self-check, a sanitize-and-preview results export, bottleneck
 diagnosis, the engine recommender and speed ladder, speed levers, time
 to a finished answer, warm-pair routing advice, the reasoning context
 guard, cold-expert cache planning, the bandwidth-pool expert split,
@@ -77,6 +77,7 @@ EXPERT_FEATURES = (
     ("gpu-unlock", "GPU unlock (opt-in, at your own risk, yes or no)"),
     ("idle-hardware", "Idle hardware (advice only)"),
     ("optane-snapshot", "Optane snapshot placement check (read-only)"),
+    ("idle-drafter", "Idle drafter self-check (CPU in-process, advice only)"),
     ("export", "Export a result (sanitize and preview, no upload)"),
     ("diagnose", "Diagnose bottlenecks (advice first; memory fix asks y/N)"),
     ("engine-recommender", "Engine recommender and speed ladder (advice only)"),
@@ -501,6 +502,9 @@ class CliUi:
         elif fid == "bandwidth-runtime":
             from . import bandwidth_runtime
             self.write(bandwidth_runtime.os_explanation(sensor))
+        elif fid == "idle-drafter":
+            from . import idle_drafter
+            self.write("\n".join(idle_drafter.os_explanation(sensor)))
         elif fid == "ternary-kernel":
             from . import ternary_kernel
             self.write(ternary_kernel.os_explanation(sensor))
@@ -847,6 +851,13 @@ class CliUi:
         result = optane_snapshot.report(
             directory=directory.strip() or None, sensor=sensor)
         self.write(optane_snapshot.render_text(result))
+    def show_idle_drafter(self):
+        from . import idle_drafter
+        sensor = self.deps.sensor()
+        rep = idle_drafter.build_report(sensor=sensor)
+        self.write(idle_drafter.render_text(rep))
+        self.write("Read-only self-check: no engine was started, no GPU was "
+                   "touched, and no speedup is claimed.")
 
     def show_export(self):
         from . import results_export

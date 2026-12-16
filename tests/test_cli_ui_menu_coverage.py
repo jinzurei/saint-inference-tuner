@@ -54,6 +54,7 @@ COMMAND_TO_FEATURE = {
     "os": ("os",),
     "idle-hardware": ("idle-hardware",),
     "optane-snapshot": ("optane-snapshot",),
+    "idle-drafter": ("idle-drafter",),
     "cliff-replay": ("cliff-replay",),
     "profile-slow": ("profile-slow",),
     "time-to-answer": ("time-to-answer",),
