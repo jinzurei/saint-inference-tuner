@@ -109,7 +109,7 @@ class PureFunctionTests(unittest.TestCase):
 
 
 class DefaultWarnTests(unittest.TestCase):
-    """The current default: the latched combined-rate rule (10/5 MiB/s floors)."""
+    """The current default: latched combined rates, with the replay-backed 300 s latch."""
 
     def test_fires_below_classic_floors(self):
         # 20 MiB/s fill + 30 MiB/s drain: the classic rule is silent, the default warns
@@ -135,6 +135,33 @@ class DefaultWarnTests(unittest.TestCase):
         r = cw.warn(out)
         self.assertTrue(r["warn"], r)
         self.assertGreater(r["latched_s"], 0.0, r)
+
+    def test_latch_covers_recorded_long_gap_and_then_expires(self):
+        out = []
+        for i in range(200):
+            if 10 <= i < 13:
+                z = 2 * GIB + 20 * MIB * (i - 9) * 2
+                c = 8 * GIB - 30 * MIB * (i - 9) * 2
+            else:
+                z, c = 2 * GIB, 8 * GIB
+            out.append({"ts": i * 2, "zram_used_bytes": z, "page_cache_bytes": c})
+
+        det = cw.CliffWarn()
+        results = [det.update(sample) for sample in out]
+        fire_i = max(i for i, result in enumerate(results) if result["triggered"])
+        self.assertTrue(results[fire_i + 150]["warn"], "warning should persist for 300 seconds")
+        self.assertFalse(results[fire_i + 151]["warn"], "warning should expire after 300 seconds")
+
+    def test_ttft_jump_without_preceding_memory_signal_does_not_warn(self):
+        samples = flat(n=6)
+        for sample in samples:
+            sample["ttft_s"] = 1.0
+        samples[-1]["ttft_s"] = 20.0
+        r = cw.replay(samples)
+        self.assertEqual(r["episodes"], 1, r)
+        self.assertEqual(r["early"], 0, r)
+        self.assertEqual(r["missed"], 1, r)
+        self.assertEqual(r["false_alarms"], 0, r)
 
     def test_drain_only_noise_stays_silent(self):
         import random

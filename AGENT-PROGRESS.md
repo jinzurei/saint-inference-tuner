@@ -141,3 +141,33 @@ Next step:
 - Task complete: default cliff warning now warns early on 38/80 episodes (41/80 red)
   with 0 false alarms vs 2/80 before; every episode with a recorded preceding signal
   is either warned early or accounted for by name; the experimental flag still works.
+
+## 2026-12-16 cliff misses follow-up (copilot-cliff-misses-20261216-0801)
+
+- Classified all residual episodes from the saved per-episode replay output:
+  34 have no preceding recorded trigger, five had a trigger 136.2-267.4 s before
+  the episode and had expired at the old 120 s latch, and three heavy_5 episodes
+  were late because the first trigger coincided with amber crossing.
+- Raised the default latch to 300 s. This does not add trigger points; it covers
+  the five expired pre-episode signals. The archived replay evidence re-scores
+  from 38 to 43 early, 3 late, 34 missed, 0 first-fire false alarms. Red-level
+  early count moves from 41 to 46. The five added warnings are stale-tail
+  coverage, not fresh signals.
+- The flattened JSONL inputs referenced in the preceding report are absent from
+  this worktree, so the raw replay could not be rerun. The 300 s counts are a
+  rescore from the archived 80-episode indices and trigger ages; this limitation
+  and every residual episode are documented in CLIFF-MISSES-20261216-0801.md.
+- Added focused tests for the 300 s expiry boundary and for not inferring a
+  memory warning from a TTFT jump alone.
+- Validation: both cliff-warning test modules passed (42 tests); `git diff
+  --check` passed. Episode inventory rechecked from final_numbers.txt: 80 total,
+  34 without a prior trigger, five over the 120 s latch, and ten ages over 30 s.
+- Kept test scratch paths (none removed):
+  `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-cliff-misses-20261216-0801/tmpbgnoy9c9.jsonl`,
+  `.../tmp0yny6n3k.json`, `.../tmpvy87m2xt.jsonl`,
+  `.../cliff-review-0p23e4vs/log.jsonl`,
+  `.../tmpca7zip9f.jsonl`, `.../tmpv_qim6wq.json`,
+  `.../tmp5dhs2qo4.jsonl`, `.../cliff-review-7zd57gxn/log.jsonl`,
+  `.../tmp5f0mprwu.jsonl`. Parent directory:
+  `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-cliff-misses-20261216-0801`.
+- No cleanup actions.

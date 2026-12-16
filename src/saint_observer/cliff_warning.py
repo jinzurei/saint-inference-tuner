@@ -60,7 +60,7 @@ TTFT_JUMP_FACTOR = 2.0           # a slowdown episode is a ttft jump of at least
 DEFAULT_W = 5
 DEFAULT_ZRAM_RATE_MIN = 10 * MIB     # zram fill rate floor (combined rule)
 DEFAULT_DRAIN_RATE_MIN = 5 * MIB     # page cache drain rate floor (combined rule)
-DEFAULT_LATCH_S = 120.0              # a trigger keeps the warning active this long
+DEFAULT_LATCH_S = 300.0              # covers the longest recorded pre-episode signal (267.4 s)
 
 # Previous default (instantaneous rule) floors, kept for warn_classic/replay_classic.
 CLASSIC_ZRAM_RATE_MIN = 100 * MIB
