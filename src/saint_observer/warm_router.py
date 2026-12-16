@@ -266,6 +266,27 @@ def route(cfg, workload="auto", max_tokens=256, healthy=None):
     }
 
 
+def os_explanation(sensor):
+    """Plain-language OS note for routing advice, or the exact unknown sentence.
+
+    The decision is arithmetic on the warm-pair config, so it is the same on
+    Linux, Windows and macOS; the only OS difference is reading the optional
+    --config file.
+    """
+    from . import oslayer
+    os_name = (sensor or {}).get("os", "unknown")
+    if os_name == "unknown":
+        return "OS notes: " + oslayer.UNKNOWN_PHRASE
+    return (
+        "OS notes: %s Routing advice is arithmetic on the warm-pair "
+        "config, so it behaves the same on Linux, Windows and macOS. The only OS "
+        "difference is reading a --config file: Linux uses ordinary file permissions "
+        "and mount access, Windows uses drive-letter paths and ACL permissions, and "
+        "macOS uses POSIX permissions that privacy controls can also block. A missing "
+        "or unreadable config fails on any of them." % oslayer.detected_os_phrase(sensor)
+    )
+
+
 def render_text(decision):
     """Plain multi-line text version of a routing decision."""
     lay = decision.get("lay", WARM_ROUTER_LAY)

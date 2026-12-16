@@ -116,6 +116,27 @@ def build_report(bench_dir=None):
     }
 
 
+def os_explanation(sensor):
+    """Plain-language OS note for the slow-spot review, or the exact unknown sentence.
+
+    The review only reads existing JSON measurement files, which works the same
+    on Linux, Windows and macOS; what differs per OS is file access, not the math.
+    """
+    from . import oslayer
+    os_name = (sensor or {}).get("os", "unknown")
+    if os_name == "unknown":
+        return "OS notes: " + oslayer.UNKNOWN_PHRASE
+    return (
+        "OS notes: %s This review reads existing JSON measurement "
+        "files under bench, and those reads work the same on Linux, Windows and "
+        "macOS; the numbers and advice do not change per OS. What differs is file "
+        "access: Linux uses ordinary permissions and mount access, Windows uses "
+        "drive-letter paths and ACL permissions, and macOS uses POSIX permissions "
+        "that privacy controls can also block. An unreadable measurement file is "
+        "reported, not fixed, on any of them." % oslayer.detected_os_phrase(sensor)
+    )
+
+
 def render_text(report):
     lines = [
         "llama.cpp slow-spot review (local only, advice only)",
@@ -142,12 +163,21 @@ def render_text(report):
     return "\n".join(lines)
 
 
-def cmd_profile_slow(args):
+def cmd_profile_slow(args, os_sensor=None):
+    from . import oslayer
+    sensor = os_sensor if os_sensor is not None else oslayer.detect()
     try:
         report = build_report()
     except (OSError, ValueError) as error:
         import sys
         print("profile-slow: %s" % error, file=sys.stderr)
         return 2
-    print(json.dumps(report, indent=2) if args.json else render_text(report))
+    if args.json:
+        out = dict(report)
+        out["os"] = sensor.get("os", "unknown")
+        out["os_explanation"] = os_explanation(sensor)
+        print(json.dumps(out, indent=2))
+    else:
+        print(render_text(report))
+        print(os_explanation(sensor))
     return 0
