@@ -790,6 +790,7 @@ class TestNewExpertFeatures:
                             "Qwen3-30B-A3B-Q4_K_M.gguf", "Q4_K_M",
                             "Qwen3-30B-A3B-NVFP4.gguf", ""],
             "loop-plan": [model, ""],
+            "output-labels": ["n", "", "", "", ""],
             "tensor-split": [""],
             "launch-snippets": [],
             "optane-snapshot": [""],

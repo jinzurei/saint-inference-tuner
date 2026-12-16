@@ -87,6 +87,7 @@ EXPERT_FEATURES = (
     ("cpu-topology", "CPU topology and NUMA placement (read-only, stock weights)"),
     ("nvfp4-hints", "NVFP4 file hint (caller-supplied names, read-only, changes output)"),
     ("loop-plan", "Shared-expert dedup loop plan (caller-supplied GGUF header, read-only)"),
+    ("output-labels", "Output labels: opt-in list of options that change output"),
     ("tensor-split", "Tensor split (caller-supplied sizes, advice only)"),
     ("optane-snapshot", "Optane snapshot placement check (read-only)"),
     ("optane-experts", "Optane cold-expert placement check (read-only)"),
@@ -605,6 +606,9 @@ class CliUi:
         elif fid == "loop-plan":
             from . import loop_plan_cli
             self.write(loop_plan_cli.os_explanation(sensor))
+        elif fid == "output-labels":
+            from . import output_labels_cli
+            self.write(output_labels_cli.os_explanation(sensor))
 
     def _basalt_io(self):
         from . import basalt_tune
@@ -981,6 +985,53 @@ class CliUi:
         args = types.SimpleNamespace(
             gguf=gguf, engine_log=log or None, json=False)
         loop_plan_cli.cmd_loop_plan(
+            args, sensor=sensor, out=self.out, err=self.out)
+
+    def show_output_labels(self):
+        from . import output_labels_cli
+        sensor = self.deps.sensor()
+        self.write(output_labels_cli.os_explanation(sensor))
+        include = _apply.approved(self.ask(
+            "Also list options labeled 'changes output'? [y/N] "))
+        baseline = self.ask(
+            "Baseline token ids, comma-separated or JSON list "
+            "(blank to skip the quality delta): ")
+        if baseline is None:
+            return
+        candidate = ""
+        if baseline.strip():
+            candidate = self.ask("Candidate token ids: ")
+            if candidate is None:
+                return
+            if not candidate.strip():
+                # Let the command report the missing pairing instead of
+                # silently cancelling.
+                args = types.SimpleNamespace(
+                    include_output_changing=include,
+                    baseline_tokens=baseline.strip(),
+                    candidate_tokens=None, baseline_probs=None,
+                    candidate_probs=None, json=False)
+                output_labels_cli.cmd_output_labels(
+                    args, sensor=sensor, out=self.out, err=self.out)
+                return
+        baseline_probs = self.ask(
+            "Baseline per-position probabilities as a JSON list of "
+            "{token: probability} dicts (blank to skip): ")
+        if baseline_probs is None:
+            return
+        candidate_probs = None
+        if baseline_probs.strip():
+            candidate_probs = self.ask("Candidate per-position probabilities: ")
+            if candidate_probs is None:
+                return
+        args = types.SimpleNamespace(
+            include_output_changing=include,
+            baseline_tokens=baseline.strip() or None,
+            candidate_tokens=(candidate or "").strip() or None,
+            baseline_probs=baseline_probs.strip() or None,
+            candidate_probs=(candidate_probs or "").strip() or None,
+            json=False)
+        output_labels_cli.cmd_output_labels(
             args, sensor=sensor, out=self.out, err=self.out)
 
     def show_optane_snapshot(self):
