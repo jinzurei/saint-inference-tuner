@@ -773,6 +773,7 @@ class TestNewExpertFeatures:
             "benchmarks": [],
             "findings": [],
             "profile-slow": [],
+            "specdecode": ["", ""],
             "engine-catalog": [],
             "ternary-kernel": [],
             "roofline": ["1.0", "400", "", "", ""],
@@ -876,6 +877,32 @@ class TestNewExpertFeatures:
             assert expected in text, fid
             assert "Linux" in text and "Windows" in text and "macOS" in text, fid
             assert "\u2014" not in text and "\u2013" not in text, fid
+
+    def test_specdecode_expert_compares_two_caller_files(self, tmp_path):
+        previous = tmp_path / "previous.metrics"
+        current = tmp_path / "current.metrics"
+        previous.write_text(
+            "llamacpp:spec_decode_num_draft_tokens 100\n"
+            "llamacpp:spec_decode_num_accepted_tokens 60\n"
+            "llamacpp:spec_decode_num_drafts 30\n",
+            encoding="utf-8")
+        current.write_text(
+            "llamacpp:spec_decode_num_draft_tokens 150\n"
+            "llamacpp:spec_decode_num_accepted_tokens 90\n"
+            "llamacpp:spec_decode_num_drafts 40\n",
+            encoding="utf-8")
+        deps = cli_ui.CliUiDeps(plan_fn=make_oversized_plan,
+                                os_sensor=oslayer.detect(platform_system="Linux",
+                                                        machine="x86_64", env={},
+                                                        which=lambda _name: None,
+                                                        read_text=lambda _path: None))
+        rc, out, _ = run_ui(
+            ["1", menu_number("specdecode"), str(previous), str(current),
+             BACK, "4"], deps)
+        assert rc == 0
+        assert "draft tokens: 50" in out
+        assert "Acceptance rate: 60.0%" in out
+        assert "Saint detected Linux." in out
 
     def test_rotate_logs_preview_does_not_remove_or_create_logs(
             self, tmp_path, monkeypatch):

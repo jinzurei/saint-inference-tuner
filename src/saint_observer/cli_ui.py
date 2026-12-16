@@ -23,6 +23,7 @@ audit, the report-only weight-level tensor audit, the read-only
 snapshot contents report, the read-only server adapter contract check,
 and the preview-only daily observer report, plus the read-only
 saint-tuner describe JSON manifest with its os and os_notes fields,
+the read-only local Prometheus speculative-decoding counter comparison,
 and the read-only saint-tuner once single sample printed here,
 plus the read-only snapshot verify and snapshot speedup helpers, and the
 read-only snapshot restore-proof token comparison.
@@ -74,6 +75,7 @@ EXPERT_FEATURES = (
     ("benchmarks", "Benchmarks: base vs update 1 vs update 2 and stack view"),
     ("findings", "Update 2 findings and bounded open evidence (read-only, not accepted)"),
     ("profile-slow", "Slow-spot review (existing measurements only)"),
+    ("specdecode", "Speculative-decoding counters (two local files, read-only)"),
     ("engine-catalog", "Semi-trusted engine catalog (advice only)"),
     ("roofline", "Roofline and drafting break-even (advice only)"),
     ("cliff-replay", "Cliff log replay (report only)"),
@@ -558,6 +560,9 @@ class CliUi:
         elif fid == "profile-slow":
             self._write_os_notes(profile_slow.PROFILE_SLOW_OS_FEATURES)
             self.write(profile_slow.os_explanation(sensor))
+        elif fid == "specdecode":
+            from . import specdecode_cli
+            self.write(specdecode_cli.os_explanation(sensor))
         elif fid == "memory":
             self._write_os_notes(memory_cap.MEMORY_OS_FEATURES)
         elif fid == "diagnose":
@@ -1305,6 +1310,15 @@ class CliUi:
         baseline = self.ask("Baseline engine name [llama-server]: ")
         self.write(er.compare_table(er.summarize(data),
                                     (baseline or "").strip() or "llama-server"))
+
+    def show_specdecode(self):
+        from . import specdecode_cli
+        previous = self.ask("Previous Prometheus metrics file path: ")
+        current = self.ask("Current Prometheus metrics file path: ")
+        args = types.SimpleNamespace(previous=previous, current=current,
+                                     tokens_per_step=None, cost_ratio=None)
+        specdecode_cli.cmd_specdecode(args, os_sensor=self.deps.sensor(),
+                                      out=self.out, err=self.out)
 
     def show_gguf_audit(self):
         from . import gguf_audit
