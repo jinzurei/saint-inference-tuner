@@ -3,12 +3,20 @@
 Opens with a simple view: detected hardware and local models, the guided
 plan in short plain words, plain "what to try" advice when a model does
 not fit, and a numbered choice to open expert settings. Expert settings
-expose the same features as the local web UI through numbered prompts:
+expose the Update 2 advice and report features through numbered prompts:
 operating system notes, the memory size setting, Basalt knobs, measured
 base vs update 1 vs update 2 benchmarks, the existing slow-spot review,
 the semi-trusted engine catalog, roofline and drafting break-even,
 offline cliff log replay, the opt-in GPU unlock command printer, idle
-hardware advice, and a sanitize-and-preview results export.
+hardware advice, a sanitize-and-preview results export, bottleneck
+diagnosis, the engine recommender and speed ladder, speed levers, time
+to a finished answer, warm-pair routing advice, the reasoning context
+guard, cold-expert cache planning, the bandwidth-pool expert split,
+head-to-head engine result comparison, the read-only GGUF integrity
+audit, and the report-only weight-level tensor audit. Live engine sweeps
+(saint-tuner tune), server slot writes (saint-tuner snapshot save and
+restore), and service restarts (saint-tuner apply and rollback) stay as
+separate commands so this UI never starts an engine or service.
 
 Everything is advice only by default. Saint never starts, stops or
 reconfigures an engine. Saves (memory size, Basalt knobs, guided profile,
@@ -53,6 +61,17 @@ EXPERT_FEATURES = (
     ("gpu-unlock", "GPU unlock (opt-in, at your own risk, prints commands only)"),
     ("idle-hardware", "Idle hardware (advice only)"),
     ("export", "Export a result (sanitize and preview, no upload)"),
+    ("diagnose", "Diagnose bottlenecks (advice first; memory fix asks y/N)"),
+    ("engine-recommender", "Engine recommender and speed ladder (advice only)"),
+    ("speed-levers", "Speed levers past 350 tok/s (stock weights, advice only)"),
+    ("time-to-answer", "Time to a finished answer (saved responses only)"),
+    ("route", "Warm-pair routing advice (short vs long draft)"),
+    ("reasoning-guard", "Reasoning context guard (advice only)"),
+    ("cold-experts", "Cold-expert cache plan (read-only GGUF advice)"),
+    ("bandwidth-pool", "Bandwidth pool and expert-layer split (advice only)"),
+    ("bench-engines", "Head-to-head engine results and engine list"),
+    ("gguf-audit", "GGUF integrity audit (read-only, stock weights)"),
+    ("weight-audit", "Weight-level tensor audit (report only, zero edits)"),
 )
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
@@ -551,6 +570,206 @@ class CliUi:
             return
         results_export.write_new_file(out_path, text)
         self.write("wrote %s. Nothing was uploaded." % out_path)
+
+    def _plan_dict(self):
+        plan = self.build_plan()
+        return plan.to_dict() if hasattr(plan, "to_dict") else dict(plan)
+
+    def _gguf_path_prompt(self, label, default_path=""):
+        prompt = ("%s (blank to use %s): " % (label, default_path)
+                  if default_path else "%s (blank to cancel): " % label)
+        raw = self.ask(prompt)
+        if raw is None:
+            return None
+        return raw.strip() or default_path
+
+    def _diagnose_io(self):
+        from . import diagnose
+        return diagnose.DiagnoseIo(state_dir=self.deps.state_dir,
+                                   has_tty=self.tty_present,
+                                   ask=self.ask)
+
+    def show_diagnose(self):
+        from . import diagnose
+        io_ = self._diagnose_io()
+        sensor = self.deps.sensor()
+        args = types.SimpleNamespace(fix=None, json=False)
+        if diagnose.cmd_diagnose(args, out=self.out, err=self.err,
+                                 io=io_, os_sensor=sensor) != 0:
+            return
+        action = self.ask_choice(
+            "Diagnose options: 1. Apply a memory-cap fix (asks y/N), "
+            "2. Back [1-2]: ", 1, 2)
+        if action != 1:
+            return
+        fix_id = self.ask("Finding id to fix (for example memory_cap_low): ")
+        if not fix_id:
+            self.write("Cancelled. Nothing was written.")
+            return
+        fix_args = types.SimpleNamespace(fix=fix_id.strip(), json=False)
+        if diagnose.cmd_diagnose(fix_args, out=self.out, err=self.err,
+                                 io=io_, os_sensor=sensor) == 0:
+            self.current_plan = None
+
+    def show_engine_recommender(self):
+        from . import engine_recommender, guided_start
+        d = self._plan_dict()
+        hw = d.get("hardware") or {}
+        chosen = d.get("chosen_model") or {}
+        path = self._gguf_path_prompt("GGUF model path", chosen.get("path"))
+        if not path:
+            self.write("Cancelled.")
+            return
+        files = [chosen["label"]] if chosen.get("label") else []
+        result = engine_recommender.recommend(
+            guided_start._machine_from_hardware(hw), {"path": path},
+            available_files=files, os_sensor=self.deps.sensor())
+        self.write(result["text"])
+
+    def show_speed_levers(self):
+        from . import speed_levers
+        report = speed_levers.build_report(os_sensor=self.deps.sensor())
+        self.write(speed_levers.render_text(report))
+
+    def show_time_to_answer(self):
+        from . import time_to_answer_cmd
+        raw = self.ask("Saved completion response JSON file(s), separated by "
+                       "spaces (blank to cancel): ")
+        if not raw:
+            self.write("Cancelled.")
+            return
+        report = time_to_answer_cmd.build_report(raw.split())
+        self.write(time_to_answer_cmd.render_text(report))
+
+    def show_route(self):
+        from . import warm_router
+        config_path = self.ask("Path to a warm-pair JSON config (blank for "
+                               "the default 8081/8082 pair): ")
+        if config_path is None:
+            return
+        cfg = (warm_router.load_config_file(config_path.strip())
+               if config_path.strip() else warm_router.DEFAULT_CONFIG)
+        workload = self.ask(
+            "Workload (%s) [auto]: " % ", ".join(warm_router.WORKLOADS))
+        if workload is None:
+            return
+        max_tokens = _number(
+            self.ask("Expected answer length in tokens [256]: "))
+        decision = warm_router.route(
+            cfg, workload=workload.strip() or "auto",
+            max_tokens=int(max_tokens) if max_tokens is not None else 256)
+        self.write(warm_router.render_text(decision))
+
+    def show_reasoning_guard(self):
+        from . import reasoning_guard
+        n_ctx = _number(self.ask("Context size n_ctx in tokens "
+                                 "(blank to cancel): "))
+        if n_ctx is None:
+            self.write("Cancelled.")
+            return
+        prompt = _number(self.ask("Prompt tokens [0]: ")) or 0
+        reasoning = _number(self.ask("Reasoning tokens [0]: ")) or 0
+        answer = _number(self.ask("Answer tokens so far [0]: ")) or 0
+        reserve = _number(self.ask("Answer tokens to keep free [512]: "))
+        tracker = reasoning_guard.ReasoningTracker(
+            int(n_ctx),
+            reserve_answer_tokens=int(reserve) if reserve is not None else 512)
+        tracker.add_prompt(int(prompt))
+        tracker.add_reasoning(int(reasoning))
+        tracker.add_answer(int(answer))
+        self.write(reasoning_guard.render_text(tracker.check()))
+
+    def show_cold_experts(self):
+        from . import cold_expert_tuner as cet
+        d = self._plan_dict()
+        hw = d.get("hardware") or {}
+        chosen = d.get("chosen_model") or {}
+        path = self._gguf_path_prompt("GGUF model path", chosen.get("path"))
+        if not path:
+            self.write("Cancelled.")
+            return
+        vram = _number(self.ask("Free VRAM in MiB [%.0f]: "
+                                % (hw.get("vram_free_mib") or 0)))
+        ram = _number(self.ask("Free RAM in MiB [%.0f]: "
+                               % (hw.get("ram_free_mib") or 0)))
+        plan = cet.analyze(
+            path,
+            vram_free_mib=(vram if vram is not None
+                           else (hw.get("vram_free_mib") or 0)),
+            ram_free_mib=(ram if ram is not None
+                          else (hw.get("ram_free_mib") or 0)))
+        self.write(cet.render_text(plan))
+
+    def show_bandwidth_pool(self):
+        from . import bandwidth_pool as bp
+        from . import gpu_bandwidth
+        hw = self._plan_dict().get("hardware") or {}
+        budget = _number(self.ask("VRAM MiB available for resident expert "
+                                  "layers [4000]: "))
+        kwargs = {"silicon": bp.silicon_section()}
+        if budget is not None:
+            kwargs["vram_budget_mib"] = budget
+        if hw.get("gpu_name"):
+            spec = gpu_bandwidth.lookup(hw["gpu_name"])
+            if spec:
+                kwargs["vram_gbs"] = spec["bandwidth_gbs"]
+        plan = bp.plan(**kwargs)
+        self.write(bp.render_text(plan))
+        notes = oslayer.engine_notes(self.deps.sensor())
+        if notes:
+            self.write("OS notes:\n" + "\n".join(notes))
+
+    def show_bench_engines(self):
+        from . import engine_runner as er
+        action = self.ask_choice(
+            "Engine comparison: 1. List engines and OS notes, "
+            "2. Compare a saved results JSON file [1-2]: ", 1, 2)
+        if action is None:
+            return
+        if action == 1:
+            for key, desc in er.ENGINES.items():
+                self.write("%s: %s" % (key, desc))
+            self.write("")
+            for line in oslayer.engine_notes(self.deps.sensor()):
+                self.write(line)
+            return
+        path = self.ask("Path to engine results JSON (blank to cancel): ")
+        if not path:
+            self.write("Cancelled.")
+            return
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        baseline = self.ask("Baseline engine name [llama-server]: ")
+        self.write(er.compare_table(er.summarize(data),
+                                    (baseline or "").strip() or "llama-server"))
+
+    def show_gguf_audit(self):
+        from . import gguf_audit
+        path = self.ask("Path to the GGUF file to audit (blank to cancel): ")
+        if not path:
+            self.write("Cancelled.")
+            return
+        pin = self.ask("Expected SHA-256 pin (blank to skip the pin check): ")
+        if pin is None:
+            return
+        skip_hash = self.ask("Skip hashing the whole file and check the "
+                             "header only? [y/N]: ")
+        if skip_hash is None:
+            return
+        result = gguf_audit.audit(
+            path.strip(), pin=pin.strip() or None,
+            hash_file=not _apply.approved(skip_hash))
+        self.write(gguf_audit.render_text(result))
+
+    def show_weight_audit(self):
+        from . import weight_audit
+        path = self.ask("Path to the GGUF file to inspect (blank to cancel): ")
+        if not path:
+            self.write("Cancelled.")
+            return
+        report = weight_audit.build_report(
+            path.strip(), platform=self.deps.sensor().get("os"))
+        self.write(weight_audit.render_text(report))
 
 
 def guided_start_text(plan):

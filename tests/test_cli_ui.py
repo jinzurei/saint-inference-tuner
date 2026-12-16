@@ -8,6 +8,7 @@ import ast
 import io
 import json
 import os
+import struct
 import sys
 
 import pytest
@@ -67,6 +68,72 @@ def make_oversized_plan(hw=None):
         which=lambda name: None, read_text=lambda p: None))
 
 
+BACK = str(len(cli_ui.EXPERT_FEATURES) + 1)
+QUIT_EXPERT = str(len(cli_ui.EXPERT_FEATURES) + 2)
+
+
+def menu_number(fid):
+    return str(next(i for i, (name, _) in enumerate(cli_ui.EXPERT_FEATURES, 1)
+                    if name == fid))
+
+
+def unknown_sensor():
+    return oslayer.detect(platform_system="Plan9", machine="x86_64",
+                          env={}, which=lambda n: None,
+                          read_text=lambda p: None)
+
+
+def write_tiny_moe_gguf(path):
+    from saint_observer import gguf_bytes as gb
+    meta = {
+        "general.architecture": (8, "qwen3moe"),
+        "qwen3moe.block_count": (4, 2),
+        "qwen3moe.expert_count": (4, 4),
+        "qwen3moe.expert_used_count": (4, 2),
+        "general.alignment": (4, 32),
+    }
+    tensors = [
+        ("blk.0.ffn_gate_exps.weight", [32, 4, 4], 0),
+        ("blk.0.ffn_up_exps.weight", [32, 4, 4], 0),
+        ("blk.0.ffn_down_exps.weight", [32, 4, 4], 0),
+        ("blk.1.ffn_gate_exps.weight", [32, 4, 4], 0),
+        ("blk.0.attn_q.weight", [8, 8], 0),
+    ]
+
+    def put_str(f, text):
+        data = text.encode("utf-8")
+        f.write(struct.pack("<Q", len(data)))
+        f.write(data)
+
+    with open(path, "xb") as f:
+        f.write(b"GGUF")
+        f.write(struct.pack("<IQQ", 3, len(tensors), len(meta)))
+        for key, (vt, val) in meta.items():
+            put_str(f, key)
+            f.write(struct.pack("<I", vt))
+            if vt == 8:
+                put_str(f, val)
+            else:
+                f.write(struct.pack("<" + gb.GGUF_VALUE_FMT[vt], val))
+        offset = 0
+        for name, dims, ggml_type in tensors:
+            block_size, block_bytes = gb.GGML_BLOCK[ggml_type]
+            n_el = 1
+            for d in dims:
+                n_el *= d
+            size = ((n_el + block_size - 1) // block_size) * block_bytes
+            put_str(f, name)
+            f.write(struct.pack("<I", len(dims)))
+            for d in dims:
+                f.write(struct.pack("<Q", d))
+            f.write(struct.pack("<IQ", ggml_type, offset))
+            offset += size
+        header_end = f.tell()
+        f.write(b"\x00" * ((32 - header_end % 32) % 32))
+        f.write(b"\x00" * offset)
+    return str(path)
+
+
 def run_ui(inputs, deps=None, tty=True):
     out = io.StringIO()
     err = io.StringIO()
@@ -100,8 +167,8 @@ class TestSimpleView:
     def test_expert_menu_lists_every_required_feature_and_returns_to_simple(self, tmp_path):
         plan = make_oversized_plan()
         deps = cli_ui.CliUiDeps(plan_fn=lambda: plan)
-        # 1 opens expert settings, 12 goes back to simple view, 4 quits.
-        rc, out, _ = run_ui(["1", "12", "4"], deps)
+        # 1 opens expert settings, BACK returns to simple view, 4 quits.
+        rc, out, _ = run_ui(["1", BACK, "4"], deps)
         assert rc == 0
         for title in (
             "Operating system notes",
@@ -115,6 +182,17 @@ class TestSimpleView:
             "GPU unlock (opt-in, at your own risk, prints commands only)",
             "Idle hardware (advice only)",
             "Export a result (sanitize and preview, no upload)",
+            "Diagnose bottlenecks (advice first; memory fix asks y/N)",
+            "Engine recommender and speed ladder (advice only)",
+            "Speed levers past 350 tok/s (stock weights, advice only)",
+            "Time to a finished answer (saved responses only)",
+            "Warm-pair routing advice (short vs long draft)",
+            "Reasoning context guard (advice only)",
+            "Cold-expert cache plan (read-only GGUF advice)",
+            "Bandwidth pool and expert-layer split (advice only)",
+            "Head-to-head engine results and engine list",
+            "GGUF integrity audit (read-only, stock weights)",
+            "Weight-level tensor audit (report only, zero edits)",
             "Back to simple view",
         ):
             assert title in out
@@ -141,7 +219,7 @@ class TestOsNotes:
                                 read_text=lambda p: None)
         deps = cli_ui.CliUiDeps(plan_fn=make_oversized_plan,
                                 os_sensor=sensor)
-        rc, out, _ = run_ui(["1", "1", "12", "4"], deps)
+        rc, out, _ = run_ui(["1", "1", BACK, "4"], deps)
         assert rc == 0
         assert "Saint could not confirm support on this machine, so it will not recommend this." in out
 
@@ -155,7 +233,7 @@ class TestOsNotes:
                                 env={}, which=lambda n: None,
                                 read_text=lambda p: None)
         deps = cli_ui.CliUiDeps(plan_fn=make_oversized_plan, os_sensor=sensor)
-        rc, out, _ = run_ui(["1", "1", "12", "4"], deps)
+        rc, out, _ = run_ui(["1", "1", BACK, "4"], deps)
         assert rc == 0
         assert "Linux" in out and "Windows" in out and "macOS" in out
 
@@ -175,8 +253,8 @@ class TestGpuUnlockGate:
         assert sensor["features"]["gpu_unlock"] is True
         deps = cli_ui.CliUiDeps(plan_fn=make_oversized_plan,
                                 os_sensor=sensor, gpu_run=fake_run)
-        # Open expert settings (1), open GPU unlock (9), decline warning (n), back (12), quit (4).
-        rc, out, _ = run_ui(["1", "9", "n", "12", "4"], deps)
+        # Open expert settings (1), open GPU unlock, decline warning (n), back, quit (4).
+        rc, out, _ = run_ui(["1", menu_number("gpu-unlock"), "n", BACK, "4"], deps)
         assert rc == 0
         assert "WARNING: Changing GPU power limits" in out
         assert "Not confirmed. No commands were shown." in out
@@ -185,7 +263,7 @@ class TestGpuUnlockGate:
         assert calls == []
 
         # Accept the warning: commands and rollback appear, still only printed.
-        rc2, out2, _ = run_ui(["1", "9", "y", "", "", "12", "4"], deps)
+        rc2, out2, _ = run_ui(["1", menu_number("gpu-unlock"), "y", "", "", BACK, "4"], deps)
         assert rc2 == 0
         assert "nvidia-smi -pl 180" in out2
         assert "To rollback changes, run:" in out2
@@ -199,7 +277,7 @@ class TestGpuUnlockGate:
                                 env={}, which=lambda n: None,
                                 read_text=lambda p: None)
         deps = cli_ui.CliUiDeps(plan_fn=make_oversized_plan, os_sensor=sensor)
-        rc, out, _ = run_ui(["1", "9", "12", "4"], deps)
+        rc, out, _ = run_ui(["1", menu_number("gpu-unlock"), BACK, "4"], deps)
         assert rc == 0
         assert "Saint could not confirm support on this machine, so it will not recommend this." in out
         assert "nvidia-smi -pl" not in out
@@ -245,9 +323,10 @@ class TestNonTerminalAndWrites:
         }), encoding="utf-8")
         plan = make_oversized_plan()
         deps = cli_ui.CliUiDeps(plan_fn=lambda: plan)
-        # Open expert settings (1), export (11), decline write (blank), back (12), quit (4).
+        # Open expert settings (1), export, decline write (blank), back, quit (4).
         rc, out, _ = run_ui(
-            ["1", "11", str(measurement), "my-secret-host", "", "12", "4"], deps)
+            ["1", menu_number("export"), str(measurement), "my-secret-host",
+             "", BACK, "4"], deps)
         assert rc == 0
         assert "preview only: nothing was written or uploaded." in out
         assert "my-secret-host" not in out
@@ -264,3 +343,175 @@ class TestNonTerminalAndWrites:
             elif isinstance(node, ast.ImportFrom):
                 if node.level == 0 and node.module:
                     assert node.module.split(".")[0] in allowed
+
+    def test_cli_ui_never_launches_engines_or_processes(self):
+        path = os.path.join(SRC, "saint_observer", "cli_ui.py")
+        with open(path, encoding="utf-8") as f:
+            tree = ast.parse(f.read())
+        forbidden_imports = {"subprocess", "multiprocessing"}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                assert not (set(a.name.split(".")[0] for a in node.names)
+                            & forbidden_imports)
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                assert node.module.split(".")[0] not in forbidden_imports
+            elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+                assert not (isinstance(node.func.value, ast.Name)
+                            and node.func.value.id == "os"
+                            and node.func.attr in ("system", "popen", "execv",
+                                                   "execvp", "spawnl", "startfile"))
+
+
+class TestNewExpertFeatures:
+    def test_diagnose_advice_and_unknown_os(self):
+        plan = make_oversized_plan()
+        deps = cli_ui.CliUiDeps(plan_fn=lambda: plan, os_sensor=unknown_sensor())
+        rc, out, _ = run_ui(["1", menu_number("diagnose"), "2", BACK, "4"], deps)
+        assert rc == 0
+        assert "Saint diagnose: what is slowing the setup down" in out
+        assert "Saint could not confirm support on this machine, so it will not recommend this." in out
+        assert out.count("Saint CLI UI - Simple view") == 2
+
+    def test_diagnose_memory_fix_declined_writes_nothing(self, tmp_path, monkeypatch):
+        from saint_observer import diagnose
+        monkeypatch.setattr(diagnose, "default_evidence",
+                            lambda environ=None: {"cap_gib": 8.0,
+                                                  "total_ram_mib": 32768.0})
+        plan = make_oversized_plan()
+        state_dir = tmp_path / "diag-state"
+        deps = cli_ui.CliUiDeps(plan_fn=lambda: plan, state_dir=str(state_dir))
+        rc, out, _ = run_ui(
+            ["1", menu_number("diagnose"), "1", "memory_cap_low", "n", BACK, "4"],
+            deps)
+        assert rc == 0
+        assert "the exact change: memory setting" in out
+        assert "Not applied. Nothing was written." in out
+        assert not state_dir.exists()
+
+    def test_engine_recommender_and_speed_ladder(self, tmp_path):
+        model = write_tiny_moe_gguf(tmp_path / "tiny.gguf")
+        plan = make_oversized_plan()
+        deps = cli_ui.CliUiDeps(plan_fn=lambda: plan, os_sensor=unknown_sensor())
+        rc, out, _ = run_ui(
+            ["1", menu_number("engine-recommender"), model, BACK, "4"], deps)
+        assert rc == 0
+        assert "speed ladder" in out.lower()
+        assert "llama.cpp" in out
+        assert "basalt" in out
+        assert "Saint could not confirm support on this machine, so it will not recommend this." in out
+
+    def test_speed_levers_labels_changes_output_and_unknown_os(self):
+        plan = make_oversized_plan()
+        deps = cli_ui.CliUiDeps(plan_fn=lambda: plan, os_sensor=unknown_sensor())
+        rc, out, _ = run_ui(["1", menu_number("speed-levers"), BACK, "4"], deps)
+        assert rc == 0
+        assert "Speed levers to get past about 350 tokens per second" in out
+        assert "changes output" in out
+        assert "opt-in" in out
+        assert "Saint could not confirm support on this machine, so it will not recommend this." in out
+
+    def test_time_to_answer_reads_saved_responses(self, tmp_path):
+        resp = tmp_path / "response.json"
+        resp.write_text(json.dumps({
+            "content": "Hello",
+            "timings": {"prompt_ms": 400.0, "predicted_ms": 2000.0,
+                        "predicted_n": 50},
+        }), encoding="utf-8")
+        plan = make_oversized_plan()
+        deps = cli_ui.CliUiDeps(plan_fn=lambda: plan)
+        rc, out, _ = run_ui(
+            ["1", menu_number("time-to-answer"), str(resp), BACK, "4"], deps)
+        assert rc == 0
+        assert "time to a finished answer: 2.40 s" in out
+        assert "prefill 0.40 s" in out
+
+    def test_warm_pair_route_advice(self):
+        plan = make_oversized_plan()
+        deps = cli_ui.CliUiDeps(plan_fn=lambda: plan)
+        rc, out, _ = run_ui(
+            ["1", menu_number("route"), "", "code", "256", BACK, "4"], deps)
+        assert rc == 0
+        assert "backend: long-draft" in out
+        assert "never forwards a request or changes a server" in out
+
+    def test_reasoning_guard_context_budget(self):
+        plan = make_oversized_plan()
+        deps = cli_ui.CliUiDeps(plan_fn=lambda: plan)
+        rc, out, _ = run_ui(
+            ["1", menu_number("reasoning-guard"), "4096", "1000", "1500",
+             "200", "512", BACK, "4"], deps)
+        assert rc == 0
+        assert "remaining=1396" in out
+
+    def test_cold_experts_plan(self, tmp_path):
+        model = write_tiny_moe_gguf(tmp_path / "moe.gguf")
+        plan = make_oversized_plan()
+        deps = cli_ui.CliUiDeps(plan_fn=lambda: plan)
+        rc, out, _ = run_ui(
+            ["1", menu_number("cold-experts"), model, "2048", "8192", BACK, "4"],
+            deps)
+        assert rc == 0
+        assert "cold" in out.lower()
+        assert "advice only" in out.lower()
+
+    def test_bandwidth_pool_split_and_os_notes(self):
+        plan = make_oversized_plan()
+        deps = cli_ui.CliUiDeps(plan_fn=lambda: plan, os_sensor=unknown_sensor())
+        rc, out, _ = run_ui(
+            ["1", menu_number("bandwidth-pool"), "4000", BACK, "4"], deps)
+        assert rc == 0
+        assert "best split:" in out
+        assert "OS notes:" in out
+        assert "Saint could not confirm support on this machine, so it will not recommend this." in out
+
+    def test_bench_engines_list_and_compare(self, tmp_path):
+        results = tmp_path / "engines.json"
+        results.write_text(json.dumps({
+            "llama-server": [
+                {"decode_tps": 20.0, "prefill_tps": 100.0,
+                 "tokens_md5": "same", "n_predicted": 5},
+            ],
+            "ik_llama": [
+                {"decode_tps": 30.0, "prefill_tps": 150.0,
+                 "tokens_md5": "same", "n_predicted": 5},
+            ],
+        }), encoding="utf-8")
+        plan = make_oversized_plan()
+        deps = cli_ui.CliUiDeps(plan_fn=lambda: plan, os_sensor=unknown_sensor())
+        rc, out, _ = run_ui(
+            ["1", menu_number("bench-engines"), "1", BACK, "4"], deps)
+        assert rc == 0
+        assert "llama-server: Official llama.cpp HTTP server" in out
+        assert "ik_llama:" in out
+        assert "Saint could not confirm support on this machine, so it will not recommend this." in out
+
+        rc2, out2, _ = run_ui(
+            ["1", menu_number("bench-engines"), "2", str(results), "", BACK, "4"],
+            deps)
+        assert rc2 == 0
+        assert "| engine |" in out2
+        assert "1.50x" in out2
+
+    def test_gguf_audit_read_only(self, tmp_path):
+        model = write_tiny_moe_gguf(tmp_path / "audit.gguf")
+        before = open(model, "rb").read()
+        plan = make_oversized_plan()
+        deps = cli_ui.CliUiDeps(plan_fn=lambda: plan)
+        rc, out, _ = run_ui(
+            ["1", menu_number("gguf-audit"), model, "", "y", BACK, "4"], deps)
+        assert rc == 0
+        assert "verdict: ok" in out
+        assert "Saint never edits weights" in out
+        assert open(model, "rb").read() == before
+
+    def test_weight_audit_zero_edits_and_unknown_os(self, tmp_path):
+        model = write_tiny_moe_gguf(tmp_path / "weights.gguf")
+        plan = make_oversized_plan()
+        deps = cli_ui.CliUiDeps(plan_fn=lambda: plan, os_sensor=unknown_sensor())
+        rc, out, _ = run_ui(
+            ["1", menu_number("weight-audit"), model, BACK, "4"], deps)
+        assert rc == 0
+        assert "Weight-level audit (report only)" in out
+        assert "Saint makes zero weight edits." in out
+        assert "blk.0.attn_q.weight" in out
+        assert "Saint could not confirm support on this machine, so it will not recommend this." in out
