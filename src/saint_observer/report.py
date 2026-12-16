@@ -15,6 +15,7 @@ import os
 import statistics
 from datetime import datetime
 
+from . import oslayer
 from .branding import PRODUCT_NAME
 from .profiles import config_diff, load_profiles, match_regime
 
@@ -176,10 +177,32 @@ def evaluate_profiles(observed_regime, observed_flags, profiles):
     return {"summary": summary, "findings": findings}
 
 
-def build_report(date, data_dir, profiles_path):
+def os_notes(sensor):
+    """Per-feature OS lines for report: how Linux, Windows and macOS differ for
+    the observer readings behind the report, reading the saved day file and
+    writing the Markdown and JSON reports, and why it may not work."""
+    sensor = sensor if isinstance(sensor, dict) else {"os": "unknown", "features": {}}
+    notes = oslayer.engine_notes(sensor, ("proc_sys_readings", "cgroup_pressure", "zram", "systemd_journal"))
+    notes.append(
+        "The report reads the saved observer-YYYY-MM-DD.jsonl file, so once that file exists it "
+        "works the same on Linux, Windows and macOS. Engine request stats come from read-only HTTP "
+        "probes and log timing lines, which also work on all three. On Linux and macOS the data and "
+        "report folders use POSIX paths and permissions, and macOS privacy controls can also block "
+        "a folder. On Windows they use drive-letter paths and ACL permissions, and another program "
+        "such as a sync tool or editor can lock a file. The Markdown and JSON reports are written "
+        "with exclusive creation (mode x) and a numeric suffix (-1, -2, ...) when a name is taken, "
+        "so existing report files are never overwritten on any of them. It may not work if there is "
+        "no observer data for the date, the data folder cannot be read, or the output folder cannot "
+        "be written. Windows and macOS notes are simulated only, not tested on a real machine.")
+    return notes
+
+
+def build_report(date, data_dir, profiles_path, os_sensor=None):
     path = os.path.join(data_dir, "observer-%s.jsonl" % date)
     if not os.path.exists(path):
         raise FileNotFoundError("no data for %s (%s)" % (date, path))
+    if os_sensor is None:
+        os_sensor = oslayer.detect()
     profiles = load_profiles(profiles_path)
     recs, n_bad = read_day(path)
     flags = latest_ident_flags(recs)
@@ -204,6 +227,8 @@ def build_report(date, data_dir, profiles_path):
 
     rep = {
         "date": date, "version": VERSION,
+        "os": os_sensor.get("os", "unknown"),
+        "os_notes": os_notes(os_sensor),
         "header": {
             "coverage_pct": round(min(100.0, span / 86400.0 * 100), 1),
             "span": [hm(recs[0]["t"]), hm(recs[-1]["t"])] if recs else None,
@@ -338,6 +363,9 @@ def render_md(rep):
             "- sources live: %s" % json.dumps(dq["sources_live"]),
             "- approximated: " + "; ".join(dq["approximated"]),
             ""]
+    out += ["## 7. OS support notes", ""]
+    for note in rep.get("os_notes") or []:
+        out += [note.strip(), ""]
     return "\n".join(out)
 
 
@@ -383,12 +411,13 @@ def build_parser(prog="saint-tuner report"):
     return ap
 
 
-def main(argv=None, parsed=None):
+def main(argv=None, parsed=None, os_sensor=None):
     """Run report. parsed lets the top-level CLI reuse its own subparser."""
     a = parsed if parsed is not None else build_parser().parse_args(argv)
-    rep = build_report(a.date, a.data_dir, a.profiles)
+    rep = build_report(a.date, a.data_dir, a.profiles, os_sensor=os_sensor)
     md, js = write_reports(rep, a.out_dir)
     print("wrote %s and %s" % (md, js))
+    print("\n".join(rep["os_notes"]))
     return md, js
 
 
