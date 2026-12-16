@@ -946,6 +946,14 @@ class RealRunner:
 # The saint-tuner tune and saint-tuner basalt commands
 # ---------------------------------------------------------------------------
 
+
+def _basalt_error_os_notes(err, os_sensor=None):
+    """Print the existing Basalt OS explanation after a bad-input error."""
+    from saint_observer import oslayer
+    sensor = os_sensor if os_sensor is not None else oslayer.detect()
+    print("\n".join(oslayer.engine_notes(sensor, ("basalt",))), file=err)
+
+
 def cmd_tune(args, out=None, err=None, io=None, runner=None,
              os_sensor=None):
     """The saint-tuner tune command. "tune basalt" runs the bounded
@@ -960,6 +968,7 @@ def cmd_tune(args, out=None, err=None, io=None, runner=None,
     if target != "basalt":
         print("error: the only tuning target so far is 'basalt'",
               file=err)
+        _basalt_error_os_notes(err, os_sensor)
         return 2
     os_notes = None
     os_name = None
@@ -999,6 +1008,7 @@ def cmd_tune(args, out=None, err=None, io=None, runner=None,
             print("error: a real sweep needs --pack PATH to the .basalt "
                   "pack to serve (it launches basalt serve under the "
                   "memory cap scope, one trial at a time)", file=err)
+            _basalt_error_os_notes(err, os_sensor)
             return 2
         runner = RealRunner(pack, port=getattr(args, "port", None),
                             log_dir=getattr(args, "log_dir", None),
@@ -1009,6 +1019,7 @@ def cmd_tune(args, out=None, err=None, io=None, runner=None,
             include_output_changing=include_oc)
     except ValueError as e:
         print("error: %s" % e, file=err)
+        _basalt_error_os_notes(err, os_sensor)
         return 2
     path = write_proposal(proposal, state_dir=io.state_dir)
     if getattr(args, "json", False):
@@ -1101,6 +1112,7 @@ def cmd_basalt(args, out=None, err=None, io=None, os_sensor=None,
             rows = show_rows(io.state_dir)
         except ValueError as e:
             print("error: %s" % e, file=err)
+            _basalt_error_os_notes(err, os_sensor)
             return 2
         if getattr(args, "json", False):
             print(json.dumps({"knobs": rows, "advice": ADVICE_ONLY},
@@ -1119,6 +1131,7 @@ def cmd_basalt(args, out=None, err=None, io=None, os_sensor=None,
         knob = get_knob(name)
     except ValueError as e:
         print("error: %s" % e, file=err)
+        _basalt_error_os_notes(err, os_sensor)
         return 2
     if action == "set":
         raw = getattr(args, "value", None)
@@ -1128,11 +1141,13 @@ def cmd_basalt(args, out=None, err=None, io=None, os_sensor=None,
                                         format_value(knob["candidates"][1])
                                         if len(knob["candidates"]) > 1
                                         else "VALUE"), file=err)
+            _basalt_error_os_notes(err, os_sensor)
             return 2
         try:
             value = validate_value(knob, raw)
         except ValueError as e:
             print("error: %s" % e, file=err)
+            _basalt_error_os_notes(err, os_sensor)
             return 2
         if value == AUTO:
             value = None
@@ -1142,6 +1157,7 @@ def cmd_basalt(args, out=None, err=None, io=None, os_sensor=None,
         old = saved_knobs(io.state_dir).get(knob["name"])
     except ValueError as e:
         print("error: %s" % e, file=err)
+        _basalt_error_os_notes(err, os_sensor)
         return 2
     new_text = AUTO if value is None else format_value(value)
     print("the exact change: %s %s -> %s"
