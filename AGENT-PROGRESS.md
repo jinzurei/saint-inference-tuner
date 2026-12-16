@@ -96,3 +96,12 @@ Next step:
 
 - Commit `aed7045` (`Add read-only loop-drafting CLI and audit Update 2 CLI coverage`) on branch `kimi-cli-coverage-20261216-0720`, parent `9b78f2b`. Not pushed, not merged into `update-2-dev`.
 - Task complete: coverage report written in `CLI-COVERAGE-20261216-0720.md`, looped-model drafting items 30 and 32 exposed read-only via `saint-tuner loop-drafting` and the `loop-drafting` expert entry, 279 focused tests and 248 subtests passing, and all scratch and test folders kept in place.
+
+## Buckwell adapter CLI (2026-12-16)
+
+- Added `saint-tuner buckwell` as an advice-only, copy-only launch-plan command. It never starts Buckwell, requires a configured existing binary plus explicit existing model and token IDs, and does not invent missing paths or IDs.
+- Printed OS detection and the existing Linux/Windows/macOS Basalt support notes, a lay explanation, technical details, pros/cons, explicit yes/no approval wording, and the smoke-test and author-reported performance caveats.
+- Registered the command in CLI help, usage-error OS notes, and `saint-tuner describe`; documented `SAINT_BUCKWELL_BIN`.
+- Did not edit `src/saint_observer/engines/buckwell.py`, `src/saint_observer/hints.py`, or README.md.
+- Focused validation: `tests/test_buckwell_cli.py tests/test_buckwell_adapter.py tests/test_cli.py tests/test_engine_catalog.py`: 56 passed, 88 subtests passed. CLI help and missing-input smoke output also checked; `git diff --check` passed.
+- Test scratch retained under `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-buckwell-cli-20261216-0758`: persistent `saint-cli-test-*` directories and `pytest-buckwell-cli-20261216-0805-01`. The final pytest invocation used fresh `--basetemp=/home/jin/saint-update2-20261210-1905/tmpdir-copilot-buckwell-cli-20261216-0758/pytest-buckwell-cli-20261216-0805-04`.

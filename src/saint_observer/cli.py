@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, autofit, speedcheck, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, loop-plan, loop-drafting, memtruth, output-labels, identity, optane-snapshot, optane-experts, cliff-replay, profile-slow, profile-store, specdecode, restart-manager, metrics-source, dio-check, headroom, draft-policy, spec-candidates, cost-model, spec-policy, time-to-answer, speed-levers, turboquant, upgrade-stacker, prompt-cache, reuse-hints, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, autofit, speedcheck, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, loop-plan, loop-drafting, memtruth, output-labels, identity, optane-snapshot, optane-experts, cliff-replay, profile-slow, profile-store, specdecode, restart-manager, metrics-source, dio-check, headroom, draft-policy, spec-candidates, cost-model, spec-policy, time-to-answer, speed-levers, turboquant, upgrade-stacker, prompt-cache, reuse-hints, batch-tuning, engine-catalog, buckwell, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -134,6 +134,11 @@ BATCH_TUNING_EXAMPLES = """examples:
 ENGINE_CATALOG_EXAMPLES = """examples:
   saint-tuner engine-catalog
   saint-tuner engine-catalog --json
+"""
+
+BUCKWELL_EXAMPLES = """examples:
+  saint-tuner buckwell
+  saint-tuner buckwell --model PATH --tokens 1,2,3
 """
 
 SPEC_POLICY_EXAMPLES = """examples:
@@ -303,6 +308,7 @@ TOP_EXAMPLES = """examples:
   saint-tuner rollback
   saint-tuner describe
   saint-tuner launch-snippets
+  saint-tuner buckwell --model PATH --tokens 1,2,3
 """
 
 RUN_EXAMPLES = """examples:
@@ -447,6 +453,8 @@ def usage_error_os_notes(argv):
             return "\n".join(tensor_split_cli.os_explanation(tensor_split_cli.os_sensor_without_gpu_probe(sensor)))
         if command == "engine-catalog":
             return joined(oslayer.engine_notes(sensor))
+        if command == "buckwell":
+            return joined(oslayer.engine_notes(sensor, ("basalt",)))
         if command in ("gguf-audit",):
             from . import gguf_audit, osport
             return joined(gguf_audit.os_notes(sensor.get("os", "unknown") if isinstance(sensor, dict) else "unknown"))
@@ -1801,6 +1809,24 @@ def build_parser(prog=None):
         epilog=_ex(ENGINE_CATALOG_EXAMPLES, prog), formatter_class=_Fmt)
     ec.add_argument("--json", action="store_true", help="print the catalog as JSON")
 
+    from . import buckwell_cli
+    bw = sp.add_parser(
+        "buckwell",
+        help="advice only: print a copy-only Buckwell launch plan",
+        description=("Print an advice-only launch plan for the Buckwell patch on Basalt. "
+                     "Saint does not build, start or execute Buckwell. The plan requires an "
+                     "existing binary named by SAINT_BUCKWELL_BIN, an existing explicit "
+                     "--model path and explicit --tokens. It prints an explanation if any "
+                     "input or OS support is missing; Saint never invents paths or token IDs. "
+                     "Buckwell changes output. Its live smoke test generated tokens but did "
+                     "not establish speed or output identity."),
+        epilog=_ex(BUCKWELL_EXAMPLES, prog), formatter_class=_Fmt)
+    bw.add_argument("--model", default=None, metavar="PATH",
+                    help="explicit existing model file; Saint does not guess a model path")
+    bw.add_argument("--tokens", default=None, type=buckwell_cli.parse_token_ids,
+                    metavar="ID,ID,...",
+                    help="explicit comma-separated non-negative token IDs; no IDs are invented")
+
     sp.add_parser(
         "ternary-kernel",
         help="read-only packed ternary kernel self-check (no speed claim)",
@@ -2425,6 +2451,10 @@ def main(argv=None):
         return batch_tuning.cmd_batch_tuning(a, sensor=oslayer.detect())
     if cmd == "engine-catalog":
         return _engine_catalog_main(a, ap)
+    if cmd == "buckwell":
+        from . import buckwell_cli, oslayer
+        print(buckwell_cli.render_text(a, sensor=oslayer.detect()))
+        return 0
     if cmd == "ternary-kernel":
         from . import ternary_kernel
         return ternary_kernel.cmd_ternary_kernel()

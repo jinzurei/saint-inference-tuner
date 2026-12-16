@@ -83,6 +83,8 @@ ENVIRONMENT = [
      "meaning": "Set in the environment of the alert hook; carries the ALERT message. Not read by the tool."},
     {"name": "SAINT_MEMORY_CAP_GIB", "default": "unset",
      "meaning": "Memory cap override in GiB (0.5 steps) for the launch scopes Saint prints. Wins over the saved memory setting (saint-tuner memory --set), loses to --memory-cap-gib. Values above the hard ceiling (total RAM minus 0.5 GiB) are refused."},
+    {"name": "SAINT_BUCKWELL_BIN", "default": "unset",
+     "meaning": "Path to an existing, locally built Buckwell server binary used only to print the advice-only launch plan. Saint never starts it."},
 ]
 
 FILES_WRITTEN = [
@@ -167,13 +169,13 @@ FILES_WRITTEN = [
 ]
 
 EXIT_CODES = [
-    {"code": 0, "subcommands": ["run", "once", "check", "report", "rotate-logs", "apply", "rollback", "describe", "launch-snippets", "npu-check", "tensor-split", "cpu-topology", "nvfp4-hints", "output-labels", "identity", "headroom", "draft-policy", "spec-candidates", "cost-model", "speedcheck", "spec-policy",
+    {"code": 0, "subcommands": ["run", "once", "check", "report", "rotate-logs", "apply", "rollback", "describe", "launch-snippets", "npu-check", "tensor-split", "cpu-topology", "nvfp4-hints", "output-labels", "identity", "headroom", "draft-policy", "spec-candidates", "cost-model", "speedcheck", "spec-policy", "buckwell",
                                 "find-models", "autofit", "start", "ui", "memory", "diagnose", "tune", "basalt", "os",
                                 "profile-slow", "profile-store", "specdecode", "restart-manager", "metrics-source", "dio-check", "time-to-answer", "speed-levers", "turboquant", "upgrade-stacker", "prompt-cache", "batch-tuning", "thinking-budget", "loop-plan", "loop-drafting", "memtruth", "cold-stream"],
      "meaning": "Success. rotate-logs: run completed and the threshold was not exceeded. apply: applied and verified, or 'no change proposed'. rollback: rolled back, or nothing to roll back. cold-stream: streamed and in-memory expert outputs matched. Also used for --help and --version."},
     {"code": 1, "subcommands": ["report", "cold-stream"],
      "meaning": "report: no observer data for the requested date. cold-stream: streamed and in-memory expert outputs differed."},
-    {"code": 2, "subcommands": ["run", "once", "check", "report", "rotate-logs", "apply", "rollback", "describe", "launch-snippets", "npu-check", "tensor-split", "cpu-topology", "nvfp4-hints", "output-labels", "identity", "headroom", "draft-policy", "spec-candidates", "cost-model", "speedcheck", "spec-policy",
+    {"code": 2, "subcommands": ["run", "once", "check", "report", "rotate-logs", "apply", "rollback", "describe", "launch-snippets", "npu-check", "tensor-split", "cpu-topology", "nvfp4-hints", "output-labels", "identity", "headroom", "draft-policy", "spec-candidates", "cost-model", "speedcheck", "spec-policy", "buckwell",
                                 "find-models", "autofit", "start", "ui", "memory", "diagnose", "tune", "basalt", "os",
                                 "profile-slow", "profile-store", "specdecode", "restart-manager", "metrics-source", "dio-check", "time-to-answer", "speed-levers", "turboquant", "upgrade-stacker", "prompt-cache", "batch-tuning", "thinking-budget", "loop-plan", "loop-drafting", "memtruth", "cold-stream"],
      "meaning": "Usage error (unknown command or option, missing required option, invalid value). apply and rollback: not approved (any answer but y, end of input, or no terminal); nothing was written. start --apply: not approved (no --yes and no terminal); nothing was written. memory --set/--reset: not approved or no terminal; nothing was written. tune basalt --apply and basalt set/reset: not approved or no terminal; nothing was written."},
