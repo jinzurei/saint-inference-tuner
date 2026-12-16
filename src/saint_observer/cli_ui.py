@@ -10,7 +10,8 @@ existing slow-spot review,
 the semi-trusted engine catalog, roofline and drafting break-even,
 offline cliff log replay, the opt-in GPU unlock yes-or-no flow, idle
 hardware advice, the read-only NPU check, the read-only idle-drafter CPU self-check, the read-only second-GPU inventory, a sanitize-and-preview results export, bottleneck
-diagnosis, the engine recommender and speed ladder, speed levers, time
+diagnosis, the engine recommender and speed ladder, speed levers, the
+read-only TurboQuant KV support report per engine, time
 to a finished answer, warm-pair routing advice, the reasoning context
 guard, cold-expert cache planning, the read-only cold-stream cold-expert streaming self-check,
 the bandwidth-pool expert split,
@@ -86,6 +87,7 @@ EXPERT_FEATURES = (
     ("diagnose", "Diagnose bottlenecks (advice first; memory fix asks y/N)"),
     ("engine-recommender", "Engine recommender and speed ladder (advice only)"),
     ("speed-levers", "Speed levers past 350 tok/s (stock weights, advice only)"),
+    ("turboquant", "TurboQuant KV support per engine (read-only, changes output, opt-in)"),
     ("time-to-answer", "Time to a finished answer (saved responses only)"),
     ("route", "Warm-pair routing advice (short vs long draft)"),
     ("reasoning-guard", "Reasoning context guard (advice only)"),
@@ -541,6 +543,9 @@ class CliUi:
             self._write_os_notes(find_models.FIND_MODELS_OS_FEATURES)
         elif fid == "speed-levers":
             self._write_os_notes(speed_levers.SPEED_LEVERS_OS_FEATURES)
+        elif fid == "turboquant":
+            from . import turboquant
+            self.write(turboquant.os_explanation(sensor))
         elif fid == "engine-recommender":
             self._write_os_notes()
         elif fid == "gguf-audit":
@@ -993,6 +998,11 @@ class CliUi:
         from . import speed_levers
         report = speed_levers.build_report(os_sensor=self.deps.sensor())
         self.write(speed_levers.render_text(report))
+
+    def show_turboquant(self):
+        from . import turboquant
+        report = turboquant.build_report(sensor=self.deps.sensor())
+        self.write(turboquant.render_text(report))
 
     def show_time_to_answer(self):
         from . import time_to_answer_cmd

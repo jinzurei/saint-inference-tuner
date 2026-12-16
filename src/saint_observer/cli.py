@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, npu-check, idle-drafter, second-gpu, optane-snapshot, optane-experts, cliff-replay, profile-slow, time-to-answer, speed-levers, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, npu-check, idle-drafter, second-gpu, optane-snapshot, optane-experts, cliff-replay, profile-slow, time-to-answer, speed-levers, turboquant, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -103,6 +103,11 @@ IDLE_DRAFTER_EXAMPLES = """examples:
 SPEED_LEVERS_EXAMPLES = """examples:
   saint-tuner speed-levers
   saint-tuner speed-levers --json
+"""
+
+TURBOQUANT_EXAMPLES = """examples:
+  saint-tuner turboquant
+  saint-tuner turboquant --json
 """
 
 ENGINE_CATALOG_EXAMPLES = """examples:
@@ -338,6 +343,9 @@ def usage_error_os_notes(argv):
         if command == "speed-levers":
             from . import speed_levers
             return joined(speed_levers.os_notes(sensor))
+        if command == "turboquant":
+            from . import turboquant
+            return turboquant.os_explanation(sensor) + "\n" + joined(oslayer.engine_notes(sensor, turboquant.OS_FEATURES))
         if command == "engine-catalog":
             return joined(oslayer.engine_notes(sensor))
         if command in ("gguf-audit",):
@@ -1042,6 +1050,19 @@ def build_parser(prog=None):
         epilog=_ex(SPEED_LEVERS_EXAMPLES, prog), formatter_class=_Fmt)
     sl.add_argument("--json", action="store_true", help="print the report as JSON")
 
+    tq = sp.add_parser(
+        "turboquant",
+        help="read-only: report TurboQuant KV support per engine from the upgrade stacker",
+        description=("Read-only report of TurboQuant KV cache compression (turbo3 or turbo4) "
+                     "support for every engine the upgrade stacker knows, reusing the stacker's "
+                     "applicability verdicts and reasons without inventing support. TurboQuant KV "
+                     "changes output and stays opt-in. Saint does not apply it, edit weights, start "
+                     "an engine or claim a measured speedup. If OS support cannot be confirmed, Saint "
+                     "prints exactly: Saint could not confirm support on this machine, so it will not "
+                     "recommend this."),
+        epilog=_ex(TURBOQUANT_EXAMPLES, prog), formatter_class=_Fmt)
+    tq.add_argument("--json", action="store_true", help="print the report as JSON")
+
     ec = sp.add_parser(
         "engine-catalog",
         help="advice only: list semi-trusted inference engines and their trust/output labels",
@@ -1578,6 +1599,9 @@ def main(argv=None):
     if cmd == "speed-levers":
         from . import speed_levers
         return speed_levers.cmd_speed_levers(a)
+    if cmd == "turboquant":
+        from . import turboquant
+        return turboquant.cmd_turboquant(a)
     if cmd == "engine-catalog":
         return _engine_catalog_main(a, ap)
     if cmd == "ternary-kernel":
