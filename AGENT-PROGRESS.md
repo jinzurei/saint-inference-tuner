@@ -195,3 +195,36 @@ Next step:
   `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-cliff-signals-20261216-0810/test-run-20261216-0810/cliff-tests.log`.
 - No cleanup actions. The task remains incomplete pending raw per-request
   evidence and a full replay.
+
+## 2026-12-16 cliff fresh raw replay (kimi-cliff-raw-20261216-0826)
+
+- Flattened the original crexp logs read-only with the current `flatten_crexp.py`
+  into `cliff-raw-20261216-0826/flat_prefix` and `flat_heavy` so every recorded
+  `host_before` counter is preserved; verified all normalized fields match the
+  supplied `kimi-cliff-default-20261216-0742/.../flat_prefix` and `flat_heavy`
+  files, which were read in place.
+- Ran a fresh raw replay of the current default `CliffWarn` (z>=10 MiB/s AND
+  d>=5 MiB/s over 5 samples, 300 s latch) via `cliff-raw-20261216-0826/replay_raw.py`:
+  - Amber 3 GiB: 42/80 early, 4 late, 34 missed, 0 false alarms (prefix 14/0/18/0;
+    heavy 28/4/16/0). This corrects the archived 43/3/34 rescore: `heavy_5_cr8192`
+    @28 (age 136.2 s) is latched-active but its session first fired at sample 5,
+    the same sample as the amber crossing, so it is late against amber (early
+    against red 6 GiB).
+  - Red 6 GiB: 46/80 early, 0 late, 34 missed, 0 false alarms (prefix 14/0/18/0;
+    heavy 32/0/16/0).
+- Searched every recorded `host_before` counter (1-, 2-, and 4-step rates,
+  absolute levels, derived zram/swap ratios) and the `host_after[i-1]` ->
+  `host_before[i]` gap rates. No recorded signal precedes the 34 missed episodes:
+  pre-miss rates and levels overlap the normal non-missed range, and 16 of the 18
+  prefix misses occur at index 2 or 5 before a 5-sample window exists.
+- Per the brief, no trigger was invented and no late warning was counted as early;
+  detector code is unchanged and the task remains incomplete.
+- Wrote `CLIFF-RAW-20261216-0826.md`. Focused tests: 44 passed
+  (`python3 -m unittest discover -s tests -p 'test_cliff_*.py'`).
+- Kept scratch/test paths (nothing deleted):
+  `cliff-raw-20261216-0826/flat_prefix/`, `cliff-raw-20261216-0826/flat_heavy/`,
+  and under `/home/jin/saint-update2-20261210-1905/tmpdir-kimi-cliff-raw-20261216-0826/`:
+  `test-run-20261216-0826/cliff-tests.log`, `tmpvjcf0397.jsonl`, `tmpb1biv6wl.json`,
+  `tmp2vg3zi3a.jsonl`, `cliff-review-1hzlb6bx/log.jsonl`, `tmpq7p9wpku.jsonl`.
+- Next step: commit the replay script, output, report, and progress notes locally
+  on `kimi-cliff-raw-20261216-0826` (no push, no merge into update-2-dev).
