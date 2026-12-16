@@ -49,6 +49,7 @@ COMMAND_TO_FEATURE = {
     "bandwidth-runtime": ("bandwidth-runtime",),
     "roofline": ("roofline",),
     "find-models": ("find-models",),
+    "autofit": ("autofit",),
     "findings": ("findings", "benchmarks"),
     "memory": ("memory",),
     "diagnose": ("diagnose",),

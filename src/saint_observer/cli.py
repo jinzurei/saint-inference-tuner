@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, loop-plan, memtruth, output-labels, identity, optane-snapshot, optane-experts, cliff-replay, profile-slow, specdecode, restart-manager, metrics-source, dio-check, headroom, draft-policy, cost-model, time-to-answer, speed-levers, turboquant, prompt-cache, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, autofit, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, loop-plan, memtruth, output-labels, identity, optane-snapshot, optane-experts, cliff-replay, profile-slow, specdecode, restart-manager, metrics-source, dio-check, headroom, draft-policy, cost-model, time-to-answer, speed-levers, turboquant, prompt-cache, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -319,7 +319,7 @@ def usage_error_os_notes(argv):
     try:
         from . import oslayer
         if command in ("npu-check", "igpu-check", "cpu-topology", "nvfp4-hints",
-                       "loop-plan", "output-labels", "identity", "headroom", "draft-policy", "cost-model"):
+                       "loop-plan", "output-labels", "identity", "headroom", "draft-policy", "cost-model", "autofit"):
             sensor = oslayer.detect(which=lambda _name: None,
                                     read_text=lambda _path: None,
                                     run=lambda _argv: None)
@@ -484,6 +484,9 @@ def usage_error_os_notes(argv):
         if command == "loop-plan":
             from . import loop_plan_cli
             return loop_plan_cli.os_explanation(sensor)
+        if command == "autofit":
+            from . import autofit_cli
+            return autofit_cli.os_explanation(sensor)
         if command == "memtruth":
             from . import memtruth_cli
             return memtruth_cli.os_explanation(sensor)
@@ -876,6 +879,38 @@ def build_parser(prog=None):
     fm.add_argument("--json", action="store_true", help="print the result as JSON")
     fm.add_argument("--max-depth", type=int, default=6, metavar="N",
                     help="how deep to descend into each folder (default: %(default)s)")
+
+    af = sp.add_parser(
+        "autofit",
+        help="advice-only auto-fit plan for a caller-supplied GGUF file",
+        description=("Reuse the read-only auto-fit planner to compare expert-layer "
+                     "splits, KV type, context, load mode and batch against your "
+                     "caller-supplied VRAM and memory cap. Requires --model, "
+                     "--vram-mib and --cap-gib; --total-ram-mib and --context "
+                     "are optional. Reads GGUF header and tensor-info metadata, "
+                     "not weight data. It never launches "
+                     "an engine, runs a measured check, changes a setting or "
+                     "edits weights, and claims no measured speedup. If OS "
+                     "support cannot be confirmed, prints exactly: Saint could "
+                     "not confirm support on this machine, so it will not "
+                     "recommend this. Exit code: 0 plan or withheld advice, "
+                     "2 bad or missing input."),
+        epilog=_ex(
+            "examples:\n"
+            "  saint-tuner autofit --model model.gguf --vram-mib 16384 --cap-gib 14\n"
+            "  saint-tuner autofit --model model.gguf --vram-mib 8192 --cap-gib 10 "
+            "--total-ram-mib 32768 --context 4096\n", prog),
+        formatter_class=_Fmt)
+    af.add_argument("--model", default=None, metavar="PATH",
+                    help="caller-supplied GGUF file to inspect read-only")
+    af.add_argument("--vram-mib", type=float, default=None, metavar="MIB",
+                    help="total GPU memory in MiB, supplied by you")
+    af.add_argument("--cap-gib", type=float, default=None, metavar="GIB",
+                    help="RAM memory cap in GiB, supplied by you")
+    af.add_argument("--total-ram-mib", type=float, default=None, metavar="MIB",
+                    help="optional total system RAM in MiB, supplied by you")
+    af.add_argument("--context", type=int, default=None, metavar="TOKENS",
+                    help="optional requested context size in tokens")
 
     st = sp.add_parser("start", help="guided walkthrough: hardware, your models, then a numbered tuning plan",
                        description="A guided walkthrough for a first tuned run: your hardware, the models on "
@@ -2083,6 +2118,9 @@ def main(argv=None):
     if cmd == "loop-plan":
         from . import loop_plan_cli
         return loop_plan_cli.cmd_loop_plan(a)
+    if cmd == "autofit":
+        from . import autofit_cli, oslayer
+        return autofit_cli.cmd_autofit(a, sensor=oslayer.detect())
     if cmd == "memtruth":
         from . import memtruth_cli, oslayer
         return memtruth_cli.cmd_memtruth(a, os_sensor=oslayer.detect())

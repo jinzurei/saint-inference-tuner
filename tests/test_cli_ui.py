@@ -460,16 +460,19 @@ class TestNewExpertFeatures:
         ("time-to-answer", [""], "time_to_answer_cmd"),
         ("route", ["", "", ""], "warm_router"),
         ("reasoning-guard", [""], "reasoning_guard"),
+        ("autofit", [], "autofit_cli"),
     ])
     def test_expert_entry_prints_its_feature_os_explanation(
-            self, feature, prompts, explanation_module, monkeypatch):
+            self, feature, prompts, explanation_module, monkeypatch, tmp_path):
         from saint_observer import profile_slow
 
         modules = {
             "profile_slow": profile_slow,
         }
-        from saint_observer import reasoning_guard, time_to_answer_cmd, warm_router
+        from saint_observer import (autofit_cli, reasoning_guard,
+                                    time_to_answer_cmd, warm_router)
         modules.update({
+            "autofit_cli": autofit_cli,
             "reasoning_guard": reasoning_guard,
             "time_to_answer_cmd": time_to_answer_cmd,
             "warm_router": warm_router,
@@ -477,6 +480,9 @@ class TestNewExpertFeatures:
         if feature == "profile-slow":
             monkeypatch.setattr(profile_slow, "build_report", lambda: {})
             monkeypatch.setattr(profile_slow, "render_text", lambda report: "")
+        if feature == "autofit":
+            model_path = write_tiny_moe_gguf(tmp_path / "expert-autofit.gguf")
+            prompts = [model_path, "16384", "14", "", ""]
 
         sensor = oslayer.detect(platform_system="Linux", machine="x86_64",
                                 env={}, which=lambda n: None,
@@ -493,6 +499,7 @@ class TestNewExpertFeatures:
     @pytest.mark.parametrize("feature,explanation_module,inputs", [
         ("route", "warm_router", ["raise-os-error"]),
         ("reasoning-guard", "reasoning_guard", ["0", "100", "100", "0", "512"]),
+        ("autofit", "autofit", ["", "", "", "", ""]),
     ])
     @pytest.mark.parametrize("system,machine", [
         ("Linux", "x86_64"),
@@ -503,10 +510,11 @@ class TestNewExpertFeatures:
     def test_expert_error_prints_feature_os_explanation_once(
             self, feature, explanation_module, inputs, system, machine,
             monkeypatch):
-        from saint_observer import reasoning_guard, warm_router
+        from saint_observer import autofit_cli, reasoning_guard, warm_router
 
         modules = {"reasoning_guard": reasoning_guard,
-                   "warm_router": warm_router}
+                   "warm_router": warm_router,
+                   "autofit": autofit_cli}
         if feature == "route":
             def fail_to_load_config(path):
                 raise OSError("simulated route config failure")
@@ -523,7 +531,10 @@ class TestNewExpertFeatures:
             ["1", menu_number(feature), *inputs, BACK, "4"], deps)
 
         assert rc == 0
-        assert "error:" in out
+        if feature == "autofit":
+            assert "Missing required input:" in out
+        else:
+            assert "error:" in out
         if feature == "route":
             assert "error: simulated route config failure" in out
         assert out.count(expected) == 1
@@ -836,6 +847,7 @@ class TestNewExpertFeatures:
             "check": [""],
             "report": [""],
             "find-models": [],
+            "autofit": [model, "16384", "14", "", ""],
             "rotate-logs": [],
             "describe": [],
             "once": [],
