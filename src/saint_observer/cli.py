@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, bandwidth-pool, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, cliff-replay, profile-slow, time-to-answer, speed-levers, engine-catalog, cli-ui. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, bandwidth-pool, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, cliff-replay, profile-slow, time-to-answer, speed-levers, engine-catalog, ternary-kernel, cli-ui. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -307,6 +307,9 @@ def usage_error_os_notes(argv):
         if command == "time-to-answer":
             from . import time_to_answer_cmd
             return time_to_answer_cmd.os_explanation(sensor)
+        if command == "ternary-kernel":
+            from . import ternary_kernel
+            return ternary_kernel.os_explanation(sensor)
         if command == "check":
             from . import check
             return joined(check.os_notes(sensor))
@@ -874,6 +877,17 @@ def build_parser(prog=None):
         epilog=_ex(ENGINE_CATALOG_EXAMPLES, prog), formatter_class=_Fmt)
     ec.add_argument("--json", action="store_true", help="print the catalog as JSON")
 
+    sp.add_parser(
+        "ternary-kernel",
+        help="read-only packed ternary kernel self-check (no speed claim)",
+        description=("Run a built-in self-check comparing packed ternary "
+                     "matrix-vector results with an unpacked reference for "
+                     "integer and simple float activations. Uses Python "
+                     "standard-library code only. It reads or changes no "
+                     "model weights, starts no engine, and makes no speed "
+                     "claim; it is not integrated into llama.cpp."),
+        formatter_class=_Fmt)
+
     cui = sp.add_parser("cli-ui", help="interactive terminal CLI UI (standard library only, simple and expert views)",
                         description="Open the interactive terminal CLI UI with numbered prompts, using the "
                                     "Python standard library only. The default simple view shows your detected "
@@ -1358,6 +1372,9 @@ def main(argv=None):
         return speed_levers.cmd_speed_levers(a)
     if cmd == "engine-catalog":
         return _engine_catalog_main(a, ap)
+    if cmd == "ternary-kernel":
+        from . import ternary_kernel
+        return ternary_kernel.cmd_ternary_kernel()
     if cmd == "os":
         from . import oslayer
         sensor = oslayer.detect()
