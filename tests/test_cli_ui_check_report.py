@@ -169,7 +169,7 @@ class CliUiCheckReportTests(unittest.TestCase):
             "%s. Server adapter contract check (read-only GETs, PASS/FAIL report)"
             % menu_number("check"), out)
         self.assertIn(
-            "%s. Daily observer report (Markdown preview, never overwrites files)"
+            "%s. Daily observer report (Markdown preview, optional unique save)"
             % menu_number("report"), out)
         self.assertIn("%s. Back to simple view" % back_number(), out)
         self.assertNotIn("\u2014", out)
@@ -241,6 +241,7 @@ class CliUiCheckReportTests(unittest.TestCase):
             with self.subTest(platform=name):
                 rc, out, _ = run_ui(
                     ["1", menu_number("report"), DATE, data_dir, profiles_path,
+                     "no",
                      back_number(), "4"], make_deps(sensor))
                 self.assertEqual(rc, 0)
                 self.assertIn(EXPECTED_PHRASE[name], out)
@@ -248,10 +249,60 @@ class CliUiCheckReportTests(unittest.TestCase):
                 self.assertIn("## 7. OS support notes", out)
                 self.assertIn("observer-YYYY-MM-DD.jsonl", out)
                 self.assertIn("exclusive creation", out)
+                self.assertIn(
+                    "Save uniquely named report files to reports/? [yes/no]: ", out)
                 self.assertIn("Preview only: no report files were written or overwritten.", out)
+                self.assertNotIn("To save uniquely named report files, run", out)
                 self.assertEqual(snapshot_tree(root), before)
                 self.assertNotIn("\u2014", out)
                 self.assertNotIn("\u2013", out)
+
+    def test_report_yes_saves_new_unique_files_without_overwriting(self):
+        root = kept_dir("saint-cliui-cr-report-save-")
+        data_dir = os.path.join(root, "data")
+        out_dir = os.path.join(root, "reports")
+        os.makedirs(data_dir)
+        os.makedirs(out_dir)
+        day_file = os.path.join(data_dir, "observer-%s.jsonl" % DATE)
+        with open(day_file, "w", encoding="utf-8") as f:
+            f.write(json.dumps({"type": "ident", "t": 1765000000.0,
+                                "identity_hash": "h1", "key_flags": {"-c": "8192"}}) + "\n")
+            f.write(json.dumps({"type": "regime", "t": 1765000000.0,
+                                "machine_use": "inference", "zram": "green",
+                                "contaminated": False}) + "\n")
+        profiles_path = os.path.join(root, "profiles.json")
+        with open(profiles_path, "w", encoding="utf-8") as f:
+            json.dump({"schema_version": 1, "profiles": []}, f)
+        for ext in ("md", "json"):
+            with open(os.path.join(out_dir, "report-%s.%s" % (DATE, ext)),
+                      "w", encoding="utf-8") as f:
+                f.write("KEEP EXISTING REPORT")
+
+        old_cwd = os.getcwd()
+        try:
+            os.chdir(root)
+            rc, out, _ = run_ui(
+                ["1", menu_number("report"), DATE, data_dir, profiles_path,
+                 "yes", back_number(), "4"], make_deps(SENSORS["linux"]))
+        finally:
+            os.chdir(old_cwd)
+
+        self.assertEqual(rc, 0)
+        self.assertIn("## 1. Header", out)
+        self.assertIn("Saved uniquely named report files: "
+                      "reports/report-%s-1.md and reports/report-%s-1.json"
+                      % (DATE, DATE), out)
+        self.assertNotIn("To save uniquely named report files, run", out)
+        for ext in ("md", "json"):
+            with open(os.path.join(out_dir, "report-%s.%s" % (DATE, ext)),
+                      encoding="utf-8") as f:
+                self.assertEqual(f.read(), "KEEP EXISTING REPORT")
+        with open(os.path.join(out_dir, "report-%s-1.md" % DATE),
+                  encoding="utf-8") as f:
+            self.assertIn("## 1. Header", f.read())
+        with open(os.path.join(out_dir, "report-%s-1.json" % DATE),
+                  encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["date"], DATE)
 
     def test_report_missing_day_prints_os_notes_and_error_without_writing(self):
         root = kept_dir("saint-cliui-cr-missing-")

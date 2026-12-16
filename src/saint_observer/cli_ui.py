@@ -82,7 +82,7 @@ EXPERT_FEATURES = (
     ("weight-audit", "Weight-level tensor audit (report only, zero edits)"),
     ("snapshot-describe", "Snapshot contents report (read-only, no server contact)"),
     ("check", "Server adapter contract check (read-only GETs, PASS/FAIL report)"),
-    ("report", "Daily observer report (Markdown preview, never overwrites files)"),
+    ("report", "Daily observer report (Markdown preview, optional unique save)"),
     ("find-models", "Find local models (read-only)"),
     ("rotate-logs", "Rotate logs (dry-run preview only, no changes)"),
 )
@@ -1052,10 +1052,23 @@ class CliUi:
             self.write("error: %s" % e)
             return
         self.write(report.render_md(rep))
-        self.write("Preview only: no report files were written or overwritten. "
-                   "To save uniquely named report files, run "
-                   "'saint-tuner report --date %s --data-dir %s'."
-                   % (date, data_dir))
+        save = self.ask("Save uniquely named report files to reports/? [yes/no]: ")
+        if save is None:
+            return
+        if save.lower() == "no":
+            self.write("Preview only: no report files were written or overwritten.")
+            return
+        if save.lower() != "yes":
+            self.write("error: answer yes or no")
+            self.write("Preview only: no report files were written or overwritten.")
+            return
+        try:
+            md_path, json_path = report.write_reports(rep, "reports")
+        except OSError as e:
+            self.write("error: unable to save report files: %s" % e)
+            return
+        self.write("Saved uniquely named report files: %s and %s"
+                   % (md_path, json_path))
     def show_find_models(self):
         from . import find_models
         result = self.deps.scan()

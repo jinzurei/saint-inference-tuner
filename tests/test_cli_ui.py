@@ -195,7 +195,7 @@ class TestSimpleView:
             "Weight-level tensor audit (report only, zero edits)",
             "Snapshot contents report (read-only, no server contact)",
             "Server adapter contract check (read-only GETs, PASS/FAIL report)",
-            "Daily observer report (Markdown preview, never overwrites files)",
+            "Daily observer report (Markdown preview, optional unique save)",
             "Find local models (read-only)",
             "Rotate logs (dry-run preview only, no changes)",
             "Back to simple view",
