@@ -55,6 +55,7 @@ COMMAND_TO_FEATURE = {
     "time-to-answer": ("time-to-answer",),
     "speed-levers": ("speed-levers",),
     "engine-catalog": ("engine-catalog",),
+    "ternary-kernel": ("ternary-kernel",),
     "describe": ("describe",),
 }
 

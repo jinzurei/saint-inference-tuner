@@ -22,6 +22,9 @@ def pack_weights(weights):
     values = tuple(weights)
     packed = bytearray((len(values) + 3) // 4)
     for index, value in enumerate(values):
+        if isinstance(value, bool) or value not in (-1, 0, 1):
+            raise ValueError(
+                "ternary weight at index %d must be -1, 0, or +1" % index)
         try:
             code = _VALUE_TO_CODE[value]
         except (KeyError, TypeError):

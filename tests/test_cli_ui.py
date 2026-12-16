@@ -763,6 +763,7 @@ class TestNewExpertFeatures:
             "findings": [],
             "profile-slow": [],
             "engine-catalog": [],
+            "ternary-kernel": [],
             "roofline": ["1.0", "400", "", "", ""],
             "cliff-replay": ["/nonexistent/cliff.jsonl"],
             "gpu-unlock": ["n"],

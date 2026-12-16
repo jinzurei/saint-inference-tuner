@@ -84,3 +84,12 @@ def test_cli_and_ui_report_unknown_os_without_recommending(monkeypatch, capsys):
     assert "Packed and reference results match: YES" in text
     assert unknown in text
     assert "Linux:" in text and "Windows:" in text and "macOS:" in text
+
+
+def test_bool_is_not_a_ternary_weight():
+    from saint_observer import ternary_kernel
+    import pytest
+    with pytest.raises(ValueError):
+        ternary_kernel.pack_weights([True])
+    with pytest.raises(ValueError):
+        ternary_kernel.pack_weights([False])
