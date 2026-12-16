@@ -925,8 +925,9 @@ class Run:
                           f"is needed. The restart without the setting did not finish ({describe_exit(e)}). Restart "
                           f"the engine yourself: {self.restart_hint()}")
             else:
+                extra = self._partial_restore_note(rec, e) if hasattr(self, "_partial_restore_note") else ""
                 self.loud(f"automatic rollback did not finish ({describe_exit(e)}). Restore by hand: saint-tuner "
-                          f"rollback --id {rec['id']}, then {self.restart_hint()}")
+                          f"rollback --id {rec['id']}, then {self.restart_hint()}" + (f"\n{extra}" if extra else ""))
             if not isinstance(e, (GateFailed, OSError)):
                 raise
         self.report_probes(self.say_err)

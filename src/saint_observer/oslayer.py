@@ -238,6 +238,11 @@ def explain(fid, sensor):
     return " ".join(entry["explain"](fid, sensor))
 
 
+def detected_os_phrase(sensor):
+    """Public one-line sentence naming the detected OS, or UNKNOWN_PHRASE when unknown."""
+    return _os_phrase(sensor)
+
+
 def _os_phrase(sensor):
     os_name = sensor.get("os", "unknown")
     if os_name == "unknown":

@@ -123,13 +123,10 @@ def check_timing(ad, log_spec=None, unit=None):
         n = _count_timing(ad, text.splitlines())
         src = f"log file {where} (last {min(size, TAIL_BYTES)} bytes)"
     else:
-        from . import oslayer, osport
-        platform = osport.platform_name()
-        sensor = {"os": platform, "features": {
-            "systemd_journal": True if platform == "linux" else
-            False if platform in ("windows", "macos") else "unknown"}}
+        from . import oslayer
+        sensor = oslayer.detect()
         os_note = "\n" + "\n".join(oslayer.engine_notes(sensor, ("systemd_journal",)))
-        if platform != "linux":
+        if not oslayer.available(sensor["features"], "systemd_journal"):
             detail = adapters.JOURNAL_LINUX_ONLY + f" (unit {where})" + os_note
             return _result("timing", False, detail)
         text = adapters.read_journal(where)

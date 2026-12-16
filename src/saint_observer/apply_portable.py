@@ -136,14 +136,14 @@ class NoSystemctl:
     show = show_precedence = daemon_reload = restart = _never
 
 
-def move_aside(path, base):
+def move_aside(path, base, platform=None, rename_fn=None):
     """Rename path to base, or base-1, base-2, ...: the first free name. Never overwrites, never deletes."""
     for n in range(1000):
         name = base if n == 0 else f"{base}-{n}"
         if os.path.lexists(name):
             continue
         try:
-            osport.move_noreplace(path, name)
+            osport.move_noreplace(path, name, platform=platform, rename_fn=rename_fn)
             return name
         except FileExistsError:
             continue
@@ -153,11 +153,12 @@ def move_aside(path, base):
 # ---------------- apply and rollback ----------------
 class PortableRun(ap.Run):
     """apply and rollback with the setting file in the state folder. platform: 'windows' or 'macos'."""
-    def __init__(self, ad, console, platform, **kw):
+    def __init__(self, ad, console, platform, rename_fn=None, **kw):
         if platform not in PLATFORMS:
             raise ValueError(f"no setting file path for platform {platform!r}")
         super().__init__(ad, console, systemctl=NoSystemctl(), **kw)
         self.platform = platform
+        self.rename_fn = rename_fn
         self.mode = "process"
         self.restore_asides = []
         self.restore_target = None
@@ -318,10 +319,10 @@ class PortableRun(ap.Run):
                 ap.append_log("approved", apply_id, rollback_file=rb_path, baseline_sha256=h1, evidence=line,
                               platform=self.platform)
                 if moved:
-                    osport.move_noreplace(path, moved)
+                    osport.move_noreplace(path, moved, platform=self.platform, rename_fn=self.rename_fn)
                 osport.atomic_write_new(path, new)
                 if moved_l:
-                    osport.move_noreplace(launcher, moved_l)
+                    osport.move_noreplace(launcher, moved_l, platform=self.platform, rename_fn=self.rename_fn)
                 osport.atomic_write_new(launcher, new_launcher)
                 ap.append_log("written", apply_id, path=path, sha256=ap.sha(new), moved_prior_to=moved,
                               launcher=launcher, moved_prior_launcher_to=moved_l)
@@ -350,7 +351,8 @@ class PortableRun(ap.Run):
         aside = None
         if current != want:
             if current is not None:
-                aside = move_aside(path, f"{path}.rolled-back-{ap.utc_stamp()}")
+                aside = move_aside(path, f"{path}.rolled-back-{ap.utc_stamp()}",
+                                   platform=self.platform, rename_fn=self.rename_fn)
                 self.restore_asides.append(aside)
             if want is not None:
                 osport.atomic_write_new(path, want)

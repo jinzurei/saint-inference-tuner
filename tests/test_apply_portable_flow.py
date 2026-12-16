@@ -30,6 +30,13 @@ class FakeEngine:
         return hashlib.sha256(json.dumps(self.tokens).encode()).hexdigest()
 
 
+def _no_overwrite_rename(src, dst):
+    """Simulated Windows os.rename / macOS RENAME_EXCL: refuse an existing destination."""
+    if os.path.lexists(dst):
+        raise FileExistsError(17, "destination exists", dst)
+    os.rename(src, dst)
+
+
 class FakeConsole:
     """Answers questions from a list; each restart wait makes the engine log the line for the setting file state."""
     def __init__(self, case, answers=("y\n",), on_wait=None):
@@ -84,7 +91,8 @@ class Base(unittest.TestCase):
             f.write(log_line("on" if on else "off", forced=True))
 
     def make(self, console):
-        self.run_ = pp.PortableRun(self.ad, console, self.PLATFORM, sleep=lambda s: None, timeout=1.0)
+        self.run_ = pp.PortableRun(self.ad, console, self.PLATFORM, rename_fn=_no_overwrite_rename,
+                                   sleep=lambda s: None, timeout=1.0)
         return self.run_
 
     def contents(self):

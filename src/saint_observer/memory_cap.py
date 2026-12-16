@@ -318,10 +318,42 @@ def machine_memory(meminfo_text=None, tmpfs_used_bytes=None,
     via silicon_probe (findmnt + statvfs, read-only) and ask nvidia-smi
     for VRAM (read-only). Missing pieces come back as None, never as a
     guess."""
-    from saint_observer import silicon_probe
-    if meminfo_text is None:
-        meminfo_text = _read_text("/proc/meminfo")
-    fields = parse_meminfo_fields(meminfo_text)
+    from saint_observer import osport, silicon_probe
+    plat = osport.platform_name()
+    if meminfo_text is None and plat != "linux":
+        mi = osport.memory_info()
+        if mi.get("total") is None:
+            raise ValueError("could not read total RAM from %s; pass "
+                             "total_ram_mib explicitly"
+                             % (mi.get("source") or plat))
+        swap_total = mi.get("swap_total")
+        swap_used = mi.get("swap_used")
+        fields = {
+            "mem_total_mib": mi["total"] / float(1 << 20),
+            "mem_available_mib": (mi["available"] / float(1 << 20)
+                                  if mi.get("available") is not None else None),
+            "shmem_mib": None,
+            "swap_total_mib": (swap_total / float(1 << 20)
+                               if swap_total is not None else None),
+            "swap_free_mib": ((swap_total - swap_used) / float(1 << 20)
+                              if swap_total is not None and swap_used is not None
+                              else None),
+        }
+        if swaps_text is None:
+            swaps_text = ""
+        if sys_block_names is None:
+            sys_block_names = []
+    else:
+        if meminfo_text is None:
+            meminfo_text = _read_text("/proc/meminfo")
+        fields = parse_meminfo_fields(meminfo_text)
+        if swaps_text is None:
+            swaps_text = _read_text("/proc/swaps")
+        if sys_block_names is None:
+            try:
+                sys_block_names = os.listdir("/sys/block")
+            except OSError:
+                sys_block_names = []
     total_mib = fields["mem_total_mib"]
     if total_mib is None:
         raise ValueError("could not read MemTotal from /proc/meminfo")
@@ -337,13 +369,6 @@ def machine_memory(meminfo_text=None, tmpfs_used_bytes=None,
         system_gib = None
     else:
         system_gib = max(0.0, total_gib - available_gib - tmpfs_gib)
-    if swaps_text is None:
-        swaps_text = _read_text("/proc/swaps")
-    if sys_block_names is None:
-        try:
-            sys_block_names = os.listdir("/sys/block")
-        except OSError:
-            sys_block_names = []
     if vram_total_mib is None and vram_used_mib is None:
         vram_total_mib, vram_used_mib = _probe_vram_mib()
     return {

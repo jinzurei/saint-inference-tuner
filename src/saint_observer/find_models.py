@@ -352,12 +352,24 @@ def detect_hardware(nvidia_smi=None, meminfo_path="/proc/meminfo",
     else:
         hw["notes"].append("no NVIDIA GPU data (nvidia-smi missing or "
                            "not answering); the fit verdicts use RAM only")
-    mem = _meminfo(meminfo_path)
-    hw["ram_total_mib"] = mem.get("MemTotal")
-    hw["ram_free_mib"] = mem.get("MemAvailable")
-    if hw["ram_total_mib"] is None:
-        hw["notes"].append("RAM size could not be read from %s"
-                           % meminfo_path)
+    from . import osport
+    if meminfo_path == "/proc/meminfo" and osport.platform_name() != "linux":
+        mi = osport.memory_info()
+        total_b, avail_b = mi.get("total"), mi.get("available")
+        hw["ram_total_mib"] = (total_b / float(1 << 20)
+                               if total_b is not None else None)
+        hw["ram_free_mib"] = (avail_b / float(1 << 20)
+                              if avail_b is not None else None)
+        if hw["ram_total_mib"] is None:
+            hw["notes"].append("RAM size could not be read from %s"
+                               % (mi.get("source") or "the OS memory API"))
+    else:
+        mem = _meminfo(meminfo_path)
+        hw["ram_total_mib"] = mem.get("MemTotal")
+        hw["ram_free_mib"] = mem.get("MemAvailable")
+        if hw["ram_total_mib"] is None:
+            hw["notes"].append("RAM size could not be read from %s"
+                               % meminfo_path)
     if tmpfs_fn is None:
         def tmpfs_fn():
             from . import silicon_probe

@@ -393,16 +393,24 @@ def rename_noreplace(src, dst):
 RENAME_EXCL = 0x00000004     # macOS renamex_np flag: fail with EEXIST instead of replacing
 
 
-def move_noreplace(src, dst):
+def move_noreplace(src, dst, platform=None, rename_fn=None):
     """Move src to dst (src no longer exists afterwards) without ever overwriting an existing dst and without
     copying. Linux: renameat2 with RENAME_NOREPLACE. macOS: renamex_np with RENAME_EXCL. Windows: os.rename, which
     refuses an existing destination there. Any other system refuses with ENOSYS. Used by the apply setting file
-    path, where a copy that leaves src in place would leave the old setting live."""
+    path, where a copy that leaves src in place would leave the old setting live. platform and rename_fn are
+    injectable so tests can simulate Windows or macOS on another host without silently taking the Linux path."""
     if os.path.lexists(dst):
         raise FileExistsError(errno.EEXIST, "destination exists, refusing to overwrite", dst)
-    if sys.platform.startswith("linux") and _renameat2_available():
+    plat = platform or platform_name()
+    if plat == "linux" and _renameat2_available():
         return rename_noreplace(src, dst)
-    if sys.platform == "darwin":
+    if plat == "windows":
+        (rename_fn or os.rename)(src, dst)  # on Windows os.rename never replaces an existing destination
+        return dst
+    if plat == "macos":
+        if rename_fn is not None:
+            rename_fn(src, dst)
+            return dst
         import ctypes
         libc = ctypes.CDLL(None, use_errno=True)
         fn = getattr(libc, "renamex_np", None)
@@ -413,9 +421,6 @@ def move_noreplace(src, dst):
             if err == errno.EEXIST:
                 raise FileExistsError(errno.EEXIST, "destination exists, refusing to overwrite", dst)
             raise OSError(err, os.strerror(err), src)
-    if os.name == "nt":
-        os.rename(src, dst)          # on Windows os.rename never replaces an existing destination
-        return dst
     raise OSError(errno.ENOSYS, "this system has no rename that refuses to overwrite, refusing to rename", src)
 
 

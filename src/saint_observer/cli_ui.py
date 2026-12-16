@@ -219,6 +219,13 @@ class CliUi:
             if mem.get("warning"):
                 lines.append("  warning: %s" % mem["warning"])
         lines.append("")
+        lines.append("Operating system: " + oslayer.detected_os_phrase(self.deps.sensor()))
+        os_notes = d.get("os_notes") or []
+        if os_notes:
+            lines.append("What this OS supports (how Linux, Windows and macOS differ per feature;")
+            lines.append("open expert settings > 1 for the full list and apply/rollback notes):")
+            lines.extend("  " + n for n in os_notes)
+        lines.append("")
         lines.append("Your models (%d found):" % d.get("models_found", 0))
         chosen = d.get("chosen_model") or {}
         if chosen:
@@ -357,6 +364,21 @@ class CliUi:
         self.write(report)
         if sensor.get("os") == "unknown" and UNKNOWN_PHRASE not in report:
             self.write(UNKNOWN_PHRASE)
+        self.write("")
+        self.write("Apply and rollback across operating systems (explanation only;")
+        self.write("this menu never runs apply or rollback, so it never restarts a service):")
+        self.write("  Linux: saves the approved setting as a systemd user drop-in and can")
+        self.write("    restart the user service after your y. Undo with saint-tuner rollback.")
+        self.write("  Windows: there is no systemd, so apply saves the setting in the Saint state")
+        self.write("    folder (engine-settings/saint-direct-io.env and saint-direct-io.ps1) after")
+        self.write("    your y, logs it, and asks you to restart the engine from a PowerShell window")
+        self.write("    that dot-sourced the launcher. Rollback restores the prior file after your y.")
+        self.write("  macOS: same state-folder setting file plus saint-direct-io.sh (or launchd plist")
+        self.write("    EnvironmentVariables). Saint cannot restart the engine; you restart it.")
+        self.write("  Both Windows and macOS paths were tested on simulated platforms only, not yet")
+        self.write("  on a real Windows or macOS machine.")
+        if sensor.get("os") == "unknown":
+            self.write("  " + UNKNOWN_PHRASE)
 
     def _memory_io(self):
         from . import memory_cap
@@ -370,7 +392,7 @@ class CliUi:
         view_args = types.SimpleNamespace(set_gib=None, reset=False,
                                           model=None, json=False)
         if memory_cap.cmd_memory(view_args, out=self.out, err=self.err,
-                                 io=io_) != 0:
+                                 io=io_, os_sensor=self.deps.sensor()) != 0:
             return
         action = self.ask_choice(
             "Memory options: 1. Set size in GiB, 2. Reset to recommended, "
@@ -537,7 +559,7 @@ class CliUi:
 
     def show_idle_hardware(self):
         from . import idle_hardware
-        rep = idle_hardware.report()
+        rep = idle_hardware.report(sensor=self.deps.sensor())
         self.write(idle_hardware.render_text(rep))
 
     def show_export(self):
