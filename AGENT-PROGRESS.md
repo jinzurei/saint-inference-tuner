@@ -123,12 +123,12 @@ Retained test temporary paths under the requested TMPDIR:
 - `pytest-recommender-focused-20261216-1026`
 - `pytest-recommender-focused-20261216-1028`
 - `pytest-recommender-focused-20261216-1031`
-- `pytest-speed-ladder-20261216-1032`
 - `pytest-recommender-ui-20261216-1027` (first UI run exposed an OS-note-before-prompt compatibility test; fixed before final run)
 - `pytest-recommender-ui-20261216-1029`
 - `pytest-recommender-ui-20261216-1033`
-- `pytest-engine-recommender-20261216-1035` (the first run revealed an old assertion expecting an output-changing row by default; updated to assert opt-in behavior)
-- `pytest-engine-recommender-20261216-1036`
-- `saint-tests-3effatjj`, `saint-tests-m6mhc83l`
+- Additional currently present roots: `saint-tests-3effatjj`,
+  `saint-tests-m6mhc83l`, `saint-tests-_g6qyyn5`.
 
-No test log was written; output was captured in the terminal. Next: review the final diff and commit locally on this branch only.
+Each test run used a fresh `--basetemp`; the listed paths are the ones
+currently present. No test log was written; output was captured in the
+terminal. Implementation is committed locally on this branch.

@@ -45,17 +45,18 @@ plan. No hardware controls or settings are changed.
 - `tests/test_cli_ui.py tests/test_cli_ui_menu_coverage.py`: 104 passed,
   139 unittest subtests passed.
 - Python compilation and `git diff --check` passed.
-- Test temporary directories were retained under
-  `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-recommender-menu-20261216-1024`.
-  Full run roots: `pytest-recommender-ui-20261216-1029` and
-  `pytest-recommender-ui-20261216-1033`; focused roots:
+- Test output went to the terminal; no test log file was created. Temporary
+  directories currently present under
+  `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-recommender-menu-20261216-1024`:
   `pytest-recommender-focused-20261216-1026`,
   `pytest-recommender-focused-20261216-1028`,
-  `pytest-recommender-focused-20261216-1031`, and
-  `pytest-speed-ladder-20261216-1032`, and
-  `pytest-engine-recommender-20261216-1036`. Additional retained test roots:
-  `saint-tests-3effatjj` and `saint-tests-m6mhc83l`.
-- Test output went to the terminal; no test log file was created.
+  `pytest-recommender-focused-20261216-1031`,
+  `pytest-recommender-ui-20261216-1027`,
+  `pytest-recommender-ui-20261216-1029`,
+  `pytest-recommender-ui-20261216-1033`,
+  `saint-tests-3effatjj`, `saint-tests-m6mhc83l`, and
+  `saint-tests-_g6qyyn5`. Each test run used a separate fresh `--basetemp`;
+  test output was streamed to the terminal, with no test log file.
 
 There is no `saint-tuner engine-recommender` CLI command on this branch, so no
 duplicate command was added. Changes remain local to this branch.
