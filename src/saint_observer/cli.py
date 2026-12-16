@@ -650,6 +650,10 @@ def build_parser(prog=None):
                         formatter_class=_Fmt)
     cr_.add_argument("logfile", nargs="?", default=None, help="path to the measurement log (read-only)")
     cr_.add_argument("--json", action="store_true", help="print the replay result as JSON")
+    cr_.add_argument("--experimental-latched", action="store_true",
+                     help="also replay the experimental latched combined-rate detector "
+                          "(cliff32; tuned on the Dec 15 2026 crexp logs, opt-in, report only; "
+                          "the shipped detector stays the default)")
 
     ps = sp.add_parser(
         "profile-slow",

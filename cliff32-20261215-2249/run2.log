@@ -1,0 +1,76 @@
+wrote /home/jin/saint-update2-20261210-1905/kimi-cliff32-20261215-2249/cliff32-20261215-2249/eval_cliff32_2.txt
+== per-session: built-rule first firing vs amber vs episodes ==
+  prefix_10_cr0          fired=- amber=None episodes=[2, 5, 26]
+  prefix_11_cr8192       fired=5 amber=13 episodes=[2, 16]
+  prefix_12_cr1024       fired=- amber=None episodes=[2, 5, 26]
+  prefix_1_cr0           fired=- amber=None episodes=[2, 5, 26]
+  prefix_2_cr1024        fired=- amber=None episodes=[2, 5, 26]
+  prefix_3_cr2048        fired=5 amber=10 episodes=[2, 26]
+  prefix_4_cr8192        fired=5 amber=13 episodes=[2, 13]
+  prefix_5_cr1024        fired=- amber=None episodes=[2, 5, 26]
+  prefix_6_cr8192        fired=5 amber=14 episodes=[2, 12]
+  prefix_7_cr0           fired=- amber=None episodes=[2, 5, 26]
+  prefix_8_cr2048        fired=- amber=None episodes=[2, 26]
+  prefix_9_cr2048        fired=10 amber=11 episodes=[2, 6, 9, 26]
+  heavy_1_cr8192         fired=5 amber=5 episodes=[10, 12]
+  heavy_2_cr2048         fired=6 amber=6 episodes=[9, 18, 27, 36, 45, 54, 63, 72]
+  heavy_3_cr2048         fired=5 amber=6 episodes=[9, 18, 27, 36, 45, 54, 63, 72]
+  heavy_4_cr8192         fired=6 amber=6 episodes=[10, 19]
+  heavy_5_cr8192         fired=5 amber=5 episodes=[10, 12, 19, 28]
+  heavy_6_cr2048         fired=5 amber=5 episodes=[9, 18, 27, 36, 45, 54, 63, 72]
+  heavy_7_cr0            fired=- amber=None episodes=[9, 18, 27, 36, 45, 54, 63, 72]
+  heavy_8_cr0            fired=- amber=None episodes=[9, 18, 27, 36, 45, 54, 63, 72]
+
+== built trigger + latch 60 s ==
+  train(prefix)    {"early_active": 5, "early_fired": 0, "episodes": 32, "false_alarms": 0, "missed": 27, "sessions_warned": 0}
+  heldout(heavy)   {"early_active": 1, "early_fired": 7, "episodes": 48, "false_alarms": 0, "missed": 40, "sessions_warned": 1}
+
+== combo grid search (train only, strict scoring) ==
+  top 12 by train early_active (z, d, latch, totals):
+    z=15 d= 10 latch=120.0  {"early_active": 13, "early_fired": 0, "episodes": 32, "false_alarms": 0, "missed": 19, "sessions_warned": 0}
+    z=15 d= 10 latch= 60.0  {"early_active": 13, "early_fired": 0, "episodes": 32, "false_alarms": 0, "missed": 19, "sessions_warned": 0}
+    z=15 d= 10 latch= 30.0  {"early_active": 13, "early_fired": 0, "episodes": 32, "false_alarms": 0, "missed": 19, "sessions_warned": 0}
+    z=10 d= 10 latch=120.0  {"early_active": 13, "early_fired": 0, "episodes": 32, "false_alarms": 0, "missed": 19, "sessions_warned": 0}
+    z=10 d= 10 latch= 60.0  {"early_active": 13, "early_fired": 0, "episodes": 32, "false_alarms": 0, "missed": 19, "sessions_warned": 0}
+    z=10 d= 10 latch= 30.0  {"early_active": 13, "early_fired": 0, "episodes": 32, "false_alarms": 0, "missed": 19, "sessions_warned": 0}
+    z= 5 d= 10 latch=120.0  {"early_active": 13, "early_fired": 0, "episodes": 32, "false_alarms": 0, "missed": 19, "sessions_warned": 0}
+    z= 5 d= 10 latch= 60.0  {"early_active": 13, "early_fired": 0, "episodes": 32, "false_alarms": 0, "missed": 19, "sessions_warned": 0}
+    z= 5 d= 10 latch= 30.0  {"early_active": 13, "early_fired": 0, "episodes": 32, "false_alarms": 0, "missed": 19, "sessions_warned": 0}
+    z=20 d= 10 latch=120.0  {"early_active": 12, "early_fired": 0, "episodes": 32, "false_alarms": 0, "missed": 20, "sessions_warned": 0}
+    z=20 d= 10 latch= 60.0  {"early_active": 12, "early_fired": 0, "episodes": 32, "false_alarms": 0, "missed": 20, "sessions_warned": 0}
+    z=20 d= 10 latch= 30.0  {"early_active": 12, "early_fired": 0, "episodes": 32, "false_alarms": 0, "missed": 20, "sessions_warned": 0}
+
+== train-best combos on held-out heavy sessions ==
+  z=15 d= 10 latch=120.0 train={"early_active": 13, "early_fired": 0, "episodes": 32, "false_alarms": 0, "missed": 19, "sessions_warned": 0}
+    heldout={"early_active": 23, "early_fired": 5, "episodes": 48, "false_alarms": 0, "missed": 20, "sessions_warned": 3}
+  z=15 d= 10 latch= 60.0 train={"early_active": 13, "early_fired": 0, "episodes": 32, "false_alarms": 0, "missed": 19, "sessions_warned": 0}
+    heldout={"early_active": 16, "early_fired": 12, "episodes": 48, "false_alarms": 0, "missed": 20, "sessions_warned": 3}
+  z=15 d= 10 latch= 30.0 train={"early_active": 13, "early_fired": 0, "episodes": 32, "false_alarms": 0, "missed": 19, "sessions_warned": 0}
+    heldout={"early_active": 16, "early_fired": 12, "episodes": 48, "false_alarms": 0, "missed": 20, "sessions_warned": 3}
+  z=10 d= 10 latch=120.0 train={"early_active": 13, "early_fired": 0, "episodes": 32, "false_alarms": 0, "missed": 19, "sessions_warned": 0}
+    heldout={"early_active": 24, "early_fired": 4, "episodes": 48, "false_alarms": 0, "missed": 20, "sessions_warned": 2}
+  z=10 d= 10 latch= 60.0 train={"early_active": 13, "early_fired": 0, "episodes": 32, "false_alarms": 0, "missed": 19, "sessions_warned": 0}
+    heldout={"early_active": 17, "early_fired": 11, "episodes": 48, "false_alarms": 0, "missed": 20, "sessions_warned": 3}
+
+== per-session trace, combo z=15 d=10 latch=120 ==
+  prefix_10_cr0          fired=- amber=None episodes=[2, 5, 26] leads=[] fa=0
+  prefix_11_cr8192       fired=3 amber=13 episodes=[2, 16] leads=[-2.4, 15.7] fa=0
+  prefix_12_cr1024       fired=4 amber=None episodes=[2, 5, 26] leads=[-3.0, 0.9, 37.4] fa=0
+  prefix_1_cr0           fired=- amber=None episodes=[2, 5, 26] leads=[] fa=0
+  prefix_2_cr1024        fired=4 amber=None episodes=[2, 5, 26] leads=[-2.5, 0.9, 37.0] fa=0
+  prefix_3_cr2048        fired=5 amber=10 episodes=[2, 26] leads=[-4.0, 20.5] fa=0
+  prefix_4_cr8192        fired=5 amber=13 episodes=[2, 13] leads=[-3.4, 8.1] fa=0
+  prefix_5_cr1024        fired=6 amber=None episodes=[2, 5, 26] leads=[-22.1, -18.5, 17.5] fa=0
+  prefix_6_cr8192        fired=5 amber=14 episodes=[2, 12] leads=[-3.6, 7.0] fa=0
+  prefix_7_cr0           fired=- amber=None episodes=[2, 5, 26] leads=[] fa=0
+  prefix_8_cr2048        fired=5 amber=None episodes=[2, 26] leads=[-4.6, 18.9] fa=0
+  prefix_9_cr2048        fired=5 amber=11 episodes=[2, 6, 9, 26] leads=[-4.3, 0.4, 3.4, 20.2] fa=0
+  heavy_1_cr8192         fired=4 amber=5 episodes=[10, 12] leads=[14.9, 23.8] fa=0
+  heavy_2_cr2048         fired=2 amber=6 episodes=[9, 18, 27, 36, 45, 54, 63, 72] leads=[17.8, 92.2, 187.5, 258.6, 316.3, 395.7, 475.1, 558.8] fa=0
+  heavy_3_cr2048         fired=3 amber=6 episodes=[9, 18, 27, 36, 45, 54, 63, 72] leads=[15.1, 80.3, 162.0, 241.4, 301.6, 392.0, 483.8, 564.7] fa=0
+  heavy_4_cr8192         fired=2 amber=6 episodes=[10, 19] leads=[21.3, 120.5] fa=0
+  heavy_5_cr8192         fired=5 amber=5 episodes=[10, 12, 19, 28] leads=[13.8, 22.9, 119.6, 348.6] fa=0
+  heavy_6_cr2048         fired=2 amber=5 episodes=[9, 18, 27, 36, 45, 54, 63, 72] leads=[18.5, 75.1, 153.6, 227.6, 280.9, 354.6, 427.6, 506.2] fa=0
+  heavy_7_cr0            fired=- amber=None episodes=[9, 18, 27, 36, 45, 54, 63, 72] leads=[] fa=0
+  heavy_8_cr0            fired=- amber=None episodes=[9, 18, 27, 36, 45, 54, 63, 72] leads=[] fa=0
+

@@ -15,15 +15,29 @@ restarts anything, and never edits the model.
 Acceptance rule: the approach rate is kept only if it warns EARLIER than the current
 zram level thresholds, with at most 1 false alarm per 24 h of samples. The replay
 below implements exactly that rule and reports the verdict.
+
+An experimental latched combined-rate detector (LatchedCliffWarn, replay_latched,
+cliff-replay --experimental-latched) is kept alongside as an opt-in, labeled
+alternative tuned on the Dec 15 2026 crexp replay logs; see
+CLIFF32-20261215-2249.md. It is never the default.
 """
 import json
 import sys
 
 GIB = 1024 ** 3
+MIB = 1024 ** 2
 LEVEL_THRESHOLD_B = 6 * GIB      # the existing zram level threshold (amber starts here)
 WARN_LEAD_S_MIN = 1.0            # a lead time below this does not count as early
 FA_RATE_PER_24H = 1.0            # at most 1 false alarm per 24 h of samples
 TTFT_JUMP_FACTOR = 2.0           # a slowdown episode is a ttft jump of at least 2x
+
+# Experimental latched detector (cliff32, Dec 15 2026). Tuned on the 12 derived
+# prefix sessions of the Dec 5 2026 crexp replay logs and evaluated on the 8 heavy
+# sessions held out of tuning; see CLIFF32-20261215-2249.md. It is opt-in, labeled
+# experimental, and never the default; the module-level warn() above stays as is.
+LATCHED_ZRAM_RATE_MIN = 15 * MIB   # zram fill rate floor (combined rule)
+LATCHED_DRAIN_RATE_MIN = 10 * MIB  # page cache drain rate floor (combined rule)
+LATCHED_LATCH_S = 120.0            # a trigger keeps the warning active this long
 
 
 def _f(x):
@@ -241,6 +255,143 @@ def replay(samples, w=5, zram_rate_min=100 * 1024 ** 2, drain_rate_min=50 * 1024
             "fa_per_24h": round(fa_per_24h, 3), "kept": kept, "reasons": reasons}
 
 
+def _combined_pred(zr, dr, zram_rate_min, drain_rate_min):
+    """The cliff32 combined trigger: both the zram fill rate and the page cache
+    drain rate above their floors over the last w samples. Requiring both is what
+    keeps it quiet in sessions where the zram pool barely grows (the drain alone
+    is noisy there)."""
+    return (zr is not None and dr is not None
+            and zr >= zram_rate_min and dr >= drain_rate_min)
+
+
+class LatchedCliffWarn:
+    """Experimental latched cliff warning (cliff32, opt-in, report only).
+
+    Why this exists: on the Dec 5 2026 crexp replay logs the shipped warn() fired
+    before most slowdown episodes but its 5-sample rate window fell back below the
+    threshold within seconds, so the acceptance replay counted the episodes as
+    missed; and its 100/50 MiB/s floors are far above the 15-60 MiB/s fill rates
+    that actually precede most episodes. This detector lowers the floors to the
+    combined minimum (both rates together, which is quiet where the pool barely
+    grows) and latches: once triggered, the warning stays active for latch_s
+    seconds after the last trigger.
+
+    The floors are tuned on the derived prefix sessions of one replay day and
+    evaluated on the heavy sessions held out of tuning (CLIFF32-20261215-2249.md).
+    Treat them as experimental; never enable without the user's opt-in.
+
+    Like the shipped warn(), the rates need timestamps: samples without them stay
+    silent. Stateful: create one instance per watched series, feed with update().
+    """
+
+    def __init__(self, zram_rate_min=LATCHED_ZRAM_RATE_MIN,
+                 drain_rate_min=LATCHED_DRAIN_RATE_MIN, w=5,
+                 latch_s=LATCHED_LATCH_S):
+        self.zram_rate_min = zram_rate_min
+        self.drain_rate_min = drain_rate_min
+        self.w = w
+        self.latch_s = latch_s
+        self._norm = []
+
+    def update(self, sample):
+        """Feed one raw sample dict (any shape normalize() accepts, or a tuple).
+        Returns {"warn", "zram_rate_bps", "drain_rate_bps", "latched_s"}: warn is
+        True while a trigger is latched, and stays True between triggers for the
+        latch window even when the instantaneous rates fall back."""
+        if isinstance(sample, (tuple, list)):
+            self._norm.append(tuple((list(sample) + [None] * 4)[:4]))
+        else:
+            self._norm.append(normalize([sample])[0])
+        zr, dr = _rates(self._norm, w=self.w)
+        if _combined_pred(zr, dr, self.zram_rate_min, self.drain_rate_min):
+            self._last_fire = len(self._norm) - 1
+        last = getattr(self, "_last_fire", None)
+        warn_ = False
+        latched_s = 0.0
+        if last is not None:
+            t0 = self._norm[last][0]
+            t1 = self._norm[-1][0]
+            if t0 is not None and t1 is not None and t1 - t0 <= self.latch_s:
+                warn_ = True
+                latched_s = self.latch_s - (t1 - t0)
+            elif t0 is not None and t1 is not None:
+                self._last_fire = None
+        return {"warn": warn_, "zram_rate_bps": zr, "drain_rate_bps": dr,
+                "latched_s": round(latched_s, 3)}
+
+
+def replay_latched(samples, w=5, zram_rate_min=LATCHED_ZRAM_RATE_MIN,
+                   drain_rate_min=LATCHED_DRAIN_RATE_MIN,
+                   latch_s=LATCHED_LATCH_S,
+                   span_s=None, threshold_b=LEVEL_THRESHOLD_B):
+    """Acceptance replay of the experimental latched detector over one log.
+
+    Same scoring as replay() (an episode counts early only when the warning is
+    active at the episode and first fired before the level threshold crossing),
+    but the warning is the latched combined-rate detector. Counts false alarms the
+    same way. Returns the replay() dict plus "detector" and the per-window latch
+    parameters; "kept" has the same meaning as in replay().
+    """
+    norm = normalize(samples) if samples and not isinstance(samples[0], tuple) else samples
+    if not norm:
+        return {"detector": "latched-combined", "episodes": 0, "early": 0, "late": 0,
+                "missed": 0, "false_alarms": 0, "span_h": 0.0, "fa_per_24h": 0.0,
+                "kept": False, "reasons": ["no samples; nothing to replay"]}
+    det = LatchedCliffWarn(zram_rate_min=zram_rate_min, drain_rate_min=drain_rate_min,
+                           w=w, latch_s=latch_s)
+    active = []
+    first_fire = None
+    for i, s in enumerate(norm):
+        res = det.update(s)
+        if first_fire is None and _combined_pred(res["zram_rate_bps"], res["drain_rate_bps"],
+                                                 zram_rate_min, drain_rate_min):
+            first_fire = i
+        if res["warn"]:
+            active.append(i)
+    active = set(active)
+    level_i = None
+    for i, s in enumerate(norm):
+        if s[1] is not None and s[1] >= threshold_b:
+            level_i = i
+            break
+    eps = ttft_episodes(norm)
+    early = late = missed = 0
+    for (i, _ratio) in eps:
+        if i in active and first_fire is not None and (level_i is None or first_fire < level_i):
+            early += 1
+        elif i in active:
+            late += 1
+        else:
+            missed += 1
+    false_alarms = 0
+    if first_fire is not None and not eps:
+        false_alarms = 1
+    elif first_fire is not None and eps and first_fire > eps[-1][0]:
+        false_alarms = 1
+    ts = [s[0] for s in norm if s[0] is not None]
+    span = (span_s if span_s is not None else ((max(ts) - min(ts)) if len(ts) >= 2 else 0.0))
+    span_h = span / 3600.0 if span > 0 else 0.0
+    fa_per_24h = (false_alarms * 24.0 / span_h) if span_h > 0 else float(false_alarms)
+    reasons = []
+    kept = True
+    if eps:
+        if early == 0:
+            kept = False
+            reasons.append("the latched detector never warned earlier than the zram level thresholds")
+        if fa_per_24h > FA_RATE_PER_24H:
+            kept = False
+            reasons.append("false alarm rate above %g per 24 h" % FA_RATE_PER_24H)
+    else:
+        kept = False
+        reasons.append("no ttft slowdown episodes in this log; early warning could not be shown")
+    return {"detector": "latched-combined", "episodes": len(eps), "early": early,
+            "late": late, "missed": missed, "false_alarms": false_alarms,
+            "span_h": round(span_h, 3), "fa_per_24h": round(fa_per_24h, 3),
+            "kept": kept, "reasons": reasons,
+            "params": {"w": w, "zram_rate_min": zram_rate_min,
+                       "drain_rate_min": drain_rate_min, "latch_s": latch_s}}
+
+
 def parse_log(path):
     """Read a log file read-only and return a list of sample dicts.
 
@@ -305,6 +456,29 @@ def cmd_cliff_replay(a):
         print("cliff-replay: cannot read %s: %s" % (path, e), file=sys.stderr)
         return 2
     res = replay(samples)
+    if getattr(a, "experimental_latched", False):
+        res2 = replay_latched(samples)
+        if getattr(a, "json", False):
+            print(json.dumps({"shipped": res, "experimental_latched": res2}, indent=1))
+        else:
+            print("cliff replay of %s: %d slowdown episode(s), %d warned earlier than the "
+                  "zram level thresholds, %d warned late, %d missed, %d false alarm(s), "
+                  "span %.1f h, false alarms %.2f per 24 h."
+                  % (path, res["episodes"], res["early"], res["late"], res["missed"],
+                     res["false_alarms"], res["span_h"], res["fa_per_24h"]))
+            print("verdict: %s" % ("keep the approach-rate warning" if res["kept"] else "do not keep it"))
+            for r in res["reasons"]:
+                print("  - %s" % r)
+            print("experimental latched detector (opt-in; tuned on the Dec 15 2026 crexp "
+                  "replay logs, held-out result in CLIFF32-20261215-2249.md): %d episode(s), "
+                  "%d warned earlier than the zram level thresholds, %d late, %d missed, "
+                  "%d false alarm(s)."
+                  % (res2["episodes"], res2["early"], res2["late"], res2["missed"],
+                     res2["false_alarms"]))
+            print("verdict (experimental): %s" % ("keep" if res2["kept"] else "do not keep it"))
+            for r in res2["reasons"]:
+                print("  - %s" % r)
+        return 0
     if getattr(a, "json", False):
         print(json.dumps(res, indent=1))
     else:
