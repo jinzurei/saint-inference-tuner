@@ -77,6 +77,7 @@ COMMAND_TO_FEATURE = {
     "draft-policy": ("draft-policy",),
     "cost-model": ("cost-model",),
     "spec-candidates": ("spec-candidates",),
+    "spec-policy": ("spec-policy",),
     "restart-manager": ("restart-manager",),
     "metrics-source": ("metrics-source",),
     "dio-check": ("dio-check",),
@@ -151,6 +152,7 @@ class CliUiMenuCoverageTests(unittest.TestCase):
                        "output identity from two caller-supplied token files",
                        "paired speed check replay",
                        "per-workload draft policy",
+                       "per-step draft length policy and live early stop replay",
                        "one observer sample"):
             self.assertIn(phrase, help_text)
         self.assertNotIn("\u2014", help_text)

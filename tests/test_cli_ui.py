@@ -192,6 +192,7 @@ class TestSimpleView:
             "Warm-pair routing advice (short vs long draft)",
             "Reasoning context guard (advice only)",
             "Thinking-budget hint (changes output, opt-in)",
+            "Spec policy: draft length and early stop (caller-supplied observations, read-only)",
             "Shared-expert dedup loop plan (caller-supplied GGUF header, read-only)",
             "Cold-expert cache plan (read-only GGUF advice)",
             "Bandwidth pool and expert-layer split (advice only)",
@@ -461,6 +462,7 @@ class TestNewExpertFeatures:
         ("route", ["", "", ""], "warm_router"),
         ("reasoning-guard", [""], "reasoning_guard"),
         ("autofit", [], "autofit_cli"),
+        ("spec-policy", [""], "spec_policy_cli"),
     ])
     def test_expert_entry_prints_its_feature_os_explanation(
             self, feature, prompts, explanation_module, monkeypatch, tmp_path):
@@ -470,10 +472,12 @@ class TestNewExpertFeatures:
             "profile_slow": profile_slow,
         }
         from saint_observer import (autofit_cli, reasoning_guard,
-                                    time_to_answer_cmd, warm_router)
+                                    spec_policy_cli, time_to_answer_cmd,
+                                    warm_router)
         modules.update({
             "autofit_cli": autofit_cli,
             "reasoning_guard": reasoning_guard,
+            "spec_policy_cli": spec_policy_cli,
             "time_to_answer_cmd": time_to_answer_cmd,
             "warm_router": warm_router,
         })
@@ -500,6 +504,7 @@ class TestNewExpertFeatures:
         ("route", "warm_router", ["raise-os-error"]),
         ("reasoning-guard", "reasoning_guard", ["0", "100", "100", "0", "512"]),
         ("autofit", "autofit", ["", "", "", "", ""]),
+        ("spec-policy", "spec_policy_cli", [""]),
     ])
     @pytest.mark.parametrize("system,machine", [
         ("Linux", "x86_64"),
@@ -510,11 +515,13 @@ class TestNewExpertFeatures:
     def test_expert_error_prints_feature_os_explanation_once(
             self, feature, explanation_module, inputs, system, machine,
             monkeypatch):
-        from saint_observer import autofit_cli, reasoning_guard, warm_router
+        from saint_observer import (autofit_cli, reasoning_guard,
+                                    spec_policy_cli, warm_router)
 
         modules = {"reasoning_guard": reasoning_guard,
                    "warm_router": warm_router,
-                   "autofit": autofit_cli}
+                   "autofit": autofit_cli,
+                   "spec_policy_cli": spec_policy_cli}
         if feature == "route":
             def fail_to_load_config(path):
                 raise OSError("simulated route config failure")
@@ -533,6 +540,8 @@ class TestNewExpertFeatures:
         assert rc == 0
         if feature == "autofit":
             assert "Missing required input:" in out
+        elif feature == "spec-policy":
+            assert "Inputs needed:" in out
         else:
             assert "error:" in out
         if feature == "route":
@@ -713,6 +722,27 @@ class TestNewExpertFeatures:
         assert "cold" in out.lower()
         assert "advice only" in out.lower()
 
+    def test_spec_policy_expert_replays_caller_observations(self, tmp_path):
+        path = tmp_path / "spec-policy.json"
+        path.write_text(json.dumps({
+            "policy": {"calib_steps": 0, "explore_every": 0},
+            "switch": {"window": 1, "n_bad": 1, "backoff0": 4},
+            "observations": [
+                {"k": 2, "n_accepted": 0, "seconds": 0.05,
+                 "tokens": 1.0, "t_k": 1.5, "t_0": 1.0},
+            ],
+        }), encoding="utf-8")
+        print("PERSISTENT_SPEC_POLICY_UI_INPUTS_PATH=%s" % path,
+              file=sys.stderr, flush=True)
+        deps = cli_ui.CliUiDeps(plan_fn=make_oversized_plan)
+        rc, out, _ = run_ui(
+            ["1", menu_number("spec-policy"), str(path), BACK, "4"], deps)
+        assert rc == 0
+        assert "Chosen K for next step: 0" in out
+        assert "Drafting stays on: no" in out
+        assert "does not accept the bounded identity claims" in out
+        assert "Saint detected Linux." in out
+
     def test_bandwidth_pool_split_and_os_notes(self):
         plan = make_oversized_plan()
         deps = cli_ui.CliUiDeps(plan_fn=lambda: plan, os_sensor=unknown_sensor())
@@ -793,6 +823,10 @@ class TestNewExpertFeatures:
             {"A": {"prompt_tps": 100.0, "decode_tps": 30.0},
              "B": {"prompt_tps": 105.0, "decode_tps": 31.5}}
         ]), encoding="utf-8")
+        spec_inputs = tmp_path / "spec-policy-inputs.json"
+        spec_inputs.write_text(json.dumps({
+            "observations": [{"k": 0, "n_accepted": 0, "seconds": 0.03}],
+        }), encoding="utf-8")
         plan = make_oversized_plan()
         deps = cli_ui.CliUiDeps(plan_fn=lambda: plan, os_sensor=sensor)
         inputs = {
@@ -807,6 +841,7 @@ class TestNewExpertFeatures:
             "draft-policy": [""],
             "cost-model": [""],
             "spec-candidates": [""],
+            "spec-policy": [str(spec_inputs)],
             "restart-manager": [""],
             "metrics-source": ["", ""],
             "dio-check": [""],

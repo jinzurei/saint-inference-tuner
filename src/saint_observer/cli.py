@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, autofit, speedcheck, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, loop-plan, memtruth, output-labels, identity, optane-snapshot, optane-experts, cliff-replay, profile-slow, profile-store, specdecode, restart-manager, metrics-source, dio-check, headroom, draft-policy, spec-candidates, cost-model, time-to-answer, speed-levers, turboquant, prompt-cache, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, autofit, speedcheck, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, loop-plan, memtruth, output-labels, identity, optane-snapshot, optane-experts, cliff-replay, profile-slow, profile-store, specdecode, restart-manager, metrics-source, dio-check, headroom, draft-policy, spec-candidates, cost-model, spec-policy, time-to-answer, speed-levers, turboquant, prompt-cache, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -128,6 +128,11 @@ BATCH_TUNING_EXAMPLES = """examples:
 ENGINE_CATALOG_EXAMPLES = """examples:
   saint-tuner engine-catalog
   saint-tuner engine-catalog --json
+"""
+
+SPEC_POLICY_EXAMPLES = """examples:
+  saint-tuner spec-policy --inputs policy-observations.json
+  saint-tuner spec-policy --inputs policy-observations.json --json
 """
 
 OS_EXAMPLES = """examples:
@@ -319,7 +324,7 @@ def usage_error_os_notes(argv):
     try:
         from . import oslayer
         if command in ("npu-check", "igpu-check", "cpu-topology", "nvfp4-hints",
-                       "loop-plan", "output-labels", "identity", "headroom", "draft-policy", "cost-model", "autofit", "spec-candidates", "speedcheck"):
+                       "loop-plan", "output-labels", "identity", "headroom", "draft-policy", "cost-model", "autofit", "spec-candidates", "speedcheck", "spec-policy"):
             sensor = oslayer.detect(which=lambda _name: None,
                                     read_text=lambda _path: None,
                                     run=lambda _argv: None)
@@ -512,6 +517,9 @@ def usage_error_os_notes(argv):
         if command == "spec-candidates":
             from . import spec_candidates_cli
             return spec_candidates_cli.NEEDS_INPUTS + "\n" + spec_candidates_cli.os_explanation(sensor)
+        if command == "spec-policy":
+            from . import spec_policy_cli
+            return spec_policy_cli.NEEDS_INPUTS + "\n" + spec_policy_cli.os_explanation(sensor)
         if command == "second-gpu":
             from . import second_gpu
             return joined(second_gpu.os_notes(sensor))
@@ -1499,6 +1507,31 @@ def build_parser(prog=None):
                     help="caller-supplied JSON file with decode, draft_length, or rank inputs")
     cm.add_argument("--json", action="store_true", help="print the estimate as JSON")
 
+    spp = sp.add_parser(
+        "spec-policy",
+        help="replay caller-supplied per-step draft length and early-stop observations (read-only, off by default)",
+        description=("Replay caller-supplied observations through spec_policy.KPolicy "
+                     "and spec_policy.SessionSwitch and print the chosen K for the "
+                     "next step and whether drafting stays on. Requires --inputs PATH, "
+                     "a JSON file with an observations list (k, n_accepted, seconds, "
+                     "plus optional tokens, t_k, t_0) and optional policy and switch "
+                     "config. Report only: starts no engine, runs no measurement, "
+                     "changes no setting, edits no weights, uses stock weights only, "
+                     "and claims no speedup. Items 23 and 24 stay open for Jin: this "
+                     "command reports the policy calculation only and does not accept "
+                     "the bounded identity claims. Both features stay off by default; "
+                     "this is a report of the policy calculation, not a change to "
+                     "generation. Without --inputs, explains what is needed and "
+                     "exits 2 without inventing observations. If OS support cannot "
+                     "be confirmed, prints exactly: Saint could not confirm support "
+                     "on this machine, so it will not recommend this. "
+                     "Exit code: 0 ok, 2 bad or missing input."),
+        epilog=_ex(SPEC_POLICY_EXAMPLES, prog),
+        formatter_class=_Fmt)
+    spp.add_argument("--inputs", metavar="PATH",
+                     help="caller-supplied JSON file with policy observations")
+    spp.add_argument("--json", action="store_true", help="print the replay report as JSON")
+
     rm = sp.add_parser(
         "restart-manager",
         help="read-only restart manager rules; does not start, stop, or restart a server",
@@ -1712,7 +1745,7 @@ def build_parser(prog=None):
                                     "and speed ladder, paired speed check replay from caller-supplied recorded pairs, speed levers, prompt cache reuse, batch/threads/flash-attention advice, time to answer, output identity from two caller-supplied token files, warm-pair "
                                     "routing advice, the reasoning context guard, cold-expert and bandwidth-pool "
                                     "advice, the cold-stream cold-expert streaming self-check, the bandwidth-runtime two-scheme self-check, the opt-in thinking-budget hint, head-to-head engine results, GGUF integrity and weight audits, "
-                                    "the read-only specdecode counter comparison, local metrics-path fallback parsing, direct-I/O recorded-pair keep-or-revert check, caller-supplied speculation memory headroom check, read-only per-workload draft policy from caller-supplied sweep records, read-only speculative decoding candidates from caller-supplied build inputs, snapshot contents, restore-proof, verify and speedup helpers, the read-only "
+                                    "the read-only specdecode counter comparison, local metrics-path fallback parsing, direct-I/O recorded-pair keep-or-revert check, caller-supplied speculation memory headroom check, read-only per-workload draft policy from caller-supplied sweep records, read-only speculative decoding candidates from caller-supplied build inputs, read-only per-step draft length policy and live early stop replay from caller-supplied observations, snapshot contents, restore-proof, verify and speedup helpers, the read-only "
                                     "copy-only local agent-CLI launch snippets, "
                                     "server adapter contract check, the preview-only daily observer report, "
                                     "find-models, dry-run log rotation, the describe JSON manifest, and one "
@@ -2243,6 +2276,9 @@ def main(argv=None):
     if cmd == "spec-candidates":
         from . import spec_candidates_cli
         return spec_candidates_cli.cmd_spec_candidates(a)
+    if cmd == "spec-policy":
+        from . import spec_policy_cli
+        return spec_policy_cli.show_spec_policy(a)
     if cmd == "metrics-source":
         from . import metrics_source_cli, oslayer
         return metrics_source_cli.cmd_metrics_source(a, os_sensor=oslayer.detect())
