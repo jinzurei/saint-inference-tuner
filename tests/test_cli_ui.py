@@ -194,6 +194,8 @@ class TestSimpleView:
             "GGUF integrity audit (read-only, stock weights)",
             "Weight-level tensor audit (report only, zero edits)",
             "Snapshot contents report (read-only, no server contact)",
+            "Server adapter contract check (read-only GETs, PASS/FAIL report)",
+            "Daily observer report (Markdown preview, never overwrites files)",
             "Back to simple view",
         ):
             assert title in out
@@ -516,12 +518,14 @@ class TestNewExpertFeatures:
             "snapshot-describe": "Path to the saved snapshot file",
             "engine-recommender": "GGUF model path",
             "bench-engines": "Engine comparison:",
+            "check": "Running server base URL",
+            "report": "Day to report",
         }
         for fid, prompt in cases.items():
             rc, out, _ = run_ui(
                 ["1", menu_number(fid), "", "", "", BACK, "4"], deps)
             assert rc == 0, fid
-            start = out.find("Enter a number [1-25]:")
+            start = out.find("Enter a number [1-%d]:" % (len(cli_ui.EXPERT_FEATURES) + 2))
             assert start != -1, fid
             section = out[start:]
             prompt_at = section.find(prompt)
@@ -639,6 +643,8 @@ class TestNewExpertFeatures:
             "gguf-audit": [""],
             "weight-audit": [model],
             "snapshot-describe": [str(snap)],
+            "check": [""],
+            "report": [""],
         }
         assert set(inputs) == {fid for fid, _ in cli_ui.EXPERT_FEATURES}
         for fid, answers in inputs.items():
