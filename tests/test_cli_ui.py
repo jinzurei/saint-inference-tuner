@@ -413,6 +413,41 @@ class TestNonTerminalAndWrites:
 
 
 class TestNewExpertFeatures:
+    @pytest.mark.parametrize("feature,prompts,explanation_module", [
+        ("profile-slow", [], "profile_slow"),
+        ("time-to-answer", [""], "time_to_answer_cmd"),
+        ("route", ["", "", ""], "warm_router"),
+        ("reasoning-guard", [""], "reasoning_guard"),
+    ])
+    def test_expert_entry_prints_its_feature_os_explanation(
+            self, feature, prompts, explanation_module, monkeypatch):
+        from saint_observer import profile_slow
+
+        modules = {
+            "profile_slow": profile_slow,
+        }
+        from saint_observer import reasoning_guard, time_to_answer_cmd, warm_router
+        modules.update({
+            "reasoning_guard": reasoning_guard,
+            "time_to_answer_cmd": time_to_answer_cmd,
+            "warm_router": warm_router,
+        })
+        if feature == "profile-slow":
+            monkeypatch.setattr(profile_slow, "build_report", lambda: {})
+            monkeypatch.setattr(profile_slow, "render_text", lambda report: "")
+
+        sensor = oslayer.detect(platform_system="Linux", machine="x86_64",
+                                env={}, which=lambda n: None,
+                                read_text=lambda p: None)
+        expected = modules[explanation_module].os_explanation(sensor)
+        deps = cli_ui.CliUiDeps(plan_fn=make_oversized_plan,
+                                os_sensor=sensor)
+        rc, out, _ = run_ui(
+            ["1", menu_number(feature), *prompts, BACK, "4"], deps)
+
+        assert rc == 0
+        assert expected in out
+
     def test_diagnose_advice_and_unknown_os(self):
         plan = make_oversized_plan()
         deps = cli_ui.CliUiDeps(plan_fn=lambda: plan, os_sensor=unknown_sensor())
