@@ -77,7 +77,11 @@ class OptaneSnapshotTests(unittest.TestCase):
 
         result = optane_snapshot.report(
             directory="/snapshot-cache", sensor=LINUX, runner=runner)
-        self.assertEqual(optane_snapshot.render_text(result), oslayer.UNKNOWN_PHRASE)
+        rendered = optane_snapshot.render_text(result)
+        self.assertIn(oslayer.UNKNOWN_PHRASE, rendered)
+        self.assertIn("Linux:", rendered)
+        self.assertIn("Windows:", rendered)
+        self.assertIn("macOS:", rendered)
 
     def test_absence_is_detected_but_unavailable_probe_uses_exact_fallback(self):
         result = optane_snapshot.report(
@@ -85,12 +89,20 @@ class OptaneSnapshotTests(unittest.TestCase):
         self.assertEqual(result["status"], "not_detected")
         self.assertIn("No Optane drive was detected", optane_snapshot.render_text(result))
         unavailable = optane_snapshot.report(sensor=LINUX, runner=lambda args: None)
-        self.assertEqual(optane_snapshot.render_text(unavailable), oslayer.UNKNOWN_PHRASE)
+        rendered = optane_snapshot.render_text(unavailable)
+        self.assertIn(oslayer.UNKNOWN_PHRASE, rendered)
+        self.assertIn("Linux:", rendered)
+        self.assertIn("Windows:", rendered)
+        self.assertIn("macOS:", rendered)
 
     def test_unsupported_os_uses_exact_fallback_without_probing(self):
         runner = mock.Mock(side_effect=AssertionError("unsupported OS must not probe"))
         result = optane_snapshot.report(sensor=WINDOWS, runner=runner)
-        self.assertEqual(optane_snapshot.render_text(result), oslayer.UNKNOWN_PHRASE)
+        rendered = optane_snapshot.render_text(result)
+        self.assertIn(oslayer.UNKNOWN_PHRASE, rendered)
+        self.assertIn("Linux:", rendered)
+        self.assertIn("Windows:", rendered)
+        self.assertIn("macOS:", rendered)
         runner.assert_not_called()
 
     def test_cli_command_accepts_optional_directory(self):

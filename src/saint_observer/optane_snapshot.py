@@ -55,22 +55,26 @@ def build_report(optane_disks, sensor, directory=None, path_on_optane=None):
     """Build the report from injected probe results without performing I/O."""
     os_name = sensor.get("os", "unknown") if isinstance(sensor, dict) else "unknown"
     if os_name != "linux" or optane_disks is None:
-        return {"status": "unknown", "message": UNKNOWN_PHRASE, "lines": [UNKNOWN_PHRASE]}
+        lines = [UNKNOWN_PHRASE]
+        lines.extend(os_notes(sensor))
+        return {"status": "unknown", "message": "\n".join(lines), "lines": lines}
     if not optane_disks:
-        if directory is not None:
-            return {"status": "unknown", "message": UNKNOWN_PHRASE, "lines": [UNKNOWN_PHRASE]}
         status_line = "No Optane drive was detected."
     else:
         status_line = "Optane drive detected: " + ", ".join(
             "/dev/%s (%s)" % (disk.get("name", "unknown"), disk.get("model", "").strip())
             for disk in optane_disks) + "."
 
-    if directory is not None and path_on_optane is None:
-        return {"status": "unknown", "message": UNKNOWN_PHRASE, "lines": [UNKNOWN_PHRASE]}
+    if directory is not None and optane_disks and path_on_optane is None:
+        lines = [UNKNOWN_PHRASE]
+        lines.extend(os_notes(sensor))
+        return {"status": "unknown", "message": "\n".join(lines), "lines": lines}
 
     lines = ["Optane snapshot placement check (read-only).", status_line]
     if directory is None:
         lines.append("No snapshot directory was supplied; detection only.")
+    elif not optane_disks:
+        lines.append("Snapshot directory %s is not on a detected Optane device, because no Optane drive was detected." % directory)
     elif path_on_optane:
         lines.append("Snapshot directory %s is on a detected Optane device." % directory)
     else:
