@@ -158,4 +158,8 @@ Next: write the full inventory/audit report, then run all requested test files w
 - Did not run the full suite because it contains benchmark/engine/GPU/model test families explicitly excluded by the brief. No benchmark, engine, GPU workload, or model was run.
 - No cleanup was performed. `BRIEF.md` and `copilot.log` remain untracked and untouched.
 
-Next: review the scoped diff, commit locally on this branch with the requested author identity, and verify the final branch/status.
+### Local checkpoint
+
+- Commit `175a93775a5374411079c955c0c41d5c18987e62` (`Audit OS coverage across CLI and expert menu`) is on `copilot-os-coverage-20261216-1047`, with the requested Jin author identity and Copilot co-author trailer.
+- Verified the branch and commit, `git diff HEAD^ --check`, and an empty README diff. The only remaining untracked paths are the pre-existing `BRIEF.md` and `copilot.log`.
+- No push, merge, or cleanup was performed.
