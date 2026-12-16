@@ -12,6 +12,32 @@ from . import __version__, adapters
 from .branding import PRODUCT_NAME
 
 
+class _SaintParser(argparse.ArgumentParser):
+    """ArgumentParser that prints the feature's OS explanation on a usage error."""
+
+    _saint_argv = None
+    _saint_notes_printed = False
+
+    def parse_known_args(self, args=None, namespace=None):
+        if args is None:
+            args = sys.argv[1:]
+        # Subparsers see only the remaining arguments. Keep the original list
+        # from the top-level parse so the command name is still available.
+        if type(self)._saint_argv is None or self.prog.count(" ") == 0:
+            type(self)._saint_argv = list(args)
+        return super().parse_known_args(args, namespace)
+
+    def error(self, message):
+        already = getattr(sys, "_saint_usage_notes_printed", False) or type(self)._saint_notes_printed
+        if not already:
+            notes = usage_error_os_notes(type(self)._saint_argv or [])
+            if notes:
+                print(notes, file=sys.stderr)
+        type(self)._saint_notes_printed = False
+        sys._saint_usage_notes_printed = False
+        super().error(message)
+
+
 class _Fmt(argparse.RawDescriptionHelpFormatter):
     """Raw description and epilog; lists the subcommands without a separate metavar line."""
     def _format_action(self, action):
@@ -203,14 +229,145 @@ GGUF_AUDIT_EXAMPLES = """examples:
 """
 
 
+
+def usage_error_os_notes(argv):
+    """Return the existing per-feature OS explanation for a command-line usage error."""
+    argv = list(argv or [])
+    command = None
+    for token in argv:
+        if token.startswith("-"):
+            continue
+        command = token
+        break
+    try:
+        from . import oslayer
+        sensor = oslayer.detect()
+    except Exception:
+        sensor = {"os": "unknown", "features": {}}
+
+    def joined(lines):
+        if isinstance(lines, str):
+            return lines
+        return "\n".join(lines)
+
+    try:
+        if command == "report":
+            from . import report
+            return joined(report.os_notes(sensor))
+        if command == "rotate-logs":
+            from . import logrotate
+            return logrotate.os_explanation(sensor)
+        if command == "cliff-replay":
+            from . import cliff_warning
+            return joined(cliff_warning.replay_os_notes(sensor))
+        if command == "cold-experts":
+            from . import cold_expert_tuner
+            return joined(cold_expert_tuner.os_notes(sensor))
+        if command == "route":
+            from . import warm_router
+            return joined(oslayer.engine_notes(sensor, warm_router.ROUTE_OS_FEATURES)) + "\n" + warm_router.os_explanation(sensor)
+        if command == "reasoning-guard":
+            from . import reasoning_guard
+            return joined(oslayer.engine_notes(sensor, reasoning_guard.REASONING_GUARD_OS_FEATURES)) + "\n" + reasoning_guard.os_explanation(sensor)
+        if command == "roofline":
+            from . import roofline_cmd
+            return joined(roofline_cmd.os_notes(sensor))
+        if command == "bandwidth-pool":
+            from . import bandwidth_pool
+            return joined(bandwidth_pool.os_notes(sensor))
+        if command == "bench-engines":
+            return joined(oslayer.engine_notes(sensor))
+        if command == "export-results":
+            from . import results_export
+            return results_export.os_notes_text(sensor)
+        if command == "profile-slow":
+            from . import profile_slow
+            return joined(oslayer.engine_notes(sensor, profile_slow.PROFILE_SLOW_OS_FEATURES)) + "\n" + profile_slow.os_explanation(sensor)
+        if command == "memory":
+            from . import memory_cap
+            return joined(oslayer.engine_notes(sensor, memory_cap.MEMORY_OS_FEATURES))
+        if command == "diagnose":
+            from . import diagnose
+            return joined(oslayer.engine_notes(sensor, diagnose.DIAGNOSE_OS_FEATURES))
+        if command == "find-models":
+            from . import find_models
+            return joined(oslayer.engine_notes(sensor, find_models.FIND_MODELS_OS_FEATURES))
+        if command == "speed-levers":
+            from . import speed_levers
+            return joined(speed_levers.os_notes(sensor))
+        if command == "engine-catalog":
+            return joined(oslayer.engine_notes(sensor))
+        if command in ("gguf-audit",):
+            from . import gguf_audit, osport
+            return joined(gguf_audit.os_notes(sensor.get("os", "unknown") if isinstance(sensor, dict) else "unknown"))
+        if command == "weight-audit":
+            from . import weight_audit
+            platform = sensor.get("os", "unknown") if isinstance(sensor, dict) else "unknown"
+            return weight_audit.os_explanation(platform)
+        if command == "time-to-answer":
+            from . import time_to_answer_cmd
+            return time_to_answer_cmd.os_explanation(sensor)
+        if command == "check":
+            from . import check
+            return joined(check.os_notes(sensor))
+        if command in ("run", "once"):
+            from . import observer
+            return joined(observer.os_support_notes(sensor))
+        if command in ("apply", "rollback"):
+            return joined(oslayer.engine_notes(sensor, ("systemd_dropin_settings",)))
+        if command in ("tune", "basalt"):
+            return joined(oslayer.engine_notes(sensor, ("basalt",)))
+        if command in ("start", "cli-ui"):
+            from . import guided_start
+            return joined(oslayer.engine_notes(sensor, guided_start.GUIDED_OS_FEATURES))
+        if command == "findings":
+            from . import update2_findings
+            return joined(oslayer.engine_notes(sensor, update2_findings.FINDINGS_OS_FEATURES))
+        if command == "gpu-unlock":
+            from . import gpu_unlock
+            return joined(gpu_unlock.os_gate(sensor)["lines"])
+        if command == "idle-hardware":
+            from . import idle_hardware
+            return joined(idle_hardware._os_notes(sensor))
+        if command in ("os", "describe", "ui", None):
+            return oslayer.render_os_report(sensor)
+        if command == "snapshot":
+            from . import prefix_snapshot as ps
+            action = None
+            seen = False
+            for token in argv:
+                if token == "snapshot":
+                    seen = True
+                    continue
+                if seen and not token.startswith("-"):
+                    action = token
+                    break
+            if action == "verify":
+                return ps.verify_os_explanation(sensor)
+            if action == "speedup":
+                return ps.speedup_os_explanation(sensor)
+            if action == "save":
+                return ps.save_os_explanation(sensor)
+            if action == "restore":
+                return ps.restore_os_explanation(sensor)
+            if action == "describe":
+                platform = sensor.get("os", "unknown") if isinstance(sensor, dict) else "unknown"
+                return ps.os_explanation(platform)
+            platform = sensor.get("os", "unknown") if isinstance(sensor, dict) else "unknown"
+            return ps.os_explanation(platform)
+        return oslayer.render_os_report(sensor)
+    except Exception:
+        return ""
+
+
 def build_parser(prog=None):
     """Top-level parser with every subcommand registered (also the source for describe)."""
     from . import apply, logrotate, report
     from .check import CHECK_EXAMPLES
     from .describe import DESCRIBE_EXAMPLES
     prog = prog or prog_name()
-    ap = argparse.ArgumentParser(prog=prog, description=TOP_DESCRIPTION, epilog=_ex(TOP_EXAMPLES, prog),
-                                 formatter_class=_Fmt)
+    ap = _SaintParser(prog=prog, description=TOP_DESCRIPTION, epilog=_ex(TOP_EXAMPLES, prog),
+                      formatter_class=_Fmt)
     ap.add_argument("--version", action="version", version=f"{prog} {__version__}",
                     help="show the program name and version and exit")
     sp = ap.add_subparsers(dest="command", metavar="<command>", title="commands")
@@ -770,6 +927,7 @@ def _gguf_audit_main(a, ap):
                 row_pins = json.load(f)
     except (ValueError, OSError) as e:
         print("\n".join(gguf_audit.os_notes(osport.platform_name())), file=sys.stderr)
+        _SaintParser._saint_notes_printed = True
         ap.error(str(e))
     result = gguf_audit.audit(a.path, pin=pin, row_pins=row_pins, hash_file=not a.no_hash)
     print(gguf_audit.render_json(result) if a.json else gguf_audit.render_text(result))
@@ -1144,6 +1302,7 @@ def main(argv=None):
             else:
                 print("\n".join(oslayer.engine_notes(
                     sensor, ("systemd_dropin_settings",))), file=sys.stderr)
+            _SaintParser._saint_notes_printed = True
             ap.error(str(e))
     if cmd == "check":
         from . import check
