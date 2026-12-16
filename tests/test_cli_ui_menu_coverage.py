@@ -63,6 +63,7 @@ COMMAND_TO_FEATURE = {
     "loop-plan": ("loop-plan",),
     "memtruth": ("memtruth",),
     "output-labels": ("output-labels",),
+    "identity": ("identity",),
     "tensor-split": ("tensor-split",),
     "optane-snapshot": ("optane-snapshot",),
     "optane-experts": ("optane-experts",),
@@ -142,6 +143,7 @@ class CliUiMenuCoverageTests(unittest.TestCase):
                        "local metrics-path fallback parsing",
                        "direct-I/O recorded-pair keep-or-revert check",
                        "copy-only local agent-CLI launch snippets",
+                       "output identity from two caller-supplied token files",
                        "per-workload draft policy",
                        "one observer sample"):
             self.assertIn(phrase, help_text)
