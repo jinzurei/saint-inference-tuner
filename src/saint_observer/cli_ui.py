@@ -36,13 +36,15 @@ speed check replay from caller-supplied recorded pairs.
 Live engine sweeps
 (saint-tuner tune), server slot writes (saint-tuner snapshot save and
 restore), and service restarts (saint-tuner apply and rollback) stay as
-separate commands so this UI never starts an engine or service.
+separate commands. The restart-manager expert entry offers an explicitly
+approved, locally managed llama-server start/restart flow.
 
-Everything is advice only by default. Saint never starts, stops or
-reconfigures an engine. Saves (memory size, Basalt knobs, guided profile,
-export bundle) go through the existing helpers and need the existing
-explicit approval. When stdin is not a terminal, the simple plan or a
-clear message is printed and the process exits without waiting for input.
+Everything is advice only by default. Managed llama-server operation needs
+an explicit yes/no approval and is limited to the process Saint starts.
+Saves (memory size, Basalt knobs, guided profile, export bundle) go through
+the existing helpers and need the existing explicit approval. When stdin is
+not a terminal, the simple plan or a clear message is printed and the
+process exits without waiting for input.
 
 Delete-nothing rule (verbatim): "nothing under the project directories
 and nothing derived from measurements is ever deleted, and self-created
@@ -87,7 +89,7 @@ EXPERT_FEATURES = (
     ("cost-model", "Cost model (caller-supplied numbers, read-only estimate)"),
     ("spec-candidates", "Speculative decoding candidates (caller-supplied build inputs, read-only)"),
     ("spec-policy", "Spec policy: draft length and early stop (caller-supplied observations, read-only)"),
-    ("restart-manager", "Restart manager rules (read-only, starts and stops nothing)"),
+    ("restart-manager", "Restart manager (report-only by default; approved managed restart)"),
     ("metrics-source", "Metrics-path fallback (caller-supplied local files, read-only)"),
     ("dio-check", "Direct I/O keep-or-revert (recorded pairs only, read-only)"),
     ("headroom", "Speculation memory headroom (caller-supplied bytes, read-only)"),
@@ -1640,8 +1642,36 @@ class CliUi:
         if journal is None:
             return
         args = types.SimpleNamespace(journal=journal.strip() or None, json=False)
-        restart_manager_cli.cmd_restart_manager(args, os_sensor=sensor,
-                                                out=self.out, err=self.out)
+        code = restart_manager_cli.cmd_restart_manager(
+            args, os_sensor=sensor, out=self.out, err=self.out)
+        if code != 0:
+            return
+        if not _apply.approved(self.ask(
+                "Enter approved managed-restart setup? [y/N]: ")):
+            self.write("Report-only mode. No server was started.")
+            return
+
+        model = self.ask("Model GGUF path: ")
+        port_text = self.ask("Loopback port (not 8080): ")
+        draft_text = self.ask("Initial draft length: ")
+        run_dir = self.ask("Fresh managed run-directory path: ")
+        if None in (model, port_text, draft_text, run_dir):
+            self.write("Managed restart cancelled. No server was started.")
+            return
+        port = _int_or_none(port_text, "Port")
+        draft_length = _int_or_none(draft_text, "Draft length")
+        self.write("This will start llama-server on 127.0.0.1:%s with draft "
+                   "length %s. The run directory must be new: %s"
+                   % (port, draft_length, run_dir.strip()))
+        if not _apply.approved(self.ask("Approve starting this server? [y/N]: ")):
+            self.write("Start declined. No server was started.")
+            return
+        managed_args = types.SimpleNamespace(
+            manage=True, approve_start=True, model=model.strip(),
+            port=port, draft_length=draft_length, run_dir=run_dir.strip(),
+            input_fn=self.stdin.readline)
+        restart_manager_cli.cmd_restart_manager(
+            managed_args, os_sensor=sensor, out=self.out, err=self.out)
 
     def show_specdecode(self):
         from . import specdecode_cli

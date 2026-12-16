@@ -172,3 +172,23 @@ Kept test artifacts under `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-
 
 - Wrote `RESTART-FEATURE-20261216-0835.md` and `/home/jin/saint-update2-20261210-1905/progress-multi-20261216-0711/copilot-restart-feature-20261216-0835.md`.
 - Final verification passed; the local commit is the final task action. No push or merge.
+
+## CLI UI approved restart-menu path (2026-12-16)
+
+In progress:
+- Branch `copilot-restart-menu-20261216-0904`, based on `8414064`; preserved existing untracked `BRIEF.md` and `copilot.log`.
+- The managed CLI path is implemented and previously live-checked; the expert-menu `restart-manager` entry is report-only and does not yet expose it.
+- Add an explicit opt-in managed flow in the CLI UI with a final yes/no start approval and preserve report-only behavior when declined. Add focused UI tests and a completion report.
+- No model server, production service, port 8080, GPU setting, or boot service has been touched.
+
+Implementation update:
+- Changed the expert-menu label to disclose the report-only default and approved managed option.
+- `show_restart_manager` now reports first, requires an opt-in, gathers the model/loopback port/draft length/fresh run directory, and asks a final `[y/N]` before invoking the existing managed CLI. The managed CLI still performs approval for each draft-length restart and stop.
+- Added UI tests for default report-only, fully approved start/restart/stop through a fake manager, and a final no that does not construct a manager.
+- The default Python environment has no pytest module; continue with an isolated install under the specified TMPDIR or an equivalent focused test route. No server has been started.
+
+Verification complete:
+- Final focused suite: 27 passed, 139 subtests passed. The broader CLI UI/restart-manager/CLI regression suite: 143 passed, 211 subtests passed.
+- `git diff --check` passes; README.md is unchanged.
+- pytest and all test artifacts/logs remain under `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-restart-menu-20261216-0904/`; no server was started.
+- Implementation and report are ready for a local commit on this branch only.

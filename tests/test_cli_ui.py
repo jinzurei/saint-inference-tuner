@@ -1298,3 +1298,97 @@ class TestSnapshotVerifyAndSpeedupEntries:
         assert rc == 0
         assert "Snapshot name is not in the manifest: long.bin" in out
         assert "MISMATCH: file differs from the manifest" not in out
+
+
+class TestRestartManagerApprovedMenuPath:
+    def test_restart_manager_stays_report_only_without_explicit_opt_in(self):
+        deps = cli_ui.CliUiDeps(
+            plan_fn=make_oversized_plan, os_sensor={"os": "linux"})
+        rc, out, _ = run_ui(
+            ["1", menu_number("restart-manager"), "", "n", BACK, "4"], deps)
+        assert rc == 0
+        assert "Restart manager rules (read-only)" in out
+        assert "Report-only mode. No server was started." in out
+        assert "Starting only the llama-server process" not in out
+
+    def test_restart_manager_reaches_approved_start_and_draft_length_restart(
+            self, tmp_path, monkeypatch):
+        from saint_observer import restart_manager_cli
+
+        model = tmp_path / "model.gguf"
+        model.write_bytes(b"test model placeholder")
+        run_dir = tmp_path / "fresh-run"
+        managers = []
+
+        class FakeHandle:
+            def __init__(self, pid, port):
+                self.pid = pid
+                self.url = "http://127.0.0.1:%d" % port
+
+        class FakeManager:
+            def __init__(self, path, approve):
+                self.approve = approve
+                self.journal = os.path.join(path, "restarts.jsonl")
+                self.starts = []
+                self.restarts = []
+                self.stops = []
+
+            def start(self, argv, env, port, label, reason):
+                assert self.approve("Saint wants to START the test server")
+                self.starts.append(argv)
+                return FakeHandle(1101, port)
+
+            def restart(self, handle, argv, env, reason):
+                if not self.approve("Saint wants to RESTART the test server"):
+                    return None
+                self.restarts.append((handle, argv))
+                return FakeHandle(1102, int(argv[argv.index("--port") + 1]))
+
+            def stop(self, handle):
+                self.stops.append(handle)
+
+        def make_manager(path, approve):
+            manager = FakeManager(path, approve)
+            managers.append(manager)
+            return manager
+
+        monkeypatch.setattr(restart_manager_cli, "RestartManager", make_manager)
+        deps = cli_ui.CliUiDeps(
+            plan_fn=make_oversized_plan, os_sensor={"os": "linux"})
+        rc, out, _ = run_ui([
+            "1", menu_number("restart-manager"), "", "y", str(model), "18193",
+            "4", str(run_dir), "y", "restart 7", "n", "restart 7", "y",
+            "quit", "y", BACK, "4",
+        ], deps)
+
+        assert rc == 0
+        assert len(managers) == 1
+        manager = managers[0]
+        assert manager.starts[0][-2:] == ["--spec-draft-n-max", "4"]
+        assert manager.restarts[0][1][-2:] == ["--spec-draft-n-max", "7"]
+        assert manager.stops[0].pid == 1102
+        assert "Approve starting this server? [y/N]" in out
+        assert out.count("Approve this restart?") == 2
+        assert "Restart was skipped; the current server remains running." in out
+        assert "Managed server stopped." in out
+
+    def test_restart_manager_final_no_does_not_create_manager(self, tmp_path,
+                                                                monkeypatch):
+        from saint_observer import restart_manager_cli
+
+        model = tmp_path / "model.gguf"
+        model.write_bytes(b"test model placeholder")
+        manager_calls = []
+        monkeypatch.setattr(
+            restart_manager_cli, "RestartManager",
+            lambda *args: manager_calls.append(args))
+        deps = cli_ui.CliUiDeps(
+            plan_fn=make_oversized_plan, os_sensor={"os": "linux"})
+        rc, out, _ = run_ui([
+            "1", menu_number("restart-manager"), "", "y", str(model), "18194",
+            "4", str(tmp_path / "fresh-run"), "n", BACK, "4",
+        ], deps)
+
+        assert rc == 0
+        assert manager_calls == []
+        assert "Start declined. No server was started." in out
