@@ -194,6 +194,14 @@ Step 2: Implemented `--mode adaptive` with a K set containing 0 and positive wid
 
 Retained test artifacts under `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-spec-adaptive-20261216-0956/`: pytest logs and basetemp directories `spec-adaptive-tests-20261216-0956-r1` through `r4` and `spec-adaptive-pytest-20261216-0956-r1` through `r4`; persistent test directories `saint-tests-9o0no8io`, `saint-tests-g36ij7wz`, `saint-tests-q3ypubwr`, and `saint-tests-tyzvchhe`.
 
+## copilot-spec-identity-report-20261216-1038
+
+Step 1: Confirmed branch `copilot-spec-identity-report-20261216-1038`, with only the provided untracked `BRIEF.md` and `copilot.log`. The engine JSON includes the exact three identity labels; `spec_run_cli.py` currently reports only draft-width counts and switch events. No engine or model will be run; tests will use written JSON fixtures under the requested TMPDIR.
+
+Step 2: Implementing bounded identity display after successful runs, with missing/malformed data reported as unavailable and no exit-code change. Also recording the user-facing explanation, OS note, tests, validation paths, and eventual local commit here and in the requested external progress file.
+
+Step 3: Added the bounded/not-accepted heading, verbatim display for all three required string labels, unavailable output when the identity object is missing or malformed, the no-general-identity/no-speedup statement, plain-language why/pros/cons, a technical detail line, and detected-OS/cross-platform notes. Added fixture-backed tests for present, missing, and malformed identity, plus exit-code and unknown-OS checks. The requested test files passed: 123 passed. The log and retained temp directory listing are under `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-spec-identity-report-20261216-1038/spec-identity-tests-20261216-1045-r1/`. `git diff --check` passed. No engine/model was run. Added `SPEC-IDENTITY-REPORT-20261216-1038.md`; the remaining step is the requested local-only commit.
+
 Step 3: Committed the implementation and report locally as `cdd9bd4` (`Add adaptive spec-run mode`) on `copilot-spec-adaptive-20261216-0956`. No push or merge. The only remaining untracked files are the provided `BRIEF.md` and `copilot.log`.
 
 ## copilot-spec-result-path-20261216-1024

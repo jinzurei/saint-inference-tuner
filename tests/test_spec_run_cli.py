@@ -325,6 +325,95 @@ def test_adaptive_mode_passes_zero_in_k_set_and_reports_engine_result(
     assert "Engine result retained at: %s" % result_path in out.getvalue()
 
 
+def test_successful_run_prints_bounded_identity_labels_verbatim(persistent_dir):
+    engine, model, _draft = caller_files(persistent_dir)
+    result_path = os.path.join(persistent_dir, "identity-result.json")
+    labels = {
+        "vs_no_draft_k0": "bounded match: k0 recorded",
+        "vs_no_draft_k_gt_0": "changes output: not established",
+        "vs_stock_speculative_equal_width": "bounded match: equal width",
+    }
+    args = SimpleNamespace(
+        engine=engine, model=model, prompt="hello", n_predict=8, k=0,
+        enable_drafting=False, draft_model=None, spec_type=None, max_k=None,
+        ctx_size=None, threads=None, n_gpu_layers=None, yes=True,
+        result=result_path)
+
+    def run(argv, check):
+        with open(argv[argv.index("--saint-out") + 1], "x",
+                  encoding="utf-8") as file:
+            json.dump({"identity": labels}, file)
+        return SimpleNamespace(returncode=0)
+
+    out = io.StringIO()
+    assert spec_run_cli.cmd_spec_run(
+        args, out=out, err=io.StringIO(), runner=run) == 0
+    text = out.getvalue()
+    assert "Bounded identity evidence (not accepted):" in text
+    for label, value in labels.items():
+        assert "  %s: %s" % (label, value) in text
+    assert "No general output identity or speedup is claimed." in text
+    assert "Why it helps:" in text
+    assert "Pros:" in text and "Cons:" in text
+    assert "Technical detail:" in text
+    assert "Detected OS: Linux." in text
+    assert "OS differences:" in text
+
+
+@pytest.mark.parametrize("payload", [
+    {"k_hist": {}},
+    {"identity": {
+        "vs_no_draft_k0": "recorded",
+        "vs_no_draft_k_gt_0": 3,
+        "vs_stock_speculative_equal_width": "recorded",
+    }},
+])
+def test_successful_run_reports_missing_or_malformed_identity_unavailable(
+        persistent_dir, payload):
+    engine, model, _draft = caller_files(persistent_dir)
+    result_path = os.path.join(persistent_dir, "identity-result.json")
+    args = SimpleNamespace(
+        engine=engine, model=model, prompt="hello", n_predict=8, k=0,
+        enable_drafting=False, draft_model=None, spec_type=None, max_k=None,
+        ctx_size=None, threads=None, n_gpu_layers=None, yes=True,
+        result=result_path)
+
+    def run(argv, check):
+        with open(argv[argv.index("--saint-out") + 1], "x",
+                  encoding="utf-8") as file:
+            json.dump(payload, file)
+        return SimpleNamespace(returncode=0)
+
+    out = io.StringIO()
+    assert spec_run_cli.cmd_spec_run(
+        args, out=out, err=io.StringIO(), runner=run) == 0
+    assert "Identity labels unavailable: identity object is missing or malformed." \
+        in out.getvalue()
+    assert "No general output identity or speedup is claimed." in out.getvalue()
+
+
+def test_engine_nonzero_exit_code_is_preserved(persistent_dir):
+    engine, model, _draft = caller_files(persistent_dir)
+    args = SimpleNamespace(
+        engine=engine, model=model, prompt="hello", n_predict=8, k=0,
+        enable_drafting=False, draft_model=None, spec_type=None, max_k=None,
+        ctx_size=None, threads=None, n_gpu_layers=None, yes=True,
+        result=os.path.join(persistent_dir, "failed-result.json"))
+    out = io.StringIO()
+    assert spec_run_cli.cmd_spec_run(
+        args, out=out, err=io.StringIO(),
+        runner=lambda argv, check: SimpleNamespace(returncode=7)) == 7
+    assert "Bounded identity evidence" not in out.getvalue()
+
+
+def test_unknown_os_note_uses_required_phrase(monkeypatch):
+    monkeypatch.setattr(spec_run_cli.platform, "system", lambda: "Plan9")
+    out = io.StringIO()
+    spec_run_cli._report_identity(None, out)
+    assert ("Saint could not confirm support on this machine, so it will not "
+            "recommend this.") in out.getvalue().splitlines()
+
+
 def test_cli_adaptive_mode_previews_without_running(persistent_dir, monkeypatch):
     engine, model, draft = caller_files(persistent_dir)
     calls = []

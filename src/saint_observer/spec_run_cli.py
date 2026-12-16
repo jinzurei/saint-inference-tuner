@@ -1,6 +1,7 @@
 """Approval-gated runner for a caller-supplied saint-spec executable."""
 import json
 import os
+import platform
 import shlex
 import subprocess
 import sys
@@ -8,6 +9,11 @@ import uuid
 
 
 DEFAULT_ADAPTIVE_K_SET = "0,1,2,3,4,5,7"
+IDENTITY_LABELS = (
+    "vs_no_draft_k0",
+    "vs_no_draft_k_gt_0",
+    "vs_stock_speculative_equal_width",
+)
 
 
 def _result_path(args):
@@ -151,17 +157,58 @@ def build_command(args):
     return command, changes_output
 
 
+def _report_identity(identity, out):
+    """Print recorded bounded labels without treating them as accepted claims."""
+    print("Bounded identity evidence (not accepted):", file=out)
+    if (not isinstance(identity, dict)
+            or any(not isinstance(identity.get(label), str)
+                   or not identity[label] for label in IDENTITY_LABELS)):
+        print("Identity labels unavailable: identity object is missing or malformed.",
+              file=out)
+    else:
+        for label in IDENTITY_LABELS:
+            print("  %s: %s" % (label, identity[label]), file=out)
+    print("No general output identity or speedup is claimed.", file=out)
+    print("Why it helps: You can see whether this run's settings are covered by "
+          "recorded identity evidence.", file=out)
+    print("Pros: makes the recorded coverage visible. Cons: bounded evidence "
+          "can be mistaken for a general guarantee.", file=out)
+    print("Technical detail: reads the three string fields from the successful "
+          "--saint-out JSON and prints each value verbatim.", file=out)
+
+    detected = platform.system()
+    os_names = {
+        "Linux": "Linux",
+        "Windows": "Windows",
+        "Darwin": "macOS",
+    }
+    os_name = os_names.get(detected)
+    if os_name is None:
+        print("Saint could not confirm support on this machine, so it will not recommend this.",
+              file=out)
+    else:
+        print("Detected OS: %s." % os_name, file=out)
+    print("OS differences: Linux needs a Linux-compatible engine build, Windows "
+          "a Windows-compatible build, and macOS a macOS-compatible build. "
+          "The JSON label reader is the same; this run does not confirm engine "
+          "or model support on the other systems.", file=out)
+
+
 def _report_result(path, out):
-    """Report only the counters and switch events present in the engine JSON."""
+    """Report counters, switch events, and identity labels present in the JSON."""
     try:
         with open(path, "r", encoding="utf-8") as result_file:
             result = json.load(result_file)
     except (OSError, ValueError) as exc:
         print("Engine result unavailable at %s: %s" % (path, exc), file=out)
+        _report_identity(None, out)
         return
     if not isinstance(result, dict):
         print("Engine result is not a JSON object: %s" % path, file=out)
+        _report_identity(None, out)
         return
+
+    _report_identity(result.get("identity"), out)
 
     widths = result.get("k_hist")
     if isinstance(widths, dict):
