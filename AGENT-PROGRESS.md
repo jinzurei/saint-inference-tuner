@@ -125,3 +125,26 @@ Next: commit these changes locally; do not push or merge.
 - Kept test directory and output log: `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-technical-menu-20261216-0755/verification-technical-menu-20261216-0756-4c72/` and `pytest.log`. An earlier focused run also used `pytest-technical-menu-20261216-0754-a91c/`.
 - No LAY table strings were changed. No scratch or test directories were deleted.
 - Next: review status, commit locally on `copilot-technical-menu-20261216-0755`; do not merge or push.
+
+## Web plan lay and technical detail (2026-12-16)
+
+Done:
+- Preserved optional `why` and `technical` LAY fields through guided-plan action construction, including engine, evidence, and auto-fit rows.
+- The web plan displays available `why` text inline by default, keeps the existing "Why this step?" dropdown and its pros/cons, and adds a collapsed "Technical detail" disclosure. Missing technical text displays `technical detail is not written yet`.
+- Added focused coverage for plan data and markup, optional LAY field propagation, and absent technical fields. No speed numbers were added; README was not changed.
+
+Validation:
+- `PYTHONPATH=src TMPDIR=/home/jin/saint-update2-20261210-1905/tmpdir-copilot-web-technical-20261216-0801 /home/jin/saint-update2-20261210-1905/venv/bin/python -m unittest discover -s tests -p 'test_web_ui.py'`: 30 tests passed.
+- `git diff --check` passed.
+- Kept scratch folders from both focused runs, logged in `.scratch-temp-paths.log`:
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-web-technical-20261216-0801/saint-web-cliff-provider-01lccz4x`
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-web-technical-20261216-0801/saint-web-cliff-unknown-60lw_gry`
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-web-technical-20261216-0801/saint-web-cliff-34z09dse`
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-web-technical-20261216-0801/saint-web-cliff-provider-tufhsqd9`
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-web-technical-20261216-0801/saint-web-cliff-unknown-cqx5pjof`
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-web-technical-20261216-0801/saint-web-cliff-2lpru9zy`
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-web-technical-20261216-0801/saint-web-cliff-provider-8g3bhhw1`
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-web-technical-20261216-0801/saint-web-cliff-unknown-eozxpwae`
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-web-technical-20261216-0801/saint-web-cliff-qs2kxk91`
+
+Delivery: local-only commit on `copilot-web-technical-20261216-0801`; no push or merge.

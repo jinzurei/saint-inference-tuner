@@ -741,6 +741,9 @@ input[type="range"] { width: 100%; }
     d.actions.forEach(function (a) {
       out += "<li><b>" + esc(a.title) + "</b>" +
         (a.what ? "<p>" + esc(a.what) + "</p>" : "");
+      if (a.why) {
+        out += "<p><b>Why it helps:</b> " + esc(a.why) + "</p>";
+      }
       if (a.plain) {
         out += "<p>" + esc(a.plain).replace(/\n/g, "<br>") + "</p>";
       }
@@ -751,6 +754,10 @@ input[type="range"] { width: 100%; }
           (a.who ? "<li><b>For:</b> " + esc(a.who) + "</li>" : "") +
           "</ul></details>";
       }
+      var technical = typeof a.technical === "string" && a.technical.trim()
+        ? a.technical : "technical detail is not written yet";
+      out += "<details><summary>Technical detail</summary><p class=\"muted\">" +
+        esc(technical) + "</p></details>";
       if (a.command || a.expert) {
         out += "<div class=\"expert-only\"><b>Expert details</b>";
         if (a.command) {
