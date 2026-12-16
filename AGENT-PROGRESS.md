@@ -213,21 +213,10 @@ Implementation and verification:
 
 ## Managed restart acceptance metrics (2026-12-16)
 
-In progress:
-- Branch `copilot-restart-metrics-20261216-0940`; preserved the existing untracked `BRIEF.md` and `copilot.log`.
-- Add `restart auto` to the explicitly managed path. Resolve fresh acceptance in order from that process's Prometheus counters, then its own timing log, and only then a previously journaled rate.
-- Persist newly measured rates, select a next draft length with the existing K policy, and keep output-change labeling and explicit restart approval.
-- Preserve the report-only default, speculative `none` default, and all system/port/model safety constraints.
-- Add fake-based tests, write `RESTART-METRICS-20261216-0940.md`, run the specified Python tests, and commit locally.
-
-Implementation update:
-- Added managed journal methods for recording and reading draft acceptance.
-- Added parsing of the managed server's `/metrics` counters and `draft acceptance = ... (accepted / generated)` timing-log lines, plus the `restart auto` command using the existing per-step K policy.
-- Fresh readings are journaled before restart approval and take precedence over older journal rates; no data produces an explicit manual-restart fallback without attempting a restart.
-- Verification:
-- Final restart-manager suite: 27 passed; CLI parser/help: 25 passed; CLI-menu coverage: 3 passed; restart-menu UI: 10 passed.
-- `git diff --check` passes. Run logs and generated test directories remain under `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-restart-metrics-20261216-0940/`; details are in `RESTART-METRICS-20261216-0940.md`.
-- No server, port 8080, production service, GPU setting, or boot service has been touched.
-
-Next:
-- Review the final diff and commit locally on this branch with the requested author identity. Do not push or merge.
+Complete on branch `copilot-restart-metrics-20261216-0940`:
+- Added managed `restart auto` acceptance resolution in priority order: live server Prometheus counters, that process's timing log, then the latest journaled rate. Newly observed rates are appended before restart approval and supersede older values.
+- Used the existing K policy to choose the next draft length. A K change is labeled `changes output` and stays behind the existing yes/no approval; no available rate prints a manual `restart N` fallback without restarting.
+- Preserved report-only default, speculative type `none` default, and process ownership checks.
+- Wrote `RESTART-METRICS-20261216-0940.md`. Final checks: 27 restart-manager tests, 25 CLI parser/help tests, 3 menu-coverage tests, 10 restart-menu UI tests; `git diff --check` passed.
+- All fake test data, logs, and temp directories remain under `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-restart-metrics-20261216-0940/`. No server, port 8080, production service, GPU setting, or boot service was touched.
+- Implementation commit: `525e47d` (`Use managed metrics for automatic draft restarts`). No push or merge. Existing untracked `BRIEF.md` and `copilot.log` remain untouched.
