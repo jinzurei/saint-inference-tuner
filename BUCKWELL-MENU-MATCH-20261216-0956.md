@@ -14,3 +14,5 @@ The menu remains advice-only: its render args always set `run=False`, and it nev
 - Test log retained outside basetemp at `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-buckwell-menu-match-20261216-0956/pytest-buckwell-menu-match-20261216-0956-01.log`.
 
 No Basalt command was executed, no model was loaded, and no production service or GPU configuration was changed. README.md was not changed. Pre-existing untracked `BRIEF.md` and `copilot.log` were left untouched.
+
+Locally committed as `75c0015` (`Add matched Buckwell plan to expert menu`) on this branch; not pushed or merged.

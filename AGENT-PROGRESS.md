@@ -174,4 +174,4 @@ TMPDIR: `/home/jin/saint-update2-20261210-1905/tmpdir-kimi-buckwell-menu-2026121
 - Focused validation passed: 97 tests and 141 subtests across `tests/test_cli_ui.py` and `tests/test_cli_ui_menu_coverage.py`; `git diff --check` passed.
 - Retained pytest basetemp: `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-buckwell-menu-match-20261216-0956/pytest-buckwell-menu-match-20261216-0956-01`. Log kept outside the basetemp at `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-buckwell-menu-match-20261216-0956/pytest-buckwell-menu-match-20261216-0956-01.log`.
 - No Basalt execution, model load, or production service action was performed. No README changes.
-- Local commit pending final status review.
+- Feature committed locally as `75c0015` (`Add matched Buckwell plan to expert menu`) on the requested branch; not pushed or merged. Only the pre-existing untracked `BRIEF.md` and `copilot.log` remain outside the commit.
