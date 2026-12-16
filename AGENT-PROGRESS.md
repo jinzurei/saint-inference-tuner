@@ -208,4 +208,5 @@ Implementation and verification:
 - Extended the managed CLI parser and process argv. The default CLI remains report-only and defaults speculative type to `none`.
 - Final focused restart-menu/manager tests: 32 passed (`runner/final-focused-002.log`). CLI/UI/parser regression: 128 passed, 211 subtests passed (`runner/ui-cli-regression.log`). `git diff --check` passed.
 - Retained pytest roots and logs under `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-restart-inputs-20261216-0920/`; full paths are recorded in `RESTART-INPUTS-20261216-0920.md`. No server or service was started.
-- Wrote `RESTART-INPUTS-20261216-0920.md`. Next: final diff/status review and local-only commit.
+- Wrote `RESTART-INPUTS-20261216-0920.md`.
+- Local commit: `5800717` (`Validate approved restart menu inputs`). No push or merge. Existing untracked `BRIEF.md` and `copilot.log` remain untouched.
