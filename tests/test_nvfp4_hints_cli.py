@@ -212,7 +212,9 @@ def test_unknown_os_prints_exact_unconfirmed_phrase(monkeypatch):
     code, out, _err, _calls = _run_cli(monkeypatch, _hint_args(), sensor=_sensor("unknown"))
     assert code == 0
     assert out.count(UNKNOWN_PHRASE) == 1
-    assert "No NVFP4 file hint" not in out or "changes output" in out
+    assert "Recommendation withheld because OS support could not be confirmed." in out
+    assert "NVFP4 file hint [changes output]" not in out
+    assert "Qwen3-30B-A3B-NVFP4.gguf" not in out.split("Current model:", 1)[-1]
 
 
 def test_cli_does_not_probe_gpu_or_modify_model_file(monkeypatch):

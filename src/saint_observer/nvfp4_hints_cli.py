@@ -110,6 +110,15 @@ def build_report(gpu_name=None, compute_capability=None, model_file_name=None,
               if ready else None)
     sensor = sensor if isinstance(sensor, dict) else {"os": "unknown", "features": {}}
     os_name = sensor.get("os", "unknown")
+    withheld = os_name not in ("linux", "windows", "macos")
+    if withheld and isinstance(result, dict) and result.get("hint"):
+        result = dict(result)
+        result["hint"] = False
+        result["reason"] = (
+            "Saint could not confirm support on this machine, so it will not recommend this."
+        )
+        result.pop("file", None)
+        result.pop("matches", None)
     return {
         "read_only": True,
         "stock_weights_only": True,
@@ -153,7 +162,12 @@ def render_text(report):
         result = report["result"]
         lines.append("GPU: %s (compute capability %d.%d)" % (inputs["gpu_name"], major, minor))
         lines.append("Current model: %s (quant: %s)" % (inputs["model_file"], inputs["quant"]))
-        if result["hint"]:
+        if report.get("os") not in ("linux", "windows", "macos") and not result.get("hint"):
+            lines.append("Recommendation withheld because OS support could not be confirmed.")
+            lines.append("No NVFP4 file hint is offered.")
+            lines.append("label: %s" % result["label"])
+            lines.append("caveat: %s" % CAVEAT)
+        elif result["hint"]:
             lines.append("NVFP4 file hint [%s]: %s" % (result["label"], result["file"]))
             lines.append("Base model: %s" % result["base_model"])
             lines.append("Matching published files: %s" % ", ".join(result["matches"]))
