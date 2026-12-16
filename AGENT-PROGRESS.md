@@ -161,4 +161,6 @@ TMPDIR: `/home/jin/saint-update2-20261210-1905/tmpdir-kimi-buckwell-menu-2026121
 - Added API and CLI tests for matched inputs, true/false reproducibility, advice-only behavior, JSON/text output, one-shot-only controls, and the `--run` exclusion.
 - Focused validation: 49 Buckwell tests passed. `git diff --check` passed; `saint-tuner buckwell --help` displays `--matched-plan`.
 - Test artifacts are retained in the requested TMPDIR: basetemps `pytest-buckwell-match-20261216-0940-01` and `pytest-buckwell-match-20261216-0940-02`; logs `pytest-buckwell-match-20261216-0940-01.log` and `pytest-buckwell-match-20261216-0940-02.log` are outside the basetemp folders.
-- Final report: `BUCKWELL-MATCH-20261216-0940.md`. Next: review staged scope and create the requested local commit only.
+- Final report: `BUCKWELL-MATCH-20261216-0940.md`.
+- Feature commit: `3a20c92` (`Add read-only matched Buckwell comparison plan`) on the requested branch only; not pushed or merged.
+- Original untracked `BRIEF.md` and `copilot.log` remain untouched. No engine/model was started or loaded.
