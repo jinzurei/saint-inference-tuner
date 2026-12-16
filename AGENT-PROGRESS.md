@@ -130,3 +130,14 @@ Done:
 Next step:
 - Checkpoint commits with the required Jin identity on branch kimi-cliff-default-20261216-0742
   (no push, no merge into update-2-dev).
+
+## Checkpoint commits verified
+- c3b3aa6 "Promote latched combined-rate rule to the default cliff warning" (src + tests)
+  and 65c1784 "Record cliff default-warning evidence and report" (report + scratch + progress),
+  both on branch kimi-cliff-default-20261216-0742 with the required Jin identity.
+  Not pushed, not merged into update-2-dev. Untracked leftovers kept in place:
+  BRIEF.md and kimi.log (pre-existing), cliff-default-20261216-0742/flat_prefix and
+  flat_heavy (flattened replay data, kept on disk per the cliff32 convention).
+- Task complete: default cliff warning now warns early on 38/80 episodes (41/80 red)
+  with 0 false alarms vs 2/80 before; every episode with a recorded preceding signal
+  is either warned early or accounted for by name; the experimental flag still works.
