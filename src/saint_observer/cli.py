@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, idle-drafter, second-gpu, optane-snapshot, cliff-replay, profile-slow, time-to-answer, speed-levers, engine-catalog, ternary-kernel, cli-ui. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, idle-drafter, second-gpu, optane-snapshot, cliff-replay, profile-slow, time-to-answer, speed-levers, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -202,6 +202,10 @@ CLI_UI_EXAMPLES = """examples:
   saint-tuner cli-ui --model ~/models/Qwen4-35B-A3B-Q4_K_M.gguf
 """
 
+LAUNCH_SNIPPETS_EXAMPLES = """examples:
+  saint-tuner launch-snippets
+"""
+
 
 def _ex(text, prog):
     """Examples text with the invoked program name."""
@@ -231,6 +235,7 @@ TOP_EXAMPLES = """examples:
   saint-tuner apply --adapter-config ~/.config/saint-inference-tuner/adapter.conf
   saint-tuner rollback
   saint-tuner describe
+  saint-tuner launch-snippets
 """
 
 RUN_EXAMPLES = """examples:
@@ -342,6 +347,9 @@ def usage_error_os_notes(argv):
         if command == "ternary-kernel":
             from . import ternary_kernel
             return ternary_kernel.os_explanation(sensor)
+        if command == "launch-snippets":
+            from . import launch_snippets
+            return launch_snippets.os_explanation(sensor)
         if command == "check":
             from . import check
             return joined(check.os_notes(sensor))
@@ -1017,6 +1025,16 @@ def build_parser(prog=None):
         epilog=_ex("examples:\n  saint-tuner ternary-kernel\n", prog),
         formatter_class=_Fmt)
 
+    sp.add_parser(
+        "launch-snippets",
+        help="print copy-only snippets for a local OpenAI-compatible server",
+        description="Print ready-to-copy local agent CLI snippets only. The snippets point to an "
+                    "OpenAI-compatible server at 127.0.0.1 that you already started. Saint does not "
+                    "start a server or agent, change settings, or claim a speedup. Uses stock weights only.",
+        epilog=_ex(LAUNCH_SNIPPETS_EXAMPLES, prog),
+        formatter_class=_Fmt,
+    )
+
     cui = sp.add_parser("cli-ui", help="interactive terminal CLI UI (standard library only, simple and expert views)",
                         description="Open the interactive terminal CLI UI with numbered prompts, using the "
                                     "Python standard library only. The default simple view shows your detected "
@@ -1032,6 +1050,7 @@ def build_parser(prog=None):
                                     "routing advice, the reasoning context guard, cold-expert and bandwidth-pool "
                                     "advice, the cold-stream cold-expert streaming self-check, the bandwidth-runtime two-scheme self-check, head-to-head engine results, GGUF integrity and weight audits, "
                                     "the read-only snapshot contents, restore-proof, verify and speedup helpers, the read-only "
+                                    "copy-only local agent-CLI launch snippets, "
                                     "server adapter contract check, the preview-only daily observer report, "
                                     "find-models, dry-run log rotation, the describe JSON manifest, and one "
                                     "observer sample printed once. "
@@ -1525,6 +1544,10 @@ def main(argv=None):
     if cmd == "ternary-kernel":
         from . import ternary_kernel
         return ternary_kernel.cmd_ternary_kernel()
+    if cmd == "launch-snippets":
+        from . import launch_snippets, oslayer
+        print(launch_snippets.render_text(oslayer.detect()))
+        return 0
     if cmd == "os":
         from . import oslayer
         sensor = oslayer.detect()

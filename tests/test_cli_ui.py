@@ -776,6 +776,7 @@ class TestNewExpertFeatures:
             "gpu-unlock": ["n"],
             "idle-hardware": [],
             "second-gpu": [],
+            "launch-snippets": [],
             "optane-snapshot": [""],
             "idle-drafter": [],
             "export": [""],
