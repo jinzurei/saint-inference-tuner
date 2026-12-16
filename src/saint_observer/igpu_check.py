@@ -43,7 +43,13 @@ def build_report(probe_result, sensor):
         else:
             status = "unknown"
             lines.append(UNKNOWN_PHRASE)
+    lay = idle_hardware.ITEM_LAY["igpu"]
+    technical = idle_hardware.TECHNICAL["igpu"]
     lines.extend((
+        "what: " + lay["what"],
+        technical,
+        "pros: " + lay["pros"],
+        "cons: " + lay["cons"],
         "Stock weights only. No speedup is claimed.",
         "No engine was started, no GPU was touched, and no GPU power or clocks were changed.",
     ))
@@ -51,6 +57,8 @@ def build_report(probe_result, sensor):
         "status": status,
         "os": sensor.get("os", "unknown"),
         "os_notes": notes,
+        "lay": dict(lay),
+        "technical": technical,
         "lines": lines,
         "advice_only": True,
         "read_only": True,

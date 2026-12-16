@@ -825,6 +825,7 @@ class CliUi:
             return
         self.write("\n".join(gate["lines"]))
         self.write(GPU_WARNING_PLAIN)
+        self.write("\n".join(gpu_unlock.render_lay_lines()))
         info = gpu_unlock.preflight(run=self.deps.gpu_run,
                                     cards=self.deps.gpu_cards)
         if info.get("ok"):
@@ -1593,7 +1594,7 @@ class CliUi:
         hw = self._plan_dict().get("hardware") or {}
         budget = _number(self.ask("VRAM MiB available for resident expert "
                                   "layers [4000]: "))
-        kwargs = {"silicon": bp.silicon_section()}
+        kwargs = {"silicon": bp.silicon_section(sensor=self.deps.sensor())}
         if budget is not None:
             kwargs["vram_budget_mib"] = budget
         if hw.get("gpu_name"):

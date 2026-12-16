@@ -56,6 +56,12 @@ def build_report(optane_disks, sensor, directory=None, path_on_optane=None,
     else:
         lines.append("Cold-expert or model directory %s is not on a detected Optane device." % directory)
         lines.append("A detected Optane drive could hold cold expert slices.")
+    lines.extend((
+        "what: " + optane_snapshot.OPTANE_LAY["what"],
+        optane_snapshot.OPTANE_TECHNICAL,
+        "pros: " + optane_snapshot.OPTANE_LAY["pros"],
+        "cons: " + optane_snapshot.OPTANE_LAY["cons"],
+    ))
     lines.extend(os_notes(sensor))
     lines.append("No speedup is claimed. No engine was started, the GPU was not touched, and no file was written, moved, or deleted.")
     return {
@@ -66,6 +72,8 @@ def build_report(optane_disks, sensor, directory=None, path_on_optane=None,
         "directory_exists": directory_exists if directory is not None else None,
         "on_optane": path_on_optane if directory is not None and not missing else None,
         "optane_disks": optane_disks,
+        "lay": dict(optane_snapshot.OPTANE_LAY),
+        "technical": optane_snapshot.OPTANE_TECHNICAL,
         "advice_only": True,
         "read_only": True,
     }

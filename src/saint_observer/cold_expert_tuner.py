@@ -59,6 +59,17 @@ COLD_EXPERT_LAY = {
     ),
 }
 
+COLD_EXPERT_TECHNICAL = (
+    "Technical: MoE gate, up and down expert tensors (ffn_*_exps) are sliced "
+    "along the last dimension into n_expert pieces. If a tensor's data offset "
+    "and each slice stride are multiples of 4096 bytes, an engine can issue "
+    "O_DIRECT pread calls for only the top-k active expert slices per layer "
+    "without double caching in the OS page cache. VRAM and RAM LRU cache "
+    "capacities are sized from free memory (80% of free VRAM, 50% of free RAM) "
+    "divided by the per-layer slice sum, and the worst-case token traffic "
+    "multiplies that sum by n_expert_used across all MoE layers."
+)
+
 _LAYER_RE = re.compile(r"blk\.(\d+)\.")
 _SHARED_RE = re.compile(r"(shexp|shared_expert)")
 
@@ -225,6 +236,7 @@ class ColdExpertPlan:
     pinning_hints: list = field(default_factory=list)
     tradeoff: dict = field(default_factory=dict)
     lay: dict = field(default_factory=lambda: dict(COLD_EXPERT_LAY))
+    technical: str = COLD_EXPERT_TECHNICAL
     advice_only: bool = True
 
     def to_dict(self):
@@ -242,6 +254,7 @@ class ColdExpertPlan:
             "pinning_hints": list(self.pinning_hints),
             "tradeoff": dict(self.tradeoff),
             "lay": dict(self.lay),
+            "technical": self.technical,
             "advice_only": self.advice_only,
         }
 
@@ -384,6 +397,7 @@ def render_text(plan):
     lines += ["  - " + h for h in d["pinning_hints"]]
     lines += [
         "what: %s" % lay["what"],
+        d["technical"],
         "pros: %s" % lay["pros"],
         "cons: %s" % lay["cons"],
         "who: %s" % lay["who"],

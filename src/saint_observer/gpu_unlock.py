@@ -81,6 +81,28 @@ GPU_UNLOCK_LAY = {
     ),
 }
 
+GPU_UNLOCK_TECHNICAL = (
+    "Technical: large-model decode is usually limited by VRAM bandwidth, while prefill "
+    "and batched draft verification also use compute. Raising the power limit can stop "
+    "power throttling on compute-heavy work, and locking the SM core clock prevents "
+    "frequency dips between tokens, but neither adds memory bandwidth. Raising the "
+    "memory clock can help bandwidth-bound decode, which is why Saint reports it but "
+    "never changes it."
+)
+
+
+def render_lay_lines():
+    """Plain lay and technical explanation with pros and cons for gpu-unlock."""
+    return [
+        "what: " + GPU_UNLOCK_LAY["what"],
+        GPU_UNLOCK_TECHNICAL,
+        "pros: " + GPU_UNLOCK_LAY["pros"].replace(
+            "without running sudo commands",
+            "without administrator privileges"),
+        "cons: " + GPU_UNLOCK_LAY["cons"],
+        "who: " + GPU_UNLOCK_LAY["who"],
+    ]
+
 
 def _default_run(cmd):
     """Default callable that runs a command and returns stdout as a string.
@@ -166,14 +188,28 @@ def preflight(run=None, cards=None):
         "--format=csv,noheader,nounits",
     ]
 
+    def non_nvidia_entries(start_index=0):
+        entries = []
+        for card in cards or []:
+            if (card.get("vendor") or "") == "nvidia":
+                continue
+            entries.append({
+                "index": start_index + len(entries),
+                "vendor": card.get("vendor") or "other",
+                "tunable": False,
+                "name": card.get("name") or card.get("driver") or "GPU",
+                "card": card.get("card", ""),
+                "kind": card.get("kind", "other"),
+            })
+        return entries
+
     output = run(cmd)
-
+    lines = [line.strip() for line in (output or "").strip().splitlines() if line.strip()]
+    reason = None
     if output is None:
-        return {"ok": False, "reason": "nvidia-smi not found or returned an error"}
-
-    lines = [line.strip() for line in output.strip().splitlines() if line.strip()]
-    if not lines:
-        return {"ok": False, "reason": "nvidia-smi returned empty output"}
+        reason = "nvidia-smi not found or returned an error"
+    elif not lines:
+        reason = "nvidia-smi returned empty output"
 
     nvidia_gpus = []
     for line in lines:
@@ -200,20 +236,13 @@ def preflight(run=None, cards=None):
         nvidia_gpus.append(entry)
 
     if not nvidia_gpus:
-        return {"ok": False, "reason": "Unexpected output format: no parseable GPU lines"}
+        reason = reason or "Unexpected output format: no parseable GPU lines"
+        others = non_nvidia_entries()
+        if others:
+            return {"ok": True, "gpus": others, "nvidia_count": 0, "reason": reason}
+        return {"ok": False, "reason": reason}
 
-    others = []
-    for card in cards or []:
-        if (card.get("vendor") or "") == "nvidia":
-            continue
-        others.append({
-            "index": len(nvidia_gpus) + len(others),
-            "vendor": card.get("vendor") or "other",
-            "tunable": False,
-            "name": card.get("name") or card.get("driver") or "GPU",
-            "card": card.get("card", ""),
-            "kind": card.get("kind", "other"),
-        })
+    others = non_nvidia_entries(len(nvidia_gpus))
 
     info = {"ok": True, "gpus": nvidia_gpus + others, "nvidia_count": len(nvidia_gpus)}
     for key, value in nvidia_gpus[0].items():
@@ -240,6 +269,9 @@ def plan(preflight_info, power_limit_w=None, lock_sm_mhz=None):
     """
     if not preflight_info.get("ok", False):
         return {"ok": False, "reason": "Preflight info is not valid"}
+    if preflight_info.get("nvidia_count") == 0 or "power_default_limit_w" not in preflight_info:
+        return {"ok": False,
+                "reason": "No NVIDIA GPU reported by nvidia-smi; non-NVIDIA GPUs cannot be tuned."}
 
     apply_cmds = []
     rollback_cmds = []
@@ -865,6 +897,8 @@ def main_flow(argv_accept, info, sensor=None, **kw):
         if sensor is not None:
             lines.extend(gate["lines"])
             lines.append("")
+        lines.extend(render_lay_lines())
+        lines.append("")
         lines.append(
             "Open `saint-tuner cli-ui` and choose GPU unlock. It asks yes or no "
             "for each GPU and for each part: power limit, core clock, and memory "
@@ -878,18 +912,30 @@ def main_flow(argv_accept, info, sensor=None, **kw):
             f"Cannot produce a plan: {info.get('reason', 'unknown error')}"
         )
 
-    result = plan(info, **kw)
-
-    if not result.get("ok", False):
-        return (
-            f"{WARNING_BANNER}\n\n"
-            f"Invalid plan: {result.get('reason', 'unknown error')}"
-        )
+    has_nvidia = info.get("nvidia_count", 1) != 0
+    if has_nvidia:
+        result = plan(info, **kw)
+        if not result.get("ok", False):
+            return (
+                f"{WARNING_BANNER}\n\n"
+                f"Invalid plan: {result.get('reason', 'unknown error')}"
+            )
 
     lines = [WARNING_BANNER, ""]
 
     if sensor is not None:
         lines.extend(gate["lines"])
+        lines.append("")
+
+    lines.extend(render_lay_lines())
+    lines.append("")
+    if not has_nvidia:
+        lines.append(
+            "No NVIDIA GPU was available for tuning (%s). Any non-NVIDIA GPUs "
+            "found on this machine are listed below and cannot be updated by "
+            "gpu-unlock. Nothing was changed."
+            % info.get("reason", "no NVIDIA GPU reported")
+        )
         lines.append("")
 
     lines.append("How GPU hardware changes work in Saint:")

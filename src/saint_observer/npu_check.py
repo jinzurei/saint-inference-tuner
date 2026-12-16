@@ -30,11 +30,20 @@ def build_report(sensor, accel):
             "adapter and did not run one.")
     else:
         lines.append("No NPU was detected.")
-    lines.append("This check makes no speedup claim.")
+    lay = idle_hardware.ITEM_LAY["npu"]
+    technical = idle_hardware.TECHNICAL["npu"]
+    lines.extend((
+        "what: " + lay["what"],
+        technical,
+        "pros: " + lay["pros"],
+        "cons: " + lay["cons"],
+        "This check makes no speedup claim.",
+    ))
     return {"os": sensor.get("os", "unknown"),
             "status": "detected" if status is True and accel else
                       "not_detected" if status is True and accel == [] else "unknown",
             "accel": accel, "os_notes": notes, "lines": lines,
+            "lay": dict(lay), "technical": technical,
             "started_nothing": True, "changed_nothing": True}
 
 

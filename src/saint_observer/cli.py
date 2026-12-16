@@ -2187,7 +2187,7 @@ def _bandwidth_pool_main(a, ap):
             for key in ("pcie_gbs", "ram_gbs", "vram_gbs", "nvme_gbs"):
                 if key in measured and key not in kwargs:
                     kwargs[key] = measured[key]
-        silicon = None if a.no_silicon else bp.silicon_section()
+        silicon = None if a.no_silicon else bp.silicon_section(sensor=sensor)
         plan = bp.plan(pcie_gen=a.pcie_gen, pcie_lanes=a.pcie_lanes,
                        nvme_gbs=kwargs.pop("nvme_gbs", a.nvme_gbs),
                        vram_budget_mib=a.vram_budget_mib,

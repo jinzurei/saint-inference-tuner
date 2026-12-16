@@ -57,6 +57,40 @@ CAUTION = {
                "adds power draw and heat."),
 }
 
+NPU_LAY = {
+    "what": ("A neural processing unit (NPU) is a low-power AI chip built into some CPUs. "
+             "It could in principle run a small draft model, but Saint has no NPU engine "
+             "adapter and never starts one."),
+    "pros": "Already inside many modern laptops and desktops, sips very little power, and leaves both GPUs and the CPU free for other work.",
+    "cons": "Needs a vendor-specific runtime and model format that Saint does not ship, and device visibility depends on the kernel and driver.",
+    "who": "People with an NPU-equipped machine who want to know whether one is visible before looking into vendor runtimes.",
+}
+
+ITEM_LAY = {
+    "igpu": dict(silicon_probe.TIER_LAY["igpu_draft"]),
+    "npu": NPU_LAY,
+    "optane": dict(silicon_probe.TIER_LAY["optane_cold_experts"]),
+    "second_gpu": dict(silicon_probe.TIER_LAY["second_gpu_draft_kv"]),
+}
+
+TECHNICAL = {
+    "igpu": ("Technical: an integrated GPU shares the CPU's DDR memory controller instead of "
+             "dedicated GDDR VRAM. A runtime could place a small draft model there to propose "
+             "tokens for the discrete GPU to verify, but its reads and writes compete with "
+             "CPU-offloaded MoE experts for the same DDR5 bandwidth."),
+    "npu": ("Technical: on Linux 6.2 and newer, NPUs appear as /sys/class/accel entries backed "
+            "by a vendor driver. Using one for drafting requires a vendor compiler and runtime "
+            "to execute the draft network; Saint only reads the device name and driver."),
+    "optane": ("Technical: 3D XPoint Optane drives answer small random reads in roughly 10 "
+               "microseconds at queue depth 1, far below NAND flash, and tolerate heavy write "
+               "wear. That lowers the stall time when an MoE engine fetches cold expert slices "
+               "that missed the VRAM and RAM caches."),
+    "second_gpu": ("Technical: a second discrete GPU contributes its own VRAM and memory "
+                   "bandwidth for a draft model or KV-cache shards, keeping spill traffic off "
+                   "the main card. Cross-card logits or KV transfers each step still traverse "
+                   "the PCIe link, which can cap the net benefit."),
+}
+
 def _os_notes(sensor):
     os_name = (sensor or {}).get("os", "unknown")
     features = dict((sensor or {}).get("features") or {})
@@ -103,6 +137,8 @@ def _item(item_id, status, detail, os_name, extra_note=""):
         "could_be_used_for": USES[item_id] if detected else "",
         "caution": CAUTION[item_id] if detected else "",
         "speedup": NOT_MEASURED if detected else "",
+        "lay": dict(ITEM_LAY[item_id]),
+        "technical": TECHNICAL[item_id],
         "os_note": "\n".join(_os_notes({"os": os_name})),
         "advice_only": True,
     }
@@ -218,6 +254,11 @@ def render_lines(rep):
             lines.append("  speedup: " + it["speedup"])
         elif it["status"] == UNKNOWN:
             lines.append("  Not recommended: unknown means unavailable.")
+        lay = it["lay"]
+        lines.append("  what: " + lay["what"])
+        lines.append("  " + it["technical"])
+        lines.append("  pros: " + lay["pros"])
+        lines.append("  cons: " + lay["cons"])
     return lines
 
 

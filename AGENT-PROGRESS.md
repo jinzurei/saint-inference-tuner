@@ -96,3 +96,28 @@ Next step:
 
 - Commit `aed7045` (`Add read-only loop-drafting CLI and audit Update 2 CLI coverage`) on branch `kimi-cli-coverage-20261216-0720`, parent `9b78f2b`. Not pushed, not merged into `update-2-dev`.
 - Task complete: coverage report written in `CLI-COVERAGE-20261216-0720.md`, looped-model drafting items 30 and 32 exposed read-only via `saint-tuner loop-drafting` and the `loop-drafting` expert entry, 279 focused tests and 248 subtests passing, and all scratch and test folders kept in place.
+
+## Hardware features audit and fixes (kimi-hardware-features-20261216-0801)
+
+Done:
+- Audited all nine hardware CLI features (`idle-hardware`, `igpu-check`, `npu-check`, `second-gpu`, `optane-snapshot`, `optane-experts`, `gpu-unlock`, `bandwidth-pool`, `cold-experts`, `ternary-kernel`). All are real read-only features; none is note-only.
+- Ran every command before and after fixes and recorded exit codes (all 0 with valid inputs; `cold-experts` without `--model` exits 2).
+- Ran `cold-experts` safely against the already configured `/home/jin/models/qwen4/Qwen4-35B-A3B-Q4_K_M.gguf` (header-only parse, no GPU load, exit 0).
+- Added lay (`what`) and `Technical:` explanations with `pros:`/`cons:` to `idle-hardware`, `igpu-check`, `npu-check`, `second-gpu`, `optane-snapshot`, `optane-experts`, and `ternary-kernel`, plus technical paragraphs to `bandwidth-pool` and `cold-experts`.
+- Wired `gpu_unlock.render_lay_lines()` into the non-interactive flow and `cli_ui.show_gpu_unlock`, kept non-NVIDIA DRM GPUs visible when `nvidia-smi` fails, and made `plan()` refuse cleanly with zero NVIDIA GPUs. GPU unlock stays yes/no per GPU and per part (power limit, core clock, memory clock) with yes/no undo; no hardware was changed and no sudo was used.
+- Passed the detected OS sensor into `bandwidth_pool.silicon_section()` from the CLI and CLI UI so Windows/macOS/unknown sensors never run the real Linux probe or recommend hardware tiers, while keeping the roofline planner working.
+- Registered all nine hardware commands in `describe.py` exit codes 0 and 2, and `ternary-kernel` in exit code 1.
+- Added `tests/test_hardware_features_cli.py` (11 tests, 63 subtests).
+- Wrote `HARDWARE-FEATURES-20261216-0801.md`.
+
+Test results:
+- Baseline: 222 passed, 94 subtests passed.
+- After fixes: 425 passed, 385 subtests passed; plus 69 passed, 151 subtests passed for web UI and measured bandwidth.
+- Whole-tree wording checks flag only the live harness log `kimi.log`; excluding `kimi.log` they pass. `git diff --check` passes.
+
+Kept temp paths (nothing deleted):
+- `/home/jin/saint-update2-20261210-1905/tmpdir-kimi-hardware-features-20261216-0801/audit-20261216-0801-080159/` (runner, baseline/postfix outputs, `kept-aside/`)
+- `/home/jin/saint-update2-20261210-1905/tmpdir-kimi-hardware-features-20261216-0801/saint-tests-{1x_v0m59,885go8h0,bo6zjhjw,ht71zvi8,j35ugii5,jknvgaxn,na15lk4h}`
+
+Next step:
+- Commit locally on branch `kimi-hardware-features-20261216-0801` (no push, no merge).

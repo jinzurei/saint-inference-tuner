@@ -11,6 +11,16 @@ OS_NOTES = (
     "macOS: this check does not query macOS disk or mount APIs, so it cannot confirm Optane placement.",
 )
 
+OPTANE_LAY = dict(silicon_probe.TIER_LAY["optane_cold_experts"])
+
+OPTANE_TECHNICAL = (
+    "Technical: 3D XPoint Optane storage delivers low queue-depth random read latency "
+    "(about 10 microseconds) and high write endurance compared with NAND flash. For "
+    "read-mostly data such as MoE cold-expert slices or llama-server slot-cache "
+    "snapshots, restoring state stalls the CPU less than a NAND page fault, provided "
+    "the directory's backing device really is the Optane drive."
+)
+
 
 def os_notes(sensor=None):
     if sensor is None:
@@ -79,6 +89,12 @@ def build_report(optane_disks, sensor, directory=None, path_on_optane=None):
         lines.append("Snapshot directory %s is on a detected Optane device." % directory)
     else:
         lines.append("Snapshot directory %s is not on a detected Optane device." % directory)
+    lines.extend((
+        "what: " + OPTANE_LAY["what"],
+        OPTANE_TECHNICAL,
+        "pros: " + OPTANE_LAY["pros"],
+        "cons: " + OPTANE_LAY["cons"],
+    ))
     lines.extend(os_notes(sensor))
     lines.append("No speedup is claimed. No engine was started, the GPU was not touched, and no file was written, moved, or deleted.")
     return {
@@ -88,6 +104,8 @@ def build_report(optane_disks, sensor, directory=None, path_on_optane=None):
         "directory": directory,
         "on_optane": path_on_optane if directory is not None else None,
         "optane_disks": optane_disks,
+        "lay": dict(OPTANE_LAY),
+        "technical": OPTANE_TECHNICAL,
         "advice_only": True,
         "read_only": True,
     }
