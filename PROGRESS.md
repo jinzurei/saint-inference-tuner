@@ -128,9 +128,9 @@ unknown OS (and does not recommend the feature there).
 
 ## Saint Update 2 Buckwell completion (2026-12-15)
 
-- Added the Buckwell adapter test and an advice-only, opt-in launch plan. It requires `SAINT_BUCKWELL_BIN`, returns command data only behind the explicit approval instruction, and is offered only when `oslayer` confirms Basalt on the OS. macOS and unknown OS cases explain why Buckwell is not recommended.
+- Added the Buckwell adapter test and an advice-only, opt-in launch plan. It requires `SAINT_BUCKWELL_BIN`, returns command data only behind the explicit approval instruction, and is offered only when `oslayer` confirms Basalt on the OS. macOS and unknown OS cases explain why Buckwell is not recommended. The command plan now uses the verified direct Basalt invocation; item 35 stays open because the separate GPU smoke run did not exercise this adapter.
 - Corrected Buckwell catalog and hints to describe fawn's public MIT patch on Basalt, not built or tested by Saint. The trust tier, output-changing labels, tier details, and author-reported RTX 5070 Ti figures are explicit.
-- Added output labels for recommender advice rows, findings, and catalog rows, and tests for each row source and rendered measured top-1 percentages. Checklist items 23, 24, 33, and 35 updated without changing later checklist entries.
+- Added output labels for recommender advice rows, findings, and catalog rows, and tests for each row source and rendered measured top-1 percentages. Checklist items 23, 24, 33, and 35 updated without changing later checklist entries; item 35 remains in progress pending adapter exercise.
 - Full suite: 1870 passed, 5 skipped, 211 subtests passed. The PTY hangup test was run with the pytest parent ignoring SIGHUP only during that case, so the harness did not terminate the full test process; the PTY child still exercised its hangup behavior.
 - No README or CHANGELOG edit, version bump, push, GPU/model process, or deletion. Local commit follows on this branch only.
 

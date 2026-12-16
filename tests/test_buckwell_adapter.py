@@ -19,13 +19,28 @@ class TestBuckwellAdapter(unittest.TestCase):
         with mock.patch.dict(os.environ, {"SAINT_BUCKWELL_BIN": "/opt/buckwell"}):
             with mock.patch("saint_observer.engines.buckwell.os.path.isfile",
                             return_value=True):
-                plan = buckwell.launch_plan(_sensor("linux", True))
-        self.assertEqual(plan["argv"], ["/opt/buckwell", "--spec-type", "buckwell"])
+                plan = buckwell.launch_plan(
+                    _sensor("linux", True),
+                    model_path="/models/stock-pack.basalt",
+                )
+        self.assertEqual(
+            plan["argv"],
+            ["/opt/buckwell", "--model", "/models/stock-pack.basalt",
+             "--tokens", "1,2,3"],
+        )
+        self.assertNotIn("generate", plan["argv"])
         self.assertEqual(plan["label"], "changes output")
         self.assertTrue(plan["opt_in"])
         self.assertTrue(plan["advice_only"])
         self.assertIn("explicit y/N approval each time", plan["approval"])
         self.assertIn("Saint never starts it", plan["approval"])
+
+    def test_requires_a_model_path_to_plan_the_accepted_basalt_command(self):
+        with mock.patch.dict(os.environ, {"SAINT_BUCKWELL_BIN": "/opt/buckwell"}):
+            with mock.patch("saint_observer.engines.buckwell.os.path.isfile",
+                            return_value=True):
+                with self.assertRaisesRegex(RuntimeError, "model path"):
+                    buckwell.launch_command()
 
     def test_refuses_a_configured_path_without_a_binary_file(self):
         with mock.patch.dict(os.environ,

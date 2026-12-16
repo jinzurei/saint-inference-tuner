@@ -43,11 +43,14 @@ def buckwell_build_present() -> bool:
     return bool(path) and os.path.isfile(path)
 
 
-def launch_command(binary: str | None = None) -> list[str]:
+def launch_command(
+    binary: str | None = None,
+    model_path: str | None = None,
+) -> list[str]:
     """Return command data only; Saint never starts the engine.
 
-    Raises RuntimeError when no binary is configured, so callers cannot
-    silently fall back to another engine.
+    Requires a configured binary and an explicit model path, so callers
+    cannot silently fall back to another engine or model.
     """
     configured = os.environ.get(BUCKWELL_LAUNCH_ENV, "")
     binary = binary or configured
@@ -61,15 +64,21 @@ def launch_command(binary: str | None = None) -> list[str]:
             "Buckwell binary does not exist at the configured path: %s"
             % binary
         )
-    return [binary, "--spec-type", "buckwell"]
+    if not model_path:
+        raise RuntimeError("Buckwell launch plan requires a model path.")
+    return [binary, "--model", model_path, "--tokens", "1,2,3"]
 
 
-def launch_plan(os_sensor=None, binary: str | None = None) -> dict:
+def launch_plan(
+    os_sensor=None,
+    binary: str | None = None,
+    model_path: str | None = None,
+) -> dict:
     """Build an opt-in command plan, gated by OS support and explicit approval."""
     available, reason = availability(os_sensor)
     if not available:
         raise RuntimeError(reason)
-    argv = launch_command(binary)
+    argv = launch_command(binary=binary, model_path=model_path)
     return {
         "argv": argv,
         "label": OUTPUT_LABEL,
