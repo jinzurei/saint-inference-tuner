@@ -860,6 +860,7 @@ class TestNewExpertFeatures:
                             "Qwen3-30B-A3B-Q4_K_M.gguf", "Q4_K_M",
                             "Qwen3-30B-A3B-NVFP4.gguf", ""],
             "loop-plan": [model, ""],
+            "loop-drafting": ["3", "y"],
             "memtruth": [model, ""],
             "output-labels": ["n", "", "", "", ""],
             "identity": [str(identity_baseline), str(identity_candidate)],

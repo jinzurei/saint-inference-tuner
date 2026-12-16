@@ -63,6 +63,7 @@ COMMAND_TO_FEATURE = {
     "cpu-topology": ("cpu-topology",),
     "nvfp4-hints": ("nvfp4-hints",),
     "loop-plan": ("loop-plan",),
+    "loop-drafting": ("loop-drafting",),
     "memtruth": ("memtruth",),
     "output-labels": ("output-labels",),
     "identity": ("identity",),

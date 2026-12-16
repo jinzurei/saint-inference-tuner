@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, autofit, speedcheck, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, loop-plan, memtruth, output-labels, identity, optane-snapshot, optane-experts, cliff-replay, profile-slow, profile-store, specdecode, restart-manager, metrics-source, dio-check, headroom, draft-policy, spec-candidates, cost-model, spec-policy, time-to-answer, speed-levers, turboquant, upgrade-stacker, prompt-cache, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, autofit, speedcheck, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, loop-plan, loop-drafting, memtruth, output-labels, identity, optane-snapshot, optane-experts, cliff-replay, profile-slow, profile-store, specdecode, restart-manager, metrics-source, dio-check, headroom, draft-policy, spec-candidates, cost-model, spec-policy, time-to-answer, speed-levers, turboquant, upgrade-stacker, prompt-cache, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -227,6 +227,12 @@ LOOP_PLAN_EXAMPLES = """examples:
   saint-tuner loop-plan /models/looped.gguf --engine-log engine.log --json
 """
 
+LOOP_DRAFTING_EXAMPLES = """examples:
+  saint-tuner loop-drafting --gguf /models/looped.gguf
+  saint-tuner loop-drafting --looped
+  saint-tuner loop-drafting --inputs pass-agreement.json --json
+"""
+
 MEMTRUTH_EXAMPLES = """examples:
   saint-tuner memtruth --model /models/looped.gguf
   saint-tuner memtruth --model /models/looped.gguf --log-file engine.log
@@ -330,7 +336,7 @@ def usage_error_os_notes(argv):
     try:
         from . import oslayer
         if command in ("npu-check", "igpu-check", "cpu-topology", "nvfp4-hints",
-                       "loop-plan", "output-labels", "identity", "headroom", "draft-policy", "cost-model", "autofit", "spec-candidates", "speedcheck", "spec-policy"):
+                       "loop-plan", "loop-drafting", "output-labels", "identity", "headroom", "draft-policy", "cost-model", "autofit", "spec-candidates", "speedcheck", "spec-policy"):
             sensor = oslayer.detect(which=lambda _name: None,
                                     read_text=lambda _path: None,
                                     run=lambda _argv: None)
@@ -502,6 +508,9 @@ def usage_error_os_notes(argv):
         if command == "loop-plan":
             from . import loop_plan_cli
             return loop_plan_cli.os_explanation(sensor)
+        if command == "loop-drafting":
+            from . import loop_drafting_cli
+            return loop_drafting_cli.NEEDS_INPUTS + "\n" + loop_drafting_cli.os_explanation(sensor)
         if command == "autofit":
             from . import autofit_cli
             return autofit_cli.os_explanation(sensor)
@@ -1281,6 +1290,33 @@ def build_parser(prog=None):
     lp.add_argument("--engine-log", default=None, metavar="FILE",
                     help="optional caller-supplied engine log to scan for a duplicated host expert cache")
     lp.add_argument("--json", action="store_true", help="print the report as JSON")
+    ld = sp.add_parser(
+        "loop-drafting",
+        help="read-only looped-model drafting planner: pass-p agreement probe and shorter-draft defaults",
+        description=("Run the loop_plan pass-p agreement probe (Update 2 item 30) on "
+                     "caller-supplied draft and full-depth token id lists, and the "
+                     "shorter-draft K-set defaults (Update 2 item 32) for looped or "
+                     "non-looped models from --inputs PATH, --gguf PATH, --looped or "
+                     "--not-looped. Reads caller-supplied files only: starts no engine, "
+                     "patches no runtime, collects no tokens, changes no setting, edits "
+                     "no weights, uses stock weights only, and claims no speedup. Every "
+                     "kept token is verified at full depth; live self-drafting from "
+                     "fewer passes (item 31) stays deferred to Update 3. Items 22, 23 "
+                     "and 24 stay open for Jin: this report does not accept the bounded "
+                     "identity claims. With no input, explains what is needed and exits "
+                     "2. If OS support cannot be confirmed, prints exactly: Saint could "
+                     "not confirm support on this machine, so it will not recommend "
+                     "this. Exit code: 0 ok, 2 bad or missing input."),
+        epilog=_ex(LOOP_DRAFTING_EXAMPLES, prog), formatter_class=_Fmt)
+    ld.add_argument("--inputs", metavar="PATH",
+                    help="caller-supplied JSON file with pass_agreement and/or shorter_drafts sections")
+    ld.add_argument("--gguf", metavar="PATH",
+                    help="caller-supplied GGUF header to check for loop metadata (read-only)")
+    ld.add_argument("--looped", action="store_true",
+                    help="compute the shorter-draft K set for a looped model")
+    ld.add_argument("--not-looped", action="store_true",
+                    help="compute the K set for a non-looped model")
+    ld.add_argument("--json", action="store_true", help="print the report as JSON")
     mt = sp.add_parser(
         "memtruth",
         help="read-only looped-model memory truth from a caller-supplied GGUF header and optional engine log",
@@ -1772,7 +1808,7 @@ def build_parser(prog=None):
                                     "setting, Basalt knobs, measured base vs update 1 vs update 2 benchmarks, "
                                     "slow-spot review, the read-only caller-supplied profile store, the semi-trusted engine catalog, roofline and drafting "
                                     "break-even, cliff log replay, the opt-in GPU unlock yes-or-no flow, idle "
-                                    "hardware advice, the idle-drafter CPU self-check, the read-only second-GPU inventory, CPU topology and NUMA placement advice, tensor-split advice, read-only NVFP4 file hints, the read-only shared-expert dedup loop plan, the opt-in output-labels list, Optane snapshot placement, a sanitize-and-preview export, bottleneck diagnosis, the "
+                                    "hardware advice, the idle-drafter CPU self-check, the read-only second-GPU inventory, CPU topology and NUMA placement advice, tensor-split advice, read-only NVFP4 file hints, the read-only shared-expert dedup loop plan, the read-only looped-model drafting planner (pass-p agreement probe and shorter-draft defaults), the opt-in output-labels list, Optane snapshot placement, a sanitize-and-preview export, bottleneck diagnosis, the "
                                     "Update 2 findings and bounded open evidence view, the engine recommender "
                                     "and speed ladder, paired speed check replay from caller-supplied recorded pairs, speed levers, the read-only upgrade stacker, prompt cache reuse, batch/threads/flash-attention advice, time to answer, output identity from two caller-supplied token files, warm-pair "
                                     "routing advice, the reasoning context guard, cold-expert and bandwidth-pool "
@@ -2251,6 +2287,9 @@ def main(argv=None):
     if cmd == "loop-plan":
         from . import loop_plan_cli
         return loop_plan_cli.cmd_loop_plan(a)
+    if cmd == "loop-drafting":
+        from . import loop_drafting_cli
+        return loop_drafting_cli.cmd_loop_drafting(a)
     if cmd == "autofit":
         from . import autofit_cli, oslayer
         return autofit_cli.cmd_autofit(a, sensor=oslayer.detect())
