@@ -67,6 +67,7 @@ SNAPSHOT_EXAMPLES = """examples:
   saint-tuner snapshot restore --filename long.bin
   saint-tuner snapshot describe --file /path/to/long.bin
   saint-tuner snapshot speedup --cold-ms 15701 --warm-ms 145
+  saint-tuner snapshot restore-proof --original "101,102,103" --restored "101,102,103"
 """
 REASONING_GUARD_EXAMPLES = """examples:
   saint-tuner reasoning-guard --n-ctx 8192 --prompt-tokens 4000 --reasoning-tokens 3000
@@ -353,6 +354,8 @@ def usage_error_os_notes(argv):
                 return ps.save_os_explanation(sensor)
             if action == "restore":
                 return ps.restore_os_explanation(sensor)
+            if action == "restore-proof":
+                return ps.restore_proof_os_explanation(sensor)
             if action == "describe":
                 platform = sensor.get("os", "unknown") if isinstance(sensor, dict) else "unknown"
                 return ps.os_explanation(platform)
@@ -474,14 +477,16 @@ def build_parser(prog=None):
     wa.add_argument("path", nargs="?", help="GGUF file to inspect read-only")
     wa.add_argument("--json", action="store_true", help="print the report as JSON")
 
-    sn = sp.add_parser("snapshot", help="save, restore, verify, speedup or describe a bit-exact disk prefix snapshot (llama-server slot cache)",
+    sn = sp.add_parser("snapshot", help="save, restore, verify, speedup, describe or restore-proof a bit-exact disk prefix snapshot (llama-server slot cache)",
                        description="Saves or restores a llama-server slot to a file in the server's --slot-save-path so a long "
                                    "prompt does not have to be processed again. verify checks a saved file against the SHA-256 "
                                    "in the manifest. describe is a read-only local report of what a saved file's header "
                                    "contains and never contacts a server. speedup turns two measured times into a ratio. "
+                                   "restore-proof compares the original and restored token-id lists (the proof path); "
+                                   "file bytes alone still cannot confirm recurrent Gated-DeltaNet state. "
                                    "Never deletes anything.",
                        epilog=_ex(SNAPSHOT_EXAMPLES, prog), formatter_class=_Fmt)
-    sn.add_argument("action", choices=("save", "restore", "verify", "speedup", "describe"))
+    sn.add_argument("action", choices=("save", "restore", "verify", "speedup", "describe", "restore-proof"))
     sn.add_argument("--url", default="http://127.0.0.1:18080", help="llama-server base URL (default: 127.0.0.1:18080)")
     sn.add_argument("--slot", type=int, default=0, help="slot id (default: 0)")
     sn.add_argument("--filename", default=None, help="snapshot file name inside --slot-save-path")
@@ -490,6 +495,8 @@ def build_parser(prog=None):
     sn.add_argument("--slot-dir", default=None, metavar="DIR", help="server --slot-save-path directory (verify)")
     sn.add_argument("--cold-ms", type=float, default=None, help="cold time to first token in ms (speedup)")
     sn.add_argument("--warm-ms", type=float, default=None, help="restored time to first token in ms (speedup)")
+    sn.add_argument("--original", default=None, metavar="TOKENS", help="comma-separated original run token ids (restore-proof)")
+    sn.add_argument("--restored", default=None, metavar="TOKENS", help="comma-separated restored run token ids (restore-proof)")
 
     rg = sp.add_parser("reasoning-guard", help="advice only: how much context is left after reasoning, with an overflow warning",
                        description="Tracks reasoning tokens versus answer tokens against the context window and warns before "
@@ -903,7 +910,7 @@ def build_parser(prog=None):
                                     "and speed ladder, speed levers, time to answer, warm-pair "
                                     "routing advice, the reasoning context guard, cold-expert and bandwidth-pool "
                                     "advice, head-to-head engine results, GGUF integrity and weight audits, "
-                                    "the read-only snapshot contents, verify and speedup helpers, the read-only "
+                                    "the read-only snapshot contents, restore-proof, verify and speedup helpers, the read-only "
                                     "server adapter contract check, the preview-only daily observer report, "
                                     "find-models, dry-run log rotation, the describe JSON manifest, and one "
                                     "observer sample printed once. "
@@ -987,6 +994,7 @@ def _snapshot_main(a, ap):
         "restore": ps.restore_os_explanation,
         "verify": ps.verify_os_explanation,
         "speedup": ps.speedup_os_explanation,
+        "restore-proof": ps.restore_proof_os_explanation,
     }
     try:
         if a.action == "speedup":
@@ -996,6 +1004,16 @@ def _snapshot_main(a, ap):
                   % (ps.ttft_speedup(a.cold_ms, a.warm_ms), a.cold_ms, a.warm_ms))
             print(ps.speedup_os_explanation(oslayer.detect()))
             return 0
+        if a.action == "restore-proof":
+            if a.original is None or a.restored is None:
+                ap.error("restore-proof needs --original and --restored token-id lists")
+            result = ps.compare_restore_tokens(
+                ps.parse_token_ids(a.original),
+                ps.parse_token_ids(a.restored),
+                sensor=oslayer.detect(),
+            )
+            print(ps.render_restore_proof_text(result))
+            return 0 if result["matched"] else 1
         if a.action == "describe":
             if not a.file:
                 ap.error("describe needs --file")

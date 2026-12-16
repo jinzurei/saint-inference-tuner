@@ -20,7 +20,8 @@ snapshot contents report, the read-only server adapter contract check,
 and the preview-only daily observer report, plus the read-only
 saint-tuner describe JSON manifest with its os and os_notes fields,
 and the read-only saint-tuner once single sample printed here,
-plus the read-only snapshot verify and snapshot speedup helpers.
+plus the read-only snapshot verify and snapshot speedup helpers, and the
+read-only snapshot restore-proof token comparison.
 Live engine sweeps
 (saint-tuner tune), server slot writes (saint-tuner snapshot save and
 restore), and service restarts (saint-tuner apply and rollback) stay as
@@ -96,6 +97,7 @@ EXPERT_FEATURES = (
     ("once", "One observer sample, printed (read-only, same as saint-tuner once)"),
     ("snapshot-verify", "Snapshot verify (read-only, checks the saved file against the manifest SHA-256, no server contact)"),
     ("snapshot-speedup", "Snapshot speedup (cold ms vs warm ms ratio, prints the ratio only)"),
+    ("snapshot-restore-proof", "Snapshot restore proof (read-only original vs restored token comparison, no server contact)"),
 )
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
@@ -1304,6 +1306,37 @@ class CliUi:
         self.write("Restored prefix is %.1fx faster to first token "
                    "(%.0f ms cold, %.0f ms restored)."
                    % (ps.ttft_speedup(cold, warm), cold, warm))
+
+    def show_snapshot_restore_proof(self):
+        from . import prefix_snapshot as ps
+        sensor = self.deps.sensor()
+        self.write(ps.restore_proof_os_explanation(sensor))
+        if sensor.get("os", "unknown") == "unknown":
+            self.write("How Linux, Windows and macOS differ: the token "
+                       "comparison is the same arithmetic on all three; only "
+                       "how the original and restored runs were produced "
+                       "differs.")
+        original = self.ask("Original run token ids, comma-separated (blank "
+                            "to cancel): ")
+        if original is None or not original.strip():
+            self.write("Cancelled.")
+            return
+        restored = self.ask("Restored run token ids, comma-separated (blank "
+                            "to cancel): ")
+        if restored is None or not restored.strip():
+            self.write("Cancelled.")
+            return
+        try:
+            result = ps.compare_restore_tokens(
+                ps.parse_token_ids(original),
+                ps.parse_token_ids(restored),
+                sensor=sensor,
+            )
+        except ValueError as e:
+            self.write("\nerror: %s" % e)
+            self.write(ps.restore_proof_os_explanation(sensor))
+            return
+        self.write(ps.render_restore_proof_text(result))
 
 
 def guided_start_text(plan):

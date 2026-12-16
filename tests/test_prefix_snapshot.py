@@ -404,5 +404,76 @@ class TestDescribeOsExplanation(unittest.TestCase):
         self.assertIn(prefix_snapshot.oslayer.UNKNOWN_PHRASE, text)
 
 
+class TestRestoreProof(unittest.TestCase):
+    """Tests for the read-only restore-proof token comparison."""
+
+    def test_matching_tokens_prove_restored_output(self):
+        result = prefix_snapshot.compare_restore_tokens(
+            [11, 22, 33], [11, 22, 33],
+            sensor=prefix_snapshot.oslayer.detect(
+                platform_system="Linux", machine="x86_64", env={},
+                which=lambda n: None, read_text=lambda p: None))
+        self.assertTrue(result["report_only"])
+        self.assertTrue(result["matched"])
+        self.assertEqual(result["compared_tokens"], 3)
+        self.assertIsNone(result["first_diff_index"])
+        self.assertIsNone(result["original_token"])
+        self.assertIsNone(result["restored_token"])
+        self.assertEqual(result["recurrent_state"], "unknown")
+        self.assertFalse(result["recurrent_state_confirmed_from_bytes"])
+        self.assertFalse(result["speedup_claimed"])
+        text = prefix_snapshot.render_restore_proof_text(result)
+        self.assertIn("The restored output matched the original run for those tokens", text)
+        self.assertIn("proof path", text)
+        self.assertIn("File bytes alone still cannot confirm recurrent Gated-DeltaNet state", text)
+        self.assertIn("proves: the restored output, not that the bytes were inspected for recurrent state", text)
+        self.assertIn("Saint detected Linux.", text)
+
+    def test_mismatch_reports_first_index_and_both_ids(self):
+        result = prefix_snapshot.compare_restore_tokens(
+            [10, 20, 30, 40], [10, 20, 99, 40],
+            sensor=prefix_snapshot.oslayer.detect(
+                platform_system="Linux", machine="x86_64", env={},
+                which=lambda n: None, read_text=lambda p: None))
+        self.assertFalse(result["matched"])
+        self.assertEqual(result["first_diff_index"], 2)
+        self.assertEqual(result["original_token"], 30)
+        self.assertEqual(result["restored_token"], 99)
+        text = prefix_snapshot.render_restore_proof_text(result)
+        self.assertIn("First differing index: 2 (original token id: 30, restored token id: 99)", text)
+        self.assertNotIn("The restored output matched the original run for those tokens", text)
+        self.assertIn("not established", text)
+        self.assertIn("proof path", text)
+        self.assertIn("file bytes alone", text)
+
+    def test_length_mismatch_reports_end_of_run(self):
+        result = prefix_snapshot.compare_restore_tokens([1, 2, 3], [1, 2],
+                                                        sensor={"os": "linux"})
+        self.assertFalse(result["matched"])
+        self.assertEqual(result["first_diff_index"], 2)
+        self.assertEqual(result["original_token"], 3)
+        self.assertIsNone(result["restored_token"])
+        text = prefix_snapshot.render_restore_proof_text(result)
+        self.assertIn("First differing index: 2 (original token id: 3, restored token id: none", text)
+
+    def test_parse_token_ids(self):
+        self.assertEqual(prefix_snapshot.parse_token_ids("10, 20,30\n40"), [10, 20, 30, 40])
+        for bad in ("", "  ", "-1", "abc", "1,,2x"):
+            with self.assertRaises(ValueError):
+                prefix_snapshot.parse_token_ids(bad)
+
+    def test_empty_or_invalid_sequences_raise(self):
+        for orig, rest in (([], [1]), ([1], []), ([True], [1]), ([-1], [1]), ([1.5], [1])):
+            with self.assertRaises(ValueError):
+                prefix_snapshot.compare_restore_tokens(orig, rest, sensor={"os": "linux"})
+
+    def test_no_em_or_en_dashes(self):
+        for orig, rest in (([1, 2], [1, 2]), ([1, 2], [1, 9])):
+            result = prefix_snapshot.compare_restore_tokens(orig, rest, sensor={"os": "linux"})
+            text = prefix_snapshot.render_restore_proof_text(result)
+            self.assertNotIn("\u2014", text)
+            self.assertNotIn("\u2013", text)
+
+
 if __name__ == "__main__":
     unittest.main()
