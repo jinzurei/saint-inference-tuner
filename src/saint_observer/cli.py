@@ -349,6 +349,9 @@ def usage_error_os_notes(argv):
         if command == "turboquant":
             from . import turboquant
             return turboquant.os_explanation(sensor) + "\n" + joined(oslayer.engine_notes(sensor, turboquant.OS_FEATURES))
+        if command == "tensor-split":
+            from . import tensor_split_cli
+            return "\n".join(tensor_split_cli.os_explanation(tensor_split_cli.os_sensor_without_gpu_probe(sensor)))
         if command == "engine-catalog":
             return joined(oslayer.engine_notes(sensor))
         if command in ("gguf-audit",):
