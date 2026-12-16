@@ -36,6 +36,7 @@ fresh uniquely named directory instead. Never write to /tmp. No sudo.
 No subprocess calls that mutate anything.
 """
 
+import math
 import subprocess
 import shlex
 
@@ -150,9 +151,19 @@ def power_limit_headroom_pct(current_w, max_w):
         maximum = float(max_w)
     except (TypeError, ValueError):
         return None
-    if current <= 0 or maximum <= current:
+    if not math.isfinite(current) or not math.isfinite(maximum) \
+            or current <= 0 or maximum <= current:
         return None
     return round((maximum - current) / current * 100.0, 1)
+
+
+def _reported_number(value):
+    """Return a finite reported number, or None when the driver has no value."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
 
 
 def preflight(run=None, cards=None):
@@ -216,21 +227,20 @@ def preflight(run=None, cards=None):
         fields = [f.strip() for f in line.split(",")]
         if len(fields) < 7:
             continue
-        try:
-            entry = {
-                "index": len(nvidia_gpus),
-                "vendor": "nvidia",
-                "tunable": True,
-                "name": fields[0],
-                "driver_version": fields[1],
-                "power_limit_w": float(fields[2]),
-                "power_default_limit_w": float(fields[3]),
-                "power_max_limit_w": float(fields[4]),
-                "clocks_max_sm_mhz": float(fields[5]),
-                "clocks_max_mem_mhz": float(fields[6]),
-            }
-        except (ValueError, IndexError):
+        if not fields[0]:
             continue
+        entry = {
+            "index": len(nvidia_gpus),
+            "vendor": "nvidia",
+            "tunable": True,
+            "name": fields[0],
+            "driver_version": fields[1] or None,
+            "power_limit_w": _reported_number(fields[2]),
+            "power_default_limit_w": _reported_number(fields[3]),
+            "power_max_limit_w": _reported_number(fields[4]),
+            "clocks_max_sm_mhz": _reported_number(fields[5]),
+            "clocks_max_mem_mhz": _reported_number(fields[6]),
+        }
         entry["power_limit_headroom_pct"] = power_limit_headroom_pct(
             entry["power_limit_w"], entry["power_max_limit_w"])
         nvidia_gpus.append(entry)
@@ -283,6 +293,16 @@ def plan(preflight_info, power_limit_w=None, lock_sm_mhz=None):
 
     # Validate and build power limit command
     if power_limit_w is not None:
+        if any(value is None for value in (default_w, max_w, current_w)):
+            return {"ok": False,
+                    "reason": "Power-limit telemetry is incomplete; no change is recommended"}
+        try:
+            finite_request = math.isfinite(float(power_limit_w))
+        except (TypeError, ValueError):
+            finite_request = False
+        if not finite_request:
+            return {"ok": False,
+                    "reason": "Power limit must be a finite number"}
         min_w = default_w * 0.5
         if power_limit_w < min_w:
             return {
@@ -304,6 +324,16 @@ def plan(preflight_info, power_limit_w=None, lock_sm_mhz=None):
 
     # Validate and build clock lock command
     if lock_sm_mhz is not None:
+        if max_sm is None:
+            return {"ok": False,
+                    "reason": "Maximum core-clock telemetry is unavailable; no change is recommended"}
+        try:
+            finite_request = math.isfinite(float(lock_sm_mhz))
+        except (TypeError, ValueError):
+            finite_request = False
+        if not finite_request:
+            return {"ok": False,
+                    "reason": "Core clock must be a finite number"}
         if lock_sm_mhz < 0:
             return {"ok": False, "reason": "Clock frequency must be non-negative"}
         if lock_sm_mhz > max_sm:
@@ -348,7 +378,12 @@ def suggest(info):
     and no speedup is claimed."""
     if not info.get("ok", False):
         return {"ok": False, "reason": "Preflight info is not valid"}
-    if info["power_max_limit_w"] > info["power_limit_w"]:
+    maximum = info.get("power_max_limit_w")
+    current = info.get("power_limit_w")
+    if maximum is None or current is None:
+        return {"ok": False,
+                "reason": "Power-limit telemetry is incomplete; no change is recommended"}
+    if maximum > current:
         return plan(info, power_limit_w=info["power_max_limit_w"])
     return {"ok": True, "apply": [], "rollback": []}
 

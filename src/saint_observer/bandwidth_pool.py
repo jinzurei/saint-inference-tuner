@@ -400,11 +400,14 @@ def silicon_section(probe_result=None, cpu_offload_experts=True, sensor=None):
     runs and no hardware tier is recommended.
     """
     from . import oslayer, silicon_probe
+    if sensor is None:
+        sensor = oslayer.detect()
+    features = sensor.get("features") if isinstance(sensor, dict) else None
+    if (not isinstance(sensor, dict) or sensor.get("os") != "linux"
+            or not oslayer.available(features, "idle_hardware_probe")
+            or not oslayer.available(features, "optane_numa")):
+        return _unconfirmed_silicon(sensor)
     if probe_result is None:
-        if sensor is None:
-            sensor = oslayer.detect()
-        if not isinstance(sensor, dict) or sensor.get("os") != "linux":
-            return _unconfirmed_silicon(sensor)
         probe_result = silicon_probe.probe()
     if not str(probe_result.get("platform", "linux")).lower().startswith("linux"):
         return _unconfirmed_silicon(sensor or {"os": "unknown"})

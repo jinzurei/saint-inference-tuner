@@ -23,7 +23,9 @@ def build_report(optane_disks, sensor, directory=None, path_on_optane=None,
                  directory_exists=None):
     """Build the report from injected probe results without performing I/O."""
     os_name = sensor.get("os", "unknown") if isinstance(sensor, dict) else "unknown"
-    if os_name != "linux" or optane_disks is None:
+    supported = (isinstance(sensor, dict) and os_name == "linux"
+                 and oslayer.available(sensor.get("features"), "optane_numa"))
+    if not supported or optane_disks is None:
         lines = [UNKNOWN_PHRASE]
         lines.extend(os_notes(sensor))
         return {"status": "unknown", "message": "\n".join(lines), "lines": lines}
@@ -84,7 +86,8 @@ def report(directory=None, sensor=None, probe_result=None, runner=None,
     """Detect Optane and optionally check a directory's backing device, using read-only probes."""
     if sensor is None:
         sensor = oslayer.detect()
-    if not isinstance(sensor, dict) or sensor.get("os") != "linux":
+    if (not isinstance(sensor, dict) or sensor.get("os") != "linux"
+            or not oslayer.available(sensor.get("features"), "optane_numa")):
         return build_report(None, sensor, directory)
     if runner is None:
         from . import silicon_probe

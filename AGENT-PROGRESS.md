@@ -121,3 +121,33 @@ Kept temp paths (nothing deleted):
 
 Next step:
 - Commit locally on branch `kimi-hardware-features-20261216-0801` (no push, no merge).
+
+## Hardware feature behavior gaps (copilot-hardware-gaps-20261216-0826)
+
+In progress:
+- Worktree is on `copilot-hardware-gaps-20261216-0826` at `66788e0`; existing untracked `BRIEF.md` and `copilot.log` are preserved.
+- Read `HARDWARE-FEATURES-20261216-0801.md` and inspected hardware CLI modules and tests.
+- Found that GPU telemetry parsing discards an otherwise identified NVIDIA GPU if any queried field is unavailable, rather than retaining it with unknown per-part values.
+- Found that injected Linux probe results can bypass OS confirmation in `bandwidth_pool.silicon_section`; idle-hardware and Optane reporting paths also need consistent support gates before probing or recommending.
+- Next: make telemetry parsing tolerant but fail closed for recommendations, apply explicit feature gates to hardware probes/reports, add regression tests, then verify and commit locally.
+
+## Step 2: Close telemetry, OS-gating, and rollback gaps
+
+Done:
+- `gpu_unlock.preflight()` retains NVIDIA GPUs when individual `nvidia-smi` values are unavailable, stores unknown readings as `None`, and computes headroom only from finite values.
+- Power/core recommendations and plans fail closed on missing telemetry or non-finite requests. The interactive power update is withheld if the default required for undo is unknown.
+- GPU-unlock apply and undo failures now surface actual returned diagnostic detail rather than assuming administrator permission was the cause. The interactive flow still asks yes/no per GPU and part and never changes memory clocks.
+- Idle hardware, Optane snapshot/cold-expert detection, and bandwidth-pool silicon recommendations now require explicit Linux feature confirmation before probing or accepting injected probe results.
+- Added focused regressions for partial telemetry, safe rollback availability, injected data on unknown/unsupported OS states, and actual apply/undo failure details.
+- Wrote `HARDWARE-GAPS-20261216-0826.md`, covering all nine requested feature groups and separating behavior added here from behavior that already worked.
+
+Verification:
+- Final focused command covered the hardware modules and CLI/UI/OS/guardrail tests: 340 passed, 290 subtests passed.
+- `git diff --check` passes. `README.md` has no diff; line 7 was not changed.
+- No hardware settings or model files were changed; no privileged command or service operation was used.
+
+Kept test artifacts under `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-hardware-gaps-20261216-0826/`:
+- Parent test roots: `saint-tests-6ygpn4bf`, `saint-tests-ocahlyry`, `saint-tests-w94r8lpl`, `saint-tests-avtr5y_f`, `saint-tests-frqtiokb`.
+- Logs: `hardware-tests-first.log`, `hardware-tests-second.log`, `hardware-tests-final.log`, `hardware-tests-final-2.log`, `hardware-tests-final-3.log`.
+
+Next: review final staged scope, commit locally on this branch, and verify the resulting commit and worktree without deleting any files.

@@ -298,6 +298,68 @@ class GpuUnlockNonNvidiaAndInteractiveTests(unittest.TestCase):
             self.assertEqual(deps.gpu_apply.call_args_list[1].args[0], 180)
             deps.gpu_clock_apply.assert_not_called()
 
+    def test_apply_and_undo_failures_report_actual_driver_details(self):
+        info = gpu_unlock.preflight(run=lambda cmd: NVIDIA_LINE, cards=[])
+        deps = cli_ui.CliUiDeps(
+            os_sensor=SENSORS_NVIDIA["linux"],
+            gpu_run=lambda cmd: NVIDIA_LINE,
+            gpu_cards=[],
+            gpu_apply=mock.Mock(side_effect=[
+                (False, "driver refused power limit"),
+                (False, "permission denied while restoring"),
+            ]),
+        )
+        deps.gpu_clock_apply = mock.Mock(
+            return_value=(False, "clock lock unsupported"))
+        with mock.patch.object(gpu_unlock, "preflight", return_value=info):
+            output = io.StringIO()
+            ui = cli_ui.CliUi(stdin=io.StringIO("y\ny\ny\n"),
+                              stdout=output, stderr=io.StringIO(),
+                              deps=deps, is_tty=lambda: True)
+            ui.show_gpu_unlock()
+            text = output.getvalue()
+            self.assertIn("Saint could not apply the power limit: driver refused power limit", text)
+            self.assertIn("Saint could not lock the core clock: clock lock unsupported", text)
+            self.assertNotIn("without administrator permission", text)
+            self.assertIn("Saint does not change the memory clock, so nothing was changed.", text)
+
+            deps.gpu_apply.reset_mock()
+            deps.gpu_apply.side_effect = [
+                (True, "applied"),
+                (False, "permission denied while restoring"),
+            ]
+            output = io.StringIO()
+            ui = cli_ui.CliUi(stdin=io.StringIO("y\nn\nn\ny\n"),
+                              stdout=output, stderr=io.StringIO(),
+                              deps=deps, is_tty=lambda: True)
+            ui.show_gpu_unlock()
+            self.assertIn(
+                "could not restore the power limit on GPU 1: permission denied while restoring",
+                output.getvalue())
+
+    def test_power_limit_without_default_has_no_apply_prompt(self):
+        partial = gpu_unlock.preflight(
+            run=lambda cmd: "NVIDIA GPU, 570.00, 180, N/A, 216, 3120, 14001",
+            cards=[])
+        deps = cli_ui.CliUiDeps(
+            os_sensor=SENSORS_NVIDIA["linux"],
+            gpu_run=lambda cmd: None,
+            gpu_cards=[],
+            gpu_apply=mock.Mock(return_value=(True, "unexpected")),
+        )
+        deps.gpu_clock_apply = mock.Mock(return_value=(False, "unused"))
+        with mock.patch.object(gpu_unlock, "preflight", return_value=partial):
+            output = io.StringIO()
+            ui = cli_ui.CliUi(stdin=io.StringIO("n\nn\n"), stdout=output,
+                              stderr=io.StringIO(), deps=deps,
+                              is_tty=lambda: True)
+            ui.show_gpu_unlock()
+
+        text = output.getvalue()
+        self.assertIn("cannot safely undo", text)
+        self.assertNotIn("Apply the power limit change on GPU 1", text)
+        deps.gpu_apply.assert_not_called()
+
 
 class DescribeAndRealModelTests(unittest.TestCase):
     def test_describe_lists_exit_codes_for_all_nine_hardware_commands(self):

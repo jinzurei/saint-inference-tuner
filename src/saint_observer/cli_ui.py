@@ -879,8 +879,8 @@ class CliUi:
                 if "memory clock" in line or "core clock" in line:
                     continue
                 self.write("  " + line if not line.startswith("  ") else line)
-            if current is None or maximum is None:
-                self.write("    The power limits are unknown, so Saint will not recommend a power-limit change.")
+            if current is None or default is None or maximum is None:
+                self.write("    A current, default, or maximum power limit is unknown, so Saint will not recommend a change that it cannot safely undo.")
             else:
                 if maximum <= current:
                     self.write("    The power limit is already at the card maximum of %.0f W." % maximum)
@@ -905,7 +905,8 @@ class CliUi:
                         self.write("Yes. The power limit on GPU %d was already %.0f W." % (number, target))
                     else:
                         self.write("Yes. The power limit on GPU %d was not changed." % number)
-                        self.write("Saint could not apply the power limit without administrator permission.")
+                        self.write("Saint could not apply the power limit: %s"
+                                   % (detail or "no diagnostic detail was returned"))
 
             sm = gpu.get("clocks_max_sm_mhz")
             self.write("  Core clock")
@@ -927,7 +928,8 @@ class CliUi:
                         self.write("Yes. The core clock on GPU %d was locked at %.0f MHz." % (number, sm))
                     else:
                         self.write("Yes. The core clock on GPU %d was not changed." % number)
-                        self.write("Saint could not lock the core clock without administrator permission.")
+                        self.write("Saint could not lock the core clock: %s"
+                                   % (detail or "no diagnostic detail was returned"))
 
             mem = gpu.get("clocks_max_mem_mhz")
             self.write("  Memory clock")
@@ -974,7 +976,8 @@ class CliUi:
                 if ok:
                     self.write("Yes. The power limit on GPU %d was restored to %.0f W." % (number, default))
                 else:
-                    self.write("Yes. Saint could not restore the power limit on GPU %d without administrator permission." % number)
+                    self.write("Yes. Saint could not restore the power limit on GPU %d: %s"
+                               % (number, detail or "no diagnostic detail was returned"))
             else:
                 undo = self.ask(
                     "Undo the core clock lock on GPU %d (%s) and reset the core clock? [y/N]: "
@@ -986,7 +989,8 @@ class CliUi:
                 if ok:
                     self.write("Yes. The core clock on GPU %d was reset." % number)
                 else:
-                    self.write("Yes. Saint could not reset the core clock on GPU %d without administrator permission." % number)
+                    self.write("Yes. Saint could not reset the core clock on GPU %d: %s"
+                               % (number, detail or "no diagnostic detail was returned"))
 
     def show_idle_hardware(self):
         from . import idle_hardware
