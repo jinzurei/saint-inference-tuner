@@ -98,6 +98,8 @@ def test_replay_prints_chosen_k_and_report_only_notice(tmp_path):
     assert "Off by default: this is a report of the policy calculation, not a change to generation." in text
     assert "No engine was started, nothing was measured, no setting was changed, and no weights were edited." in text
     assert "Stock weights only, and no speedup was measured or is claimed." in text
+    assert "Changes output: live K>0 drafting is opt-in" in text
+    assert "lossless fixed K=0" in text
     assert "Spec policy OS notes" in text
     assert "Saint detected Linux." in text
     for phrase in ("\u2014", "\u2013"):
@@ -111,6 +113,7 @@ def test_replay_prints_drafting_off_and_zero_chosen_k(tmp_path):
     assert "Drafting stays on: no" in out
     assert "Chosen K for next step: 0" in out
     assert "Session switch events: off" in out
+    assert "Last completed window utility: 0.6667" in out
 
 
 def test_replay_uses_engine_defaults_and_order():
@@ -223,6 +226,9 @@ def test_arbitrary_os_name_in_sensor_is_unconfirmed():
     '{"policy": {"typo": 1}, "observations": []}',
     '{"switch": {"window": 0}, "observations": []}',
     '{"switch": {"backoff0": 8, "backoff_max": 4}, "observations": []}',
+    '{"policy": {"prior_accept": 1.5}, "observations": []}',
+    '{"policy": {"ema": 1.5}, "observations": []}',
+    '{"policy": {"ema": 0.0}, "observations": []}',
 ])
 def test_invalid_inputs_exit_2_with_os_notes(tmp_path, data):
     path = write_inputs(tmp_path, data)
@@ -289,6 +295,9 @@ def test_cli_main_replay_and_json_output(tmp_path, monkeypatch, capsys):
     assert payload["os"] == "linux"
     assert payload["measured_speedup"] is False
     assert payload["accepted_bounded_identity_claims"] is False
+    assert payload["changes_output_vs_no_draft"] is True
+    assert payload["last_utility"] is None
+    assert "Changes output: live K>0 drafting is opt-in" in payload["report_only"]
     assert "does not accept the bounded identity claims" in payload["report_only"]
     assert "Spec policy OS notes" in payload["os_explanation"]
 

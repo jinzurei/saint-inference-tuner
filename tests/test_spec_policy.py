@@ -56,6 +56,27 @@ class KChoice(unittest.TestCase):
         with self.assertRaises(ValueError):
             sp.KPolicy(k_set=(1, 2))
 
+    def test_policy_parameter_bounds(self):
+        for kwargs in (
+            {"prior_accept": 1.5},
+            {"prior_accept": -0.1},
+            {"prior_accept": float("nan")},
+            {"ema": 0.0},
+            {"ema": 1.5},
+            {"ema": float("inf")},
+            {"prior_cost_per_k": -0.01},
+            {"calib_steps": -1},
+            {"explore_every": -1},
+        ):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                sp.KPolicy(**kwargs)
+        with self.assertRaises(ValueError):
+            sp.KPolicy().observe(1, 0, float("nan"))
+
+    def test_k_beyond_k_max_rejected(self):
+        with self.assertRaises(ValueError):
+            sp.KPolicy(k_set=(0, 1, 2)).observe(3, 0, 0.03)
+
 
 class Switch(unittest.TestCase):
     def test_turns_off_after_n_bad_windows_and_backs_off(self):
@@ -89,6 +110,58 @@ class Switch(unittest.TestCase):
         s.observe(2.0, 1, 1.0, 1.0)
         s.observe(0.5, 1, 1.0, 1.0)
         self.assertTrue(s.drafting())
+
+    def test_switch_bounds_and_observation_validation(self):
+        for kwargs in (
+            {"window": 0},
+            {"n_bad": 0},
+            {"hysteresis": -0.05},
+            {"hysteresis": float("nan")},
+            {"backoff0": 8, "backoff_max": 4},
+        ):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                sp.SessionSwitch(**kwargs)
+        with self.assertRaises(ValueError):
+            sp.SessionSwitch().observe(-1.0, 1, 1.0, 1.0)
+
+    def test_last_utility_recorded_per_completed_window(self):
+        s = sp.SessionSwitch(window=2, n_bad=2, backoff0=4)
+        self.assertIsNone(s.last_u)
+        s.observe(1.2, 2, 1.5, 1.0)
+        self.assertIsNone(s.last_u)
+        s.observe(1.2, 2, 1.5, 1.0)
+        self.assertAlmostEqual(s.last_u, 0.8)
+
+
+class StepAccount(unittest.TestCase):
+    def test_single_pass_step(self):
+        a = sp.SpecStepAccount()
+        a.begin(3)
+        self.assertFalse(a.record_verify(3, 2, False))
+        a.finish_tokens(3)
+        self.assertEqual((a.drafted, a.accepted, a.tokens), (3, 2, 3))
+        self.assertFalse(a.pending)
+        self.assertFalse(a.replay)
+
+    def test_checkpoint_replay_step_feeds_early_stop_once(self):
+        # Standard transformer (use_ckpt_tgt): partial acceptance restores the
+        # checkpoint and replays accepted tokens; the logical step must still
+        # record the original draft/accept counts and turn off low-utility drafting.
+        a = sp.SpecStepAccount()
+        a.begin(3)
+        self.assertTrue(a.record_verify(3, 0, True))
+        self.assertFalse(a.record_verify(1, 1, False))
+        a.finish_tokens(1)
+        s = sp.SessionSwitch(window=1, n_bad=1, backoff0=4)
+        s.observe(float(a.tokens), a.k, 1.5, 1.0)
+        self.assertFalse(s.drafting())
+        self.assertEqual((a.drafted, a.accepted, a.tokens), (3, 0, 1))
+
+    def test_finish_before_complete_rejected(self):
+        a = sp.SpecStepAccount()
+        a.begin(2)
+        with self.assertRaises(ValueError):
+            a.finish_tokens(1)
 
 
 if __name__ == "__main__":

@@ -120,3 +120,35 @@ Feature gaps found (correctness, clarity, safety; independent of speed):
 
 No GPU run started. Files changed so far: `AGENT-PROGRESS.md` and the progress note under `progress-multi-20261216-0711/`. Tests run: none yet.
 Next step: implement the correctness, safety, and clarity fixes in C++ and Python with focused tests.
+
+
+## Step 2: Engine correctness, opt-in output-change labeling, and policy hardening
+
+Done:
+- `engine/saint-spec/saint_policy.h` + `src/saint_observer/spec_policy.py` (mirrored): validate `prior_accept` in `[0, 1]`, `ema` in `(0, 1]`, finite non-negative `prior_cost_per_k`, non-negative `calib_steps`/`explore_every`, `SessionSwitch` bounds (`window >= 1`, `n_bad >= 1`, `backoff0 >= 1`, `backoff_max >= backoff0`, finite `hysteresis >= 0`), and finite non-negative observations. Added `SessionSwitch.last_u` and `SpecStepAccount` (C++ and Python) to account for one logical step across a checkpoint-restore replay.
+- `engine/saint-spec/saint_loop.h`: default to lossless `fixed K=0` (`no_draft` supported); skip the drafter when adaptive `k_set` is only `{0}`; fix the checkpoint-replay accounting bug so partial-acceptance steps record `KPolicy.observe` with the full step duration and call `SessionSwitch.observe` once per logical step (previously never called on `use_ckpt_tgt` models); count `k_hist`, `n_drafted`, and `n_accept` once per logical step; check `llama_process` return codes and stop cleanly on context exhaustion (`context_full`); share `dump_top_logits`; expose `best_k`, `last_k`, `step_times`, `last_utility`, and `changes_output_vs_no_draft`.
+- `engine/saint-spec/saint-spec.cpp`: replaced the duplicated loop with `saint::SpecLoop`; default to `fixed K=0`; strict integer/k-set parsing (no silent `atoi` fallback); startup log and `--saint-out` JSON label `changes_output` and bounded `identity` notes plus `context_full`, `chosen_k`, `best_k`, `last_utility`.
+- `engine/saint-spec/saint-spec-server.cpp`: default to `fixed K=0`; support `--saint-no-draft`; strict flag parsing; reject non-default `repeat_penalty`, `presence_penalty`, `frequency_penalty`, and `logit_bias` in `greedy_check`; expose `changes_output` and policy diagnostics in `/metrics` and response `usage`.
+- `src/saint_observer/spec_policy_cli.py`: enforce `prior_accept <= 1` and `0 < ema <= 1`; report `last_utility` and the `"Changes output"` opt-in notice; `bench/saint_spec_server_smoke/run_smoke.py` parses the new metrics fields.
+- Tests: extended `engine/saint-spec/policy_test.cpp`, `tests/test_spec_policy.py`, `tests/test_spec_policy_cli.py`, `tests/test_saint_spec_server_smoke.py`, and added `tests/test_saint_spec_engine.py` (compiles/runs `policy_test.cpp`, checks engine source invariants, builds both binaries and verifies CLI flag rejection without a model or GPU).
+
+Test results (CPU only, no GPU run, no speedup claimed):
+- Built `saint-spec` and `saint-spec-server` with `build.sh` / `build-server.sh` (`policy_test: all passed`).
+- Focused suite: 278 passed, 242 subtests passed.
+- Full suite (`PYTHONPATH=src:.`, `-k "not test_no_em_or_en_dashes_in_any_text_file"`): 2831 passed, 5 skipped, 1000 subtests passed in 61.36s. The deselected dash check scans all `.log` files and trips on the pre-existing untracked harness log `kimi.log`; all 18 changed/new files were verified free of em/en dashes.
+- README line 7 md5 unchanged (`8a06796ca325bdee3c76ed18866efabb`); `UPDATE-2-NOTES.md` untouched; items 22, 23, 24 remain `[~]`.
+- Kept test/scratch paths (nothing deleted):
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-kimi-spec-identity-20261216-0742/build-20261216-0742` (first build attempt, compile error kept)
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-kimi-spec-identity-20261216-0742/build-20261216-0742-r2`
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-kimi-spec-identity-20261216-0742/build-server-20261216-0742-r2`
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-kimi-spec-identity-20261216-0742/runner-20261216-0742`
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-kimi-spec-identity-20261216-0742/kept-aside-20261216-0742`
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-kimi-spec-identity-20261216-0742/basetemp-20261216-0742-r1`
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-kimi-spec-identity-20261216-0742/basetemp-20261216-0742-r2`
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-kimi-spec-identity-20261216-0742/basetemp-20261216-0742-full`
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-kimi-spec-identity-20261216-0742/basetemp-20261216-0742-full2`
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-kimi-spec-identity-20261216-0742/basetemp-20261216-0742-full3`
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-kimi-spec-identity-20261216-0742/saint-tests-*` (4gw3sfch, 5pduxhdz, ibvkzisg, mm2yyn1e, qva7xii_)
+  - Test-created untracked files in the worktree (`.kept-test-fixtures.log`, `.weight-audit-scratch.log`, `.weight-tune-scratch.log`, `crossos-temp-dirs-20261215-1349.log`, `scratch-tmp-dirs.log`, `p31-e2e-*`, and appended `.scratch-temp-paths.log`) are left in place and uncommitted.
+
+Next step: write `SPEC-IDENTITY-20261216-0742.md` documenting what works, what still fails, the exact deferred GPU run needed, and the changes made; then final checkpoint commit.

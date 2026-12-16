@@ -4,7 +4,9 @@ Reuses spec_policy.KPolicy and spec_policy.SessionSwitch on caller-supplied
 observations from a JSON file. It starts no engine, runs no measurement,
 changes no setting, edits no weights, and claims no speedup. Items 23 and 24
 remain open for Jin: this command reports the policy calculation only and does
-not accept the bounded identity claims. Both features stay off by default.
+not accept the bounded identity claims. Live K>0 drafting is off by default in
+the engine (which defaults to lossless fixed K=0), opt-in, and labeled "changes
+output" relative to no-draft greedy decoding.
 """
 import json
 import math
@@ -29,7 +31,8 @@ FEATURE_OS_DIFFERENCES = (
     ("Per-step draft length policy (KPolicy)", (
         "replaying supplied observations is local Python arithmetic; "
         "live per-step K choice in generation needs an engine build that "
-        "implements it (such as saint-spec) and stays off by default.",
+        "implements it (such as saint-spec), stays off by default (lossless "
+        "fixed K=0), and is labeled changes output when K>0 is opted in.",
         "the same replay arithmetic applies, but Saint has no "
         "confirmed Windows engine build with live per-step K choice, so live "
         "use is not recommended here and stays off by default.",
@@ -39,7 +42,8 @@ FEATURE_OS_DIFFERENCES = (
     )),
     ("Live early stop (SessionSwitch)", (
         "replaying supplied window observations is local Python "
-        "arithmetic; the live off-switch depends on the engine runtime and "
+        "arithmetic; the live off-switch depends on the engine runtime, "
+        "only runs when K>0 drafting is opted in (changes output), and "
         "stays off by default.",
         "the same replay arithmetic applies, but Saint has no "
         "confirmed Windows engine runtime for the live off-switch, so live use "
@@ -131,6 +135,12 @@ def replay(data):
     for key in ("prior_accept", "ema", "prior_cost_per_k"):
         if key in policy_cfg:
             policy_kwargs[key] = _number(policy_cfg[key], "policy." + key, 0.0)
+    if "prior_accept" in policy_kwargs and policy_kwargs["prior_accept"] > 1.0:
+        raise ValueError("policy.prior_accept must be at most 1")
+    if "ema" in policy_kwargs and policy_kwargs["ema"] <= 0.0:
+        raise ValueError("policy.ema must be greater than 0 and at most 1")
+    if "ema" in policy_kwargs and policy_kwargs["ema"] > 1.0:
+        raise ValueError("policy.ema must be greater than 0 and at most 1")
     for key in ("calib_steps", "explore_every"):
         if key in policy_cfg:
             policy_kwargs[key] = _integer(policy_cfg[key], "policy." + key, 0)
@@ -208,6 +218,8 @@ def replay(data):
         "acceptance": list(pol.acc),
         "switch_events": list(sw.events),
         "switch_backoff": sw.backoff,
+        "last_utility": sw.last_u,
+        "changes_output_vs_no_draft": True,
         "steps": steps,
     }
 
@@ -229,6 +241,9 @@ def render_text(report):
     if report["switch_events"]:
         lines.append("  Session switch events: %s"
                      % ", ".join(report["switch_events"]))
+    if report["last_utility"] is not None:
+        lines.append("  Last completed window utility: %.4f"
+                     % report["last_utility"])
     for k in report["k_set"]:
         key = str(k)
         lines.append("  K=%d: expected tokens %.4f, step time %.6f s"
@@ -237,6 +252,10 @@ def render_text(report):
     lines.extend((
         "Items 23 and 24 stay open for Jin: this command reports the policy "
         "calculation only and does not accept the bounded identity claims.",
+        "Changes output: live K>0 drafting is opt-in and can change tokens "
+        "relative to no-draft greedy decoding (upstream llama.cpp multi-token "
+        "verify numerics). Saint's engine defaults to lossless fixed K=0; "
+        "adaptive K and fixed K>0 must be requested explicitly.",
         "Off by default: this is a report of the policy calculation, not a "
         "change to generation. No engine was started, nothing was measured, "
         "no setting was changed, and no weights were edited. Stock weights "
