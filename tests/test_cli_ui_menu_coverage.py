@@ -63,6 +63,7 @@ COMMAND_TO_FEATURE = {
     "profile-slow": ("profile-slow",),
     "time-to-answer": ("time-to-answer",),
     "speed-levers": ("speed-levers",),
+    "turboquant": ("turboquant",),
     "engine-catalog": ("engine-catalog",),
     "ternary-kernel": ("ternary-kernel",),
     "launch-snippets": ("launch-snippets",),
