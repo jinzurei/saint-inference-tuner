@@ -798,6 +798,12 @@ def _route_main(a, ap):
 def _snapshot_main(a, ap):
     from . import prefix_snapshot as ps
     from . import oslayer
+    os_explanations = {
+        "save": ps.save_os_explanation,
+        "restore": ps.restore_os_explanation,
+        "verify": ps.verify_os_explanation,
+        "speedup": ps.speedup_os_explanation,
+    }
     try:
         if a.action == "speedup":
             if a.cold_ms is None or a.warm_ms is None:
@@ -825,14 +831,21 @@ def _snapshot_main(a, ap):
             return 0 if ok else 1
         fn = ps.save_snapshot if a.action == "save" else ps.restore_snapshot
         result = fn(a.url, a.slot, a.filename)
-        os_fn = ps.save_os_explanation if a.action == "save" else ps.restore_os_explanation
+        os_fn = os_explanations[a.action]
         sensor = oslayer.detect()
-        result["os"] = sensor.get("os", "unknown") if isinstance(sensor, dict) else "unknown"
-        result["os_notes"] = os_fn(sensor)
-        print(json.dumps(result, indent=2))
+        if isinstance(result, dict):
+            result["os"] = sensor.get("os", "unknown") if isinstance(sensor, dict) else "unknown"
+            result["os_notes"] = os_fn(sensor)
+            print(json.dumps(result, indent=2))
+        else:
+            print(json.dumps(result, indent=2))
+            print(os_fn(sensor))
         return 0
     except (ValueError, OSError) as e:
         print("snapshot: %s" % e, file=sys.stderr)
+        os_fn = os_explanations.get(a.action)
+        if os_fn is not None:
+            print(os_fn(oslayer.detect()), file=sys.stderr)
         return 2
 
 
