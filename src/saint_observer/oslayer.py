@@ -446,6 +446,14 @@ def _status_label(sensor, fid):
     return "could not confirm"
 
 
+def feature_status(sensor, fid):
+    """Public status label for a feature on this sensor: available, not available,
+    warn only, or could not confirm. Fails safe to could not confirm."""
+    if not isinstance(sensor, dict):
+        return "could not confirm"
+    return _status_label(sensor, fid)
+
+
 def _os_label(sensor):
     os_name = sensor.get("os", "unknown")
     if os_name == "macos":

@@ -22,6 +22,9 @@ RESULTS_EXPORT_LAY = {
     "who": "people who want to post or compare Saint results",
 }
 
+SIMULATED_NOTE = ("Windows and macOS notes are simulated only, not tested on a "
+                  "real machine.")
+
 # ---------------------------------------------------------------------------
 # Internal helpers
 # ---------------------------------------------------------------------------
@@ -308,10 +311,44 @@ def leak_check(obj, private=()):
     return problems
 
 
-def build_bundle(measurement, private=()):
+def os_notes_block(sensor=None):
+    """Per-feature OS explanations for this export as plain JSON-safe data.
+
+    Covers which OS was detected, how Linux, Windows and macOS differ for the
+    engine and GPU features this export can describe, and why a feature may not
+    work on this machine. sensor is an oslayer.detect() dict; None detects the
+    real machine. A missing or unknown sensor fails safe: every feature entry
+    then carries the exact unknown-support phrase.
+    """
+    from . import oslayer
+    if sensor is None:
+        sensor = oslayer.detect()
+    if not isinstance(sensor, dict):
+        sensor = {"os": "unknown", "features": {}}
+    features = {}
+    for fid in oslayer.ENGINE_NOTE_IDS:
+        entry = oslayer.EXPLAIN[fid]
+        features[fid] = {
+            "title": entry["title"],
+            "status": oslayer.feature_status(sensor, fid),
+            "linux": entry["linux"],
+            "windows": entry["windows"],
+            "macos": entry["macos"],
+            "here": list(entry["explain"](fid, sensor)),
+        }
+    return {
+        "detected_os": oslayer.detected_os_phrase(sensor),
+        "simulation_notice": SIMULATED_NOTE,
+        "features": features,
+    }
+
+
+def build_bundle(measurement, private=(), os_sensor=None):
     """Build a sanitized, reproducible benchmark bundle from a measurement dict.
 
     measurement is a plain dict. Uses an ALLOWLIST so unknown keys are dropped.
+    os_sensor is an oslayer.detect() dict used for the OS notes; None detects
+    the real machine.
     Returns a dict ready for serialization.
     Raises ValueError if leak_check finds problems or numbers are invalid.
     Never mutates the input.
@@ -465,6 +502,7 @@ def build_bundle(measurement, private=()):
         },
         "notes": notes,
         "lay": dict(RESULTS_EXPORT_LAY),
+        "os_notes": os_notes_block(os_sensor),
         "privacy": {
             "opt_in": True,
             "auto_upload": False,
