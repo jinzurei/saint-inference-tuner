@@ -479,6 +479,47 @@ class TestNewExpertFeatures:
         assert rc == 0
         assert expected in out
 
+    @pytest.mark.parametrize("feature,explanation_module,inputs", [
+        ("route", "warm_router", ["raise-os-error"]),
+        ("reasoning-guard", "reasoning_guard", ["0", "100", "100", "0", "512"]),
+    ])
+    @pytest.mark.parametrize("system,machine", [
+        ("Linux", "x86_64"),
+        ("Windows", "AMD64"),
+        ("Darwin", "arm64"),
+        ("Plan9", "x86_64"),
+    ])
+    def test_expert_error_prints_feature_os_explanation_once(
+            self, feature, explanation_module, inputs, system, machine,
+            monkeypatch):
+        from saint_observer import reasoning_guard, warm_router
+
+        modules = {"reasoning_guard": reasoning_guard,
+                   "warm_router": warm_router}
+        if feature == "route":
+            def fail_to_load_config(path):
+                raise OSError("simulated route config failure")
+
+            monkeypatch.setattr(warm_router, "load_config_file",
+                                fail_to_load_config)
+        sensor = oslayer.detect(platform_system=system, machine=machine,
+                                env={}, which=lambda n: None,
+                                read_text=lambda p: None)
+        expected = modules[explanation_module].os_explanation(sensor)
+        deps = cli_ui.CliUiDeps(plan_fn=make_oversized_plan,
+                                os_sensor=sensor)
+        rc, out, _ = run_ui(
+            ["1", menu_number(feature), *inputs, BACK, "4"], deps)
+
+        assert rc == 0
+        assert "error:" in out
+        if feature == "route":
+            assert "error: simulated route config failure" in out
+        assert out.count(expected) == 1
+        if sensor["os"] == "unknown":
+            assert oslayer.UNKNOWN_PHRASE in expected
+            assert "will not recommend this" in expected
+
     def test_diagnose_advice_and_unknown_os(self):
         plan = make_oversized_plan()
         deps = cli_ui.CliUiDeps(plan_fn=lambda: plan, os_sensor=unknown_sensor())

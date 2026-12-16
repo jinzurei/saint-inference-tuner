@@ -390,7 +390,8 @@ class CliUi:
                 handler()
             except (ValueError, OSError) as e:
                 self.write("error: %s" % e)
-                self._write_expert_os_notes(fid)
+                if fid not in ("route", "reasoning-guard"):
+                    self._write_expert_os_notes(fid)
             self.write("")
 
     def show_os(self):
