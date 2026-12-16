@@ -217,6 +217,106 @@ def test_recorded_result_replay_does_not_decide_from_truncated_pair():
     assert "trailing A/B run is incomplete" in result["reason"]
 
 
+def test_legacy_recorded_pairs_are_recomputed_without_fabricating_hashes():
+    pairs = []
+    for pair_index, b_decode in enumerate((11.0, 9.0)):
+        pairs.append({
+            "pair": pair_index,
+            "order": "AB" if pair_index == 0 else "BA",
+            "A": {"decode_tps": 10.0, "prompt_tps": 100.0},
+            "B": {"decode_tps": b_decode, "prompt_tps": b_decode * 10},
+        })
+    recorded = {"identity_ok": True, "ab": {"pairs": pairs}}
+
+    result = RUNNER_MODULE.analyze_recorded_result(recorded)
+    report = RUNNER_MODULE.render_report(result, result["runs"])
+
+    assert result["completed_pairs"] == 2
+    assert result["identity_ok"] is True
+    assert result["identity_by_prompt"] == {}
+    assert result["measurement_verdict"] == "inconclusive"
+    assert "stored legacy summary" in report
+
+
+def test_collection_pools_only_matching_config_and_prompt_identity():
+    recordings = [
+        {"source": "/records/one/ab_result.json",
+         "recorded": {"runs": [
+             recorded_run("A", 50.0, 800.0, "run-001-A"),
+             recorded_run("B", 50.5, 810.0, "run-001-B"),
+         ]},
+         "configuration": ("llama-server", "-m", "model", "-n-cpu-moe", "6")},
+        {"source": "/records/two/ab_result.json",
+         "recorded": {"runs": [
+             recorded_run("A", 50.0, 800.0, "run-001-A"),
+             recorded_run("B", 50.5, 810.0, "run-001-B"),
+         ]},
+         "configuration": ("llama-server", "-m", "model", "-n-cpu-moe", "6")},
+    ]
+
+    groups = RUNNER_MODULE.analyze_recorded_collection(recordings)
+
+    assert len(groups) == 1
+    assert len(groups[0]["sources"]) == 2
+    assert groups[0]["result"]["completed_pairs"] == 2
+
+
+def test_collection_refuses_to_pool_different_config_or_identity():
+    first = {
+        "source": "/records/one/ab_result.json",
+        "recorded": {"runs": [
+            recorded_run("A", 50.0, 800.0, "run-001-A"),
+            recorded_run("B", 50.5, 810.0, "run-001-B"),
+        ]},
+        "configuration": ("llama-server", "-n-cpu-moe", "6"),
+    }
+    other_config = {
+        "source": "/records/two/ab_result.json",
+        "recorded": {"runs": [
+            recorded_run("A", 50.0, 800.0, "run-001-A"),
+            recorded_run("B", 50.5, 810.0, "run-001-B"),
+        ]},
+        "configuration": ("llama-server", "-n-cpu-moe", "4"),
+    }
+    other_identity = {
+        "source": "/records/three/ab_result.json",
+        "recorded": {"runs": [
+            recorded_run("A", 50.0, 800.0, "run-001-A"),
+            recorded_run("B", 50.5, 810.0, "run-001-B"),
+        ]},
+        "configuration": first["configuration"],
+    }
+    other_identity["recorded"]["runs"][1]["prompt_token_md5"]["code"] = [
+        "different"]
+
+    groups = RUNNER_MODULE.analyze_recorded_collection(
+        [first, other_config, other_identity])
+
+    assert len(groups) == 3
+    assert all(len(group["sources"]) == 1 for group in groups)
+    assert all(group.get("not_pooled_reason") for group in groups)
+
+
+def test_collection_reports_completed_or_aborted_arms_without_pair():
+    runs = [
+        recorded_run("A", 50.0, 800.0, "run-001-A"),
+        recorded_run("B", 50.5, 810.0, "run-001-B"),
+        recorded_run("A", 50.0, 800.0, "run-002-A"),
+        recorded_run("B", 0.0, 0.0, "run-002-B", status="aborted"),
+    ]
+    recordings = [{
+        "source": "/records/partial/ab_result.json",
+        "recorded": {"runs": runs},
+        "configuration": ("llama-server", "-n-cpu-moe", "6"),
+    }]
+
+    report = RUNNER_MODULE.render_recorded_collection(
+        RUNNER_MODULE.analyze_recorded_collection(recordings))
+
+    assert "run-002-A completed but has no matching arm; excluded" in report
+    assert "run-002-B aborted:" in report
+
+
 def test_analyze_recorded_cli_does_not_run_benchmark(tmp_path, capsys):
     source = tmp_path / "ab_result.json"
     source_data = json.dumps({
@@ -235,6 +335,37 @@ def test_analyze_recorded_cli_does_not_run_benchmark(tmp_path, capsys):
     assert "95% anytime-valid intervals:" in output
     assert "GPU busy" not in output
     assert source.read_text() == source_data
+
+
+def test_analyze_recorded_cli_pools_matching_files_and_reports_config(
+        tmp_path, capsys):
+    source_paths = []
+    config = (
+        "/home/jin/llama.cpp/opt/llama-b12977/llama-server",
+        "-m", "/models/test.gguf", "-c", "8192", "-n-cpu-moe", "6",
+        "-lm",
+    )
+    for folder in ("one", "two"):
+        output = tmp_path / folder
+        output.mkdir()
+        source = output / "ab_result.json"
+        source.write_text(json.dumps({"runs": [
+            recorded_run("A", 50.0, 800.0, "run-001-A"),
+            recorded_run("B", 50.5, 810.0, "run-001-B"),
+        ]}), encoding="utf-8")
+        command_a = " ".join(config + ("mmap",))
+        command_b = " ".join(config + ("dio",))
+        (output / "launch.log").write_text(
+            "run-001-A: %s\nrun-001-B: %s\n" % (command_a, command_b),
+            encoding="utf-8")
+        source_paths.append(str(source))
+
+    exit_code = RUNNER_MODULE.main(["--analyze-recorded"] + source_paths)
+    output = capsys.readouterr().out
+
+    assert exit_code == 0
+    assert "Pooled complete pairs: 2 from 2 records" in output
+    assert "pairs completed: 2" in output
 
 
 def test_write_result_includes_power_context(tmp_path):

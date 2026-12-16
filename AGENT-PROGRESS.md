@@ -316,3 +316,80 @@ Feature and report committed locally as `b0f054d` (`Add read-only item 33
 replay CLI`) on `copilot-ab33-cli-20261216-0843`. Wheel build/installed-loader
 checks passed; focused tests passed. The pre-existing untracked `BRIEF.md` and
 `copilot.log` remain untouched. No push or merge was performed.
+
+# AGENT-PROGRESS: item 33 recorded-pairs comparison (2026-12-16)
+
+Branch: copilot-ab33-pairs-20261216-0920 (base 78b8f46)
+TMPDIR: /home/jin/saint-update2-20261210-1905/tmpdir-copilot-ab33-pairs-20261216-0920
+
+## Step 1: Locate and assess saved measurements
+
+Done:
+- Confirmed the branch is at the requested base and preserved pre-existing
+  untracked `BRIEF.md` and `copilot.log`.
+- Found three saved result JSON files: a one-arm/one-abort attempt from
+  2026-12-15 20:36, a clean four-pair result from 2026-12-15 21:01, and an
+  older 12-pair result from 2026-12-14.
+- The 20:36 attempt's A arm completed; B aborted because available RAM was
+  2,382,332 KiB, below the 3 GiB guard.
+- All eight arms in the 21:01 result completed; all six prompt token hashes
+  match across A and B. Its four-pair speed intervals cross zero.
+- The older result has twelve complete A/B pairs and a stored identical-output
+  summary, but its launch config differs (CPU MoE and KV cache settings) and
+  it lacks per-prompt output hashes. It cannot be pooled with the 21:01 run.
+- A prior saved run was initially inspected as a metrics report; I will also
+  verify its source logs/configuration and explicitly keep it as a separate
+  historical group rather than combine incompatible measurements.
+- No benchmark, model load, or service operation was performed.
+
+Next: inspect remaining item 33 launch logs, implement multi-record replay that
+keeps incompatible or identity-unverifiable records separate, test it without
+benchmarking, and write `AB33-PAIRS-20261216-0920.md`.
+
+## Step 2: Multi-record replay and evidence review
+
+Done:
+- Extended offline replay to accept multiple result JSON files, reanalyze old
+  pair-based results, and pool only complete pairs with matching launch
+  settings and complete per-prompt output identity. Launch settings come from
+  each adjacent `launch.log`; only the mmap/dio flag is removed for matching.
+- Duplicate source paths are rejected; legacy identity summaries remain
+  visible but are not treated as per-prompt fingerprints for pooling.
+- Read-only replay of the three JSON records reports 4 current compatible
+  candidate pairs, 12 historical pairs in a separate legacy group, and an
+  earlier one-A/one-abort record separately. No pairs can be safely pooled
+  across these configurations/identity records.
+- Read the remaining out directories in place. 2026-12-11 00:49 and
+  2026-12-14 02:25 contain only A server startup logs and no measured pair.
+  2026-12-14 02:54 has an A benchmark result but B stops during server
+  startup; no B measurement/result JSON exists. Reason for that stop is not
+  recorded.
+- Focused validation: 64 passed and 73 subtests passed. The first pytest
+  attempt found no global pytest; ran the same suite using uv's temporary
+  pytest environment without changing project dependencies.
+- Test logs:
+  `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-ab33-pairs-20261216-0920/pytest-logs-ab33-pairs-20261216-1003/`
+- Pytest basetemp:
+  `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-ab33-pairs-20261216-0920/pytest-basetemp-ab33-pairs-20261216-1003`
+
+Next: finalize the task report, run final checks/replay, and commit locally.
+No benchmark, service, model, or settings were touched.
+
+## Step 3: Final validation
+
+Done:
+- Final focused replay, memory-guard, CLI, and parser suite: 65 passed and
+  73 subtests passed.
+- Final `git diff --check` passes.
+- Replayed the existing three JSON records again after the last changes; the
+  four-pair current run, 12-pair legacy run, and aborted attempt remain
+  separate. The 4-pair intervals still cross zero.
+- Final retained pytest basetemp:
+  `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-ab33-pairs-20261216-0920/pytest-basetemp-ab33-pairs-20261216-1114`
+- Final test logs outside basetemp:
+  `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-ab33-pairs-20261216-0920/pytest-logs-ab33-pairs-20261216-1114/`
+- Final combined replay output:
+  `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-ab33-pairs-20261216-0920/replay-logs-ab33-pairs-20261216-1058/combined-replay.txt`
+- Wrote `AB33-PAIRS-20261216-0920.md`.
+
+Next: create the requested local-only commit. Do not push or merge.

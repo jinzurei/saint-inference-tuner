@@ -49,6 +49,32 @@ def test_saint_tuner_replays_saved_item33_result_without_mutating_input(
     assert source.read_text(encoding="utf-8") == original
 
 
+def test_saint_tuner_replays_multiple_saved_results_together(tmp_path, capsys):
+    sources = []
+    command = (
+        "/home/jin/llama.cpp/opt/llama-b12977/llama-server "
+        "-m /models/test.gguf -c 8192 -n-cpu-moe 6 -lm "
+    )
+    for folder in ("first", "second"):
+        output = tmp_path / folder
+        output.mkdir()
+        source = output / "ab_result.json"
+        source.write_text(json.dumps(recorded_result()), encoding="utf-8")
+        (output / "launch.log").write_text(
+            "run-001-A: %smmap\nrun-001-B: %sdio\n"
+            % (command, command),
+            encoding="utf-8")
+        sources.append(str(source))
+
+    exit_code = cli.main(["ab33-replay"] + sources)
+    captured = capsys.readouterr()
+
+    assert exit_code == 0
+    assert "Pooled complete pairs: 8 from 2 records" in captured.out
+    assert "pairs completed: 8" in captured.out
+    assert captured.err == ""
+
+
 @pytest.mark.parametrize(
     "contents", ["{", '{"runs": [{"arm": "A", "status": "complete"}]}'])
 def test_saint_tuner_reports_bad_recorded_results(contents, tmp_path, capsys):

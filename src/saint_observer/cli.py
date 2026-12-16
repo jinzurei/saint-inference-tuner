@@ -979,18 +979,20 @@ def build_parser(prog=None):
     ar = sp.add_parser(
         "ab33-replay",
         help="read-only replay of a saved looped-model storage A/B result",
-        description=("Replay a caller-supplied saved item 33 ab_result.json by "
+        description=("Replay one or more caller-supplied saved item 33 "
+                     "ab_result.json files by "
                      "reusing the existing offline analysis. Reports output "
                      "identity, speed intervals, abort reasons, and a storage "
-                     "decision separate from the speed verdict. Intervals that "
-                     "cross zero stay inconclusive. This command starts no "
-                     "engine or service, runs no GPU benchmark, changes no "
-                     "setting, and invents no winner."),
+        "decision separate from the speed verdict. It pools only "
+        "complete pairs with matching launch configuration and "
+        "per-prompt output identity. Intervals crossing zero stay "
+        "inconclusive. No engine, service, or benchmark is started."),
         epilog=_ex("examples:\n"
-                   "  saint-tuner ab33-replay /path/to/ab_result.json\n", prog),
+                   "  saint-tuner ab33-replay /path/to/ab_result.json\n"
+                   "  saint-tuner ab33-replay /path/to/one.json /path/to/two.json\n", prog),
         formatter_class=_Fmt)
-    ar.add_argument("inputs", metavar="AB_RESULT_JSON",
-                    help="caller-supplied saved result JSON from bench/ab_step33")
+    ar.add_argument("inputs", metavar="AB_RESULT_JSON", nargs="+",
+                    help="one or more saved result JSON files from bench/ab_step33")
 
     st = sp.add_parser("start", help="guided walkthrough: hardware, your models, then a numbered tuning plan",
                        description="A guided walkthrough for a first tuned run: your hardware, the models on "

@@ -69,11 +69,27 @@ def cmd_ab33_replay(args, out=None, err=None):
     stream = out if out is not None else sys.stdout
     error_stream = err if err is not None else sys.stderr
     try:
-        with open(args.inputs, encoding="utf-8") as source:
-            recorded = json.load(source)
         replay = _load_replay()
-        result = replay.analyze_recorded_result(recorded)
-        report = replay.render_report(result, result["runs"])
+        paths = args.inputs if isinstance(args.inputs, (list, tuple)) else [args.inputs]
+        recordings = []
+        seen = set()
+        for path in paths:
+            resolved = str(Path(path).resolve())
+            if resolved in seen:
+                raise ValueError("the same recorded result was supplied more than once")
+            seen.add(resolved)
+            with open(path, encoding="utf-8") as source:
+                recorded = json.load(source)
+            recordings.append({
+                "source": path, "recorded": recorded,
+                "configuration": replay.recorded_configuration(path),
+            })
+        if len(recordings) == 1:
+            result = replay.analyze_recorded_result(recordings[0]["recorded"])
+            report = replay.render_report(result, result["runs"])
+        else:
+            groups = replay.analyze_recorded_collection(recordings)
+            report = replay.render_recorded_collection(groups)
     except (OSError, ValueError, ImportError) as exc:
         print("cannot replay saved A/B result: %s" % exc, file=error_stream)
         return 2

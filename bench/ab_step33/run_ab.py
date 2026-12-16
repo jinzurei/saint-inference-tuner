@@ -18,6 +18,7 @@ import math
 import os
 import random
 import re
+import shlex
 import subprocess
 import sys
 import time
@@ -374,10 +375,43 @@ def compare_output_identity(run_records):
 
 def analyze_recorded_result(recorded):
     """Recompute comparison results from an existing ab_result.json payload."""
-    if not isinstance(recorded, dict) or not isinstance(recorded.get("runs"), list):
-        raise ValueError("recorded result must be an object with a runs list")
+    if not isinstance(recorded, dict):
+        raise ValueError("recorded result must be an object")
 
-    runs = recorded["runs"]
+    legacy_identity = None
+    runs = recorded.get("runs")
+    if not isinstance(runs, list):
+        analysis = recorded.get("ab")
+        pairs = analysis.get("pairs") if isinstance(analysis, dict) else None
+        if not isinstance(pairs, list) or not pairs:
+            raise ValueError(
+                "recorded result must contain runs or complete recorded pairs")
+        runs = []
+        for index, pair in enumerate(pairs, 1):
+            if not isinstance(pair, dict) or not all(
+                    isinstance(pair.get(arm), dict) for arm in ("A", "B")):
+                raise ValueError("each legacy pair must contain A and B results")
+            order = pair.get("order", "AB")
+            if order not in ("AB", "BA"):
+                raise ValueError("legacy pair order must be AB or BA")
+            for arm in order:
+                metrics = pair[arm]
+                if any(not isinstance(metrics.get(metric), (int, float))
+                       or not math.isfinite(metrics[metric])
+                       for metric in ("decode_tps", "prompt_tps")):
+                    raise ValueError(
+                        "each legacy arm must include finite speed metrics")
+                runs.append({
+                    "arm": arm, "status": "complete",
+                    "run_id": "legacy-pair-%03d-%s" % (index, arm),
+                    "result": {
+                        "decode_tps": metrics["decode_tps"],
+                        "prompt_tps": metrics["prompt_tps"],
+                    },
+                })
+        if isinstance(recorded.get("identity_ok"), bool):
+            legacy_identity = recorded["identity_ok"]
+
     for run in runs:
         if (not isinstance(run, dict) or run.get("arm") not in ("A", "B")
                 or run.get("status") not in ("complete", "aborted")):
@@ -403,6 +437,8 @@ def analyze_recorded_result(recorded):
         incomplete_reason = "a trailing A/B run is incomplete"
 
     identity_ok, identity_by_prompt = compare_output_identity(runs)
+    if legacy_identity is not None:
+        identity_ok = legacy_identity
     ab = analyze_runs(completed_pairs) if completed_pairs else None
     aborted = [run for run in runs if run["status"] == "aborted"]
     if aborted or incomplete_reason:
@@ -434,6 +470,194 @@ def analyze_recorded_result(recorded):
         "ab": ab,
     }
     return result
+
+
+def recorded_configuration(result_path):
+    """Return a launch-log config signature, excluding only the storage mode."""
+    launch_path = os.path.join(os.path.dirname(os.path.abspath(result_path)),
+                               "launch.log")
+    try:
+        with open(launch_path, encoding="utf-8") as launch:
+            lines = launch.readlines()
+    except OSError:
+        return None
+
+    signatures = set()
+    arms = set()
+    modes = {}
+    for line in lines:
+        match = re.match(r"run-[^:\s]+-([AB]):\s+(.+)$", line.strip())
+        if not match:
+            continue
+        arm, command = match.groups()
+        if "llama-server" not in command:
+            continue
+        try:
+            tokens = shlex.split(command)
+        except ValueError:
+            return None
+        if "-lm" not in tokens:
+            return None
+        index = tokens.index("-lm")
+        if index + 1 >= len(tokens) or tokens[index + 1] not in ("mmap", "dio"):
+            return None
+        signatures.add(tuple(tokens[:index] + tokens[index + 2:]))
+        arms.add(arm)
+        modes.setdefault(arm, set()).add(tokens[index + 1])
+    if (len(signatures) != 1 or arms != {"A", "B"}
+            or modes != {"A": {"mmap"}, "B": {"dio"}}):
+        return None
+    return next(iter(signatures))
+
+
+def _identity_signature(result):
+    by_prompt = result.get("identity_by_prompt") or {}
+    if result.get("identity_ok") is not True or not by_prompt:
+        return None
+    return tuple(
+        (prompt_id, tuple(hashes["A"]), tuple(hashes["B"]))
+        for prompt_id, hashes in sorted(by_prompt.items())
+    )
+
+
+def _completed_pair_runs(runs):
+    complete = []
+    for index in range(0, len(runs), 2):
+        pair = runs[index:index + 2]
+        if (len(pair) == 2
+                and {run.get("arm") for run in pair} == {"A", "B"}
+                and all(run.get("status") == "complete" for run in pair)):
+            ids = [run.get("run_id", "") for run in pair]
+            if (all(isinstance(run_id, str) for run_id in ids)
+                    and ids[0].rsplit("-", 1)[0] == ids[1].rsplit("-", 1)[0]):
+                complete.extend(pair)
+    return complete
+
+
+def analyze_recorded_collection(recordings):
+    """Pool only records with matching launch config and per-prompt identity."""
+    prepared = []
+    seen_sources = set()
+    for recording in recordings:
+        source = os.path.abspath(recording["source"])
+        if source in seen_sources:
+            raise ValueError("the same recorded result was supplied more than once")
+        seen_sources.add(source)
+        recorded = recording["recorded"]
+        result = analyze_recorded_result(recorded)
+        runs = result["runs"]
+        signature = _identity_signature(result)
+        config = recording.get("configuration")
+        pair_runs = _completed_pair_runs(runs)
+        prepared.append({
+            "source": source, "recorded": recorded, "result": result,
+            "runs": runs, "pair_runs": pair_runs, "configuration": config,
+            "identity_signature": signature,
+        })
+
+    grouped = {}
+    isolated = []
+    for item in prepared:
+        if item["pair_runs"] and item["configuration"] and item["identity_signature"]:
+            key = (item["configuration"], item["identity_signature"])
+            grouped.setdefault(key, []).append(item)
+        else:
+            isolated.append(item)
+
+    groups = []
+    for key, items in grouped.items():
+        if len(items) < 2:
+            isolated.extend(items)
+            continue
+        merged_runs = []
+        sources = []
+        for item in items:
+            source_name = os.path.basename(os.path.dirname(item["source"]))
+            paired_ids = {id(run) for run in item["pair_runs"]}
+            sources.append({
+                "source": item["source"],
+                "pairs": len(item["pair_runs"]) // 2,
+                "unpaired": [run for run in item["runs"]
+                             if id(run) not in paired_ids],
+            })
+            for run in item["pair_runs"]:
+                copied = dict(run)
+                copied["run_id"] = "%s:%s" % (
+                    source_name, run.get("run_id", run["arm"]))
+                merged_runs.append(copied)
+        groups.append({
+            "sources": sources,
+            "configuration": key[0],
+            "result": analyze_recorded_result({"runs": merged_runs}),
+        })
+
+    for item in isolated:
+        other_configs = {
+            other["configuration"] for other in prepared
+            if other is not item and other["configuration"]
+        }
+        config_mismatch = bool(
+            item["configuration"] and other_configs
+            and any(config != item["configuration"] for config in other_configs)
+        )
+        if not item["configuration"]:
+            reason = "launch config is missing, malformed, or differs between arms"
+        elif not item["identity_signature"]:
+            reason = (
+                "complete per-prompt identity fingerprints are unavailable or "
+                "do not match across the recorded arms")
+            if config_mismatch:
+                reason += "; launch configuration also differs from other inputs"
+        elif not item["pair_runs"]:
+            reason = "no complete A/B pair is available to pool"
+        else:
+            reason = "no second result with matching config and output identity"
+            if config_mismatch:
+                reason += "; launch configuration differs from other inputs"
+        groups.append({
+            "sources": [{
+                "source": item["source"],
+                "pairs": len(item["pair_runs"]) // 2,
+                "unpaired": [run for run in item["runs"]
+                             if id(run) not in {
+                                 id(pair_run) for pair_run in item["pair_runs"]
+                             }],
+            }],
+            "configuration": item["configuration"],
+            "result": item["result"],
+            "not_pooled_reason": reason,
+        })
+    return groups
+
+
+def render_recorded_collection(groups):
+    lines = ["# Step 33 recorded A/B comparison", ""]
+    for index, group in enumerate(groups, 1):
+        sources = group["sources"]
+        pooled = len(sources) > 1
+        title = ("Compatible group %d" if pooled else "Separate record %d") % index
+        lines.extend(["## " + title, ""])
+        if pooled:
+            lines.append("Pooled complete pairs: %d from %d records" %
+                         (sum(source["pairs"] for source in sources),
+                          len(sources)))
+        else:
+            lines.append("Source: %s" % sources[0]["source"])
+            lines.append("Not pooled: %s" % group["not_pooled_reason"])
+        for source in sources:
+            lines.append("- %s: %d complete pair(s)" %
+                         (source["source"], source["pairs"]))
+            for run in source["unpaired"]:
+                if run.get("status") == "aborted":
+                    lines.append("  - %s aborted: %s" %
+                                 (run.get("run_id", run["arm"]),
+                                  run.get("abort_reason", "unknown reason")))
+                else:
+                    lines.append("  - %s completed but has no matching arm; excluded" %
+                                 run.get("run_id", run["arm"]))
+        rendered = render_report(group["result"], group["result"]["runs"])
+        lines.extend([""] + rendered.splitlines()[1:] + [""])
+    return "\n".join(lines).rstrip() + "\n"
 
 
 def sample_sd(values):
@@ -543,6 +767,11 @@ def render_report(result, run_records):
              % ("identical" if result["identity_ok"] is True else
                 "different" if result["identity_ok"] is False else "not assessed"),
              "", "Per-run results (decode tok/s, long-prefill prompt tok/s):"]
+    if result.get("identity_ok") is True and not result.get("identity_by_prompt"):
+        lines.extend([
+            "Output identity basis: stored legacy summary; per-prompt "
+            "fingerprints unavailable.",
+        ])
     for run in run_records:
         if run.get("status") == "complete":
             got = run["result"]
@@ -640,18 +869,29 @@ def write_result(out_dir, result, run_records, log):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
-        "--analyze-recorded", metavar="AB_RESULT_JSON",
-        help="recompute and report a saved ab_result.json without starting a benchmark",
+        "--analyze-recorded", metavar="AB_RESULT_JSON", nargs="+",
+        help="recompute saved ab_result.json files without starting a benchmark",
     )
     args = parser.parse_args(argv)
     if args.analyze_recorded:
         try:
-            with open(args.analyze_recorded, encoding="utf-8") as f:
-                recorded = json.load(f)
-            result = analyze_recorded_result(recorded)
+            recordings = []
+            for path in args.analyze_recorded:
+                with open(path, encoding="utf-8") as f:
+                    recorded = json.load(f)
+                recordings.append({
+                    "source": path, "recorded": recorded,
+                    "configuration": recorded_configuration(path),
+                })
+            if len(recordings) == 1:
+                result = analyze_recorded_result(recordings[0]["recorded"])
+                report = render_report(result, result["runs"])
+            else:
+                groups = analyze_recorded_collection(recordings)
+                report = render_recorded_collection(groups)
         except (OSError, ValueError, json.JSONDecodeError) as exc:
             fail(2, "cannot analyze recorded result: %s" % exc)
-        print(render_report(result, result["runs"]), end="")
+        print(report, end="")
         return 0
 
     check_gates()
