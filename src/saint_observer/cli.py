@@ -4,6 +4,8 @@ Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit,
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
+import contextlib
+import io
 import json
 import os
 import sys
@@ -1866,6 +1868,13 @@ def build_parser(prog=None):
                               "subcommands and flags, environment variables, files written, exit codes "
                               "and installed engine adapters.",
                   epilog=_ex(DESCRIBE_EXAMPLES, prog), formatter_class=_Fmt)
+    from . import why_coverage
+    for command in why_coverage.CLI_FEATURES:
+        feature_parser = sp.choices.get(command)
+        if feature_parser is not None:
+            feature_parser.add_argument(
+                "--technical", action="store_true",
+                help="also print the technical detail section")
     return ap
 
 
@@ -2260,7 +2269,7 @@ def _engine_catalog_main(a, ap):
     return 0
 
 
-def main(argv=None):
+def _main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     ap = build_parser()
     if not argv or argv in (["-h"], ["--help"]):
@@ -2511,6 +2520,62 @@ def main(argv=None):
         return 0
     ap.print_help()
     return 2
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if not argv or any(arg in ("-h", "--help") for arg in argv):
+        return _main(argv)
+    from . import why_coverage
+    feature = why_coverage.CLI_FEATURES.get(argv[0])
+    if feature is None:
+        return _main(argv)
+    technical = "--technical" in argv
+    json_output = "--json" in argv
+    sensor = why_coverage.os_sensor()
+    if sensor.get("os") == "unknown":
+        if json_output:
+            print(json.dumps({
+                "why_coverage": why_coverage.explanation(
+                    feature, sensor=sensor, technical=technical)
+            }, indent=2))
+        else:
+            print(why_coverage.render_text(
+                feature, sensor=sensor, technical=technical))
+        return 0
+    captured = io.StringIO()
+    with contextlib.redirect_stdout(captured):
+        result = _main(argv)
+    output = captured.getvalue()
+    if result in (None, 0):
+        if feature == "graph-bar":
+            sys.stdout.write(output)
+            return result
+        if json_output:
+            try:
+                report = json.loads(output)
+            except json.JSONDecodeError:
+                sys.stdout.write(output)
+                print("why-coverage: the command did not produce a JSON object "
+                      "for explanation metadata", file=sys.stderr)
+                return 2
+            else:
+                try:
+                    enriched = why_coverage.attach_json(
+                        report, feature, sensor=sensor, technical=technical)
+                except ValueError as error:
+                    print("why-coverage: %s" % error, file=sys.stderr)
+                    return 2
+                print(json.dumps(enriched, indent=2))
+        else:
+            sys.stdout.write(output)
+            if output and not output.endswith("\n"):
+                sys.stdout.write("\n")
+            sys.stdout.write(why_coverage.render_text(
+                feature, sensor=sensor, technical=technical) + "\n")
+    else:
+        sys.stdout.write(output)
+    return result
 
 
 if __name__ == "__main__":

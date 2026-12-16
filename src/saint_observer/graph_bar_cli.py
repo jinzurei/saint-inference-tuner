@@ -104,7 +104,7 @@ def _control_rows(result_file):
     return rows
 
 
-def build_report(sensor=None, root=None):
+def build_report(sensor=None, root=None, technical=False):
     """Load retained graph-v1 evidence and produce a report without side effects."""
     sensor = detect_os_sensor() if sensor is None else sensor
     if not isinstance(sensor, dict):
@@ -164,7 +164,7 @@ def build_report(sensor=None, root=None):
         },
     ]
     os_name = sensor.get("os", "unknown")
-    return {
+    report = {
         "feature": "graph-bar",
         "read_only": True,
         "purpose": "Track the best retained lossless Update 2 bar and show what evidence is still needed.",
@@ -177,11 +177,6 @@ def build_report(sensor=None, root=None):
             "The report only describes retained measurements and may be out of date.",
             "Graph-v1 measurements do not prove speed on a different machine or protocol.",
         ],
-        "technical_detail": (
-            "Reads only the P14 retained summary.json files and RESULT.md. "
-            "The current bar uses decode_tps_median_all and prompt_tps_median_long "
-            "from the no-draft summary; no benchmark or speed calculation is run."
-        ),
         "results": rows,
         "still_needed": (
             "A lossless K>0 or stacked speedup measured on the same graph-v1 protocol "
@@ -196,9 +191,16 @@ def build_report(sensor=None, root=None):
         "loads_model": False,
         "writes_files": False,
     }
+    if technical:
+        report["technical_detail"] = (
+            "Reads only the P14 retained summary.json files and RESULT.md. "
+            "The current bar uses decode_tps_median_all and prompt_tps_median_long "
+            "from the no-draft summary; no benchmark or speed calculation is run."
+        )
+    return report
 
 
-def render_text(report):
+def render_text(report, technical=False):
     """Render a concise human-readable report from retained evidence."""
     lines = [
         "Update 2 graph bar (retained graph-v1 evidence)",
@@ -223,12 +225,12 @@ def render_text(report):
         "",
         "Still needed: " + report["still_needed"],
         "",
-        "Technical detail: " + report["technical_detail"],
-        "",
         report["os_explanation"],
         "",
         "This advice-only report starts nothing and changes no setting.",
     ))
+    if technical:
+        lines.extend(("", "Technical detail: " + report["technical_detail"]))
     return "\n".join(lines)
 
 
@@ -243,7 +245,8 @@ def cmd_graph_bar(args, sensor=None, root=None, out=None, err=None):
     err = sys.stderr if err is None else err
     sensor = detect_os_sensor() if sensor is None else sensor
     try:
-        report = build_report(sensor=sensor, root=root)
+        technical = bool(getattr(args, "technical", False))
+        report = build_report(sensor=sensor, root=root, technical=technical)
     except (OSError, ValueError) as error:
         print("graph-bar: %s" % error, file=err)
         print(os_explanation(sensor), file=err)
@@ -251,7 +254,8 @@ def cmd_graph_bar(args, sensor=None, root=None, out=None, err=None):
     if getattr(args, "json", False):
         print(json.dumps(report, indent=2), file=out)
     else:
-        print(render_text(report), file=out)
+        print(render_text(report, technical=bool(
+            getattr(args, "technical", False))), file=out)
     return 0
 
 

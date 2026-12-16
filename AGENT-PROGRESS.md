@@ -119,3 +119,58 @@ Next step:
 - Test run and log are retained at `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-graph-bar-fix-20261216-1038/graph-bar-review-uk60yf8o/`; pytest's `pytest-basetemp` and its per-test directories remain in place, and the log is `pytest.log` outside that basetemp.
 - No benchmark, engine, GPU, or model was run.
 - Implementation committed locally as `6f236831ef10ff346e8d15a49521e9195109a04d` (`Fix graph-bar CLI review coverage`) on this branch; it was not pushed or merged. Commit whitespace check passed. The worktree has only the pre-existing untracked `BRIEF.md` and `copilot.log`.
+
+## Why/pros/cons coverage audit: copilot-why-coverage-20261216-1047
+
+### Part 1: Inventory
+
+- Confirmed branch `copilot-why-coverage-20261216-1047`; pre-existing untracked
+  `BRIEF.md` and `copilot.log` remain untouched.
+- Inventoried 47 reachable Update 2 optimization/advice features and their CLI
+  and expert-menu entry points in `WHY-COVERAGE-20261216-1047.md`.
+- Read-only local reports identify per-step drafter mixing (item 25), the
+  upstream per-request patch (item 26), and live self-drafting from fewer
+  passes (looped item 31) as Update 3 work not built on this branch.
+- No source files changed and no tests run yet.
+- Next: audit each feature's default output and technical-detail path; then
+  implement the missing explanations and coverage test.
+
+### Part 2: Initial coverage audit
+
+- Recorded the initial per-feature status in `WHY-COVERAGE-20261216-1047.md`:
+  46 features lacked consistently labeled why/pros/cons and gated technical
+  detail; graph-bar had why/pros/cons but printed its technical section by
+  default.
+- Verified that the GPU unlock screen already warns about risks, shows
+  per-GPU controls and rollback guidance, and prompts separately for each GPU
+  and updatable part; its advice command executes no change.
+
+### Part 3: Fill-in implementation
+
+- Added `src/saint_observer/why_coverage.py` with why/pros/cons/technical
+  explanations for all 47 inventoried features.
+- Added gated CLI `--technical` options and JSON explanation metadata; the
+  expert menu now offers a yes/no technical-detail prompt.
+- Unknown OS now uses the shared `oslayer.UNKNOWN_PHRASE` and skips feature
+  advice in both CLI and expert menu.
+- Gated graph-bar's own technical detail and added `tests/test_why_coverage.py`.
+- Focused implementation checks passed: 13 tests passed across
+  `test_why_coverage` and `test_graph_bar_cli`. Test output and scratch are
+  retained under `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-why-coverage-20261216-1047/why-coverage-run-20261216-1050/`.
+- Next: run all specifically requested tests, broaden the suite if practical,
+  finalize the audit report, and commit locally.
+
+### Part 4: Coverage tests and verification
+
+- Added the coverage audit matrix to `WHY-COVERAGE-20261216-1047.md`; the test
+  now compares all 47 canonical IDs and asserts Pass for why, pros, cons, and
+  technical-detail path per feature.
+- Final validation passed: 95 tests across `test_why_coverage`,
+  `test_graph_bar_cli`, `test_gpu_unlock`, `test_cli`, `test_cli_ui`, and
+  `test_cli_ui_menu_coverage`, using the requested venv Python.
+- The full suite was not run: other test modules use auto-cleaning
+  `TemporaryDirectory` fixtures, which would violate the no-deletion rule.
+- Final log: `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-why-coverage-20261216-1047/why-coverage-run-20261216-1124/unittest-final.log`.
+- No benchmark, engine, GPU, or model was run. No README change. Next:
+  inspect final diff, create the requested local commit, and verify branch and
+  worktree state.

@@ -196,7 +196,7 @@ class DescribeTests(unittest.TestCase):
             [flag["name"] for flag in command["flags"]],
             ["--free-vram", "--draft-weights", "--draft-kv",
              "--verify-buffer", "--safety-margin", "--direct-io",
-             "--page-cache-churn"])
+             "--page-cache-churn", "--technical"])
 
     def test_describe_autofit_flags_and_exit_codes(self):
         manifest, _ = self.manifest()
@@ -205,7 +205,7 @@ class DescribeTests(unittest.TestCase):
         self.assertEqual(
             [flag["name"] for flag in command["flags"]],
             ["--model", "--vram-mib", "--cap-gib",
-             "--total-ram-mib", "--context"])
+             "--total-ram-mib", "--context", "--technical"])
         codes = {entry["code"]: entry["subcommands"]
                  for entry in manifest["exit_codes"]}
         self.assertIn("autofit", codes[0])
@@ -216,7 +216,7 @@ class DescribeTests(unittest.TestCase):
         command = next(s for s in manifest["subcommands"]
                        if s["name"] == "speedcheck")
         flags = {flag["name"]: flag for flag in command["flags"]}
-        self.assertEqual(set(flags), {"--inputs", "--metric"})
+        self.assertEqual(set(flags), {"--inputs", "--metric", "--technical"})
         self.assertFalse(flags["--inputs"]["required"])
         self.assertEqual(flags["--metric"]["default"], "decode_tps")
         codes = {entry["code"]: entry["subcommands"]
@@ -228,7 +228,7 @@ class DescribeTests(unittest.TestCase):
         command = next(s for s in manifest["subcommands"]
                        if s["name"] == "spec-policy")
         self.assertEqual([flag["name"] for flag in command["flags"]],
-                         ["--inputs", "--json"])
+                         ["--inputs", "--json", "--technical"])
         codes = {entry["code"]: entry["subcommands"]
                  for entry in manifest["exit_codes"]}
         self.assertIn("spec-policy", codes[0])

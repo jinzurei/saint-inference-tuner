@@ -447,6 +447,7 @@ class CliUi:
                 return 0
 
     def run_expert(self):
+        from . import why_coverage
         back = len(EXPERT_FEATURES) + 1
         quit_ = len(EXPERT_FEATURES) + 2
         while True:
@@ -460,14 +461,32 @@ class CliUi:
             if choice == back:
                 return
             fid = EXPERT_FEATURES[choice - 1][0]
+            if fid in why_coverage.WHY_COVERAGE \
+                    and self.deps.sensor().get("os") == "unknown":
+                self.show_why_coverage(fid)
+                self.write("No recommendation was made because OS support "
+                           "could not be confirmed.")
+                self.write("")
+                continue
             handler = getattr(self, "show_" + fid.replace("-", "_"))
             try:
                 handler()
+                if fid in why_coverage.WHY_COVERAGE:
+                    self.show_why_coverage(fid)
             except (ValueError, OSError) as e:
                 self.write("error: %s" % e)
                 if fid not in ("route", "reasoning-guard"):
                     self._write_expert_os_notes(fid)
             self.write("")
+
+    def show_why_coverage(self, feature, sensor=None):
+        from . import why_coverage
+        sensor = self.deps.sensor() if sensor is None else sensor
+        self.write(why_coverage.render_text(feature, sensor=sensor))
+        answer = self.ask("Show technical detail? [y/N] ")
+        if _apply.approved(answer):
+            self.write("Technical detail: " +
+                           why_coverage.WHY_COVERAGE[feature][3])
 
     def show_os(self):
         sensor = self.deps.sensor()

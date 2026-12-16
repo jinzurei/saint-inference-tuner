@@ -63,8 +63,13 @@ class GraphBarCliTests(unittest.TestCase):
         self.assertIn("slower overall", text)
         self.assertIn("A lossless K>0 or stacked speedup measured on the same graph-v1 protocol",
                       text)
-        self.assertIn("Technical detail:", text)
+        self.assertNotIn("Technical detail:", text)
         self.assertIn("Saint detected Linux.", text)
+
+        rc, technical, err = self._run_cli(
+            ["graph-bar", "--technical"], SENSORS["linux"])
+        self.assertEqual(rc, 0, err)
+        self.assertIn("Technical detail:", technical)
 
         rc, output, err = self._run_cli(["graph-bar", "--json"], SENSORS["linux"])
         self.assertEqual(rc, 0, err)
@@ -77,11 +82,17 @@ class GraphBarCliTests(unittest.TestCase):
         self.assertEqual(candidate["output_effect"], "changes output")
         self.assertIn("non-deterministic", candidate["reason"])
         self.assertTrue(report["read_only"])
+        self.assertNotIn("technical_detail", report)
         self.assertFalse(report["starts_engine"])
         self.assertFalse(report["runs_benchmark"])
         self.assertFalse(report["uses_gpu"])
         self.assertFalse(report["loads_model"])
         self.assertFalse(report["writes_files"])
+
+        rc, output, err = self._run_cli(
+            ["graph-bar", "--json", "--technical"], SENSORS["linux"])
+        self.assertEqual(rc, 0, err)
+        self.assertIn("technical_detail", json.loads(output))
 
     def test_os_notes_cover_supported_systems_and_unknown_phrase(self):
         expected = {
