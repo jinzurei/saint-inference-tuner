@@ -489,6 +489,32 @@ class TestNewExpertFeatures:
         assert "backend: long-draft" in out
         assert "never forwards a request or changes a server" in out
 
+    def test_os_notes_before_first_prompt_even_when_cancelled(self):
+        plan = make_oversized_plan()
+        deps = cli_ui.CliUiDeps(plan_fn=lambda: plan)
+        cases = {
+            "reasoning-guard": "Context size n_ctx in tokens",
+            "roofline": "Weight bytes read per token in GiB",
+            "cliff-replay": "Path to a measurement log to replay offline",
+            "cold-experts": "GGUF model path",
+            "bandwidth-pool": "VRAM MiB available for resident expert",
+            "weight-audit": "Path to the GGUF file to inspect",
+            "snapshot-describe": "Path to the saved snapshot file",
+            "engine-recommender": "GGUF model path",
+            "bench-engines": "Engine comparison:",
+        }
+        for fid, prompt in cases.items():
+            rc, out, _ = run_ui(
+                ["1", menu_number(fid), "", "", "", BACK, "4"], deps)
+            assert rc == 0, fid
+            start = out.find("Enter a number [1-25]:")
+            assert start != -1, fid
+            section = out[start:]
+            prompt_at = section.find(prompt)
+            assert prompt_at != -1, fid
+            before = section[:prompt_at]
+            assert ("OS notes" in before or "Saint detected" in before), fid
+
     def test_reasoning_guard_context_budget(self):
         plan = make_oversized_plan()
         deps = cli_ui.CliUiDeps(plan_fn=lambda: plan)
