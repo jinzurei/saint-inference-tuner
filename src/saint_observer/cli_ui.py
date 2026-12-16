@@ -412,6 +412,13 @@ class CliUi:
                                          model=None, json=False)
             memory_cap.cmd_memory(args, out=self.out, err=self.err, io=io_)
 
+    def _write_os_notes(self, ids=oslayer.ENGINE_NOTE_IDS):
+        self.write("\n".join(oslayer.engine_notes(self.deps.sensor(), ids)))
+
+    def _write_file_os_note(self):
+        from . import weight_audit
+        self.write(weight_audit.os_explanation(self.deps.sensor().get("os")))
+
     def _basalt_io(self):
         from . import basalt_tune
         return basalt_tune.TuneIo(state_dir=self.deps.state_dir,
@@ -426,6 +433,7 @@ class CliUi:
         if basalt_tune.cmd_basalt(args, out=self.out, err=self.err,
                                   io=io_) != 0:
             return
+        self._write_os_notes(("basalt",))
         action = self.ask_choice(
             "Basalt options: 1. Set a knob, 2. Reset a knob to auto, "
             "3. Back [1-3]: ", 1, 3)
@@ -455,6 +463,7 @@ class CliUi:
         from . import profile_slow
         report = profile_slow.build_report()
         self.write(profile_slow.render_text(report))
+        self._write_os_notes(("llama_cpp_cuda", "llama_cpp_metal"))
 
     def show_engine_catalog(self):
         from . import engine_recommender
@@ -507,12 +516,10 @@ class CliUi:
             self.write(buf.getvalue().rstrip("\n"))
         if err_buf.getvalue():
             self.write(err_buf.getvalue().rstrip("\n"))
-        if rc == 0:
-            self.write("Report only: offline replay reads a file and works "
-                       "on Linux, Windows and macOS; live zram sampling is "
-                       "Linux-only.")
-            for line in oslayer.engine_notes(self.deps.sensor(), ("zram",)):
-                self.write(line)
+        self.write("Report only: offline replay reads a file and works "
+                   "on Linux, Windows and macOS; live zram sampling is "
+                   "Linux-only.")
+        self._write_os_notes(("zram",))
 
     def show_gpu_unlock(self):
         from . import gpu_unlock
@@ -526,6 +533,7 @@ class CliUi:
                 self.write(line)
             self.write("No commands are shown. Nothing was changed.")
             return
+        self.write("\n".join(gate["lines"]))
         self.write(GPU_WARNING_PLAIN)
         self.write(gpu_unlock.NO_MEASURED_SPEEDUP)
         answer = self.ask("Type y to confirm you accept the risk and view "
@@ -566,6 +574,7 @@ class CliUi:
 
     def show_export(self):
         from . import results_export
+        self._write_file_os_note()
         path = self.ask("Path to one measurement JSON file (blank to "
                         "cancel): ")
         if not path:
@@ -657,6 +666,7 @@ class CliUi:
 
     def show_time_to_answer(self):
         from . import time_to_answer_cmd
+        self._write_file_os_note()
         raw = self.ask("Saved completion response JSON file(s), separated by "
                        "spaces (blank to cancel): ")
         if not raw:
@@ -667,6 +677,8 @@ class CliUi:
 
     def show_route(self):
         from . import warm_router
+        self._write_os_notes(("llama_cpp_cuda", "llama_cpp_metal",
+                              "systemd_dropin_settings"))
         config_path = self.ask("Path to a warm-pair JSON config (blank for "
                                "the default 8081/8082 pair): ")
         if config_path is None:
@@ -702,6 +714,7 @@ class CliUi:
         tracker.add_reasoning(int(reasoning))
         tracker.add_answer(int(answer))
         self.write(reasoning_guard.render_text(tracker.check()))
+        self._write_os_notes(("hard_memory_cap",))
 
     def show_cold_experts(self):
         from . import cold_expert_tuner as cet
@@ -723,6 +736,7 @@ class CliUi:
             ram_free_mib=(ram if ram is not None
                           else (hw.get("ram_free_mib") or 0)))
         self.write(cet.render_text(plan))
+        self._write_os_notes(("direct_io", "llama_cpp_cuda", "llama_cpp_metal"))
 
     def show_bandwidth_pool(self):
         from . import bandwidth_pool as bp
@@ -766,9 +780,11 @@ class CliUi:
         baseline = self.ask("Baseline engine name [llama-server]: ")
         self.write(er.compare_table(er.summarize(data),
                                     (baseline or "").strip() or "llama-server"))
+        self._write_os_notes()
 
     def show_gguf_audit(self):
         from . import gguf_audit
+        self._write_file_os_note()
         path = self.ask("Path to the GGUF file to audit (blank to cancel): ")
         if not path:
             self.write("Cancelled.")

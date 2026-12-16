@@ -257,6 +257,7 @@ class TestGpuUnlockGate:
         # Open expert settings (1), open GPU unlock, decline warning (n), back, quit (4).
         rc, out, _ = run_ui(["1", menu_number("gpu-unlock"), "n", BACK, "4"], deps)
         assert rc == 0
+        assert "Saint detected Linux." in out
         assert "WARNING: Changing GPU power limits" in out
         assert "Not confirmed. No commands were shown." in out
         assert "nvidia-smi -pl" not in out
@@ -492,6 +493,71 @@ class TestNewExpertFeatures:
         assert rc2 == 0
         assert "| engine |" in out2
         assert "1.50x" in out2
+        assert "Saint could not confirm support on this machine, so it will not recommend this." in out2
+
+    @pytest.mark.parametrize("system,machine,expected", [
+        ("Linux", "x86_64", "Saint detected Linux."),
+        ("Windows", "AMD64", "Saint detected Windows."),
+        ("Darwin", "arm64", "Saint detected macOS"),
+        ("Plan9", "x86_64", "Saint could not confirm support on this machine, so it will not recommend this."),
+    ])
+    def test_every_expert_feature_explains_os_in_its_own_output(
+            self, tmp_path, system, machine, expected):
+        from saint_observer import prefix_snapshot
+        sensor = oslayer.detect(platform_system=system, machine=machine,
+                                env={}, which=lambda n: None,
+                                read_text=lambda p: None)
+        model = write_tiny_moe_gguf(tmp_path / "every.gguf")
+        snap = tmp_path / "every-snap.bin"
+        with open(snap, "wb") as f:
+            f.write(struct.pack("<III", prefix_snapshot.SEQ_STATE_MAGIC, 4, 1))
+            f.write(struct.pack("<I", 0))
+            f.write(b"\x00" * 16)
+        results = tmp_path / "every-engines.json"
+        results.write_text(json.dumps({
+            "llama-server": [{"decode_tps": 20.0, "prefill_tps": 100.0,
+                              "tokens_md5": "same", "n_predicted": 5}],
+            "basalt": [{"decode_tps": 25.0, "prefill_tps": 120.0,
+                        "tokens_md5": "same", "n_predicted": 5}],
+        }), encoding="utf-8")
+        plan = make_oversized_plan()
+        deps = cli_ui.CliUiDeps(plan_fn=lambda: plan, os_sensor=sensor)
+        inputs = {
+            "os": [],
+            "memory": ["3"],
+            "basalt": ["3"],
+            "benchmarks": [],
+            "profile-slow": [],
+            "engine-catalog": [],
+            "roofline": ["1.0", "400", "", "", ""],
+            "cliff-replay": ["/nonexistent/cliff.jsonl"],
+            "gpu-unlock": ["n"],
+            "idle-hardware": [],
+            "export": [""],
+            "diagnose": ["2"],
+            "engine-recommender": [model],
+            "speed-levers": [],
+            "time-to-answer": [""],
+            "route": ["", "code", "256"],
+            "reasoning-guard": ["4096", "100", "100", "0", "512"],
+            "cold-experts": [model, "", ""],
+            "bandwidth-pool": [""],
+            "bench-engines": ["2", str(results), ""],
+            "gguf-audit": [""],
+            "weight-audit": [model],
+            "snapshot-describe": [str(snap)],
+        }
+        assert set(inputs) == {fid for fid, _ in cli_ui.EXPERT_FEATURES}
+        for fid, answers in inputs.items():
+            out = io.StringIO()
+            ui = cli_ui.CliUi(stdin=io.StringIO("".join(a + "\n" for a in answers)),
+                              stdout=out, stderr=io.StringIO(), deps=deps,
+                              is_tty=lambda: True)
+            getattr(ui, "show_" + fid.replace("-", "_"))()
+            text = out.getvalue()
+            assert expected in text, fid
+            assert "Linux" in text and "Windows" in text and "macOS" in text, fid
+            assert "\u2014" not in text and "\u2013" not in text, fid
 
     def test_gguf_audit_read_only(self, tmp_path):
         model = write_tiny_moe_gguf(tmp_path / "audit.gguf")
