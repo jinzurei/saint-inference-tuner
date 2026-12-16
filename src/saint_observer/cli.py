@@ -471,7 +471,7 @@ def build_parser(prog=None):
     wa.add_argument("path", nargs="?", help="GGUF file to inspect read-only")
     wa.add_argument("--json", action="store_true", help="print the report as JSON")
 
-    sn = sp.add_parser("snapshot", help="save, restore, verify or describe a bit-exact disk prefix snapshot (llama-server slot cache)",
+    sn = sp.add_parser("snapshot", help="save, restore, verify, speedup or describe a bit-exact disk prefix snapshot (llama-server slot cache)",
                        description="Saves or restores a llama-server slot to a file in the server's --slot-save-path so a long "
                                    "prompt does not have to be processed again. verify checks a saved file against the SHA-256 "
                                    "in the manifest. describe is a read-only local report of what a saved file's header "
@@ -884,11 +884,14 @@ def build_parser(prog=None):
                                     "slow-spot review, the semi-trusted engine catalog, roofline and drafting "
                                     "break-even, cliff log replay, the opt-in GPU unlock yes-or-no flow, idle "
                                     "hardware advice, a sanitize-and-preview export, bottleneck diagnosis, the "
-                                    "engine recommender and speed ladder, speed levers, time to answer, warm-pair "
+                                    "Update 2 findings and bounded open evidence view, the engine recommender "
+                                    "and speed ladder, speed levers, time to answer, warm-pair "
                                     "routing advice, the reasoning context guard, cold-expert and bandwidth-pool "
                                     "advice, head-to-head engine results, GGUF integrity and weight audits, "
-                                    "the read-only snapshot contents report, the read-only server adapter "
-                                    "contract check, and the preview-only daily observer report. "
+                                    "the read-only snapshot contents, verify and speedup helpers, the read-only "
+                                    "server adapter contract check, the preview-only daily observer report, "
+                                    "find-models, dry-run log rotation, the describe JSON manifest, and one "
+                                    "observer sample printed once. "
                                     "Advice only by default: "
                                     "nothing is started, stopped or changed, and every save asks for your "
                                     "explicit approval. When stdin is not a terminal, prints the simple plan or "
