@@ -310,3 +310,4 @@ def render_text(decision):
 def render_json(decision):
     """Stable JSON text version of a routing decision."""
     return json.dumps(decision, indent=2, sort_keys=True)
+

@@ -118,7 +118,7 @@ class TestBuckwellStub(unittest.TestCase):
         self.assertEqual(row["label"], "changes output")
         self.assertEqual(
             row["tier"],
-            "semi-trusted, built locally; not live GPU tested by Saint")
+            "semi-trusted, built locally; live smoke test generated tokens, not a speed or output-identity result")
         self.assertIn("advice only", row["note"])
         self.assertIn("opt-in", row["note"])
         for tier in ("Full tier 8/8", "Balanced (changes output)",

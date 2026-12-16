@@ -407,3 +407,30 @@ class TestSourceScan(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestWarmPairProbe(unittest.TestCase):
+    def test_probe_reports_listening_and_silent_ports(self):
+        import socket
+        from saint_observer import warm_probe
+        server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        server.bind(("127.0.0.1", 0))
+        server.listen(1)
+        port = server.getsockname()[1]
+        try:
+            self.assertTrue(warm_probe.probe_listening("http://127.0.0.1:%d" % port))
+        finally:
+            server.close()
+        silent = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        silent.bind(("127.0.0.1", 0))
+        silent_port = silent.getsockname()[1]
+        silent.close()
+        self.assertFalse(warm_probe.probe_listening("http://127.0.0.1:%d" % silent_port))
+
+    def test_probe_pair_says_placeholders_when_neither_listens(self):
+        from saint_observer import warm_probe, warm_router
+        healthy, note = warm_probe.probe_pair(warm_router.DEFAULT_CONFIG)
+        self.assertEqual(set(healthy), {"short-draft", "long-draft"})
+        if not any(healthy.values()):
+            self.assertIn("placeholders", note)
+            self.assertIn("Saint does not start them.", note)

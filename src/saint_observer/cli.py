@@ -802,6 +802,7 @@ def build_parser(prog=None):
     rt.add_argument("--workload", default="auto", help="auto, code, json, agentic, math, prose or long_prefill (default: auto)")
     rt.add_argument("--max-tokens", type=int, default=256, metavar="N", help="expected answer length in tokens (default: 256)")
     rt.add_argument("--down", action="append", default=[], metavar="NAME", help="mark a backend as down (repeatable)")
+    rt.add_argument("--probe", action="store_true", help="check whether each warm server is listening on its loopback port; never starts a server")
     rt.add_argument("--json", action="store_true", help="print the decision as JSON")
 
     ex = sp.add_parser("export-results", help="opt-in: write a sanitized, shareable benchmark bundle from one measurement file",
@@ -1895,6 +1896,20 @@ def _route_main(a, ap):
     try:
         cfg = warm_router.load_config_file(a.config) if a.config else warm_router.DEFAULT_CONFIG
         healthy = {n: False for n in a.down} if a.down else None
+        probe_note = None
+        if getattr(a, "probe", False):
+            from . import warm_probe
+            probed, probe_note = warm_probe.probe_pair(cfg)
+            if healthy is None:
+                healthy = {}
+            for name, up in probed.items():
+                if up is False and sum(1 for value in probed.values() if value) == 1:
+                    healthy[name] = False
+                elif name in healthy and healthy[name] is False:
+                    pass
+            if not any(probed.values()):
+                # Both silent: keep the routing advice, and say the pair was not confirmed.
+                healthy = {n: False for n in a.down} if a.down else None
         decision = warm_router.route(cfg, workload=a.workload, max_tokens=a.max_tokens, healthy=healthy)
     except (ValueError, OSError, warm_router.NoBackendError) as e:
         print(f"error: {e}", file=sys.stderr)
@@ -1906,9 +1921,13 @@ def _route_main(a, ap):
         decision = dict(decision)
         decision["os"] = sensor.get("os", "unknown")
         decision["os_explanation"] = warm_router.os_explanation(sensor)
+        if probe_note is not None:
+            decision["listen_check"] = probe_note
         print(warm_router.render_json(decision))
     else:
         print(warm_router.render_text(decision))
+        if probe_note is not None:
+            print(probe_note)
         print(warm_router.os_explanation(sensor))
     return 0
 
