@@ -597,6 +597,9 @@ class TestMainFlow(unittest.TestCase):
         self.assertIn("Saint tries the change without administrator privileges.", text)
         self.assertIn("If permission is missing, Saint says the GPU was not changed.", text)
         self.assertIn("Saint never changes the memory clock, voltage, or firmware.", text)
+        self.assertIn("Stop the workload that is using the GPU.", text)
+        self.assertIn("answer yes to undo the changed part", text)
+        self.assertIn("If the display or driver is unresponsive, reboot the machine", text)
         self.assertNotIn("Saint does not change GPU power limits, clocks", text)
         self.assertNotIn("Saint never changes GPU power limits, clocks", text)
 
@@ -642,8 +645,8 @@ class TestAcceptedGpuUnlockReport(unittest.TestCase):
         # Warning, liability sentence, safety net, and headroom disclaimer.
         self.assertIn(gpu_unlock.WARNING_BANNER, out)
         self.assertIn(
-            "Saint and its authors are not liable for hardware damage, overheating, "
-            "crashes, data loss, or a voided warranty from a GPU power or clock change.",
+            "You accept full responsibility for any hardware damage, overheating, crashes, "
+            "data loss, or a voided warranty from a GPU power or clock change.",
             out)
         self.assertIn("safety net if the change does not work out:", out)
         self.assertIn("not a measured speed gain", out)

@@ -53,12 +53,12 @@ GPU_WARNING_PLAIN = (
     "WARNING: Changing GPU power limits and clock speeds can crash your "
     "system, cause overheating, void your warranty, and may result in "
     "hardware damage. Proceed only if you fully understand the risks. "
-    "Saint and its authors are not liable for hardware damage, overheating, "
+    "You accept full responsibility for any hardware damage, overheating, "
     "crashes, data loss, or a voided warranty from a GPU power or clock "
     "change. You choose yes or no. "
     "Before you proceed, Saint shows the safety net: if the change does "
-    "not work out, answer yes to undo and Saint restores the previous GPU "
-    "settings when it is allowed to."
+    "not work out, stop the GPU workload, answer yes to undo, and if the "
+    "display or driver is unresponsive reboot the machine."
 )
 
 EXPERT_FEATURES = (
@@ -654,10 +654,12 @@ class CliUi:
             return
         self.write(gpu_unlock.NO_MEASURED_SPEEDUP)
         self.write("Safety net if a change does not work out:")
+        self.write("  Stop the GPU workload before you undo a failed change.")
         self.write("  Saint asks yes or no for each GPU and for each part that can be updated.")
         self.write("  Those parts are the power limit, the core clock, and the memory clock.")
         self.write("  After a yes, Saint asks yes or no to undo that same part.")
         self.write("  Undo restores the reported default power limit, or resets the core clock.")
+        self.write("  If the display or driver is unresponsive, reboot the machine to return stock settings.")
         self.write("  Saint does not change a memory clock, so there is no memory-clock undo from Saint.")
 
         gpus = info.get("gpus") or []

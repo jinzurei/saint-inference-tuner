@@ -273,6 +273,10 @@ class TestGpuUnlockGate:
         assert rc == 0
         assert "Saint detected Linux." in out
         assert "WARNING: Changing GPU power limits" in out
+        assert "You accept full responsibility for any hardware damage" in out
+        assert "Saint and its authors are not liable" not in out
+        assert "Stop the GPU workload before you undo a failed change." in out
+        assert "If the display or driver is unresponsive, reboot the machine" in out
         assert "No. The power limit on GPU 1 was not changed." in out
         assert "Apply the power limit change on GPU 1" in out
         assert "Apply the core clock lock on GPU 1" in out
@@ -312,6 +316,8 @@ class TestGpuUnlockGate:
         assert "Yes. The power limit on GPU 1 was restored to 150 W." in out2
         assert "No. The core clock on GPU 1 was not changed." in out2
         assert "No. The memory clock on GPU 1 was not changed." in out2
+        assert "Yes. The memory clock on GPU 1 was not changed." not in out2
+        assert "Saint does not change the memory clock, so nothing was changed." not in out2
         assert applied == [180, 150]
         assert "nvidia-smi -pl" not in out2
         assert "To apply changes, run:" not in out2

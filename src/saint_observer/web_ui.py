@@ -189,14 +189,16 @@ ADVICE_ROWS = [
 GPU_WARNING_TEXT = (
     "WARNING: Changing GPU power limits and clock speeds can crash your "
     "system, cause overheating, void your warranty, and may result in "
-    "hardware damage. You must be able to undo changes with the rollback "
-    "commands listed. Proceed only if you fully understand the risks."
+    "hardware damage. You accept full responsibility for any hardware damage, "
+    "overheating, crashes, data loss, or a voided warranty from a GPU power "
+    "or clock change. Proceed only if you fully understand the risks. "
+    "Saint never changes memory clock, voltage, or firmware."
 )
 
 GPU_OWNERSHIP = {
     "saint_code": (
         "Apache 2.0 Saint code: the saint-tuner gpu-unlock advisor and "
-        "this page. They only PRINT commands; they never run them."
+        "this page. They show details only and never use administrator privileges."
     ),
     "external": (
         "External Linux kernel or driver patches are NOT Saint code and "
@@ -334,19 +336,17 @@ def default_deps(dirs=None):
         sensor = oslayer.detect()
         gate = gpu_unlock.os_gate(sensor)
         info = gpu_unlock.preflight()
-        cmds = {"apply": [], "rollback": []}
-        if gate["status"] == "available" and info.get("ok"):
-            p = gpu_unlock.suggest(info)
-            if p.get("ok"):
-                cmds = {"apply": p["apply"], "rollback": p["rollback"]}
         return {"ok": True, "warning": GPU_WARNING_TEXT,
                 "lay": dict(gpu_unlock.GPU_UNLOCK_LAY),
-                "preflight": info, "commands": cmds,
+                "preflight": info,
                 "availability": gate,
                 "requires_opt_in": True,
                 "no_measured_speedup": gpu_unlock.NO_MEASURED_SPEEDUP,
                 "ownership": dict(GPU_OWNERSHIP),
-                "prints_only": True}
+                "details_only": True,
+                "never_uses_sudo": True,
+                "memory_clock_changed": False,
+                "safety_net": gpu_unlock.fallback_lines(info)}
 
     def idle_hardware_json():
         from . import idle_hardware
@@ -627,12 +627,12 @@ input[type="range"] { width: 100%; }
   <h2>GPU unlock (opt-in, at your own risk)</h2>
   <div class="danger" id="gpu-warning">WARNING: changing GPU power limits and clock speeds can crash your system, cause overheating, void your warranty, and may damage hardware.</div>
   <div id="gpu-ownership">
-    <p><b>Apache 2.0 Saint code: the saint-tuner gpu-unlock advisor and this page. They only PRINT commands; they never run them.</b></p>
+    <p><b>Apache 2.0 Saint code: the saint-tuner gpu-unlock advisor and this page. They show details only and never use administrator privileges.</b></p>
     <p>External Linux kernel or driver patches are NOT Saint code and are NOT covered by Saint's Apache 2.0 license or its tests. You must find, review, trust and install any such kernel or driver patch on your own; Saint never downloads, installs or applies them.</p>
   </div>
   <p>
     <label><input type="checkbox" id="gpu-confirm">
-    I understand the risk and I know Saint only prints these commands and never runs them.</label>
+    I understand the risk and I want to see the GPU unlock details.</label>
   </p>
   <div id="gpu-availability" class="muted"></div>
   <div id="gpu-commands" class="hidden"></div>
@@ -1073,17 +1073,12 @@ input[type="range"] { width: 100%; }
     if (avail.status !== "available") { confirm.disabled = true; }
     confirm.addEventListener("change", function (ev) {
       if (!ev.target.checked) { box.classList.add("hidden"); return; }
-      var cmds = d.commands || {apply: [], rollback: []};
-      var html = "";
-      if (cmds.apply.length) {
-        html += "<p><b>suggested commands (you run these, Saint never does):</b></p><pre>" +
-          cmds.apply.map(esc).join("<br>") + "</pre>";
-      }
-      if (cmds.rollback.length) {
-        html += "<p><b>exact rollback (undo):</b></p><pre>" +
-          cmds.rollback.map(esc).join("<br>") + "</pre>";
-      }
-      if (!html) { html = "<p class=\"muted\">No commands for this GPU state.</p>"; }
+      var html = "<p><b>Safety net if a change does not work out:</b></p><ul>";
+      (d.safety_net || []).forEach(function (line) {
+        html += "<li>" + esc(line) + "</li>";
+      });
+      html += "</ul>";
+      html += "<p class=\"muted\"><b>How to proceed:</b> Open <code>saint-tuner cli-ui</code> and choose GPU unlock. Saint asks yes or no for each GPU and for each part that can be updated: power limit, core clock, and memory clock. Saint never uses administrator privileges and never changes memory clock, voltage, or firmware.</p>";
       html += "<p class=\"muted\">" + esc(d.no_measured_speedup || "") + "</p>";
       box.innerHTML = html;
       box.classList.remove("hidden");

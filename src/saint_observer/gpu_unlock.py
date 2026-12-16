@@ -45,7 +45,7 @@ WARNING_BANNER = (
     "cause overheating, void your warranty, and may result in hardware damage. "
     "You must be able to undo changes (rollback) before you proceed. "
     "Proceed only if you fully understand the risks. "
-    "Saint and its authors are not liable for hardware damage, overheating, crashes, "
+    "You accept full responsibility for any hardware damage, overheating, crashes, "
     "data loss, or a voided warranty from a GPU power or clock change. "
     "Saint never runs power or clock changes in this command, never prints "
     "commands for you to run, and never uses administrator privileges. "
@@ -829,7 +829,10 @@ def fallback_lines(info):
         lines.append("     Power-limit undo restores the reported default of %s W." % _fmt_plain(default))
     lines.append("     Core-clock undo resets the core clock lock so the GPU returns to automatic clocks.")
     lines.append(
-        "  3. Saint does not print a memory-clock change command and does not change the memory clock. If you changed a memory clock with another tool, undo that change with the same tool."
+        "  3. If the display or driver is unresponsive, reboot the machine so the card returns to its stock power limit and automatic clocks."
+    )
+    lines.append(
+        "  4. Saint does not print a memory-clock change command and does not change the memory clock. If you changed a memory clock with another tool, undo that change with the same tool."
     )
     return lines
 
