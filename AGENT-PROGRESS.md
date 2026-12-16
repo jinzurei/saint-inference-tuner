@@ -96,3 +96,27 @@ Next step:
 
 - Commit `aed7045` (`Add read-only loop-drafting CLI and audit Update 2 CLI coverage`) on branch `kimi-cli-coverage-20261216-0720`, parent `9b78f2b`. Not pushed, not merged into `update-2-dev`.
 - Task complete: coverage report written in `CLI-COVERAGE-20261216-0720.md`, looped-model drafting items 30 and 32 exposed read-only via `saint-tuner loop-drafting` and the `loop-drafting` expert entry, 279 focused tests and 248 subtests passing, and all scratch and test folders kept in place.
+
+
+# AGENT-PROGRESS: saint-spec identity and feature hardening (2026-12-16)
+
+Branch: kimi-spec-identity-20261216-0742 (base update-2-dev 88ed17b)
+TMPDIR: /home/jin/saint-update2-20261210-1905/tmpdir-kimi-spec-identity-20261216-0742
+
+## Step 1: Inspection and feature-gap analysis for items 22, 23, 24
+
+Done:
+- Verified branch `kimi-spec-identity-20261216-0742` at `88ed17b`. Untracked `BRIEF.md` and `kimi.log` left in place. README.md untouched.
+- Read `engine/saint-spec/` (`saint-spec.cpp`, `saint_loop.h`, `saint_policy.h`, `saint-spec-server.cpp`, `prompt_split.h`, build scripts, IDENTITY/ROLLBACK/K3 notes), `src/saint_observer/spec_policy.py`, `src/saint_observer/spec_policy_cli.py`, `bench/saint_spec_check/run_check.py`, `bench/saint_spec_server_smoke/run_smoke.py`, and `EQWIDTH-20261215-2110.md` / `KIDENT-20261215-2033.md`.
+- Confirmed bounded identity evidence: K=0 with `--ignore-eos` matches stock no-draft for 256/256 tokens on code, prose, and long; fixed K=3 and K=7 match stock speculative at equal draft width (`min=max=K`) for 256/256 tokens; K>0 differs from no-draft in stock llama.cpp as well (upstream batch-shape numeric drift). Items 22, 23, 24 remain `[~]`; no checklist markers changed, no speedup claimed.
+
+Feature gaps found (correctness, clarity, safety; independent of speed):
+1. Default mode in `saint-spec` and `saint-spec-server` is `adaptive` (drafts K>0), not lossless K=0, and K>0 output-changing behavior is not labeled `"changes output"` in engine JSON or `/metrics`. `saint-spec-server` also lacks `--saint-no-draft`.
+2. Checkpoint-replay accounting bug in `saint-spec.cpp` and `saint_loop.h`: on contexts with `COMMON_CONTEXT_SEQ_RM_TYPE_FULL` (standard transformers), partial draft acceptance restores a checkpoint and replays accepted tokens, but `SessionSwitch.observe` is never called for that logical step (skipped by `continue` on the partial pass and by `!replay` on the replay pass), `k_hist` misses it, and `KPolicy.observe` records only the pre-replay duration. Live early stop (item 24) therefore never turns off drafting on those models even under zero acceptance.
+3. `saint-spec.cpp` duplicates `saint_loop.h`'s generation loop instead of using `SpecLoop`, despite `saint_loop.h`'s comment claiming they share the exact loop.
+4. Generation loops ignore `llama_process` return codes; if prompt + generation exceeds `n_ctx`, llama.cpp returns `-2` and the loop proceeds to sample invalid logits instead of stopping cleanly.
+5. Input validation gaps: C++ `std::atoi` silently maps invalid `--saint-k` / `--saint-k-set` values to 0; Python and C++ `KPolicy` accept out-of-range `prior_accept` / `ema` (e.g. > 1), corrupting the acceptance EMA.
+6. `saint-spec-server` `greedy_check` silently ignores non-default `repeat_penalty`, `presence_penalty`, `frequency_penalty`, and `logit_bias`.
+
+No GPU run started. Files changed so far: `AGENT-PROGRESS.md` and the progress note under `progress-multi-20261216-0711/`. Tests run: none yet.
+Next step: implement the correctness, safety, and clarity fixes in C++ and Python with focused tests.
