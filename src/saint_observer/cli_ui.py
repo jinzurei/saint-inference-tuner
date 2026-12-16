@@ -80,6 +80,8 @@ EXPERT_FEATURES = (
     ("gguf-audit", "GGUF integrity audit (read-only, stock weights)"),
     ("weight-audit", "Weight-level tensor audit (report only, zero edits)"),
     ("snapshot-describe", "Snapshot contents report (read-only, no server contact)"),
+    ("find-models", "Find local models (read-only)"),
+    ("rotate-logs", "Rotate logs (dry-run preview only, no changes)"),
 )
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
@@ -978,6 +980,17 @@ class CliUi:
         result = ps.describe_snapshot(path.strip(),
                                       platform=self.deps.sensor().get("os"))
         self.write(ps.render_describe_text(result))
+
+    def show_find_models(self):
+        from . import find_models
+        result = self.deps.scan()
+        self.write(find_models.render_text(result, os_sensor=self.deps.sensor()))
+
+    def show_rotate_logs(self):
+        from . import logrotate
+        self.write("rotate-logs dry-run preview (no files changed):")
+        with contextlib.redirect_stdout(self.out):
+            logrotate.main(["--dry-run"])
 
 
 def guided_start_text(plan):

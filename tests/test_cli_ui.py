@@ -194,6 +194,8 @@ class TestSimpleView:
             "GGUF integrity audit (read-only, stock weights)",
             "Weight-level tensor audit (report only, zero edits)",
             "Snapshot contents report (read-only, no server contact)",
+            "Find local models (read-only)",
+            "Rotate logs (dry-run preview only, no changes)",
             "Back to simple view",
         ):
             assert title in out
@@ -521,7 +523,7 @@ class TestNewExpertFeatures:
             rc, out, _ = run_ui(
                 ["1", menu_number(fid), "", "", "", BACK, "4"], deps)
             assert rc == 0, fid
-            start = out.find("Enter a number [1-25]:")
+            start = out.find("Enter a number [1-%s]:" % QUIT_EXPERT)
             assert start != -1, fid
             section = out[start:]
             prompt_at = section.find(prompt)
@@ -595,8 +597,9 @@ class TestNewExpertFeatures:
         ("Plan9", "x86_64", "Saint could not confirm support on this machine, so it will not recommend this."),
     ])
     def test_every_expert_feature_explains_os_in_its_own_output(
-            self, tmp_path, system, machine, expected):
+            self, tmp_path, system, machine, expected, monkeypatch):
         from saint_observer import prefix_snapshot
+        from saint_observer import find_models, logrotate
         sensor = oslayer.detect(platform_system=system, machine=machine,
                                 env={}, which=lambda n: None,
                                 read_text=lambda p: None)
@@ -639,18 +642,54 @@ class TestNewExpertFeatures:
             "gguf-audit": [""],
             "weight-audit": [model],
             "snapshot-describe": [str(snap)],
+            "find-models": [],
+            "rotate-logs": [],
         }
         assert set(inputs) == {fid for fid, _ in cli_ui.EXPERT_FEATURES}
+        scan = find_models.ScanResult(models=[], hardware=HW,
+                                      searched=[], notes=[])
+        deps = cli_ui.CliUiDeps(plan_fn=lambda: plan, os_sensor=sensor,
+                                scan_fn=lambda dirs: scan)
         for fid, answers in inputs.items():
             out = io.StringIO()
             ui = cli_ui.CliUi(stdin=io.StringIO("".join(a + "\n" for a in answers)),
                               stdout=out, stderr=io.StringIO(), deps=deps,
                               is_tty=lambda: True)
-            getattr(ui, "show_" + fid.replace("-", "_"))()
+            if fid == "rotate-logs":
+                with monkeypatch.context() as patch:
+                    patch.setattr(logrotate.oslayer, "detect",
+                                  lambda: sensor)
+                    getattr(ui, "show_" + fid.replace("-", "_"))()
+            else:
+                getattr(ui, "show_" + fid.replace("-", "_"))()
             text = out.getvalue()
             assert expected in text, fid
             assert "Linux" in text and "Windows" in text and "macOS" in text, fid
             assert "\u2014" not in text and "\u2013" not in text, fid
+
+    def test_rotate_logs_preview_does_not_remove_or_create_logs(
+            self, tmp_path, monkeypatch):
+        log_dir = tmp_path / "logs"
+        log_dir.mkdir()
+        previous = log_dir / "server.prev"
+        previous.write_text("prior log contents", encoding="utf-8")
+        compressed = log_dir / "server.prev.gz"
+        monkeypatch.setenv("SAINT_LOG_DIR", str(log_dir))
+        monkeypatch.setenv("SAINT_REMOVE_VERIFIED", "1")
+        monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+        monkeypatch.delenv("SAINT_ROTATE_CONFIG", raising=False)
+        plan = make_oversized_plan()
+        deps = cli_ui.CliUiDeps(plan_fn=lambda: plan)
+
+        rc, out, _ = run_ui(
+            ["1", menu_number("rotate-logs"), BACK, "4"], deps)
+
+        assert rc == 0
+        assert "rotate-logs dry-run preview (no files changed)" in out
+        assert "would gzip %s" % previous in out
+        assert previous.read_text(encoding="utf-8") == "prior log contents"
+        assert not compressed.exists()
+        assert "--remove-verified" not in out
 
     def test_gguf_audit_read_only(self, tmp_path):
         model = write_tiny_moe_gguf(tmp_path / "audit.gguf")
