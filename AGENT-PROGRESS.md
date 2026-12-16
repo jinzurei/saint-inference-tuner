@@ -475,3 +475,35 @@ TMPDIR: /home/jin/saint-update2-20261210-1905/tmpdir-kimi-gpu-live-20261216-1515
   .../pytest-basetemp-full-20261216-1624, logs in
   .../pytest-logs-20261216-1624/ (outside the basetemps).
 - Next: local commit with the required Jin identity; no push, no merge.
+
+## kimi-earlystop-fix-20261216-1635: Part 1 + Part 2 engine changes (done)
+
+- Brought the current spec engine source into this branch from
+  kimi-spec-review-20261216-0801 (096a999) with git show (read-only, no
+  checkout/merge): engine/saint-spec/{saint_policy.h,saint_loop.h,saint-spec.cpp,
+  saint-spec-server.cpp,policy_test.cpp}, src/saint_observer/{spec_policy.py,
+  spec_policy_cli.py}, tests/{test_spec_policy.py,test_spec_policy_cli.py,
+  test_saint_spec_engine.py,test_saint_spec_server_smoke.py}.
+- Part 1 fix (trigger): KPolicy gains best_draft_utility(), probe_k(),
+  switch_t_k(). The loop now feeds the SessionSwitch K=0 steps scored against
+  the policy's best drafting alternative (t_0/bu) instead of always utility
+  1.0, so parked-K=0 windows count against the switch when drafting measurably
+  loses, and probe windows draft at the best measured K>0 so the probe actually
+  re-tests drafting. SessionSwitch itself unchanged. Python mirror + CLI replay
+  updated identically.
+- Part 2 fix (adaptive K=0 overhead): while the switch is off the loop skips
+  ALL drafter bookkeeping (no draft call, no per-step drafter KV sync via
+  common_speculative_process, no checkpoint updates, no drafter seq_rm, no
+  sampler clone); the drafter KV is replayed from prompt_tgt when a probe
+  resumes drafting (dft_synced flag). The sampler clone is now only taken when
+  a draft exists (replay possible) even while the switch is on.
+- Tests: new cases in policy_test.cpp and tests/test_spec_policy.py (K=0 losing
+  windows fire off; no-evidence windows never fire; probe re-tests at best K>0
+  and a winning probe turns drafting back on). test_saint_spec_engine.py
+  invariants updated to the new loop code.
+- Verified: pytest tests/test_spec_policy.py tests/test_spec_policy_cli.py
+  60 passed; tests/test_saint_spec_engine.py 9 passed (compiles policy_test and
+  both binaries, CLI flag validation). Manual C++ run: policy_test: all passed.
+  Kept dir: TMPDIR/saint-policy-manual-ubEH (nothing deleted).
+- Next: build engine in a fresh TMPDIR dir and run the bounded live GPU
+  recheck (fixed-k0/fixed-k3/adaptive x code/prose, >=3 runs each).

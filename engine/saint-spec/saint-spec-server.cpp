@@ -8,9 +8,10 @@
 //
 // Extra flags (everything else is a normal llama.cpp flag):
 //   --saint-port N                port on 127.0.0.1 (default 18281)
-//   --saint-mode adaptive|fixed   adaptive = Saint picks K per step (default); fixed = always --saint-k
-//   --saint-k N                   K for fixed mode (default 3)
+//   --saint-mode fixed|adaptive   fixed K=0 (default, lossless); adaptive = Saint picks K per step (changes output)
+//   --saint-k N                   K for fixed mode (default 0; N > 0 is opt-in and changes output)
 //   --saint-k-set 0,1,2,3,4,5,7   allowed K values in adaptive mode (clamped to --spec-draft-n-max)
+//   --saint-no-draft              do not load the -md draft model or create any draft context; force fixed K=0
 #include "common.h"
 #include "chat.h"
 #include "saint_loop.h"
@@ -18,10 +19,14 @@
 #include <cpp-httplib/httplib.h>
 #include <nlohmann/json.hpp>
 
+#include <charconv>
 #include <clocale>
+#include <cmath>
 #include <cstdio>
-#include <cstdlib>
+#include <cstring>
+#include <cstdint>
 #include <ctime>
+#include <limits>
 #include <mutex>
 #include <sstream>
 #include <string>
@@ -31,21 +36,80 @@ static std::string json_escape_free_dump(const nlohmann::json & j) {
     return j.dump();
 }
 
+static bool parse_int_strict(const std::string & text, int & out) {
+    if (text.empty()) return false;
+    const char * first = text.data();
+    const char * last = first + text.size();
+    auto res = std::from_chars(first, last, out);
+    return res.ec == std::errc() && res.ptr == last;
+}
+
+static bool parse_k_set(const std::string & text, std::vector<int> & out) {
+    out.clear();
+    std::stringstream ss(text);
+    std::string part;
+    while (std::getline(ss, part, ',')) {
+        int k = 0;
+        if (!parse_int_strict(part, k)) return false;
+        out.push_back(k);
+    }
+    return !out.empty();
+}
+
+static bool parse_max_tokens(const nlohmann::json & body, int default_value, int & out) {
+    if (!body.contains("max_tokens")) {
+        out = default_value;
+        return out >= 1;
+    }
+
+    const auto & value = body["max_tokens"];
+    if (value.is_number_unsigned()) {
+        const uint64_t mt = value.get<uint64_t>();
+        if (mt < 1 || mt > (uint64_t) std::numeric_limits<int>::max()) return false;
+        out = (int) mt;
+        return true;
+    }
+    if (!value.is_number_integer()) return false;
+
+    const int64_t mt = value.get<int64_t>();
+    if (mt < 1 || mt > std::numeric_limits<int>::max()) return false;
+    out = (int) mt;
+    return true;
+}
+
 int main(int argc, char ** argv) {
     std::setlocale(LC_NUMERIC, "C");
 
-    std::string mode = "adaptive", kset_str = "0,1,2,3,4,5,7";
-    int fixed_k = 3;
+    std::string mode = "fixed", kset_str = "0,1,2,3,4,5,7";
+    int fixed_k = 0;
     int port = 18281;
+    bool no_draft = false;
     std::vector<char *> rest = {argv[0]};
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
-        if (a == "--saint-port" && i + 1 < argc) { port = std::atoi(argv[++i]); }
-        else if (a == "--saint-mode" && i + 1 < argc) { mode = argv[++i]; }
-        else if (a == "--saint-k" && i + 1 < argc) { fixed_k = std::atoi(argv[++i]); }
-        else if (a == "--saint-k-set" && i + 1 < argc) { kset_str = argv[++i]; }
-        else { rest.push_back(argv[i]); }
+        if (a == "--saint-port" || a == "--saint-mode" || a == "--saint-k" || a == "--saint-k-set") {
+            if (i + 1 >= argc) { std::fprintf(stderr, "%s needs a value\n", a.c_str()); return 1; }
+            std::string val = argv[++i];
+            if (a == "--saint-port") {
+                if (!parse_int_strict(val, port) || port < 1 || port > 65535) {
+                    std::fprintf(stderr, "--saint-port needs an integer in 1..65535\n");
+                    return 1;
+                }
+            } else if (a == "--saint-mode") {
+                mode = val;
+            } else if (a == "--saint-k") {
+                if (!parse_int_strict(val, fixed_k)) { std::fprintf(stderr, "--saint-k needs an integer, got '%s'\n", val.c_str()); return 1; }
+            } else {
+                kset_str = val;
+            }
+        } else if (a == "--saint-no-draft") {
+            no_draft = true;
+        } else {
+            rest.push_back(argv[i]);
+        }
     }
+    if (mode != "adaptive" && mode != "fixed") { std::fprintf(stderr, "--saint-mode must be adaptive or fixed\n"); return 1; }
+    if (fixed_k < 0) { std::fprintf(stderr, "--saint-k must be >= 0\n"); return 1; }
 
     common_params params;
     common_init();
@@ -60,7 +124,8 @@ int main(int argc, char ** argv) {
     saint::LoopParams lp;
     lp.mode = mode;
     lp.fixed_k = fixed_k;
-    { std::stringstream ss(kset_str); std::string x; while (std::getline(ss, x, ',')) lp.k_set.push_back(std::atoi(x.c_str())); }
+    lp.no_draft = no_draft;
+    if (!parse_k_set(kset_str, lp.k_set)) { std::fprintf(stderr, "--saint-k-set needs a comma list of integers\n"); return 1; }
 
     std::string err;
     saint::SpecLoop engine(params, lp, err);
@@ -68,6 +133,8 @@ int main(int argc, char ** argv) {
         std::fprintf(stderr, "engine init failed: %s\n", err.c_str());
         return 1;
     }
+    LOG_INF("saint-spec-server: mode=%s fixed_k=%d changes_output=%s\n",
+            engine.mode().c_str(), engine.fixed_k(), engine.changes_output_vs_no_draft() ? "true (opt-in K>0 vs no-draft greedy)" : "false");
 
     common_chat_templates_ptr chat_tmpls;
     std::string chat_err;
@@ -90,19 +157,38 @@ int main(int argc, char ** argv) {
 
     // Sampling fields: only greedy is accepted. Everything else is rejected, not silently changed.
     auto greedy_check = [&](const nlohmann::json & body, std::string & why) -> bool {
-        if (body.contains("temperature") && body["temperature"].is_number()
-                && body["temperature"].get<double>() > 0.0) {
+        if (body.contains("temperature") && (!body["temperature"].is_number()
+                || body["temperature"].get<double>() != 0.0)) {
             why = "v1 is greedy only: temperature must be 0 or omitted";
             return false;
         }
-        if (body.contains("top_p") && body["top_p"].is_number()
-                && body["top_p"].get<double>() < 1.0 - 1e-9) {
+        if (body.contains("top_p") && (!body["top_p"].is_number()
+                || std::abs(body["top_p"].get<double>() - 1.0) > 1e-9)) {
             why = "v1 is greedy only: top_p must be 1 or omitted";
             return false;
         }
-        if (body.contains("top_k") && body["top_k"].is_number_integer()
-                && body["top_k"].get<int>() > 1) {
+        if (body.contains("top_k") && (!body["top_k"].is_number_integer()
+                || body["top_k"].get<int>() > 1)) {
             why = "v1 is greedy only: top_k must be 1 or omitted";
+            return false;
+        }
+        for (const char * key : {"repeat_penalty", "presence_penalty", "frequency_penalty"}) {
+            if (body.contains(key) && !body[key].is_null()) {
+                if (!body[key].is_number()) {
+                    why = std::string("v1 is greedy only: ") + key + " must be omitted";
+                    return false;
+                }
+                const double v = body[key].get<double>();
+                const double neutral = std::strcmp(key, "repeat_penalty") == 0 ? 1.0 : 0.0;
+                if (std::abs(v - neutral) > 1e-9) {
+                    why = std::string("v1 is greedy only: ") + key + " must be omitted (non-default penalties change output)";
+                    return false;
+                }
+            }
+        }
+        if (body.contains("logit_bias") && !body["logit_bias"].is_null()
+                && (!body["logit_bias"].is_object() || !body["logit_bias"].empty())) {
+            why = "v1 is greedy only: logit_bias must be omitted";
             return false;
         }
         if (body.contains("stream") && body["stream"].is_boolean() && body["stream"].get<bool>()) {
@@ -134,6 +220,9 @@ int main(int argc, char ** argv) {
         usage["total_tokens"] = r.n_prompt + (int) r.tokens.size();
         usage["saint_drafted"] = r.n_drafted;
         usage["saint_accepted"] = r.n_accept;
+        usage["saint_changes_output"] = engine.changes_output_vs_no_draft();
+        usage["saint_switch_state"] = engine.switch_state();
+        usage["saint_chosen_k"] = r.last_k;
         LOG_INF("saint-spec-server: prompt %d tok %.2f t/s, decode %d tok %.2f t/s, drafted %d accepted %d\n",
                 r.n_prompt, r.prompt_tps, (int) r.tokens.size(), r.decode_tps, r.n_drafted, r.n_accept);
         return true;
@@ -161,6 +250,17 @@ int main(int argc, char ** argv) {
         nlohmann::json evs;
         for (const auto & e : engine.switch_events()) evs.push_back(e);
         j["switch_events"] = evs;
+        j["mode"] = engine.mode();
+        j["fixed_k"] = engine.fixed_k();
+        j["n_max"] = engine.n_max();
+        j["changes_output"] = engine.changes_output_vs_no_draft();
+        j["chosen_k"] = engine.last_k();
+        j["best_k"] = engine.best_k();
+        if (engine.last_utility() >= 0.0) j["last_utility"] = engine.last_utility();
+        else j["last_utility"] = nullptr;
+        nlohmann::json t_table;
+        for (const auto & kv : engine.step_times()) t_table[std::to_string(kv.first)] = kv.second;
+        j["step_time_seconds"] = t_table;
         res.set_content(json_escape_free_dump(j), "application/json");
     });
 
@@ -174,11 +274,11 @@ int main(int argc, char ** argv) {
             send_error(res, 400, "prompt must be a non-empty string");
             return;
         }
-        int max_tokens = params.n_predict;
-        if (body.contains("max_tokens") && body["max_tokens"].is_number_integer()) {
-            max_tokens = body["max_tokens"].get<int>();
+        int max_tokens = 0;
+        if (!parse_max_tokens(body, params.n_predict, max_tokens)) {
+            send_error(res, 400, "max_tokens must be an integer >= 1");
+            return;
         }
-        if (max_tokens < 1) { send_error(res, 400, "max_tokens must be >= 1"); return; }
 
         auto prompt_tokens = common_tokenize(engine.ctx(), body["prompt"].get<std::string>(), true, true);
         nlohmann::json usage;
@@ -214,11 +314,11 @@ int main(int argc, char ** argv) {
             send_error(res, 400, "messages must be a non-empty array");
             return;
         }
-        int max_tokens = params.n_predict;
-        if (body.contains("max_tokens") && body["max_tokens"].is_number_integer()) {
-            max_tokens = body["max_tokens"].get<int>();
+        int max_tokens = 0;
+        if (!parse_max_tokens(body, params.n_predict, max_tokens)) {
+            send_error(res, 400, "max_tokens must be an integer >= 1");
+            return;
         }
-        if (max_tokens < 1) { send_error(res, 400, "max_tokens must be >= 1"); return; }
 
         common_chat_templates_inputs inputs;
         for (const auto & m : body["messages"]) {
