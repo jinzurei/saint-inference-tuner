@@ -792,6 +792,7 @@ class TestNewExpertFeatures:
             "speed-levers": [],
             "turboquant": [],
             "prompt-cache": [""],
+            "batch-tuning": ["", "", "", "n"],
             "time-to-answer": [""],
             "route": ["", "code", "256"],
             "reasoning-guard": ["4096", "100", "100", "0", "512"],
