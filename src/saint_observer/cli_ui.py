@@ -26,6 +26,7 @@ saint-tuner describe JSON manifest with its os and os_notes fields,
 the read-only local Prometheus speculative-decoding counter comparison,
 the read-only caller-supplied speculation memory headroom check,
 the caller-supplied per-workload draft policy,
+the read-only caller-supplied speculative decoding candidate list,
 and the read-only saint-tuner once single sample printed here,
 plus the read-only snapshot verify and snapshot speedup helpers, and the
 read-only snapshot restore-proof token comparison.
@@ -80,6 +81,7 @@ EXPERT_FEATURES = (
     ("specdecode", "Speculative-decoding counters (two local files, read-only)"),
     ("draft-policy", "Draft policy (caller-supplied sweep records, read-only)"),
     ("cost-model", "Cost model (caller-supplied numbers, read-only estimate)"),
+    ("spec-candidates", "Speculative decoding candidates (caller-supplied build inputs, read-only)"),
     ("restart-manager", "Restart manager rules (read-only, starts and stops nothing)"),
     ("metrics-source", "Metrics-path fallback (caller-supplied local files, read-only)"),
     ("dio-check", "Direct I/O keep-or-revert (recorded pairs only, read-only)"),
@@ -582,6 +584,9 @@ class CliUi:
         elif fid == "cost-model":
             from . import cost_model_cli
             self.write(cost_model_cli.os_explanation(sensor))
+        elif fid == "spec-candidates":
+            from . import spec_candidates_cli
+            self.write(spec_candidates_cli.os_explanation(sensor))
         elif fid == "restart-manager":
             from . import restart_manager_cli
             self.write(restart_manager_cli.os_explanation(sensor))
@@ -1525,6 +1530,18 @@ class CliUi:
         args = types.SimpleNamespace(records=records.strip(),
                                      min_gain_pct=None)
         draft_policy_cli.cmd_draft_policy(
+            args, sensor=sensor, out=self.out, err=self.out)
+
+    def show_spec_candidates(self):
+        from . import spec_candidates_cli
+        sensor = self.deps.sensor()
+        self.write(spec_candidates_cli.os_explanation(sensor))
+        inputs = self.ask("Caller-supplied spec-candidates inputs JSON path "
+                          "(blank to explain required input): ")
+        if inputs is None:
+            return
+        args = types.SimpleNamespace(inputs=inputs.strip() or None)
+        spec_candidates_cli.cmd_spec_candidates(
             args, sensor=sensor, out=self.out, err=self.out)
 
     def show_metrics_source(self):

@@ -798,6 +798,7 @@ class TestNewExpertFeatures:
             "specdecode": ["", ""],
             "draft-policy": [""],
             "cost-model": [""],
+            "spec-candidates": [""],
             "restart-manager": [""],
             "metrics-source": ["", ""],
             "dio-check": [""],

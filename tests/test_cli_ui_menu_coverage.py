@@ -74,6 +74,7 @@ COMMAND_TO_FEATURE = {
     "specdecode": ("specdecode",),
     "draft-policy": ("draft-policy",),
     "cost-model": ("cost-model",),
+    "spec-candidates": ("spec-candidates",),
     "restart-manager": ("restart-manager",),
     "metrics-source": ("metrics-source",),
     "dio-check": ("dio-check",),
