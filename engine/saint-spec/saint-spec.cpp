@@ -139,6 +139,15 @@ int main(int argc, char ** argv) {
     LOG_INF("saint-spec %s: prompt %d tok %.2f t/s, decode %d tok %.2f t/s, drafted %d accepted %d%s\n",
             engine.mode().c_str(), (int) inp.size(), r.prompt_tps, (int) generated.size(), r.decode_tps,
             r.n_drafted, r.n_accept, r.context_full ? " (stopped: context full)" : "");
+    std::fputs("Generated output:\n", stdout);
+    for (const llama_token token : generated) {
+        const std::string piece = common_token_to_piece(engine.ctx(), token, false);
+        if (!piece.empty()) {
+            std::fwrite(piece.data(), 1, piece.size(), stdout);
+        }
+    }
+    std::fputc('\n', stdout);
+    std::fflush(stdout);
     if (out) {
         nlohmann::json j;
         j["engine"] = "saint-spec";

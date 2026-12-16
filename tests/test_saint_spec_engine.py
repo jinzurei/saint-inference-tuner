@@ -40,6 +40,7 @@ class EngineSourceInvariants(unittest.TestCase):
         self.assertIn("int fixed_k = 0;", src)
         self.assertIn('j["changes_output"] = engine.changes_output_vs_no_draft();', src)
         self.assertIn("std::fopen(out_path.c_str(), \"wx\")", src)
+        self.assertIn("common_token_to_piece(engine.ctx(), token, false)", src)
 
     def test_shared_loop_accounts_for_checkpoint_replays_and_decode_errors(self):
         src = read_engine("saint_loop.h")

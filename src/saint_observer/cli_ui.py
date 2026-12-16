@@ -33,16 +33,19 @@ and the read-only saint-tuner once single sample printed here,
 plus the read-only snapshot verify and snapshot speedup helpers, and the
 read-only snapshot restore-proof token comparison, and the read-only paired
 speed check replay from caller-supplied recorded pairs.
-Live engine sweeps
-(saint-tuner tune), server slot writes (saint-tuner snapshot save and
-restore), and service restarts (saint-tuner apply and rollback) stay as
-separate commands so this UI never starts an engine or service.
+Live engine sweeps (saint-tuner tune), server slot writes (saint-tuner
+snapshot save and restore), and service restarts (saint-tuner apply and
+rollback) stay as separate commands. The expert saint-spec runner is
+preview-only by default and starts only a caller-supplied executable after
+an explicit confirmation; this UI never starts or restarts a service.
 
-Everything is advice only by default. Saint never starts, stops or
-reconfigures an engine. Saves (memory size, Basalt knobs, guided profile,
-export bundle) go through the existing helpers and need the existing
-explicit approval. When stdin is not a terminal, the simple plan or a
-clear message is printed and the process exits without waiting for input.
+Everything is advice or preview only by default. The opt-in saint-spec
+runner needs explicit confirmation before starting its caller-supplied
+executable; Saint never starts, stops or reconfigures a service. Saves
+(memory size, Basalt knobs, guided profile, export bundle) go through the
+existing helpers and need the existing explicit approval. When stdin is
+not a terminal, the simple plan or a clear message is printed and the
+process exits without waiting for input.
 
 Delete-nothing rule (verbatim): "nothing under the project directories
 and nothing derived from measurements is ever deleted, and self-created
@@ -87,6 +90,7 @@ EXPERT_FEATURES = (
     ("cost-model", "Cost model (caller-supplied numbers, read-only estimate)"),
     ("spec-candidates", "Speculative decoding candidates (caller-supplied build inputs, read-only)"),
     ("spec-policy", "Spec policy: draft length and early stop (caller-supplied observations, read-only)"),
+    ("spec-run", "Run caller-supplied saint-spec (preview first; K>0 changes output)"),
     ("restart-manager", "Restart manager rules (read-only, starts and stops nothing)"),
     ("metrics-source", "Metrics-path fallback (caller-supplied local files, read-only)"),
     ("dio-check", "Direct I/O keep-or-revert (recorded pairs only, read-only)"),
@@ -441,8 +445,8 @@ class CliUi:
             elif choice == 3:
                 self.current_plan = None
             elif choice == 4:
-                self.write("Goodbye. Advice only; no engine was started, "
-                           "stopped or changed.")
+                self.write("Goodbye. No service was started or restarted; "
+                           "any confirmed saint-spec run has finished.")
                 return 0
 
     def run_expert(self):
@@ -453,8 +457,8 @@ class CliUi:
             choice = self.ask_choice(
                 "Enter a number [1-%d]: " % quit_, 1, quit_)
             if choice is None or choice == quit_:
-                self.write("Goodbye. Advice only; no engine was started, "
-                           "stopped or changed.")
+                self.write("Goodbye. No service was started or restarted; "
+                           "any confirmed saint-spec run has finished.")
                 return "quit"
             if choice == back:
                 return
@@ -1669,6 +1673,52 @@ class CliUi:
         args = types.SimpleNamespace(inputs=inputs.strip(), json=False)
         spec_policy_cli.show_spec_policy(
             args, sensor=sensor, out=self.out, err=self.out)
+
+    def show_spec_run(self):
+        from . import spec_run_cli
+        self.write(oslayer.render_os_report(self.deps.sensor()))
+        self.write("Live saint-spec runner; preview is the default. "
+                   "K>0 changes output and has no general identity guarantee.")
+        engine = self.ask_exact("Caller-supplied saint-spec executable path: ")
+        model = self.ask_exact("Caller-supplied target model file path: ")
+        prompt = self.ask_exact("Prompt text: ")
+        n_predict_text = self.ask("Maximum generated tokens [128]: ")
+        k_text = self.ask("Fixed draft length K [0, drafting off]: ")
+        try:
+            n_predict = 128 if not n_predict_text else int(n_predict_text)
+            k = 0 if not k_text else int(k_text)
+        except ValueError:
+            self.write("spec-run: token count and K must be integers")
+            return
+
+        enabled = False
+        draft_model = spec_type = None
+        max_k = None
+        if k > 0:
+            enabled = self.ask_exact(
+                "Type yes to enable K>0 drafting (changes output): ") == "yes"
+            if enabled:
+                draft_model = self.ask_exact("Caller-supplied draft model path: ")
+                spec_type = self.ask("Speculative type (for example draft-mtp): ")
+                max_k_text = self.ask("Positive maximum K: ")
+                try:
+                    max_k = int(max_k_text) if max_k_text else None
+                except ValueError:
+                    self.write("spec-run: maximum K must be an integer")
+                    return
+            else:
+                self.write("K>0 drafting was not enabled; nothing was run.")
+                return
+
+        args = types.SimpleNamespace(
+            engine=engine, model=model, prompt=prompt, n_predict=n_predict,
+            k=k, enable_drafting=enabled, draft_model=draft_model,
+            spec_type=spec_type, max_k=max_k, ctx_size=None, threads=None,
+            n_gpu_layers=None, yes=False)
+        spec_run_cli.cmd_spec_run(
+            args, out=self.out, err=self.out,
+            confirm=lambda: self.ask_exact(
+                "Type yes to run this caller-supplied saint-spec: ") == "yes")
 
     def show_draft_policy(self):
         from . import draft_policy_cli
