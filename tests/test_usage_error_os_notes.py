@@ -73,6 +73,7 @@ class UsageErrorOsNotes(unittest.TestCase):
         ("basalt", ["basalt"]),
         ("findings", ["findings", "--nope"]),
         ("batch-tuning", ["batch-tuning", "--p-cores", "nope"]),
+        ("speedcheck", ["speedcheck", "--metric", "nope"]),
     )
 
     def test_usage_errors_print_os_explanation(self):
