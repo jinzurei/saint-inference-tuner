@@ -133,7 +133,11 @@ class TestBuckwellStub(unittest.TestCase):
         from saint_observer.engines import buckwell
         with mock.patch.dict(os.environ, {}, clear=True):
             with self.assertRaises(RuntimeError):
-                buckwell.launch_command(binary="")
+                buckwell.launch_command(
+                    binary="",
+                    model_path="/models/stock-pack.basalt",
+                    tokens=[1, 2, 3],
+                )
 
 if __name__ == "__main__":
     unittest.main()

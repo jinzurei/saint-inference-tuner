@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Sequence
 
 from saint_observer import oslayer
 
@@ -43,11 +44,15 @@ def buckwell_build_present() -> bool:
     return bool(path) and os.path.isfile(path)
 
 
-def launch_command(binary: str | None = None) -> list[str]:
+def launch_command(
+    binary: str | None = None,
+    model_path: str | None = None,
+    tokens: Sequence[int] | None = None,
+) -> list[str]:
     """Return command data only; Saint never starts the engine.
 
-    Raises RuntimeError when no binary is configured, so callers cannot
-    silently fall back to another engine.
+    Requires a configured binary and an explicit model path, so callers
+    cannot silently fall back to another engine or model.
     """
     configured = os.environ.get(BUCKWELL_LAUNCH_ENV, "")
     binary = binary or configured
@@ -61,15 +66,43 @@ def launch_command(binary: str | None = None) -> list[str]:
             "Buckwell binary does not exist at the configured path: %s"
             % binary
         )
-    return [binary, "--spec-type", "buckwell"]
+    if not model_path:
+        raise RuntimeError("Buckwell launch plan requires a model path.")
+    if tokens is None:
+        raise RuntimeError("Buckwell launch plan requires explicit token IDs.")
+    if (
+        not isinstance(tokens, Sequence)
+        or isinstance(tokens, (str, bytes))
+        or not tokens
+    ):
+        raise RuntimeError(
+            "Buckwell launch plan requires a non-empty sequence of "
+            "non-negative integer token IDs."
+        )
+    if any(
+        not isinstance(token, int)
+        or isinstance(token, bool)
+        or token < 0
+        for token in tokens
+    ):
+        raise RuntimeError(
+            "Buckwell token IDs must be non-negative integers."
+        )
+    token_string = ",".join(str(token) for token in tokens)
+    return [binary, "--model", model_path, "--tokens", token_string]
 
 
-def launch_plan(os_sensor=None, binary: str | None = None) -> dict:
+def launch_plan(
+    os_sensor=None,
+    binary: str | None = None,
+    model_path: str | None = None,
+    tokens: Sequence[int] | None = None,
+) -> dict:
     """Build an opt-in command plan, gated by OS support and explicit approval."""
     available, reason = availability(os_sensor)
     if not available:
         raise RuntimeError(reason)
-    argv = launch_command(binary)
+    argv = launch_command(binary=binary, model_path=model_path, tokens=tokens)
     return {
         "argv": argv,
         "label": OUTPUT_LABEL,
