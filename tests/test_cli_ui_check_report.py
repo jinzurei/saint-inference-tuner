@@ -159,7 +159,9 @@ class CliUiCheckReportTests(unittest.TestCase):
         fids = [fid for fid, _ in cli_ui.EXPERT_FEATURES]
         self.assertIn("check", fids)
         self.assertIn("report", fids)
-        for excluded in ("find-models", "rotate-logs", "apply", "rollback"):
+        self.assertIn("find-models", fids)
+        self.assertIn("rotate-logs", fids)
+        for excluded in ("apply", "rollback"):
             self.assertNotIn(excluded, fids)
         rc, out, _ = run_ui(["1", back_number(), "4"], make_deps(SENSORS["linux"]))
         self.assertEqual(rc, 0)

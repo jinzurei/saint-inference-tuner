@@ -83,6 +83,8 @@ EXPERT_FEATURES = (
     ("snapshot-describe", "Snapshot contents report (read-only, no server contact)"),
     ("check", "Server adapter contract check (read-only GETs, PASS/FAIL report)"),
     ("report", "Daily observer report (Markdown preview, never overwrites files)"),
+    ("find-models", "Find local models (read-only)"),
+    ("rotate-logs", "Rotate logs (dry-run preview only, no changes)"),
 )
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
@@ -1054,6 +1056,16 @@ class CliUi:
                    "To save uniquely named report files, run "
                    "'saint-tuner report --date %s --data-dir %s'."
                    % (date, data_dir))
+    def show_find_models(self):
+        from . import find_models
+        result = self.deps.scan()
+        self.write(find_models.render_text(result, os_sensor=self.deps.sensor()))
+
+    def show_rotate_logs(self):
+        from . import logrotate
+        self.write("rotate-logs dry-run preview (no files changed):")
+        with contextlib.redirect_stdout(self.out):
+            logrotate.main(["--dry-run"])
 
 
 def guided_start_text(plan):
