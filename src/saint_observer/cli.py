@@ -39,6 +39,7 @@ def add_adapter_arguments(p):
 SNAPSHOT_EXAMPLES = """examples:
   saint-tuner snapshot save --url http://127.0.0.1:18080 --filename long.bin
   saint-tuner snapshot restore --filename long.bin
+  saint-tuner snapshot describe --file /path/to/long.bin
   saint-tuner snapshot speedup --cold-ms 15701 --warm-ms 145
 """
 REASONING_GUARD_EXAMPLES = """examples:
@@ -313,15 +314,18 @@ def build_parser(prog=None):
     wa.add_argument("path", nargs="?", help="GGUF file to inspect read-only")
     wa.add_argument("--json", action="store_true", help="print the report as JSON")
 
-    sn = sp.add_parser("snapshot", help="save, restore or verify a bit-exact disk prefix snapshot (llama-server slot cache)",
+    sn = sp.add_parser("snapshot", help="save, restore, verify or describe a bit-exact disk prefix snapshot (llama-server slot cache)",
                        description="Saves or restores a llama-server slot to a file in the server's --slot-save-path so a long "
                                    "prompt does not have to be processed again. verify checks a saved file against the SHA-256 "
-                                   "in the manifest. speedup turns two measured times into a ratio. Never deletes anything.",
+                                   "in the manifest. describe is a read-only local report of what a saved file's header "
+                                   "contains and never contacts a server. speedup turns two measured times into a ratio. "
+                                   "Never deletes anything.",
                        epilog=_ex(SNAPSHOT_EXAMPLES, prog), formatter_class=_Fmt)
-    sn.add_argument("action", choices=("save", "restore", "verify", "speedup"))
+    sn.add_argument("action", choices=("save", "restore", "verify", "speedup", "describe"))
     sn.add_argument("--url", default="http://127.0.0.1:18080", help="llama-server base URL (default: 127.0.0.1:18080)")
     sn.add_argument("--slot", type=int, default=0, help="slot id (default: 0)")
     sn.add_argument("--filename", default=None, help="snapshot file name inside --slot-save-path")
+    sn.add_argument("--file", default=None, metavar="FILE", help="saved snapshot file path (describe, report only)")
     sn.add_argument("--manifest", default=None, metavar="FILE", help="manifest JSON (verify)")
     sn.add_argument("--slot-dir", default=None, metavar="DIR", help="server --slot-save-path directory (verify)")
     sn.add_argument("--cold-ms", type=float, default=None, help="cold time to first token in ms (speedup)")
@@ -788,6 +792,14 @@ def _snapshot_main(a, ap):
                 ap.error("speedup needs --cold-ms and --warm-ms")
             print("Restored prefix is %.1fx faster to first token (%.0f ms cold, %.0f ms restored)."
                   % (ps.ttft_speedup(a.cold_ms, a.warm_ms), a.cold_ms, a.warm_ms))
+            return 0
+        if a.action == "describe":
+            if not a.file:
+                ap.error("describe needs --file")
+            result = ps.describe_snapshot(a.file)
+            print(ps.render_describe_text(result))
+            if result["container"] != "llama-seq-state" or result.get("error"):
+                return 1
             return 0
         if not a.filename:
             ap.error("--filename is required")

@@ -278,5 +278,131 @@ class TestRenderText(unittest.TestCase):
         self.assertIn("Status: unknown", text)
 
 
+def _write_seq_state(path, n_tokens, version=4, body=b"\x00" * 64):
+    """Write a minimal llama.cpp sequence state file fixture."""
+    import struct
+    with open(path, "wb") as f:
+        f.write(struct.pack("<III", prefix_snapshot.SEQ_STATE_MAGIC, version,
+                            n_tokens))
+        for i in range(n_tokens):
+            f.write(struct.pack("<I", 1000 + i))
+        f.write(body)
+
+
+class TestDescribeSnapshot(unittest.TestCase):
+    """Tests for the report-only describe_snapshot."""
+
+    def test_seq_state_header_parsed(self):
+        tmpdir = tempfile.mkdtemp(dir=tempfile.gettempdir())
+        path = os.path.join(tmpdir, "snap.bin")
+        _write_seq_state(path, n_tokens=3, body=b"ab" * 50)
+        result = prefix_snapshot.describe_snapshot(path, platform="linux")
+        self.assertEqual(result["status"], "read")
+        self.assertEqual(result["container"], "llama-seq-state")
+        self.assertEqual(result["version"], 4)
+        self.assertEqual(result["n_tokens"], 3)
+        self.assertEqual(result["body_bytes"], 100)
+        self.assertTrue(result["report_only"])
+        self.assertFalse(result["speedup_claimed"])
+        self.assertEqual(result["recurrent_state"], "unknown")
+        import hashlib
+        with open(path, "rb") as f:
+            expected = hashlib.sha256(f.read()).hexdigest()
+        self.assertEqual(result["sha256"], expected)
+
+    def test_wrong_magic_reported_not_raised(self):
+        tmpdir = tempfile.mkdtemp(dir=tempfile.gettempdir())
+        path = os.path.join(tmpdir, "junk.bin")
+        with open(path, "wb") as f:
+            f.write(b"NOPE" + b"\x00" * 32)
+        result = prefix_snapshot.describe_snapshot(path, platform="linux")
+        self.assertEqual(result["status"], "read")
+        self.assertEqual(result["container"], "unknown")
+        self.assertIn("magic", result["error"])
+        self.assertIsNone(result["sha256"])
+
+    def test_truncated_body_reported(self):
+        import struct
+        tmpdir = tempfile.mkdtemp(dir=tempfile.gettempdir())
+        path = os.path.join(tmpdir, "trunc.bin")
+        with open(path, "wb") as f:
+            f.write(struct.pack("<III", prefix_snapshot.SEQ_STATE_MAGIC, 4,
+                                100))
+            f.write(b"\x00" * 50)  # fewer bytes than 100 token ids need
+        result = prefix_snapshot.describe_snapshot(path, platform="linux")
+        self.assertEqual(result["container"], "llama-seq-state")
+        self.assertIn("truncated", result["error"])
+        self.assertIsNone(result["body_bytes"])
+
+    def test_truncated_body_rendered_not_raised(self):
+        import struct
+        tmpdir = tempfile.mkdtemp(dir=tempfile.gettempdir())
+        path = os.path.join(tmpdir, "trunc.bin")
+        with open(path, "wb") as f:
+            f.write(struct.pack("<III", prefix_snapshot.SEQ_STATE_MAGIC, 4,
+                                50))
+            f.write(b"\x00" * 8)  # far fewer bytes than 50 token ids need
+        text = prefix_snapshot.render_describe_text(
+            prefix_snapshot.describe_snapshot(path, platform="linux"))
+        self.assertIn("llama.cpp sequence state file", text)
+        self.assertIn("State body: not readable", text)
+        self.assertIn("truncated", text)
+        self.assertIn("not confirmable", text)
+        self.assertIn("No speedup is claimed", text)
+
+    def test_missing_file(self):
+        result = prefix_snapshot.describe_snapshot("/no/such/file.bin",
+                                                   platform="linux")
+        self.assertEqual(result["status"], "missing")
+        self.assertIn("error", result)
+
+    def test_too_small_file(self):
+        tmpdir = tempfile.mkdtemp(dir=tempfile.gettempdir())
+        path = os.path.join(tmpdir, "tiny.bin")
+        with open(path, "wb") as f:
+            f.write(b"\x71\x73\x67\x67")
+        result = prefix_snapshot.describe_snapshot(path, platform="linux")
+        self.assertEqual(result["container"], "unknown")
+        self.assertIn("smaller", result["error"])
+
+    def test_no_em_or_en_dashes_in_rendered_text(self):
+        tmpdir = tempfile.mkdtemp(dir=tempfile.gettempdir())
+        path = os.path.join(tmpdir, "snap.bin")
+        _write_seq_state(path, n_tokens=2)
+        text = prefix_snapshot.render_describe_text(
+            prefix_snapshot.describe_snapshot(path, platform="linux"))
+        self.assertNotIn("\u2014", text)
+        self.assertNotIn("\u2013", text)
+
+    def test_render_is_honest_about_recurrent_state(self):
+        tmpdir = tempfile.mkdtemp(dir=tempfile.gettempdir())
+        path = os.path.join(tmpdir, "snap.bin")
+        _write_seq_state(path, n_tokens=2)
+        result = prefix_snapshot.describe_snapshot(path, platform="linux")
+        text = prefix_snapshot.render_describe_text(result)
+        self.assertIn("not confirmable", text)
+        self.assertIn("Gated-DeltaNet", text)
+        self.assertIn("No speedup is claimed", text)
+        self.assertIn("Saint detected Linux", text)
+        self.assertNotIn("faster to first token", text)
+
+
+class TestDescribeOsExplanation(unittest.TestCase):
+    """Per-feature OS explanations for the snapshot describe report."""
+
+    def test_linux(self):
+        text = prefix_snapshot.os_explanation("linux")
+        self.assertIn("Saint detected Linux", text)
+
+    def test_windows_and_macos_mention_only_as_untested_platforms(self):
+        for platform in ("windows", "macos"):
+            text = prefix_snapshot.os_explanation(platform)
+            self.assertIn("Saint detected", text)
+
+    def test_unknown_platform_gets_unknown_phrase(self):
+        text = prefix_snapshot.os_explanation("plan9")
+        self.assertIn(prefix_snapshot.oslayer.UNKNOWN_PHRASE, text)
+
+
 if __name__ == "__main__":
     unittest.main()

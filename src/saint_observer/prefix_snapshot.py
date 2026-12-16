@@ -21,10 +21,13 @@ Always create a fresh uniquely named directory instead.
 import hashlib
 import json
 import os
+import struct
 import tempfile
 import urllib.request
 import urllib.error
 import uuid
+
+from . import oslayer, osport
 
 PREFIX_SNAPSHOT_LAY = {
     "what": "A manifest-tracked collection of prefix snapshots stored on disk, each captured from a llama-server slot at a point in time.",
@@ -37,6 +40,21 @@ SNAPSHOT_LAY = PREFIX_SNAPSHOT_LAY
 
 _VALID_ACTIONS = ("save", "restore")
 _CHUNK_SIZE = 65536
+
+# llama.cpp sequence state file header: magic u32, version u32, n_tokens u32,
+# then n_tokens little-endian u32 token ids, then the opaque state body.
+# The magic value was confirmed against the stock b12977 libllama.so binary
+# (llama_context::state_seq_save_file writes 0x67677371, version 4).
+SEQ_STATE_MAGIC = 0x67677371
+_STATE_HEADER_LEN = 12
+
+RECURRENT_NOTE = (
+    "The state body is an opaque blob written by the llama.cpp build that "
+    "saved it. Whether it includes recurrent Gated-DeltaNet state is decided "
+    "by that build at save time; Saint cannot confirm recurrent-state "
+    "inclusion from the file bytes alone. The only proof is a same-model "
+    "restore whose generated tokens match the original run."
+)
 
 
 def slot_action_url(base_url: str, slot_id: int, action: str) -> str:
@@ -358,3 +376,140 @@ def render_text(result: dict) -> str:
         parts.append(f"Size: {result['bytes']} bytes")
 
     return " | ".join(parts)
+
+
+def os_explanation(platform):
+    """Explain file access differences for the detected platform."""
+    details = {
+        "linux": (
+            "Linux reads the supplied path with ordinary file permissions and "
+            "mount access. Windows uses drive-letter paths and ACL permissions. "
+            "macOS uses POSIX permissions and may also block access through "
+            "privacy controls. A missing, unmounted, or permission-protected "
+            "file can prevent reading on any of them."
+        ),
+        "windows": (
+            "Windows uses drive-letter paths and ACL permissions. Linux reads "
+            "the supplied path with ordinary file permissions and mount access. "
+            "macOS uses POSIX permissions and may also block access through "
+            "privacy controls. A missing, unmounted, or permission-protected "
+            "file can prevent reading on any of them."
+        ),
+        "macos": (
+            "macOS uses POSIX permissions and may also block access through "
+            "privacy controls. Linux reads the supplied path with ordinary "
+            "file permissions and mount access. Windows uses drive-letter "
+            "paths and ACL permissions. A missing, unmounted, or "
+            "permission-protected file can prevent reading on any of them."
+        ),
+    }
+    if platform not in details:
+        return (
+            "OS detected: unknown. " + oslayer.UNKNOWN_PHRASE + " Linux reads "
+            "the path with ordinary file permissions and mount access, Windows "
+            "uses drive-letter paths and ACL permissions, and macOS uses POSIX "
+            "permissions and may apply privacy controls. A missing, unmounted, "
+            "or permission-protected file can prevent reading."
+        )
+    detected = {"linux": "Linux", "windows": "Windows", "macos": "macOS"}[platform]
+    return "Saint detected %s. %s" % (detected, details[platform])
+
+
+def describe_snapshot(path, platform=None):
+    """Describe a saved snapshot file. Report only; never contacts a server.
+
+    Reads the llama.cpp sequence state header (magic, version, n_tokens) and
+    hashes the file. The state body stays opaque: whether it holds KV plus
+    recurrent Gated-DeltaNet state is decided by the saving engine build and
+    cannot be confirmed from the bytes alone.
+
+    Parameters
+    ----------
+    path : str
+        Filesystem path to the saved snapshot file.
+    platform : str, optional
+        OS platform name for the per-feature OS explanation. Defaults to the
+        detected platform.
+
+    Returns
+    -------
+    dict
+        Keys: report_only, path, status, container, bytes, sha256, version,
+        n_tokens, body_bytes, recurrent_state, os, os_explanation,
+        speedup_claimed, and error when something could not be read.
+    """
+    platform = platform or osport.platform_name()
+    result = {
+        "report_only": True,
+        "path": path,
+        "status": "missing",
+        "container": "unknown",
+        "bytes": None,
+        "sha256": None,
+        "version": None,
+        "n_tokens": None,
+        "body_bytes": None,
+        "recurrent_state": "unknown",
+        "os": platform,
+        "os_explanation": os_explanation(platform),
+        "speedup_claimed": False,
+    }
+    try:
+        size = os.path.getsize(path)
+    except OSError as e:
+        result["error"] = str(e)
+        return result
+    result["status"] = "read"
+    result["bytes"] = size
+    if size < _STATE_HEADER_LEN:
+        result["error"] = "file is smaller than a sequence state header"
+        return result
+    with open(path, "rb") as f:
+        header = f.read(_STATE_HEADER_LEN)
+    magic, version, n_tokens = struct.unpack("<III", header)
+    if magic != SEQ_STATE_MAGIC:
+        result["error"] = "not a llama.cpp sequence state file (magic mismatch)"
+        return result
+    result["container"] = "llama-seq-state"
+    result["version"] = version
+    result["n_tokens"] = n_tokens
+    body_bytes = size - _STATE_HEADER_LEN - 4 * n_tokens
+    if body_bytes < 0:
+        result["error"] = "header n_tokens exceeds file size; file is truncated"
+        return result
+    result["body_bytes"] = body_bytes
+    result["sha256"] = sha256_file(path)
+    return result
+
+
+def render_describe_text(result):
+    """Render a describe_snapshot result as plain English. Report only."""
+    lines = ["Snapshot contents report (read-only, no server contact)."]
+    if result["status"] == "missing":
+        lines.append("Could not read %s (%s)." % (result["path"], result.get("error")))
+        lines.append(result["os_explanation"])
+        return "\n".join(lines)
+    lines.append("File: %s" % result["path"])
+    lines.append("Size: %d bytes" % result["bytes"])
+    if result["container"] == "llama-seq-state":
+        lines.append("Container: llama.cpp sequence state file (header OK)")
+        lines.append("State format version: %d" % result["version"])
+        lines.append("Tokens captured: %d" % result["n_tokens"])
+        if result["body_bytes"] is None:
+            lines.append("State body: not readable (%s)." % result.get("error"))
+        else:
+            lines.append("State body: %d opaque bytes after the header and "
+                         "token ids" % result["body_bytes"])
+        if result.get("sha256"):
+            lines.append("SHA-256: %s" % result["sha256"])
+        lines.append("Recurrent Gated-DeltaNet state: not confirmable from the "
+                     "file (reported as unknown).")
+        lines.append(RECURRENT_NOTE)
+    else:
+        lines.append("Container: unrecognized (not a llama.cpp sequence state "
+                     "header).")
+        if result.get("error"):
+            lines.append("Note: %s" % result["error"])
+    lines.append("No speedup is claimed by this report.")
+    lines.append(result["os_explanation"])
+    return "\n".join(lines)
