@@ -156,3 +156,17 @@ Done:
   tests/test_ab_step33_analysis.py. Nothing was deleted.
 
 Next: AB33-FEATURE-20261216-0742.md, final checkpoint commit.
+
+## Step 4: Feature review document and final checkpoint
+
+Done:
+- Wrote AB33-FEATURE-20261216-0742.md: the feature is not broken, it was
+  underpowered (MAX_PAIRS=4 can resolve only ~+-17% against the observed
+  ~1.2% per-pair noise) and its inconclusive verdict was not actionable.
+  Reporting/verdict fixes in run_ab.py (identity mismatch now means
+  decision "no change" per PLAN.md; report carries per-pair noise and a
+  simulation-based pairs-to-decision table), PLAN.md aligned, 14 focused
+  tests added. The measurement verdict stays inconclusive; no speed
+  difference invented. No GPU run started; none required. Optional plan
+  recorded for a 64-pair run (~2.5 h) if Jin wants a >=2% scale answer.
+- Final commit with this note and the review doc.
