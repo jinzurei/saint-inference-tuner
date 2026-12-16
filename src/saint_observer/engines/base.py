@@ -68,7 +68,10 @@ def detect(spec, which=None, find_spec=None):
 
     found_binaries = []
     for b in spec.binaries:
-        p = which(b)
+        try:
+            p = which(b)
+        except Exception:
+            p = None
         if p:
             found_binaries.append({"name": b, "path": p})
     found_packages = []
