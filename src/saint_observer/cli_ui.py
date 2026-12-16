@@ -16,7 +16,9 @@ guard, cold-expert cache planning, the bandwidth-pool expert split,
 head-to-head engine result comparison, the read-only GGUF integrity
 audit, the report-only weight-level tensor audit, the read-only
 snapshot contents report, the read-only server adapter contract check,
-and the preview-only daily observer report. Live engine sweeps
+and the preview-only daily observer report, plus the read-only
+saint-tuner describe JSON manifest with its os and os_notes fields.
+Live engine sweeps
 (saint-tuner tune), server slot writes (saint-tuner snapshot save and
 restore), and service restarts (saint-tuner apply and rollback) stay as
 separate commands so this UI never starts an engine or service.
@@ -85,6 +87,7 @@ EXPERT_FEATURES = (
     ("report", "Daily observer report (Markdown preview, optional unique save)"),
     ("find-models", "Find local models (read-only)"),
     ("rotate-logs", "Rotate logs (dry-run preview only, no changes)"),
+    ("describe", "Describe this tool (JSON manifest, read-only, prints os and os_notes)"),
 )
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
@@ -1079,6 +1082,16 @@ class CliUi:
         self.write("rotate-logs dry-run preview (no files changed):")
         with contextlib.redirect_stdout(self.out):
             logrotate.main(["--dry-run"])
+
+    def show_describe(self):
+        from . import describe
+        sensor = self.deps.sensor()
+        manifest = describe.build_manifest()
+        manifest["os"] = sensor.get("os", "unknown")
+        manifest["os_notes"] = describe._os_notes(sensor)
+        self.write(json.dumps(manifest, indent=2))
+        self.write("Read-only: the manifest was printed to the terminal; "
+                   "no file was written.")
 
 
 def guided_start_text(plan):
