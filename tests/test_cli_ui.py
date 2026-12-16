@@ -778,6 +778,7 @@ class TestNewExpertFeatures:
             "findings": [],
             "profile-slow": [],
             "specdecode": ["", ""],
+            "draft-policy": [""],
             "restart-manager": [""],
             "metrics-source": ["", ""],
             "dio-check": [""],
