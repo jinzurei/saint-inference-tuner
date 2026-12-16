@@ -60,6 +60,7 @@ COMMAND_TO_FEATURE = {
     "second-gpu": ("second-gpu",),
     "cpu-topology": ("cpu-topology",),
     "nvfp4-hints": ("nvfp4-hints",),
+    "output-labels": ("output-labels",),
     "tensor-split": ("tensor-split",),
     "optane-snapshot": ("optane-snapshot",),
     "optane-experts": ("optane-experts",),

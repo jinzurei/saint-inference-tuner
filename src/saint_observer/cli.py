@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, optane-snapshot, optane-experts, cliff-replay, profile-slow, time-to-answer, speed-levers, turboquant, prompt-cache, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, output-labels, optane-snapshot, optane-experts, cliff-replay, profile-slow, time-to-answer, speed-levers, turboquant, prompt-cache, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -210,6 +210,12 @@ NVFP4_HINTS_EXAMPLES = """examples:
   saint-tuner nvfp4-hints --gpu-name "NVIDIA RTX 6000 Blackwell" --compute-capability 10.0 --model-file Qwen3-30B-A3B-Q4_K_M.gguf --quant Q4_K_M --json
 """
 
+OUTPUT_LABELS_EXAMPLES = """examples:
+  saint-tuner output-labels
+  saint-tuner output-labels --include-output-changing
+  saint-tuner output-labels --include-output-changing --baseline-tokens "101,102,103" --candidate-tokens "101,102,999" --json
+"""
+
 FIND_MODELS_EXAMPLES = """examples:
   saint-tuner find-models
   saint-tuner find-models --dirs /data/models --json
@@ -300,7 +306,8 @@ def usage_error_os_notes(argv):
         break
     try:
         from . import oslayer
-        if command in ("npu-check", "igpu-check", "cpu-topology", "nvfp4-hints"):
+        if command in ("npu-check", "igpu-check", "cpu-topology", "nvfp4-hints",
+                       "output-labels"):
             sensor = oslayer.detect(which=lambda _name: None, run=lambda _argv: None)
         else:
             sensor = oslayer.detect()
@@ -441,6 +448,9 @@ def usage_error_os_notes(argv):
         if command == "nvfp4-hints":
             from . import nvfp4_hints_cli
             return nvfp4_hints_cli.os_explanation(sensor)
+        if command == "output-labels":
+            from . import output_labels_cli
+            return output_labels_cli.os_explanation(sensor)
         if command == "second-gpu":
             from . import second_gpu
             return joined(second_gpu.os_notes(sensor))
@@ -1121,6 +1131,48 @@ def build_parser(prog=None):
     nh.add_argument("--published-nvfp4", action="append", default=None, metavar="FILE",
                     help="caller-supplied published NVFP4 file name; repeat for each candidate")
     nh.add_argument("--json", action="store_true", help="print the report as JSON")
+    olp = sp.add_parser(
+        "output-labels",
+        help="read-only option list with output labels; 'changes output' stays opt-in",
+        description=("List the tunable options and their output labels, reusing "
+                     "output_labels.options. The default view is output-neutral: "
+                     "options labeled 'changes output' (KV cache quantization "
+                     "-ctk/-ctv with anything other than f16, a different quant "
+                     "file) stay hidden unless you pass --include-output-changing. "
+                     "Loop KV sharing is not in these builds and can never be "
+                     "proposed. Optionally pass caller-supplied baseline and "
+                     "candidate token lists (--baseline-tokens, "
+                     "--candidate-tokens) and per-position probability lists "
+                     "(--baseline-probs, --candidate-probs) so each shown "
+                     "output-changing option carries the measured quality delta "
+                     "from output_labels.quality_delta; Saint never invents "
+                     "tokens or probabilities. put_default refuses any option "
+                     "labeled 'changes output', so default proposals stay "
+                     "output-neutral. Stock weights only: it edits no weights, "
+                     "changes no engine setting, starts no engine and claims no "
+                     "measured speedup. If OS support cannot be confirmed, it "
+                     "prints exactly: Saint could not confirm support on this "
+                     "machine, so it will not recommend this. "
+                     "Exit code: 0 ok, 2 bad input."),
+        epilog=_ex(OUTPUT_LABELS_EXAMPLES, prog), formatter_class=_Fmt)
+    olp.add_argument("--include-output-changing", dest="include_output_changing",
+                     action="store_true",
+                     help="also list options labeled 'changes output' (opt-in); "
+                          "each is marked 'changes output' and stays opt-in")
+    olp.add_argument("--baseline-tokens", default=None, metavar="LIST",
+                     help="caller-supplied baseline token ids (JSON list or "
+                          "comma-separated); needs --candidate-tokens")
+    olp.add_argument("--candidate-tokens", default=None, metavar="LIST",
+                     help="caller-supplied candidate token ids (JSON list or "
+                          "comma-separated); needs --baseline-tokens")
+    olp.add_argument("--baseline-probs", default=None, metavar="JSON",
+                     help="caller-supplied baseline per-position probabilities, "
+                          "a JSON list of {token: probability} dicts; needs "
+                          "--candidate-probs and both token lists")
+    olp.add_argument("--candidate-probs", default=None, metavar="JSON",
+                     help="caller-supplied candidate per-position probabilities, "
+                          "a JSON list of {token: probability} dicts")
+    olp.add_argument("--json", action="store_true", help="print the report as JSON")
     oexp = sp.add_parser(
         "optane-experts",
         help="read-only check whether a cold-expert or model directory is on a detected Optane drive",
@@ -1301,7 +1353,7 @@ def build_parser(prog=None):
                                     "setting, Basalt knobs, measured base vs update 1 vs update 2 benchmarks, "
                                     "slow-spot review, the semi-trusted engine catalog, roofline and drafting "
                                     "break-even, cliff log replay, the opt-in GPU unlock yes-or-no flow, idle "
-                                    "hardware advice, the idle-drafter CPU self-check, the read-only second-GPU inventory, CPU topology and NUMA placement advice, tensor-split advice, read-only NVFP4 file hints, Optane snapshot placement, a sanitize-and-preview export, bottleneck diagnosis, the "
+                                    "hardware advice, the idle-drafter CPU self-check, the read-only second-GPU inventory, CPU topology and NUMA placement advice, tensor-split advice, read-only NVFP4 file hints, the opt-in output-labels list, Optane snapshot placement, a sanitize-and-preview export, bottleneck diagnosis, the "
                                     "Update 2 findings and bounded open evidence view, the engine recommender "
                                     "and speed ladder, speed levers, prompt cache reuse, batch/threads/flash-attention advice, time to answer, warm-pair "
                                     "routing advice, the reasoning context guard, cold-expert and bandwidth-pool "
@@ -1877,6 +1929,9 @@ def main(argv=None):
     if cmd == "nvfp4-hints":
         from . import nvfp4_hints_cli
         return nvfp4_hints_cli.cmd_nvfp4_hints(a)
+    if cmd == "output-labels":
+        from . import oslayer, output_labels_cli
+        return output_labels_cli.cmd_output_labels(a, sensor=oslayer.detect())
     if cmd == "diagnose":
         from . import diagnose
         return diagnose.cmd_diagnose(a)

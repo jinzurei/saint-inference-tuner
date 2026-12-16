@@ -786,6 +786,7 @@ class TestNewExpertFeatures:
             "nvfp4-hints": ["NVIDIA GeForce RTX 5090", "12.0",
                             "Qwen3-30B-A3B-Q4_K_M.gguf", "Q4_K_M",
                             "Qwen3-30B-A3B-NVFP4.gguf", ""],
+            "output-labels": ["n", "", "", "", ""],
             "tensor-split": [""],
             "launch-snippets": [],
             "optane-snapshot": [""],
