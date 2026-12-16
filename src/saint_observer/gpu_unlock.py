@@ -614,8 +614,8 @@ def fallback_lines(info):
     """
     lines = [
         "Fallback if a hardware change does not work:",
-        "Saint does not apply GPU changes, so it cannot undo them for you.",
-        "If a power or clock change fails, crashes, overheats, or does not help, put the GPU back yourself:",
+        "Saint does not change GPU power limits, clocks, voltage, or firmware.",
+        "If a power or clock change made outside Saint fails, crashes, overheats, or does not help, these commands return the GPU to the reported defaults. Saint does not run them:",
     ]
     default = None
     if info.get("ok"):
@@ -706,13 +706,13 @@ def main_flow(argv_accept, info, sensor=None, **kw):
             lines.append("")
 
     if result["apply"]:
-        lines.append("To apply changes, run:")
+        lines.append("Optional hardware commands. Saint does not run them, and Saint does not need them:")
         for cmd in result["apply"]:
             lines.append(f"  {cmd}")
         lines.append("")
 
     if result["rollback"]:
-        lines.append("To rollback changes, run:")
+        lines.append("Commands that restore the previous GPU settings. Saint does not run them:")
         for cmd in result["rollback"]:
             lines.append(f"  {cmd}")
         lines.append("")
@@ -722,7 +722,9 @@ def main_flow(argv_accept, info, sensor=None, **kw):
 
     lines.append(NO_MEASURED_SPEEDUP)
     lines.append(
-        "Saint did not run any of these. Run them yourself only if you accept the risk."
+        "Saint did not run any of these commands and does not change hardware. "
+        "The safe default is to leave the GPU at its current settings. "
+        "Saint's software tuning does not require a power or clock change."
     )
 
     return "\n".join(lines)

@@ -267,7 +267,7 @@ class TestGpuUnlockGate:
         assert "WARNING: Changing GPU power limits" in out
         assert "Not confirmed. No commands were shown." in out
         assert "nvidia-smi -pl" not in out
-        assert "To rollback changes, run:" not in out
+        assert "Commands that restore the previous GPU settings. Saint does not run them:" not in out
         # Every GPU is listed, including the AMD integrated GPU, and the
         # headroom is labeled as headroom, never as a speed gain.
         assert "GPUs detected on this machine: 2" in out
@@ -292,8 +292,8 @@ class TestGpuUnlockGate:
         rc2, out2, _ = run_ui(["1", menu_number("gpu-unlock"), "y", "", "", BACK, "4"], deps)
         assert rc2 == 0
         assert "nvidia-smi -pl 180" in out2
-        assert "To rollback changes, run:" in out2
-        assert "Saint did not run any of these." in out2
+        assert "Commands that restore the previous GPU settings. Saint does not run them:" in out2
+        assert "Saint did not run any of these commands and does not change hardware." in out2
         # Still only read-only queries; nothing mutating was ever requested.
         assert len(calls) == 2
         assert all("--query-gpu=" in c[1] for c in calls)

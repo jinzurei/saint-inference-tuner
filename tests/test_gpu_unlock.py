@@ -384,7 +384,7 @@ class TestPublishedSpeedResults(unittest.TestCase):
         self.assertIn("Saint detected Linux.", out)
         self.assertIn("simulated only", out)
         self.assertIn("sudo nvidia-smi -pl 200.0", out)
-        self.assertIn("To rollback changes, run:", out)
+        self.assertIn("Commands that restore the previous GPU settings. Saint does not run them:", out)
 
 
 class TestPlan(unittest.TestCase):
@@ -482,7 +482,7 @@ class TestMainFlow(unittest.TestCase):
         result = gpu_unlock.main_flow(True, info, power_limit_w=300.0)
         self.assertIn(gpu_unlock.WARNING_BANNER, result)
         self.assertIn("sudo nvidia-smi -pl 300.0", result)
-        self.assertIn("Saint did not run any of these.", result)
+        self.assertIn("Saint did not run any of these commands and does not change hardware.", result)
 
     def test_main_flow_accepted_with_invalid_preflight(self):
         """When accepted but preflight info is bad, reports error."""
@@ -526,7 +526,7 @@ class TestMainFlow(unittest.TestCase):
         self.assertIn("Fallback if a hardware change does not work:", result)
         self.assertIn("sudo nvidia-smi -pl 180", result)
         self.assertIn("sudo nvidia-smi -rgc", result)
-        self.assertIn("Saint does not apply GPU changes", result)
+        self.assertIn("Saint does not change GPU power limits, clocks, voltage, or firmware.", result)
 
     def test_fallback_does_not_invent_unknown_default_power(self):
         lines = gpu_unlock.fallback_lines({"ok": True, "power_default_limit_w": None})
