@@ -9,7 +9,7 @@ measured stack view and base vs update 1 vs update 2 benchmarks, the
 existing slow-spot review,
 the semi-trusted engine catalog, roofline and drafting break-even,
 offline cliff log replay, the opt-in GPU unlock yes-or-no flow, idle
-hardware advice, the read-only NPU check, the read-only idle-drafter CPU self-check, the read-only second-GPU inventory, a sanitize-and-preview results export, bottleneck
+hardware advice, the read-only integrated-GPU check, the read-only NPU check, the read-only idle-drafter CPU self-check, the read-only second-GPU inventory, a sanitize-and-preview results export, bottleneck
 diagnosis, the engine recommender and speed ladder, speed levers, time
 to a finished answer, warm-pair routing advice, the reasoning context
 guard, cold-expert cache planning, the read-only cold-stream cold-expert streaming self-check,
@@ -77,6 +77,7 @@ EXPERT_FEATURES = (
     ("cliff-replay", "Cliff log replay (report only)"),
     ("gpu-unlock", "GPU unlock (opt-in, at your own risk, yes or no)"),
     ("idle-hardware", "Idle hardware (advice only)"),
+    ("igpu-check", "Integrated GPU check (read-only, no drafter run)"),
     ("npu-check", "NPU check (read-only inventory, no engine started)"),
     ("second-gpu", "Second GPU (read-only inventory and advice)"),
     ("optane-snapshot", "Optane snapshot placement check (read-only)"),
@@ -520,6 +521,8 @@ class CliUi:
             self.write("\n".join(idle_drafter.os_explanation(sensor)))
         elif fid == "npu-check":
             self.write("\n".join(oslayer.engine_notes(sensor, ("npu_check",))))
+        elif fid == "igpu-check":
+            self.write("\n".join(oslayer.engine_notes(sensor, ("idle_hardware_probe",))))
         elif fid == "ternary-kernel":
             from . import ternary_kernel
             self.write(ternary_kernel.os_explanation(sensor))
@@ -862,6 +865,11 @@ class CliUi:
         from . import idle_hardware
         rep = idle_hardware.report(sensor=self.deps.sensor())
         self.write(idle_hardware.render_text(rep))
+
+    def show_igpu_check(self):
+        from . import igpu_check
+        rep = igpu_check.report(sensor=self.deps.sensor())
+        self.write(igpu_check.render_text(rep))
 
     def show_npu_check(self):
         from . import npu_check

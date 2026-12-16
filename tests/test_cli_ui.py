@@ -775,6 +775,7 @@ class TestNewExpertFeatures:
             "cliff-replay": ["/nonexistent/cliff.jsonl"],
             "gpu-unlock": ["n"],
             "idle-hardware": [],
+            "igpu-check": [],
             "npu-check": [],
             "second-gpu": [],
             "launch-snippets": [],
@@ -847,6 +848,14 @@ class TestNewExpertFeatures:
                     patch.setattr(npu_check, "report",
                                   lambda sensor=None: npu_check.build_report(
                                       sensor, []))
+                    getattr(ui, "show_" + fid.replace("-", "_"))()
+            elif fid == "igpu-check":
+                from saint_observer import igpu_check
+                with monkeypatch.context() as patch:
+                    patch.setattr(igpu_check, "report",
+                                  lambda sensor=None: igpu_check.build_report(
+                                      {"platform": "linux", "gpus": []},
+                                      sensor))
                     getattr(ui, "show_" + fid.replace("-", "_"))()
             else:
                 getattr(ui, "show_" + fid.replace("-", "_"))()
