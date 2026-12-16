@@ -202,7 +202,8 @@ class GpuUnlockGateTests(unittest.TestCase):
 
     def test_available_still_needs_the_opt_in(self):
         out = gpu_unlock.main_flow(False, self.INFO, sensor=LINUX, power_limit_w=170)
-        self.assertIn("Re-run with --i-accept-the-risk", out)
+        self.assertIn("Open `saint-tuner cli-ui` and choose GPU unlock.", out)
+        self.assertNotIn("--i-accept-the-risk", out)
         self.assertNotIn("nvidia-smi -pl", out)
         out = gpu_unlock.main_flow(True, self.INFO, sensor=LINUX, power_limit_w=170)
         self.assertNotIn("To apply changes, run:", out)

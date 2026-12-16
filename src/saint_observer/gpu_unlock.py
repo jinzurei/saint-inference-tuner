@@ -863,8 +863,9 @@ def main_flow(argv_accept, info, sensor=None, **kw):
             lines.extend(gate["lines"])
             lines.append("")
         lines.append(
-            "Re-run with --i-accept-the-risk to see the per-GPU, per-component "
-            "details and the interactive yes or no flow. Nothing was changed."
+            "Open `saint-tuner cli-ui` and choose GPU unlock. It asks yes or no "
+            "for each GPU and for each part: power limit, core clock, and memory "
+            "clock. Nothing was changed."
         )
         return "\n".join(lines)
 
