@@ -1,0 +1,146 @@
+step 33 A/B: A=current, B=candidate, started 20261216-151423-190023389
+run-001-A: /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/inkling2-mini-20261210-1905/Inkling-2-Mini-IQ4_NL.gguf -c 8192 -np 1 -ngl 99 --n-cpu-moe 6 -fa on --cache-ram 0 --host 127.0.0.1 --port 18191 --metrics -lm mmap
+run-001-A: before arm memory {"available_kb": 9267248, "swap_used_kb": 4455864}
+run-001-A: decode 50.04 tok/s, long-prefill 846.7 tok/s
+run-001-A: after arm memory {"available_kb": 9788716, "swap_used_kb": 5072920}
+run-001-B: /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/inkling2-mini-20261210-1905/Inkling-2-Mini-IQ4_NL.gguf -c 8192 -np 1 -ngl 99 --n-cpu-moe 6 -fa on --cache-ram 0 --host 127.0.0.1 --port 18191 --metrics -lm dio
+run-001-B: before arm memory {"available_kb": 9788716, "swap_used_kb": 5072748}
+run-001-B: decode 50.59 tok/s, long-prefill 851.3 tok/s
+run-001-B: after arm memory {"available_kb": 9828932, "swap_used_kb": 5045760}
+run-002-B: /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/inkling2-mini-20261210-1905/Inkling-2-Mini-IQ4_NL.gguf -c 8192 -np 1 -ngl 99 --n-cpu-moe 6 -fa on --cache-ram 0 --host 127.0.0.1 --port 18191 --metrics -lm dio
+run-002-B: before arm memory {"available_kb": 9828932, "swap_used_kb": 5045756}
+run-002-B: decode 50.57 tok/s, long-prefill 852.8 tok/s
+run-002-B: after arm memory {"available_kb": 9833512, "swap_used_kb": 5025652}
+run-002-A: /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/inkling2-mini-20261210-1905/Inkling-2-Mini-IQ4_NL.gguf -c 8192 -np 1 -ngl 99 --n-cpu-moe 6 -fa on --cache-ram 0 --host 127.0.0.1 --port 18191 --metrics -lm mmap
+run-002-A: before arm memory {"available_kb": 9833512, "swap_used_kb": 5025652}
+run-002-A: decode 50.14 tok/s, long-prefill 844.5 tok/s
+run-002-A: after arm memory {"available_kb": 9988128, "swap_used_kb": 5091524}
+run-003-A: /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/inkling2-mini-20261210-1905/Inkling-2-Mini-IQ4_NL.gguf -c 8192 -np 1 -ngl 99 --n-cpu-moe 6 -fa on --cache-ram 0 --host 127.0.0.1 --port 18191 --metrics -lm mmap
+run-003-A: before arm memory {"available_kb": 9988128, "swap_used_kb": 5091344}
+run-003-A: decode 50.01 tok/s, long-prefill 846.6 tok/s
+run-003-A: after arm memory {"available_kb": 9907928, "swap_used_kb": 5135320}
+run-003-B: /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/inkling2-mini-20261210-1905/Inkling-2-Mini-IQ4_NL.gguf -c 8192 -np 1 -ngl 99 --n-cpu-moe 6 -fa on --cache-ram 0 --host 127.0.0.1 --port 18191 --metrics -lm dio
+run-003-B: before arm memory {"available_kb": 9907928, "swap_used_kb": 5135144}
+run-003-B: decode 50.59 tok/s, long-prefill 849.7 tok/s
+run-003-B: after arm memory {"available_kb": 9959864, "swap_used_kb": 5096144}
+run-004-B: /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/inkling2-mini-20261210-1905/Inkling-2-Mini-IQ4_NL.gguf -c 8192 -np 1 -ngl 99 --n-cpu-moe 6 -fa on --cache-ram 0 --host 127.0.0.1 --port 18191 --metrics -lm dio
+run-004-B: before arm memory {"available_kb": 9959864, "swap_used_kb": 5096144}
+run-004-B: decode 50.54 tok/s, long-prefill 854.1 tok/s
+run-004-B: after arm memory {"available_kb": 9724528, "swap_used_kb": 4961500}
+run-004-A: /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/inkling2-mini-20261210-1905/Inkling-2-Mini-IQ4_NL.gguf -c 8192 -np 1 -ngl 99 --n-cpu-moe 6 -fa on --cache-ram 0 --host 127.0.0.1 --port 18191 --metrics -lm mmap
+run-004-A: before arm memory {"available_kb": 9724528, "swap_used_kb": 4961500}
+run-004-A: decode 50.39 tok/s, long-prefill 847.8 tok/s
+run-004-A: after arm memory {"available_kb": 9977980, "swap_used_kb": 5234040}
+run-005-A: /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/inkling2-mini-20261210-1905/Inkling-2-Mini-IQ4_NL.gguf -c 8192 -np 1 -ngl 99 --n-cpu-moe 6 -fa on --cache-ram 0 --host 127.0.0.1 --port 18191 --metrics -lm mmap
+run-005-A: before arm memory {"available_kb": 9977980, "swap_used_kb": 5233868}
+run-005-A: decode 50.33 tok/s, long-prefill 847.0 tok/s
+run-005-A: after arm memory {"available_kb": 10010288, "swap_used_kb": 5219908}
+run-005-B: /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/inkling2-mini-20261210-1905/Inkling-2-Mini-IQ4_NL.gguf -c 8192 -np 1 -ngl 99 --n-cpu-moe 6 -fa on --cache-ram 0 --host 127.0.0.1 --port 18191 --metrics -lm dio
+run-005-B: before arm memory {"available_kb": 10010288, "swap_used_kb": 5219748}
+run-005-B: decode 50.60 tok/s, long-prefill 850.0 tok/s
+run-005-B: after arm memory {"available_kb": 9978356, "swap_used_kb": 5138260}
+run-006-B: /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/inkling2-mini-20261210-1905/Inkling-2-Mini-IQ4_NL.gguf -c 8192 -np 1 -ngl 99 --n-cpu-moe 6 -fa on --cache-ram 0 --host 127.0.0.1 --port 18191 --metrics -lm dio
+run-006-B: before arm memory {"available_kb": 9978356, "swap_used_kb": 5138260}
+run-006-B: decode 50.58 tok/s, long-prefill 850.2 tok/s
+run-006-B: after arm memory {"available_kb": 10053844, "swap_used_kb": 5106452}
+run-006-A: /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/inkling2-mini-20261210-1905/Inkling-2-Mini-IQ4_NL.gguf -c 8192 -np 1 -ngl 99 --n-cpu-moe 6 -fa on --cache-ram 0 --host 127.0.0.1 --port 18191 --metrics -lm mmap
+run-006-A: before arm memory {"available_kb": 10053844, "swap_used_kb": 5106452}
+run-006-A: decode 50.22 tok/s, long-prefill 845.3 tok/s
+run-006-A: after arm memory {"available_kb": 9854672, "swap_used_kb": 5096948}
+run-007-A: /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/inkling2-mini-20261210-1905/Inkling-2-Mini-IQ4_NL.gguf -c 8192 -np 1 -ngl 99 --n-cpu-moe 6 -fa on --cache-ram 0 --host 127.0.0.1 --port 18191 --metrics -lm mmap
+run-007-A: before arm memory {"available_kb": 9854672, "swap_used_kb": 5096776}
+run-007-A: decode 50.34 tok/s, long-prefill 847.9 tok/s
+run-007-A: after arm memory {"available_kb": 10138304, "swap_used_kb": 5268148}
+run-007-B: /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/inkling2-mini-20261210-1905/Inkling-2-Mini-IQ4_NL.gguf -c 8192 -np 1 -ngl 99 --n-cpu-moe 6 -fa on --cache-ram 0 --host 127.0.0.1 --port 18191 --metrics -lm dio
+run-007-B: before arm memory {"available_kb": 10138304, "swap_used_kb": 5267980}
+run-007-B: decode 49.27 tok/s, long-prefill 846.0 tok/s
+run-007-B: after arm memory {"available_kb": 9819328, "swap_used_kb": 4817532}
+run-008-B: /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/inkling2-mini-20261210-1905/Inkling-2-Mini-IQ4_NL.gguf -c 8192 -np 1 -ngl 99 --n-cpu-moe 6 -fa on --cache-ram 0 --host 127.0.0.1 --port 18191 --metrics -lm dio
+run-008-B: before arm memory {"available_kb": 9819328, "swap_used_kb": 4817532}
+run-008-B: decode 50.55 tok/s, long-prefill 849.3 tok/s
+run-008-B: after arm memory {"available_kb": 9695392, "swap_used_kb": 4801604}
+run-008-A: /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/inkling2-mini-20261210-1905/Inkling-2-Mini-IQ4_NL.gguf -c 8192 -np 1 -ngl 99 --n-cpu-moe 6 -fa on --cache-ram 0 --host 127.0.0.1 --port 18191 --metrics -lm mmap
+run-008-A: before arm memory {"available_kb": 9695392, "swap_used_kb": 4801604}
+run-008-A: decode 50.47 tok/s, long-prefill 844.2 tok/s
+run-008-A: after arm memory {"available_kb": 10026856, "swap_used_kb": 5145424}
+run-009-A: /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/inkling2-mini-20261210-1905/Inkling-2-Mini-IQ4_NL.gguf -c 8192 -np 1 -ngl 99 --n-cpu-moe 6 -fa on --cache-ram 0 --host 127.0.0.1 --port 18191 --metrics -lm mmap
+run-009-A: before arm memory {"available_kb": 10026856, "swap_used_kb": 5145248}
+run-009-A: decode 50.33 tok/s, long-prefill 845.6 tok/s
+run-009-A: after arm memory {"available_kb": 10026856, "swap_used_kb": 5232900}
+run-009-B: /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/inkling2-mini-20261210-1905/Inkling-2-Mini-IQ4_NL.gguf -c 8192 -np 1 -ngl 99 --n-cpu-moe 6 -fa on --cache-ram 0 --host 127.0.0.1 --port 18191 --metrics -lm dio
+run-009-B: before arm memory {"available_kb": 10026856, "swap_used_kb": 5232732}
+run-009-B: decode 50.01 tok/s, long-prefill 847.7 tok/s
+run-009-B: after arm memory {"available_kb": 9853812, "swap_used_kb": 4887984}
+run-010-B: /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/inkling2-mini-20261210-1905/Inkling-2-Mini-IQ4_NL.gguf -c 8192 -np 1 -ngl 99 --n-cpu-moe 6 -fa on --cache-ram 0 --host 127.0.0.1 --port 18191 --metrics -lm dio
+run-010-B: before arm memory {"available_kb": 9853812, "swap_used_kb": 4887984}
+run-010-B: decode 50.64 tok/s, long-prefill 851.5 tok/s
+run-010-B: after arm memory {"available_kb": 9676756, "swap_used_kb": 4722324}
+run-010-A: /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/inkling2-mini-20261210-1905/Inkling-2-Mini-IQ4_NL.gguf -c 8192 -np 1 -ngl 99 --n-cpu-moe 6 -fa on --cache-ram 0 --host 127.0.0.1 --port 18191 --metrics -lm mmap
+run-010-A: before arm memory {"available_kb": 9676756, "swap_used_kb": 4722324}
+run-010-A: decode 50.37 tok/s, long-prefill 845.6 tok/s
+run-010-A: after arm memory {"available_kb": 10028996, "swap_used_kb": 5253248}
+run-011-A: /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/inkling2-mini-20261210-1905/Inkling-2-Mini-IQ4_NL.gguf -c 8192 -np 1 -ngl 99 --n-cpu-moe 6 -fa on --cache-ram 0 --host 127.0.0.1 --port 18191 --metrics -lm mmap
+run-011-A: before arm memory {"available_kb": 10028996, "swap_used_kb": 5253072}
+run-011-A: decode 50.29 tok/s, long-prefill 848.0 tok/s
+run-011-A: after arm memory {"available_kb": 9775784, "swap_used_kb": 4989704}
+run-011-B: /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/inkling2-mini-20261210-1905/Inkling-2-Mini-IQ4_NL.gguf -c 8192 -np 1 -ngl 99 --n-cpu-moe 6 -fa on --cache-ram 0 --host 127.0.0.1 --port 18191 --metrics -lm dio
+run-011-B: before arm memory {"available_kb": 9775784, "swap_used_kb": 4989532}
+run-011-B: decode 50.62 tok/s, long-prefill 851.0 tok/s
+run-011-B: after arm memory {"available_kb": 9845320, "swap_used_kb": 4956412}
+run-012-B: /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/inkling2-mini-20261210-1905/Inkling-2-Mini-IQ4_NL.gguf -c 8192 -np 1 -ngl 99 --n-cpu-moe 6 -fa on --cache-ram 0 --host 127.0.0.1 --port 18191 --metrics -lm dio
+run-012-B: before arm memory {"available_kb": 9845320, "swap_used_kb": 4956412}
+run-012-B: decode 50.68 tok/s, long-prefill 849.7 tok/s
+run-012-B: after arm memory {"available_kb": 9813164, "swap_used_kb": 4946104}
+run-012-A: /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/inkling2-mini-20261210-1905/Inkling-2-Mini-IQ4_NL.gguf -c 8192 -np 1 -ngl 99 --n-cpu-moe 6 -fa on --cache-ram 0 --host 127.0.0.1 --port 18191 --metrics -lm mmap
+run-012-A: before arm memory {"available_kb": 9813164, "swap_used_kb": 4946104}
+run-012-A: decode 50.11 tok/s, long-prefill 844.8 tok/s
+run-012-A: after arm memory {"available_kb": 10082432, "swap_used_kb": 5264888}
+run-013-A: /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/inkling2-mini-20261210-1905/Inkling-2-Mini-IQ4_NL.gguf -c 8192 -np 1 -ngl 99 --n-cpu-moe 6 -fa on --cache-ram 0 --host 127.0.0.1 --port 18191 --metrics -lm mmap
+run-013-A: before arm memory {"available_kb": 10082432, "swap_used_kb": 5264720}
+run-013-A: decode 50.17 tok/s, long-prefill 845.8 tok/s
+run-013-A: after arm memory {"available_kb": 9981216, "swap_used_kb": 5042080}
+run-013-B: /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/inkling2-mini-20261210-1905/Inkling-2-Mini-IQ4_NL.gguf -c 8192 -np 1 -ngl 99 --n-cpu-moe 6 -fa on --cache-ram 0 --host 127.0.0.1 --port 18191 --metrics -lm dio
+run-013-B: before arm memory {"available_kb": 9981216, "swap_used_kb": 5041908}
+run-013-B: decode 50.60 tok/s, long-prefill 852.7 tok/s
+run-013-B: after arm memory {"available_kb": 9990472, "swap_used_kb": 5022936}
+run-014-B: /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/inkling2-mini-20261210-1905/Inkling-2-Mini-IQ4_NL.gguf -c 8192 -np 1 -ngl 99 --n-cpu-moe 6 -fa on --cache-ram 0 --host 127.0.0.1 --port 18191 --metrics -lm dio
+run-014-B: before arm memory {"available_kb": 9990796, "swap_used_kb": 5022936}
+run-014-B: decode 50.62 tok/s, long-prefill 853.8 tok/s
+run-014-B: after arm memory {"available_kb": 9910164, "swap_used_kb": 4950688}
+run-014-A: /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/inkling2-mini-20261210-1905/Inkling-2-Mini-IQ4_NL.gguf -c 8192 -np 1 -ngl 99 --n-cpu-moe 6 -fa on --cache-ram 0 --host 127.0.0.1 --port 18191 --metrics -lm mmap
+run-014-A: before arm memory {"available_kb": 9910164, "swap_used_kb": 4950688}
+run-014-A: decode 49.35 tok/s, long-prefill 846.3 tok/s
+run-014-A: after arm memory {"available_kb": 9683876, "swap_used_kb": 4924496}
+run-015-A: /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/inkling2-mini-20261210-1905/Inkling-2-Mini-IQ4_NL.gguf -c 8192 -np 1 -ngl 99 --n-cpu-moe 6 -fa on --cache-ram 0 --host 127.0.0.1 --port 18191 --metrics -lm mmap
+run-015-A: before arm memory {"available_kb": 9683892, "swap_used_kb": 4924328}
+run-015-A: decode 50.38 tok/s, long-prefill 847.4 tok/s
+run-015-A: after arm memory {"available_kb": 9995688, "swap_used_kb": 5165528}
+run-015-B: /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/inkling2-mini-20261210-1905/Inkling-2-Mini-IQ4_NL.gguf -c 8192 -np 1 -ngl 99 --n-cpu-moe 6 -fa on --cache-ram 0 --host 127.0.0.1 --port 18191 --metrics -lm dio
+run-015-B: before arm memory {"available_kb": 9995688, "swap_used_kb": 5165356}
+run-015-B: decode 50.58 tok/s, long-prefill 851.4 tok/s
+run-015-B: after arm memory {"available_kb": 10044572, "swap_used_kb": 5138288}
+run-016-B: /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/inkling2-mini-20261210-1905/Inkling-2-Mini-IQ4_NL.gguf -c 8192 -np 1 -ngl 99 --n-cpu-moe 6 -fa on --cache-ram 0 --host 127.0.0.1 --port 18191 --metrics -lm dio
+run-016-B: before arm memory {"available_kb": 10044572, "swap_used_kb": 5138288}
+run-016-B: decode 50.60 tok/s, long-prefill 852.1 tok/s
+run-016-B: after arm memory {"available_kb": 9850844, "swap_used_kb": 5116052}
+run-016-A: /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/inkling2-mini-20261210-1905/Inkling-2-Mini-IQ4_NL.gguf -c 8192 -np 1 -ngl 99 --n-cpu-moe 6 -fa on --cache-ram 0 --host 127.0.0.1 --port 18191 --metrics -lm mmap
+run-016-A: before arm memory {"available_kb": 9850844, "swap_used_kb": 5116052}
+run-016-A: decode 50.29 tok/s, long-prefill 847.1 tok/s
+run-016-A: after arm memory {"available_kb": 9642120, "swap_used_kb": 4837776}
+run-017-A: /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/inkling2-mini-20261210-1905/Inkling-2-Mini-IQ4_NL.gguf -c 8192 -np 1 -ngl 99 --n-cpu-moe 6 -fa on --cache-ram 0 --host 127.0.0.1 --port 18191 --metrics -lm mmap
+run-017-A: before arm memory {"available_kb": 9642120, "swap_used_kb": 4837604}
+run-017-A: decode 50.28 tok/s, long-prefill 846.6 tok/s
+run-017-A: after arm memory {"available_kb": 10045772, "swap_used_kb": 5198344}
+run-017-B: /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/inkling2-mini-20261210-1905/Inkling-2-Mini-IQ4_NL.gguf -c 8192 -np 1 -ngl 99 --n-cpu-moe 6 -fa on --cache-ram 0 --host 127.0.0.1 --port 18191 --metrics -lm dio
+run-017-B: before arm memory {"available_kb": 10045772, "swap_used_kb": 5198164}
+run-017-B: decode 49.50 tok/s, long-prefill 834.0 tok/s
+run-017-B: after arm memory {"available_kb": 9737620, "swap_used_kb": 4860860}
+run-018-B: /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/inkling2-mini-20261210-1905/Inkling-2-Mini-IQ4_NL.gguf -c 8192 -np 1 -ngl 99 --n-cpu-moe 6 -fa on --cache-ram 0 --host 127.0.0.1 --port 18191 --metrics -lm dio
+run-018-B: before arm memory {"available_kb": 9737620, "swap_used_kb": 4860860}
+run-018-B: decode 50.54 tok/s, long-prefill 853.1 tok/s
+run-018-B: after arm memory {"available_kb": 9820860, "swap_used_kb": 4846784}
+run-018-A: /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/inkling2-mini-20261210-1905/Inkling-2-Mini-IQ4_NL.gguf -c 8192 -np 1 -ngl 99 --n-cpu-moe 6 -fa on --cache-ram 0 --host 127.0.0.1 --port 18191 --metrics -lm mmap
+run-018-A: before arm memory {"available_kb": 9820860, "swap_used_kb": 4846784}
+run-018-A: decode 50.34 tok/s, long-prefill 846.6 tok/s
+run-018-A: after arm memory {"available_kb": 9966504, "swap_used_kb": 5243016}
+verdict inconclusive: decode interval does not support a verdict

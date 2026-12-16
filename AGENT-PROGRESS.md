@@ -397,3 +397,81 @@ Next: Part 3 regression test, focused + full suite, then local commit.
 - Focused run (new test + test_os_coverage_20261216.py + test_cli.py + test_cli_ui.py + test_cli_ui_menu_coverage.py): 126 passed, 1568 subtests passed. Log: /home/jin/saint-update2-20261210-1905/tmpdir-kimi-os-normal-20261216-1420/os-normal-test-runs-20261216-t1/pytest-focused.log
 - Full suite (tests/): 2828 passed, 5 skipped, 2338 subtests passed; no new failures. Log: .../os-normal-test-runs-20261216-t1/pytest-full.log
 - No benchmark, engine, GPU workload, model or network was run. All fixtures, audit tables and pytest temp roots remain in place under the TMPDIR.
+
+# AGENT-PROGRESS: kimi-gpu-live-20261216-1515 (2026-12-16)
+
+Branch: kimi-gpu-live-20261216-1515 (base update-2-dev 8f626bb)
+TMPDIR: /home/jin/saint-update2-20261210-1905/tmpdir-kimi-gpu-live-20261216-1515
+
+## Part 1 (item 33 looped-model storage A/B): launched
+
+- Verified branch at 8f626bb, GPU idle (547-551 MiB desktop only, no compute
+  apps), no game processes, port 18191 free, llm-swap-proxy (8080) left alone.
+- Preflight: /home/jin/saint-update2-20261210-1905/evidence-ab33-live-20261216-151538/preflight.txt
+- Prior Dec 15 four-pair run was inconclusive (intervals +/-16.9%). Per-arm
+  time then was ~65 s, so a fixed 18-pair run fits in ~40-45 min. Simulated
+  interval width at 18 pairs on the Dec 15 pair-difference pattern: about
+  +/-5.8%, so a real ~1% effect still would not exclude zero; recorded
+  honestly as a risk.
+- Added bench/ab_step33/run_ab_live.py (thin wrapper: same runner, gates,
+  arms, interleaving; MAX_PAIRS=18, no extension checkpoint). run_ab.py is
+  unchanged.
+- Launched under systemd-run --user --scope -p MemoryMax=10G with flock on a
+  new lock file and timeout 3000 s. Output dir:
+  bench/ab_step33/out-20261216-151423-190023389 (new). Runner log:
+  /home/jin/saint-update2-20261210-1905/evidence-ab33-live-20261216-151538/runner.log
+- /tmp note: this machine has not rebooted since prior sessions, so /tmp was
+  not freed by a reboot; all scratch for this session goes to the TMPDIR
+  above instead.
+
+## Part 2 (item 24 live early stop): prep done, GPU run pending Part 1
+
+- Read kimi-spec-review-20261216-0801 (096a999) via git show only; copied
+  saint_loop.h, saint_policy.h, saint-spec.cpp, saint-spec-server.cpp,
+  policy_test.cpp, build.sh, build-server.sh, prompt_split.h into
+  TMPDIR/spec-review/. No checkout or merge. prompt_split.h and build.sh are
+  identical to 8f626bb. Newer copilot spec branches (25bbcc8) differ only by
+  a 9-line printout addition in saint-spec.cpp.
+- Early stop = saint::SessionSwitch in saint_policy.h: in adaptive mode,
+  after three consecutive 16-step windows with utility < 1.0, drafting
+  switches off ("off" in switch_events) with exponential backoff and probe.
+- Wrote bench/early-stop-live-20261216-1515/run_early_stop.py: fixed-k0
+  (no-draft reference), fixed-k3 (no-early-stop drafting control), adaptive
+  (early stop) on prompts code and prose, greedy seed 1, --ignore-eos,
+  256 tokens, Qwen4-35B-A3B-Q4_K_M + MTP drafter; gates on GPU/game; records
+  k_hist, switch_events, token streams and decode tok/s into a NEW out dir.
+- Next: build after the Part 1 GPU run finishes (to keep CPU contention out
+  of the A/B timings), then the bounded live GPU run.
+
+## Part 1 done; Part 2 build done, live run launched
+
+- Part 1 result: 18/18 pairs complete, output identity OK, decode interval
+  -5.5%..+6.1% (n=18), prompt -5.5%..+6.1%; median B/A +0.6% decode. Verdict:
+  still inconclusive. Report AB33-LIVE-20261216-1515.md written with raw
+  table, intervals, pros/cons, /tmp note. Guards never tripped.
+- Part 2: built saint-spec from the copied 096a999 sources
+  (TMPDIR/spec-review/build-20261216-1554; policy_test passed). GPU gates
+  clean. Launched the 6-run early-stop check at 15:56 in a 10 GiB scope with
+  flock and timeout 2400 s; output bench/early-stop-live-20261216-1515/out-20261216-1556,
+  evidence /home/jin/saint-update2-20261210-1905/evidence-early-stop-20261216-1556/.
+
+## Part 2 result and Part 3 verify (done)
+
+- Part 2 result: early stop (saint::SessionSwitch) did NOT trigger in any
+  bounded live run (8 runs, two rounds). Token results: adaptive matched
+  no-draft 256/256 on code, diverged at 98 on prose; fixed-k3 diverged at
+  81/42 (same indices as SPEC7). Speeds: code k0 16.89 / k3 16.44 / adaptive
+  9.52 t/s; prose k0 18.48 / k3 14.03 / adaptive 9.78 t/s. Root cause of the
+  non-trigger recorded in EARLY-STOP-LIVE-20261216-1515.md: the K policy
+  abandons a losing K after one measured step while the switch needs 48
+  consecutive losing-drafting steps, and pure K=0 windows score utility
+  exactly 1.0, resetting the switch's counter.
+- Part 3: focused tests/test_cli.py + tests/test_cli_ui.py: 116 passed.
+  Full suite: 2843 passed, 5 skipped, 2437 subtests passed, 0 failed. No
+  existing source or test file was modified on this branch (only new files
+  plus this progress log), so no new failures vs 8f626bb.
+- Kept test paths (nothing deleted):
+  /home/jin/saint-update2-20261210-1905/tmpdir-kimi-gpu-live-20261216-1515/pytest-basetemp-focused-20261216-1624,
+  .../pytest-basetemp-full-20261216-1624, logs in
+  .../pytest-logs-20261216-1624/ (outside the basetemps).
+- Next: local commit with the required Jin identity; no push, no merge.

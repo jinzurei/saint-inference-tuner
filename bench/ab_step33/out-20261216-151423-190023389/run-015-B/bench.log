@@ -1,0 +1,7 @@
+run-015-B rep0 code       prompt   194.1 t/s  decode  50.69 t/s  md5 f5b79388
+run-015-B rep0 math       prompt   152.5 t/s  decode  50.60 t/s  md5 404b892d
+run-015-B rep0 json       prompt   108.7 t/s  decode  50.57 t/s  md5 a588ee0c
+run-015-B rep0 prose      prompt   175.3 t/s  decode  50.66 t/s  md5 37ff55c6
+run-015-B rep0 agentic    prompt   136.1 t/s  decode  50.49 t/s  md5 9c1976a6
+run-015-B rep0 long       prompt   851.4 t/s  decode  48.22 t/s  md5 5a0ff0a1
+{"decode_tps_median_all": 50.582079575037554, "prompt_tps_median_long": 851.3795854529369, "identity_across_reps": true}
