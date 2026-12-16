@@ -466,6 +466,24 @@ def _lay_lines(lay, indent="  "):
     ]
 
 
+def _technical_text(lay):
+    """Return optional technical detail without requiring it in the hints table."""
+    technical = lay.get("technical")
+    if isinstance(technical, str) and technical.strip():
+        return technical
+    return "technical detail is not written yet"
+
+
+def render_technical_text(ladder):
+    """Render the optional technical explanation for each ladder row."""
+    lines = ["technical detail dropdown:"]
+    for row in ladder["rows"]:
+        lay = row.get("lay")
+        if lay is not None:
+            lines.append("  %s: %s" % (row["name"], _technical_text(lay)))
+    return "\n".join(lines)
+
+
 def build_ladder(current=None, upgrades=(), engine_rows=(), memory=None,
                  include_output_changing=False, roofline=None,
                  draft_guard=None):
@@ -532,7 +550,7 @@ def _fmt_est(est, no_estimate):
     return "%.1f (%.1f-%.1f)" % (est["value"], est["low"], est["high"])
 
 
-def render_text(ladder):
+def render_text(ladder, technical=False):
     """The ladder as a plain fixed-width table (ASCII only)."""
     head = ("level", "prompt tok/s", "decode tok/s", "shown as", "basis",
             "memory", "changes output", "restart")
@@ -555,6 +573,8 @@ def render_text(ladder):
         lay = r.get("lay")
         if lay is not None:
             lines.extend(_lay_lines(lay))
+            if technical:
+                lines.append("  technical detail: " + _technical_text(lay))
         if r["no_estimate"]:
             lines.append(("  reason: " + r["no_estimate"]).rstrip())
         if r["note"]:

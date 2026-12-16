@@ -134,12 +134,12 @@ def write_tiny_moe_gguf(path):
     return str(path)
 
 
-def run_ui(inputs, deps=None, tty=True):
+def run_ui(inputs, deps=None, tty=True, technical=False):
     out = io.StringIO()
     err = io.StringIO()
     stdin = io.StringIO("".join(line + "\n" for line in inputs))
     ui = cli_ui.CliUi(stdin=stdin, stdout=out, stderr=err, deps=deps,
-                      is_tty=(lambda: tty))
+                      is_tty=(lambda: tty), technical=technical)
     rc = ui.run()
     return rc, out.getvalue(), err.getvalue()
 
@@ -581,12 +581,42 @@ class TestNewExpertFeatures:
         plan = make_oversized_plan()
         deps = cli_ui.CliUiDeps(plan_fn=lambda: plan, os_sensor=unknown_sensor())
         rc, out, _ = run_ui(
-            ["1", menu_number("engine-recommender"), model, BACK, "4"], deps)
+            ["1", menu_number("engine-recommender"), model, "2", BACK, "4"], deps)
         assert rc == 0
         assert "speed ladder" in out.lower()
+        assert "what:" in out
+        assert "pros:" in out
+        assert "cons:" in out
+        assert "Technical detail dropdown: 1. Show technical detail" in out
         assert "llama.cpp" in out
         assert "basalt" in out
         assert "Saint could not confirm support on this machine, so it will not recommend this." in out
+
+    def test_engine_recommender_technical_dropdown_and_flag(self, tmp_path):
+        model = write_tiny_moe_gguf(tmp_path / "tiny.gguf")
+        deps = cli_ui.CliUiDeps(
+            plan_fn=lambda: make_oversized_plan(), os_sensor=unknown_sensor())
+
+        rc, out, _ = run_ui(
+            ["1", menu_number("engine-recommender"), model, "1", BACK, "4"],
+            deps)
+        assert rc == 0
+        assert "technical detail dropdown:" in out
+
+        args = cli.build_parser().parse_args(["cli-ui", "--technical"])
+        assert args.technical
+        out_stream = io.StringIO()
+        rc = cli_ui.cmd_cli_ui(
+            args,
+            stdin=io.StringIO("".join(
+                answer + "\n" for answer in
+                ["1", menu_number("engine-recommender"), model, BACK, "4"])),
+            stdout=out_stream, stderr=io.StringIO(), deps=deps,
+            is_tty=lambda: True)
+        out = out_stream.getvalue()
+        assert rc == 0
+        assert "  technical detail:" in out
+        assert "Technical detail dropdown:" not in out
 
     @pytest.mark.parametrize("system,machine,expected", [
         ("Linux", "x86_64", "Saint detected Linux."),
@@ -871,7 +901,7 @@ class TestNewExpertFeatures:
             "idle-drafter": [],
             "export": [""],
             "diagnose": ["2"],
-            "engine-recommender": [model],
+            "engine-recommender": [model, "2"],
             "speed-levers": [],
             "turboquant": [],
             "upgrade-stacker": ["llama.cpp", ""],
