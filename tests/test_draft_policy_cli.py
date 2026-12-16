@@ -100,12 +100,12 @@ def test_identity_mismatch_remains_excluded_by_shared_policy_builder(tmp_path):
 
 
 def test_missing_records_explains_inputs_and_unknown_os_without_inventing():
-    out = io.StringIO()
+    err = io.StringIO()
     rc = draft_policy_cli.cmd_draft_policy(
         type("Args", (), {"records": None, "min_gain_pct": None})(),
-        sensor=sensor("unknown"), out=out, err=io.StringIO())
-    text = out.getvalue()
-    assert rc == 0
+        sensor=sensor("unknown"), out=io.StringIO(), err=err)
+    text = err.getvalue()
+    assert rc == 2
     assert "caller-supplied JSON array" in text
     assert "Detected OS: unknown." in text
     assert text.count(UNKNOWN) == 1

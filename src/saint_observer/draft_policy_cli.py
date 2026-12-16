@@ -60,9 +60,9 @@ def cmd_draft_policy(args, sensor=None, out=None, err=None):
     notes = os_explanation(sensor)
     records_path = getattr(args, "records", None)
     if not records_path:
-        print(NEEDS_INPUTS, file=out)
-        print(notes, file=out)
-        return 0
+        print(NEEDS_INPUTS, file=err)
+        print(notes, file=err)
+        return 2
 
     try:
         with open(records_path, "r", encoding="utf-8") as handle:
