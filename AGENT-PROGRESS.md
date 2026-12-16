@@ -171,3 +171,27 @@ Next step:
   `.../tmp5f0mprwu.jsonl`. Parent directory:
   `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-cliff-misses-20261216-0801`.
 - No cleanup actions.
+
+## 2026-12-16 cliff residual-signal investigation (copilot-cliff-signals-20261216-0810)
+
+- The 300-second figure available here is an archived rescore (43 early, 3 late,
+  34 missed, 0 first-fire false alarms), not a newly replayed result. The raw
+  source JSONL and per-request flattened JSONL inputs are absent from this
+  worktree; no replay counts were invented.
+- Checked the saved field inventory. It records `MemAvailable_kB`, `pgmajfault`,
+  `pswpout`, `pswpin`, `srv_majflt`, server RSS/swap fields, and other memory
+  counters under `host_before`. This checkout has no corresponding sample
+  trajectories, so there is no evidence here that these fields precede the 34
+  misses or can warn without false alarms. No new detector trigger was added;
+  all 34 misses remain unresolved and the feature is not complete.
+- Updated `p32-cliff-acceptance-20261215-153252/flatten_crexp.py` to preserve the
+  raw `host_before` snapshot verbatim in derived records. Added
+  `tests/test_cliff_replay_fields.py` to check value preservation and rejection
+  of incomplete host snapshots.
+- Wrote `CLIFF-SIGNALS-20261216-0810.md`, including plain-language and technical
+  explanation, tradeoffs, and the stale-warning cost of the 300-second latch.
+- Validation: 44 focused cliff tests passed; `git diff --check` passed. Test log
+  retained at
+  `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-cliff-signals-20261216-0810/test-run-20261216-0810/cliff-tests.log`.
+- No cleanup actions. The task remains incomplete pending raw per-request
+  evidence and a full replay.
