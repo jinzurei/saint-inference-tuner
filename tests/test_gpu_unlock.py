@@ -383,8 +383,10 @@ class TestPublishedSpeedResults(unittest.TestCase):
         out = gpu_unlock.main_flow(True, info, sensor=sensor, power_limit_w=200.0)
         self.assertIn("Saint detected Linux.", out)
         self.assertIn("simulated only", out)
-        self.assertIn("sudo nvidia-smi -pl 200.0", out)
-        self.assertIn("To rollback changes, run:", out)
+        self.assertIn("Command-line request: --power-limit 200 W", out)
+        self.assertIn("Undo: after a yes that changes the power limit", out)
+        self.assertNotIn("To apply changes, run:", out)
+        self.assertNotIn("sudo nvidia-smi", out)
 
 
 class TestPlan(unittest.TestCase):
@@ -477,12 +479,15 @@ class TestMainFlow(unittest.TestCase):
         self.assertIn("Nothing was changed.", result)
 
     def test_main_flow_accepted_with_valid_plan(self):
-        """When accepted with valid params, returns commands and disclaimer."""
+        """When accepted with valid params, returns component details and disclaimer."""
         info = self._valid_info()
         result = gpu_unlock.main_flow(True, info, power_limit_w=300.0)
         self.assertIn(gpu_unlock.WARNING_BANNER, result)
-        self.assertIn("sudo nvidia-smi -pl 300.0", result)
-        self.assertIn("Saint did not run any of these.", result)
+        self.assertIn("Command-line request: --power-limit 300 W", result)
+        self.assertIn("Per-GPU, per-component update details:", result)
+        self.assertNotIn("To apply changes, run:", result)
+        self.assertNotIn("sudo nvidia-smi", result)
+        self.assertIn("Saint did not run any power or clock change", result)
 
     def test_main_flow_accepted_with_invalid_preflight(self):
         """When accepted but preflight info is bad, reports error."""
@@ -513,7 +518,11 @@ class TestMainFlow(unittest.TestCase):
         self.assertIn("power-limit headroom: 20.0%", result)
         self.assertIn(gpu_unlock.NO_SPEED_MEASUREMENT, result)
         self.assertIn("gpu-unlock does not apply to this GPU", result)
-        self.assertIn("sudo nvidia-smi -pl 200.0", result)
+        self.assertIn("GPU 1: NVIDIA GeForce RTX 5060 Ti", result)
+        self.assertIn("GPU 2: AMD Radeon 610M", result)
+        self.assertIn("Command-line request: --power-limit 200 W", result)
+        self.assertNotIn("To apply changes, run:", result)
+        self.assertNotIn("sudo nvidia-smi", result)
         self.assertNotIn("nvidia-smi -i", result)
 
 
@@ -524,16 +533,136 @@ class TestMainFlow(unittest.TestCase):
         info = gpu_unlock.preflight(run=fake_run, cards=[])
         result = gpu_unlock.main_flow(True, info)
         self.assertIn("Fallback if a hardware change does not work:", result)
-        self.assertIn("sudo nvidia-smi -pl 180", result)
-        self.assertIn("sudo nvidia-smi -rgc", result)
+        self.assertIn("Power-limit undo restores the reported default of 180 W.", result)
+        self.assertIn("Core-clock undo resets the core clock lock", result)
         self.assertIn("Saint does not change GPU power limits, clocks, voltage, or firmware.", result)
+        self.assertNotIn("To apply changes, run:", result)
+        self.assertNotIn("sudo nvidia-smi", result)
 
     def test_fallback_does_not_invent_unknown_default_power(self):
         lines = gpu_unlock.fallback_lines({"ok": True, "power_default_limit_w": None})
         text = "\n".join(lines)
         self.assertIn("The default power limit is unknown", text)
-        self.assertNotIn("sudo nvidia-smi -pl", text)
-        self.assertIn("sudo nvidia-smi -rgc", text)
+        self.assertNotIn("sudo", text)
+        self.assertNotIn("nvidia-smi -pl", text)
+        self.assertNotIn("nvidia-smi -rgc", text)
+        self.assertIn("Core-clock undo resets the core clock lock", text)
+
+
+class TestAcceptedGpuUnlockReport(unittest.TestCase):
+    """The plain accepted command reports per GPU and per component without commands."""
+
+    def _multi_gpu_info(self):
+        def fake_run(cmd):
+            return ("NVIDIA GeForce RTX 5060 Ti, 570.00, 180, 180, 216, 3120, 14001\n"
+                    "NVIDIA GeForce RTX 3090, 535.129.03, 200, 450, 450, 1860, 9751")
+
+        cards = [{"card": "card1", "driver": "amdgpu", "vendor": "amd",
+                  "kind": "integrated",
+                  "name": "AMD Radeon 610M (Granite Ridge iGPU)",
+                  "device_id": "13c0"}]
+        return gpu_unlock.preflight(run=fake_run, cards=cards)
+
+    def _assert_no_run_commands(self, text):
+        self.assertNotIn("To apply changes, run:", text)
+        self.assertNotIn("To rollback changes, run:", text)
+        self.assertNotIn("sudo nvidia-smi", text)
+        self.assertNotIn("sudo", text)
+        self.assertNotIn("nvidia-smi -pl", text)
+        self.assertNotIn("nvidia-smi -lgc", text)
+        self.assertNotIn("nvidia-smi -rgc", text)
+        self.assertNotIn("nvidia-smi -lmc", text)
+        self.assertNotIn("\u2014", text)
+        self.assertNotIn("\u2013", text)
+
+    def test_accepted_report_has_every_required_part_without_commands(self):
+        out = gpu_unlock.main_flow(True, self._multi_gpu_info())
+        self._assert_no_run_commands(out)
+        # Warning, liability sentence, safety net, and headroom disclaimer.
+        self.assertIn(gpu_unlock.WARNING_BANNER, out)
+        self.assertIn(
+            "Saint and its authors are not liable for hardware damage, overheating, "
+            "crashes, data loss, or a voided warranty from a GPU power or clock change.",
+            out)
+        self.assertIn("safety net if the change does not work out:", out)
+        self.assertIn("not a measured speed gain", out)
+        self.assertIn(gpu_unlock.NO_MEASURED_SPEEDUP, out)
+        # Every GPU, including the non-NVIDIA integrated GPU.
+        self.assertIn("GPUs detected on this machine: 3", out)
+        self.assertIn("GPU 1: NVIDIA GeForce RTX 5060 Ti", out)
+        self.assertIn("GPU 2: NVIDIA GeForce RTX 3090", out)
+        self.assertIn("GPU 3: AMD Radeon 610M (Granite Ridge iGPU)", out)
+        self.assertIn("gpu-unlock does not apply to this GPU", out)
+        # Interactive CLI UI yes/no flow for each part and undo.
+        self.assertIn("`saint-tuner cli-ui`, expert GPU unlock", out)
+        self.assertIn("asks yes or no for each GPU and for each updatable part: power limit, core clock, and memory clock.", out)
+        self.assertIn("asks yes or no to undo that part", out)
+        # Published percentages with sources.
+        self.assertIn("+0.03%", out)
+        self.assertIn("+83%", out)
+        self.assertIn("decode +2.1% (118.6 to 121.1 tok/s)", out)
+        self.assertIn("Source: https://ai.rqlabs.space/blog/benchmark-rtx4090-rtx5090", out)
+        # Per-component sections appear once per tunable GPU.
+        sections = out.split("Per-GPU, per-component update details:")[1]
+        for gpu_header in ("GPU 1: NVIDIA GeForce RTX 5060 Ti", "GPU 2: NVIDIA GeForce RTX 3090"):
+            block = sections.split(gpu_header)[1]
+            if "GPU 2:" in gpu_header:
+                block = block.split("GPU 2:")[0]
+            else:
+                block = block.split("GPU 3:")[0]
+            self.assertIn("1. Power limit", block)
+            self.assertIn("2. Core clock", block)
+            self.assertIn("3. Memory clock", block)
+            self.assertIn("Saint does not change the memory clock.", block)
+            self.assertIn("Reported maximum memory clock:", block)
+        self.assertIn("Reported maximum core (SM) clock: 3120 MHz.", sections)
+        self.assertIn("Reported maximum core (SM) clock: 1860 MHz.", sections)
+
+    def test_accepted_report_with_clock_request_and_unknown_values(self):
+        info = self._multi_gpu_info()
+        out = gpu_unlock.main_flow(True, info, lock_sm_mhz=3000)
+        self._assert_no_run_commands(out)
+        self.assertIn("Command-line request: --lock-sm 3000 MHz", out)
+        partial = {"ok": True, "name": "NVIDIA GeForce RTX 5060 Ti",
+                   "power_limit_w": 180.0, "power_default_limit_w": 180.0,
+                   "power_max_limit_w": 216.0,
+                   "clocks_max_sm_mhz": None, "clocks_max_mem_mhz": None}
+        partial_out = gpu_unlock.main_flow(True, partial)
+        self._assert_no_run_commands(partial_out)
+        self.assertIn("Reported maximum core (SM) clock: not reported.", partial_out)
+        self.assertIn("Reported maximum memory clock: not reported.", partial_out)
+        self.assertIn("Saint does not change the memory clock.", partial_out)
+
+    def test_cli_non_tty_accepted_does_not_wait_for_input_or_run_hardware(self):
+        from unittest import mock
+        from saint_observer import cli
+
+        class NoReadStdin:
+            def isatty(self):
+                return False
+
+            def read(self, *args, **kwargs):
+                raise AssertionError("gpu-unlock must not read non-TTY stdin")
+
+            def readline(self, *args, **kwargs):
+                raise AssertionError("gpu-unlock must not read non-TTY stdin")
+
+        import io
+        stdout = io.StringIO()
+        info = self._multi_gpu_info()
+        with mock.patch.object(gpu_unlock, "preflight", return_value=info), \
+                mock.patch.object(gpu_unlock, "try_power_limit",
+                                  side_effect=AssertionError("must not touch power")), \
+                mock.patch.object(gpu_unlock, "try_sm_clock",
+                                  side_effect=AssertionError("must not touch clocks")), \
+                mock.patch("sys.stdin", NoReadStdin()), \
+                mock.patch("sys.stdout", stdout):
+            rc = cli.main(["gpu-unlock", "--i-accept-the-risk", "--power-limit", "200"])
+        self.assertEqual(rc, 0)
+        out = stdout.getvalue()
+        self._assert_no_run_commands(out)
+        self.assertIn("Per-GPU, per-component update details:", out)
+        self.assertIn("Command-line request: --power-limit 200 W", out)
 
 
 if __name__ == "__main__":

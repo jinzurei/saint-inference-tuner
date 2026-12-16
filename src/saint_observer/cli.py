@@ -341,10 +341,12 @@ def build_parser(prog=None):
     rg.add_argument("--reserve", type=int, default=512, help="answer tokens to keep free (default: 512)")
     rg.add_argument("--json", action="store_true")
 
-    gu = sp.add_parser("gpu-unlock", help="opt-in, at your own risk: GPU power and clock commands with exact rollback (prints only)",
-                       description="Reads your GPU limits (read only) and prints power and clock commands plus the exact commands "
-                                   "to undo them. Saint never runs them and never uses sudo. Without --i-accept-the-risk it "
-                                   "shows only the warning.", epilog=_ex(GPU_UNLOCK_EXAMPLES, prog), formatter_class=_Fmt)
+    gu = sp.add_parser("gpu-unlock", help="opt-in, at your own risk: detailed per-GPU power, core clock and memory clock report with yes-or-no undo flow (advice only)",
+                       description="Reads your GPU limits (read only) and prints a highly detailed report per GPU and per component "
+                                   "(power limit, core clock, memory clock) with published results and sources. It never tells you "
+                                   "to run commands, never runs power or clock changes, and never uses sudo. The interactive CLI UI "
+                                   "(saint-tuner cli-ui, expert GPU unlock) asks yes or no for each part and yes or no to undo. "
+                                   "Without --i-accept-the-risk it shows only the warning.", epilog=_ex(GPU_UNLOCK_EXAMPLES, prog), formatter_class=_Fmt)
     gu.add_argument("--i-accept-the-risk", dest="accept", action="store_true")
     gu.add_argument("--power-limit", type=int, default=None, metavar="WATTS")
     gu.add_argument("--lock-sm", type=int, default=None, metavar="MHZ")

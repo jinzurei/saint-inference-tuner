@@ -3,9 +3,14 @@ saint_observer.gpu_unlock
 
 Opt-in GPU power/clock tuning ADVISOR gated by a warning.
 
-This module NEVER executes any command itself and never uses sudo.
-It only prints advisory text. The user must manually run any suggested
-commands at their own risk.
+The plain `saint-tuner gpu-unlock` command NEVER executes a power or clock
+change, NEVER uses sudo, and NEVER tells the user to run a command. After
+--i-accept-the-risk it prints a highly detailed report for every detected
+GPU and for each component: power limit, core clock, and memory clock.
+The interactive CLI UI (`saint-tuner cli-ui`, expert GPU unlock) asks yes
+or no for each GPU and each of those parts, and yes or no to undo. Saint
+never changes the memory clock and never prints or invents a memory-clock
+command.
 
 The listing covers every GPU detected on the machine, NVIDIA or not.
 For NVIDIA cards it reports the power limits the card answers with and
@@ -38,31 +43,35 @@ WARNING_BANNER = (
     "\033[1;31m"
     "WARNING: Changing GPU power limits and clock speeds can crash your system, "
     "cause overheating, void your warranty, and may result in hardware damage. "
-    "You must be able to undo changes with the rollback commands listed below. "
+    "You must be able to undo changes (rollback) before you proceed. "
     "Proceed only if you fully understand the risks. "
     "Saint and its authors are not liable for hardware damage, overheating, crashes, "
     "data loss, or a voided warranty from a GPU power or clock change. "
-    "Saint prints the commands and does not run them. You choose whether to proceed."
+    "Saint never runs power or clock changes in this command, never prints "
+    "commands for you to run, and never uses administrator privileges. "
+    "The interactive CLI UI asks yes or no for each part and yes or no to undo."
     "\033[0m"
 )
 
 GPU_UNLOCK_LAY = {
     "what": (
-        "An opt-in advisory layer that suggests GPU power limit and clock "
-        "speed commands for NVIDIA GPUs via nvidia-smi. It never executes "
-        "anything itself; it only prints the commands for the user to run "
-        "manually if they accept the risk."
+        "An opt-in advisory layer that reports GPU power limits, core clocks, "
+        "memory clocks, and published speed results for every detected GPU. "
+        "The plain command prints a detailed per-component report only; the "
+        "interactive CLI UI (saint-tuner cli-ui) asks yes or no for each GPU "
+        "and each updatable part, and yes or no to undo."
     ),
     "pros": (
-        "Can unlock higher power limits for sustained performance, lock "
-        "clock speeds for consistency in inference workloads, and provide "
-        "a clear rollback path so the user can revert changes easily."
+        "Shows per-GPU power-limit headroom, core and memory clock limits, "
+        "and sourced published results, and provides a yes-or-no undo path "
+        "in the CLI UI so changes can be reverted without running sudo commands."
     ),
     "cons": (
         "Overclocking or raising power limits can cause system instability, "
         "thermal throttling, hardware damage, or void the GPU warranty. "
-        "Not all GPUs support all tuning parameters. The user must accept "
-        "full responsibility for any changes they apply."
+        "Not all GPUs support all tuning parameters, and Saint does not change "
+        "the memory clock. The user must accept full responsibility for any "
+        "changes they approve."
     ),
     "who": (
         "Local inference users who want to squeeze more performance from "
@@ -580,15 +589,11 @@ def _render_one_gpu(gpu, number):
     return lines
 
 
-def render_gpu_lines(info):
-    """Read-only listing lines: every detected GPU, its power facts when the
-    card reports them, matched published power-limit and clock results, and
-    the catalog of published speed percentages. Power-limit headroom stays
-    labeled as headroom, never as a speed gain."""
+def _gpu_entries(info):
     gpus = (info or {}).get("gpus") or []
     if not gpus and (info or {}).get("ok"):
         # Older flat preflight dict without a "gpus" list: list the one GPU.
-        gpus = [{
+        return [{
             "index": 0, "vendor": "nvidia", "tunable": True,
             "name": info.get("name") or "NVIDIA GPU",
             "driver_version": info.get("driver_version"),
@@ -597,7 +602,18 @@ def render_gpu_lines(info):
             "power_max_limit_w": info.get("power_max_limit_w"),
             "power_limit_headroom_pct": power_limit_headroom_pct(
                 info.get("power_limit_w"), info.get("power_max_limit_w")),
+            "clocks_max_sm_mhz": info.get("clocks_max_sm_mhz"),
+            "clocks_max_mem_mhz": info.get("clocks_max_mem_mhz"),
         }]
+    return gpus
+
+
+def render_gpu_lines(info):
+    """Read-only listing lines: every detected GPU, its power facts when the
+    card reports them, matched published power-limit and clock results, and
+    the catalog of published speed percentages. Power-limit headroom stays
+    labeled as headroom, never as a speed gain."""
+    gpus = _gpu_entries(info)
     if not gpus:
         return []
     lines = ["GPUs detected on this machine: %d" % len(gpus)]
@@ -605,35 +621,6 @@ def render_gpu_lines(info):
         lines.extend(_render_one_gpu(gpu, number))
     lines.append("")
     lines.extend(render_published_catalog())
-    return lines
-
-
-
-def fallback_lines(info):
-    """Undo steps to use if a GPU hardware change does not work.
-
-    Saint never runs these. The power rollback uses the card's reported
-    default. If that default was not reported, the wattage is not invented.
-    """
-    lines = [
-        "Fallback if a hardware change does not work:",
-        "Saint does not change GPU power limits, clocks, voltage, or firmware.",
-        "If a power or clock change fails, crashes, overheats, or does not help, put the GPU back yourself:",
-    ]
-    default = None
-    if info.get("ok"):
-        default = info.get("power_default_limit_w")
-    if default is None:
-        lines.append("  The default power limit is unknown, so Saint will not invent a rollback wattage.")
-    else:
-        lines.append("  sudo nvidia-smi -pl %s" % _fmt_plain(default))
-    lines.append("  sudo nvidia-smi -rgc")
-    lines.append(
-        "  These restore the reported default power limit and reset the GPU clocks."
-    )
-    lines.append(
-        "  Saint does not print a memory-clock change command. If you changed a memory clock with another tool, undo that change with the same tool."
-    )
     return lines
 
 
@@ -647,6 +634,203 @@ def _fmt_plain(value):
     return str(number)
 
 
+def _fmt_mhz(value):
+    return ("%.0f MHz" % value) if value is not None else "not reported"
+
+
+def _indent_published(lines):
+    out = []
+    for line in lines:
+        out.append("     " + line.strip() if line.startswith("  ") else "     " + line)
+    return out
+
+
+def _render_power_component(gpu, number, power_limit_w=None):
+    name = gpu.get("name") or "GPU"
+    current = gpu.get("power_limit_w")
+    default = gpu.get("power_default_limit_w")
+    maximum = gpu.get("power_max_limit_w")
+    lines = ["  1. Power limit"]
+    if current is None or default is None or maximum is None:
+        lines.append("     Reported: current %s, default %s, maximum %s."
+                     % (_fmt_w(current), _fmt_w(default), _fmt_w(maximum)))
+        lines.append(
+            "     Some power-limit values were not reported, so Saint will "
+            "not recommend a power-limit change.")
+    else:
+        lines.append("     Reported: current %s, default %s, maximum %s."
+                     % (_fmt_w(current), _fmt_w(default), _fmt_w(maximum)))
+        lines.append(
+            "     Valid range checked by Saint: %.0f W (half of the %.0f W "
+            "default) up to %.0f W (card maximum)."
+            % (default * 0.5, default, maximum))
+        if power_limit_w is not None:
+            lines.append(
+                "     Command-line request: --power-limit %s W (validated "
+                "against the first NVIDIA card)."
+                % _fmt_plain(power_limit_w))
+        if maximum <= current:
+            lines.append(
+                "     No power-limit raise is needed: the card is already at "
+                "its maximum of %.0f W." % maximum)
+        else:
+            lines.append(
+                "     Available update: raise the power limit from %.0f W to "
+                "%.0f W, or keep the current limit." % (current, maximum))
+        headroom = gpu.get("power_limit_headroom_pct")
+        if headroom is not None:
+            lines.append(
+                "     Power-limit headroom: %.1f%% (from %.0f W up to %.0f W). "
+                "This is electrical headroom, not a measured speed gain."
+                % (headroom, current, maximum))
+        else:
+            lines.append(
+                "     Power-limit headroom: none reported above the current "
+                "limit. Headroom is never a measured speed gain.")
+    power_lines = [line for line in _published_lines_for_gpu(gpu)
+                   if "memory clock" not in line and "core clock" not in line]
+    lines.extend(_indent_published(power_lines))
+    lines.append(
+        "     In `saint-tuner cli-ui`: you answer yes or no to the power "
+        "limit on GPU %d (%s)." % (number, name))
+    lines.append(
+        "     Undo: after a yes that changes the power limit, the CLI UI asks "
+        "yes or no to undo and restore the reported default (%s)."
+        % _fmt_w(default))
+    return lines
+
+
+def _render_core_component(gpu, number, lock_sm_mhz=None):
+    name = gpu.get("name") or "GPU"
+    max_sm = gpu.get("clocks_max_sm_mhz")
+    lines = ["  2. Core clock"]
+    if max_sm is None:
+        lines.append("     Reported maximum core (SM) clock: not reported.")
+        lines.append(
+            "     The maximum core clock was not reported, so Saint will not "
+            "recommend a core-clock lock.")
+    else:
+        lines.append("     Reported maximum core (SM) clock: %.0f MHz." % max_sm)
+        if lock_sm_mhz is not None:
+            lines.append(
+                "     Command-line request: --lock-sm %s MHz (validated "
+                "against the first NVIDIA card)."
+                % _fmt_plain(lock_sm_mhz))
+        lines.append(
+            "     Available update: lock the core clock at the reported "
+            "maximum of %.0f MHz, or keep automatic clocks." % max_sm)
+    core_entries = [entry for entry in match_published_clock_results(name)
+                    if "core clock" in entry.get("changed", "")]
+    if core_entries:
+        for entry in core_entries:
+            lines.append("     published %s (%s, %s): %s Source: %s"
+                         % (entry["changed"], entry["gpu"], entry["source"],
+                            entry["detail"], entry["url"]))
+        lines.append(
+            "     No core-clock-only speed percentage was published for this "
+            "GPU; the result above mixes core clock with memory clock or power.")
+    else:
+        lines.append("     speed: " + NO_SPEED_MEASUREMENT)
+    lines.append(
+        "     In `saint-tuner cli-ui`: you answer yes or no to the core clock "
+        "lock on GPU %d (%s)." % (number, name))
+    lines.append(
+        "     Undo: after a yes that locks the core clock, the CLI UI asks "
+        "yes or no to undo and reset the core clock.")
+    return lines
+
+
+def _render_memory_component(gpu, number):
+    name = gpu.get("name") or "GPU"
+    max_mem = gpu.get("clocks_max_mem_mhz")
+    lines = ["  3. Memory clock"]
+    lines.append("     Reported maximum memory clock: %s." % _fmt_mhz(max_mem))
+    lines.append(
+        "     Saint does not change the memory clock. No memory-clock command "
+        "is printed or invented.")
+    mem_entries = [entry for entry in match_published_clock_results(name)
+                   if "memory clock" in entry.get("changed", "")]
+    if mem_entries:
+        for entry in mem_entries:
+            lines.append("     published %s (%s, %s): %s Source: %s"
+                         % (entry["changed"], entry["gpu"], entry["source"],
+                            entry["detail"], entry["url"]))
+    else:
+        lines.append(
+            "     No published memory-clock speed result matched this GPU. "
+            + NO_SPEED_MEASUREMENT)
+    lines.append(
+        "     In `saint-tuner cli-ui`: GPU %d (%s) still gets its own yes or "
+        "no memory-clock question, and even a yes leaves the memory clock "
+        "unchanged because Saint does not change it." % (number, name))
+    lines.append(
+        "     Undo: there is no memory-clock undo from Saint because Saint "
+        "never changes the memory clock. Undo an external memory-clock change "
+        "with the same tool that made it.")
+    return lines
+
+
+def render_per_gpu_components(info, power_limit_w=None, lock_sm_mhz=None):
+    """Highly detailed per-GPU, per-component report for power limit, core
+    clock, and memory clock. Advisory text only: no commands to run."""
+    gpus = _gpu_entries(info)
+    if not gpus:
+        return []
+    lines = ["Per-GPU, per-component update details:"]
+    for number, gpu in enumerate(gpus, 1):
+        name = gpu.get("name") or "GPU"
+        label = "GPU %d: %s" % (number, name)
+        extras = []
+        if gpu.get("card"):
+            extras.append(str(gpu.get("card")))
+        if gpu.get("driver_version"):
+            extras.append("driver " + str(gpu.get("driver_version")))
+        elif not gpu.get("tunable") and gpu.get("kind"):
+            extras.append(str(gpu.get("kind")))
+        if extras:
+            label += " (" + ", ".join(extras) + ")"
+        lines.append("")
+        lines.append(label)
+        if not gpu.get("tunable"):
+            lines.append("  " + NOT_TUNABLE_REASON)
+            lines.append(
+                "  None of the three components (power limit, core clock, "
+                "memory clock) can be updated by Saint on this GPU.")
+            continue
+        lines.extend(_render_power_component(gpu, number, power_limit_w))
+        lines.extend(_render_core_component(gpu, number, lock_sm_mhz))
+        lines.extend(_render_memory_component(gpu, number))
+    return lines
+
+
+def fallback_lines(info):
+    """Undo and recovery steps if a GPU hardware change does not work.
+
+    Saint never prints commands to run and never uses sudo. The interactive
+    CLI UI asks yes or no to undo each part it changed. If the default power
+    limit was not reported, the wattage is not invented.
+    """
+    lines = [
+        "Fallback if a hardware change does not work:",
+        "Saint does not change GPU power limits, clocks, voltage, or firmware.",
+        "If a power or clock change made in `saint-tuner cli-ui` fails, crashes, overheats, or does not help, put the GPU back:",
+        "  1. Stop the workload that is using the GPU.",
+        "  2. Open `saint-tuner cli-ui`, choose expert GPU unlock, and answer yes to undo the changed part.",
+    ]
+    default = None
+    if info.get("ok"):
+        default = info.get("power_default_limit_w")
+    if default is None:
+        lines.append("     The default power limit is unknown, so Saint will not invent a rollback wattage.")
+    else:
+        lines.append("     Power-limit undo restores the reported default of %s W." % _fmt_plain(default))
+    lines.append("     Core-clock undo resets the core clock lock so the GPU returns to automatic clocks.")
+    lines.append(
+        "  3. Saint does not print a memory-clock change command and does not change the memory clock. If you changed a memory clock with another tool, undo that change with the same tool."
+    )
+    return lines
+
+
 def main_flow(argv_accept, info, sensor=None, **kw):
     """Produce the final advisory text based on user acceptance.
 
@@ -656,7 +840,8 @@ def main_flow(argv_accept, info, sensor=None, **kw):
         **kw: Passed through to plan() (power_limit_w, lock_sm_mhz).
 
     Returns:
-        A string of advisory text.
+        A string of advisory text. Never tells the user to run a command and
+        never reads stdin.
     """
     if sensor is not None:
         from . import oslayer
@@ -672,8 +857,8 @@ def main_flow(argv_accept, info, sensor=None, **kw):
     if not argv_accept:
         return (
             f"{WARNING_BANNER}\n\n"
-            "Re-run with --i-accept-the-risk to see the commands. "
-            "Nothing was changed."
+            "Re-run with --i-accept-the-risk to see the per-GPU, per-component "
+            "details and the interactive yes or no flow. Nothing was changed."
         )
 
     if not info.get("ok", False):
@@ -696,44 +881,58 @@ def main_flow(argv_accept, info, sensor=None, **kw):
         lines.extend(gate["lines"])
         lines.append("")
 
+    lines.append("How GPU hardware changes work in Saint:")
+    lines.append(
+        "  This command is read-only. It shows the details below and does "
+        "not tell you to run any command, does not execute power or clock "
+        "changes, and never uses administrator privileges."
+    )
+    lines.append(
+        "  The interactive CLI UI (`saint-tuner cli-ui`, expert GPU unlock) "
+        "asks yes or no for each GPU and for each updatable part: power "
+        "limit, core clock, and memory clock."
+    )
+    lines.append(
+        "  After a yes that changes the power limit or core clock, the CLI "
+        "UI asks yes or no to undo that part. Saint does not change the "
+        "memory clock."
+    )
+    lines.append("")
+
     lines.extend(render_gpu_lines(info))
-    if info.get("gpus"):
+    gpus = _gpu_entries(info)
+    if gpus:
         lines.append("")
-        tunable_nvidia = [g for g in info.get("gpus", [])
+        tunable_nvidia = [g for g in gpus
                           if g.get("tunable") and g.get("vendor") == "nvidia"]
         if len(tunable_nvidia) > 1:
             lines.append(
-                "Note: the printed nvidia-smi commands apply to every NVIDIA "
-                "GPU at once; the limits were validated against the first card."
+                "Note: %d NVIDIA GPUs were detected. The interactive CLI UI "
+                "prompts for each GPU one at a time; command-line requests "
+                "(--power-limit, --lock-sm) are validated against the first "
+                "NVIDIA card." % len(tunable_nvidia)
             )
             lines.append("")
+        lines.extend(render_per_gpu_components(
+            info, power_limit_w=kw.get("power_limit_w"),
+            lock_sm_mhz=kw.get("lock_sm_mhz")))
+        lines.append("")
 
     lines.append("Before you proceed, Saint's safety net if the change does not work out:")
     lines.append("  1. Stop using the new power or clock setting.")
-    lines.append("  2. Run the rollback commands printed with the change, which restore the previous GPU settings.")
-    lines.append("  3. If no specific change was requested, use the fallback commands below to restore the reported default power limit and reset the GPU clocks.")
-    lines.append("  4. Saint does not run these commands. It shows the way back before you proceed.")
+    lines.append("  2. In `saint-tuner cli-ui`, answer yes when asked to undo the changed part; Saint then restores the reported default power limit or resets the core clock without administrator permission.")
+    lines.append("  3. If the display or driver is unresponsive, reboot the machine so the card returns to its stock power limit and automatic clocks.")
+    lines.append("  4. Saint does not change the memory clock, voltage, or firmware. If another tool changed the memory clock, undo that change with the same tool.")
     lines.append("")
-
-    if result["apply"]:
-        lines.append("To apply changes, run:")
-        for cmd in result["apply"]:
-            lines.append(f"  {cmd}")
-        lines.append("")
-
-    if result["rollback"]:
-        lines.append("To rollback changes, run:")
-        for cmd in result["rollback"]:
-            lines.append(f"  {cmd}")
-        lines.append("")
 
     lines.extend(fallback_lines(info))
     lines.append("")
 
     lines.append(NO_MEASURED_SPEEDUP)
     lines.append(
-        "Saint did not run any of these. Run them yourself only if you accept the risk. "
-        "Saint itself does not change GPU power limits, clocks, voltage, or firmware."
+        "Saint did not run any power or clock change, never uses administrator "
+        "privileges, and does not change GPU power limits, clocks, voltage, "
+        "or firmware in this command."
     )
 
     return "\n".join(lines)

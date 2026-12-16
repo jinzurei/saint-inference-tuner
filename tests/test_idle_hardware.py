@@ -205,10 +205,12 @@ class GpuUnlockGateTests(unittest.TestCase):
         self.assertIn("Re-run with --i-accept-the-risk", out)
         self.assertNotIn("nvidia-smi -pl", out)
         out = gpu_unlock.main_flow(True, self.INFO, sensor=LINUX, power_limit_w=170)
-        self.assertIn("nvidia-smi -pl 170", out)
-        self.assertIn("nvidia-smi -pl 150.0", out)
+        self.assertNotIn("To apply changes, run:", out)
+        self.assertNotIn("sudo nvidia-smi", out)
+        self.assertIn("--power-limit 170 W", out)
+        self.assertIn("default 150 W", out)
         self.assertIn("not measured any speedup", out)
-        self.assertIn("Saint did not run any of these", out)
+        self.assertIn("Saint did not run any power or clock change", out)
 
     def test_suggest_is_the_cards_own_max_with_exact_rollback(self):
         p = gpu_unlock.suggest(self.INFO)
