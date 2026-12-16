@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, loop-plan, output-labels, optane-snapshot, optane-experts, cliff-replay, profile-slow, specdecode, restart-manager, metrics-source, dio-check, time-to-answer, speed-levers, turboquant, prompt-cache, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, loop-plan, memtruth, output-labels, optane-snapshot, optane-experts, cliff-replay, profile-slow, specdecode, restart-manager, metrics-source, dio-check, time-to-answer, speed-levers, turboquant, prompt-cache, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -214,6 +214,12 @@ LOOP_PLAN_EXAMPLES = """examples:
   saint-tuner loop-plan /models/looped.gguf
   saint-tuner loop-plan /models/looped.gguf --engine-log engine.log
   saint-tuner loop-plan /models/looped.gguf --engine-log engine.log --json
+"""
+
+MEMTRUTH_EXAMPLES = """examples:
+  saint-tuner memtruth --model /models/looped.gguf
+  saint-tuner memtruth --model /models/looped.gguf --log-file engine.log
+  saint-tuner memtruth --model /models/looped.gguf --log-file engine.log --json
 """
 
 OUTPUT_LABELS_EXAMPLES = """examples:
@@ -473,6 +479,9 @@ def usage_error_os_notes(argv):
         if command == "loop-plan":
             from . import loop_plan_cli
             return loop_plan_cli.os_explanation(sensor)
+        if command == "memtruth":
+            from . import memtruth_cli
+            return memtruth_cli.os_explanation(sensor)
         if command == "output-labels":
             from . import output_labels_cli
             return output_labels_cli.os_explanation(sensor)
@@ -1174,6 +1183,27 @@ def build_parser(prog=None):
     lp.add_argument("--engine-log", default=None, metavar="FILE",
                     help="optional caller-supplied engine log to scan for a duplicated host expert cache")
     lp.add_argument("--json", action="store_true", help="print the report as JSON")
+    mt = sp.add_parser(
+        "memtruth",
+        help="read-only looped-model memory truth from a caller-supplied GGUF header and optional engine log",
+        description=("Report unique file bytes and unique expert bytes from the GGUF "
+                     "header with memtruth.MemTruth, whether the model is looped, and "
+                     "memory pressure against those unique bytes when available memory "
+                     "can be read. With --log-file PATH, also report the mapped "
+                     "host-expert size from the last matching log line and whether "
+                     "that mapped size overstates pressure compared with unique bytes. "
+                     "Reads GGUF headers only. Stock weights only: no weights edited, "
+                     "no engine contacted, no server started and no Saint speedup "
+                     "claimed. With no --model, Saint explains what the command needs "
+                     "and invents no model. If OS support cannot be confirmed, prints "
+                     "exactly: Saint could not confirm support on this machine, so it "
+                     "will not recommend this. Exit code: 0 ok, 2 bad or missing input."),
+        epilog=_ex(MEMTRUTH_EXAMPLES, prog), formatter_class=_Fmt)
+    mt.add_argument("--model", default=None, metavar="PATH",
+                    help="caller-supplied GGUF file to read the header of, read-only")
+    mt.add_argument("--log-file", default=None, metavar="PATH",
+                    help="optional caller-supplied engine log to scan for the mmap'd host expert line")
+    mt.add_argument("--json", action="store_true", help="print the report as JSON")
     olp = sp.add_parser(
         "output-labels",
         help="read-only option list with output labels; 'changes output' stays opt-in",
@@ -1943,6 +1973,9 @@ def main(argv=None):
     if cmd == "loop-plan":
         from . import loop_plan_cli
         return loop_plan_cli.cmd_loop_plan(a)
+    if cmd == "memtruth":
+        from . import memtruth_cli, oslayer
+        return memtruth_cli.cmd_memtruth(a, os_sensor=oslayer.detect())
     if cmd == "gpu-unlock":
         return _gpu_unlock_main(a, ap)
     if cmd == "bench-engines":

@@ -61,6 +61,7 @@ COMMAND_TO_FEATURE = {
     "cpu-topology": ("cpu-topology",),
     "nvfp4-hints": ("nvfp4-hints",),
     "loop-plan": ("loop-plan",),
+    "memtruth": ("memtruth",),
     "output-labels": ("output-labels",),
     "tensor-split": ("tensor-split",),
     "optane-snapshot": ("optane-snapshot",),
