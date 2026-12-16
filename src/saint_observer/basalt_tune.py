@@ -946,7 +946,8 @@ class RealRunner:
 # The saint-tuner tune and saint-tuner basalt commands
 # ---------------------------------------------------------------------------
 
-def cmd_tune(args, out=None, err=None, io=None, runner=None):
+def cmd_tune(args, out=None, err=None, io=None, runner=None,
+             os_sensor=None):
     """The saint-tuner tune command. "tune basalt" runs the bounded
     sweep and writes a proposal (advice only); --apply applies the
     winning settings after an explicit y (or --yes), logged and
@@ -960,6 +961,30 @@ def cmd_tune(args, out=None, err=None, io=None, runner=None):
         print("error: the only tuning target so far is 'basalt'",
               file=err)
         return 2
+    os_notes = None
+    os_name = None
+    if os_sensor is not None:
+        from saint_observer import oslayer
+        os_name = os_sensor.get("os", "unknown") \
+            if isinstance(os_sensor, dict) else "unknown"
+        os_notes = oslayer.engine_notes(os_sensor, ("basalt",))
+        features = os_sensor.get("features", {}) \
+            if isinstance(os_sensor, dict) else {}
+        support = features.get("basalt", "unknown") \
+            if isinstance(features, dict) else "unknown"
+        if os_name == "unknown" or support is not True:
+            if os_name == "unknown" or support not in (False, True):
+                reason = oslayer.UNKNOWN_PHRASE
+            else:
+                reason = "Basalt support is not available on this machine."
+            if getattr(args, "json", False):
+                print(json.dumps({"os": os_name, "os_notes": os_notes,
+                                  "status": "not_run", "reason": reason},
+                                 indent=2, sort_keys=True), file=out)
+            else:
+                print("\n".join(os_notes), file=out)
+                print("Basalt tuning was not started: %s" % reason, file=out)
+            return 2
     io = io or TuneIo()
     reps = int(getattr(args, "reps", DEFAULT_REPS) or DEFAULT_REPS)
     noise = float(getattr(args, "noise", DEFAULT_NOISE_FRAC)
@@ -986,7 +1011,17 @@ def cmd_tune(args, out=None, err=None, io=None, runner=None):
         print("error: %s" % e, file=err)
         return 2
     path = write_proposal(proposal, state_dir=io.state_dir)
-    print(render_proposal(proposal, path=path), file=out)
+    if getattr(args, "json", False):
+        result = dict(proposal)
+        if os_notes is not None:
+            result["os"] = os_name
+            result["os_notes"] = os_notes
+        print(json.dumps(result, indent=2, sort_keys=True), file=out)
+    else:
+        text = render_proposal(proposal, path=path)
+        if os_notes is not None:
+            text += "\n\n" + "\n".join(os_notes)
+        print(text, file=out)
     if not getattr(args, "apply", False):
         return 0
     lines = []
@@ -997,7 +1032,7 @@ def cmd_tune(args, out=None, err=None, io=None, runner=None):
         proposal, io, lines,
         approved_already=bool(getattr(args, "yes", False)))
     for line in lines:
-        print(line, file=out)
+        print(line, file=err if getattr(args, "json", False) else out)
     return 0 if result.get("applied") else 2
 
 
