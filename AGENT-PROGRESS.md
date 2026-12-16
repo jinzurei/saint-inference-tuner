@@ -96,3 +96,74 @@ Next step:
 
 - Commit `aed7045` (`Add read-only loop-drafting CLI and audit Update 2 CLI coverage`) on branch `kimi-cli-coverage-20261216-0720`, parent `9b78f2b`. Not pushed, not merged into `update-2-dev`.
 - Task complete: coverage report written in `CLI-COVERAGE-20261216-0720.md`, looped-model drafting items 30 and 32 exposed read-only via `saint-tuner loop-drafting` and the `loop-drafting` expert entry, 279 focused tests and 248 subtests passing, and all scratch and test folders kept in place.
+
+# AGENT-PROGRESS: Update 2 open-items audit (2026-12-16 14:20 batch)
+
+Branch: kimi-open-items-20261216-1420 (base update-2-dev 88ed17b)
+TMPDIR: /home/jin/saint-update2-20261210-1905/tmpdir-kimi-open-items-20261216-1420
+
+## Part 1: audit (done)
+
+Read-only audit of items 22, 23, 24, 33, 35, graph-bar, 32 and 44/44b across
+update-2-dev and the later local branches (git show/log/diff only). Full
+findings in OPEN-ITEMS-20261216-1420.md. Summary:
+
+- 22: bounded identity evidence on update-2-dev; spec-run report CLI only on
+  copilot-spec-identity-report-20261216-1038 (reviewed OK). Gap (c).
+- 23: spec-policy CLI on update-2-dev; adaptive mode only on
+  copilot-spec-adaptive-20261216-0956 + spec-result-path + spec-tmp-guard
+  (all reviewed OK). Gap (c).
+- 24: needs a live GPU/model run. Gap (b); no run authorized or made.
+- 33: runner + inconclusive Dec 15 four-pair run on update-2-dev; ab33 CLI only
+  on copilot-ab33-menu-20261216-0940. Gap (b) for the A/B itself.
+- 35: advice-only adapter + bounded live smoke on update-2-dev; menu reproducible
+  yes/no on copilot-buckwell-repro-20261216-1038 (reviewed OK). Gap (c).
+- graph-bar: not on update-2-dev; copilot-graph-bar-fix-20261216-1038 (reviewed
+  OK) and kimi-os-normal-20261216-1420 have it. Gap (a) but branch-covered.
+- 32: improved default on kimi-cliff-kind-20261216-0843; 34 of 80 episodes still
+  missed; four prior investigations found no strictly-prior recorded signal.
+- 44/44b: complete on update-2-dev (osport.py, apply_portable.py, CLI, menu,
+  54 simulated tests); only real-machine validation remains.
+
+## Part 2: build (done)
+
+No type-(a) gap lacked branch coverage, so per the batch rule nothing was
+duplicated. The only behavior added on this branch is the independent item-32
+evidence verification (detector NOT changed):
+
+- Flattened the original Dec 5 2026 crexp logs with this branch's
+  flatten_crexp.py into open-items-cliff-verify-20261216-1420/flat_prefix and
+  flat_heavy (324 + 500 samples, 20 sessions).
+- replay_latched() parameterized at the kimi-cliff-kind default (z>=10 MiB/s
+  AND drain>=5 MiB/s, w=5, latch 300 s) reproduces amber 42 early / 4 late /
+  34 missed / 0 false alarms and red 46 / 0 / 34 / 0 over the same 80
+  episodes; the union of missed (session, index) pairs is exactly 34.
+- Independent pre-episode scan (verify_cliff.py) over all 16 recorded
+  host_before counters as 2/3/5-sample rates, host_after gap rates and levels:
+  no threshold covers all 34 misses without mass false alarms (full coverage
+  fires on 6-583 normal samples or never happens); zero-false-alarm thresholds
+  cover at most 8/34, and 11 misses have no prior 3/5-sample window at all.
+- Conclusion: no recorded signal known strictly before an episode starts
+  lowers the 34 misses; closing them needs new instrumentation, Jin's call.
+  Evidence: open-items-cliff-verify-20261216-1420/verify_cliff.txt.
+
+No src/ or tests/ file was modified on this branch.
+
+## Part 3: verify (done)
+
+- Focused (cliff warning + latched + test_cli + test_cli_ui +
+  test_cli_ui_menu_coverage): 153 passed. Log:
+  tmpdir-kimi-open-items-20261216-1420/logs/focused-20261216-1442.out
+- Full suite first pass: 2816 passed, 5 skipped, 0 failed
+  (logs/full-20261216-1448.out); rerun with all report files present:
+  see full-20261216-1505.out.
+- OPEN-ITEMS-20261216-1420.md initially contained em dashes; replaced with
+  ASCII hyphens because tests/test_wording.py scans every text file.
+- Kept paths (nothing deleted): TMPDIR runner/ (run_pytest.py,
+  keep_pytest_plugin.py), logs/, pytest-basetemp-focused, pytest-basetemp-full,
+  pytest-basetemp-full2, kept-aside/; worktree
+  open-items-cliff-verify-20261216-1420/ (script, output, flattened data).
+
+Next step: commit OPEN-ITEMS-20261216-1420.md,
+open-items-cliff-verify-20261216-1420/ and this progress note locally with the
+required Jin identity (no push, no merge into update-2-dev).
