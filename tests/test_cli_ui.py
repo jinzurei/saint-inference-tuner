@@ -193,6 +193,7 @@ class TestSimpleView:
             "Head-to-head engine results and engine list",
             "GGUF integrity audit (read-only, stock weights)",
             "Weight-level tensor audit (report only, zero edits)",
+            "Snapshot contents report (read-only, no server contact)",
             "Back to simple view",
         ):
             assert title in out
@@ -515,3 +516,24 @@ class TestNewExpertFeatures:
         assert "Saint makes zero weight edits." in out
         assert "blk.0.attn_q.weight" in out
         assert "Saint could not confirm support on this machine, so it will not recommend this." in out
+
+    def test_snapshot_describe_is_report_only_and_honest(self, tmp_path):
+        from saint_observer import prefix_snapshot
+        snap = tmp_path / "snap.bin"
+        with open(snap, "wb") as f:
+            f.write(struct.pack("<III", prefix_snapshot.SEQ_STATE_MAGIC, 4, 5))
+            for i in range(5):
+                f.write(struct.pack("<I", i))
+            f.write(b"\x00" * 40)
+        before = open(snap, "rb").read()
+        plan = make_oversized_plan()
+        deps = cli_ui.CliUiDeps(plan_fn=lambda: plan)
+        rc, out, _ = run_ui(
+            ["1", menu_number("snapshot-describe"), str(snap), BACK, "4"],
+            deps)
+        assert rc == 0
+        assert "Snapshot contents report" in out
+        assert "Tokens captured: 5" in out
+        assert "not confirmable" in out
+        assert "No speedup is claimed" in out
+        assert open(snap, "rb").read() == before

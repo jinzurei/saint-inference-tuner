@@ -13,7 +13,8 @@ diagnosis, the engine recommender and speed ladder, speed levers, time
 to a finished answer, warm-pair routing advice, the reasoning context
 guard, cold-expert cache planning, the bandwidth-pool expert split,
 head-to-head engine result comparison, the read-only GGUF integrity
-audit, and the report-only weight-level tensor audit. Live engine sweeps
+audit, the report-only weight-level tensor audit, and the read-only
+snapshot contents report. Live engine sweeps
 (saint-tuner tune), server slot writes (saint-tuner snapshot save and
 restore), and service restarts (saint-tuner apply and rollback) stay as
 separate commands so this UI never starts an engine or service.
@@ -72,6 +73,7 @@ EXPERT_FEATURES = (
     ("bench-engines", "Head-to-head engine results and engine list"),
     ("gguf-audit", "GGUF integrity audit (read-only, stock weights)"),
     ("weight-audit", "Weight-level tensor audit (report only, zero edits)"),
+    ("snapshot-describe", "Snapshot contents report (read-only, no server contact)"),
 )
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
@@ -770,6 +772,16 @@ class CliUi:
         report = weight_audit.build_report(
             path.strip(), platform=self.deps.sensor().get("os"))
         self.write(weight_audit.render_text(report))
+
+    def show_snapshot_describe(self):
+        from . import prefix_snapshot as ps
+        path = self.ask("Path to the saved snapshot file (blank to cancel): ")
+        if not path:
+            self.write("Cancelled.")
+            return
+        result = ps.describe_snapshot(path.strip(),
+                                      platform=self.deps.sensor().get("os"))
+        self.write(ps.render_describe_text(result))
 
 
 def guided_start_text(plan):
