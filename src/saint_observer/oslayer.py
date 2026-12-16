@@ -340,9 +340,12 @@ EXPLAIN = {
         "macOS has no Optane or NUMA placement path here."),
     "gpu_unlock": _entry(
         "GPU unlock",
-        "gpu-unlock runs only on Linux with an NVIDIA GPU.",
-        "gpu-unlock is Linux only, so it is not available here.",
-        "gpu-unlock is Linux only, so it is not available here."),
+        "gpu-unlock runs only on Linux with an NVIDIA GPU, where nvidia-smi reports the "
+        "power limits and accepts power and clock commands.",
+        "gpu-unlock is Linux only, so it is not available here. Saint has not checked "
+        "gpu-unlock on a real Windows machine; Windows was simulated only.",
+        "gpu-unlock is Linux only, so it is not available here. Saint has not checked "
+        "gpu-unlock on a real macOS machine; macOS was simulated only."),
     "basalt": _entry(
         "Basalt",
         "Basalt runs on NVIDIA Blackwell GPUs on Linux.",

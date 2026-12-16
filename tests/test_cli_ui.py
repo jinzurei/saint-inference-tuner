@@ -16,7 +16,7 @@ import pytest
 SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src")
 sys.path.insert(0, SRC)
 
-from saint_observer import cli, cli_ui, find_models as fm, guided_start as gs, oslayer
+from saint_observer import cli, cli_ui, find_models as fm, gpu_unlock, guided_start as gs, oslayer
 
 HW = {"gpu_name": "NVIDIA GeForce RTX 5060 Ti", "vram_total_mib": 16380.0,
       "vram_free_mib": 15000.0, "ram_total_mib": 65536.0,
@@ -240,6 +240,11 @@ class TestOsNotes:
 
 
 class TestGpuUnlockGate:
+    AMD_IGPU_CARD = {"card": "card1", "driver": "amdgpu", "vendor": "amd",
+                     "kind": "integrated",
+                     "name": "AMD Radeon 610M (Granite Ridge iGPU)",
+                     "device_id": "13c0"}
+
     def test_commands_are_hidden_before_confirmation_and_never_executed(self):
         calls = []
 
@@ -253,7 +258,8 @@ class TestGpuUnlockGate:
                                 run=lambda argv: type("R", (), {"returncode": 0, "stdout": "NVIDIA GeForce RTX 5060 Ti"})())
         assert sensor["features"]["gpu_unlock"] is True
         deps = cli_ui.CliUiDeps(plan_fn=make_oversized_plan,
-                                os_sensor=sensor, gpu_run=fake_run)
+                                os_sensor=sensor, gpu_run=fake_run,
+                                gpu_cards=[self.AMD_IGPU_CARD])
         # Open expert settings (1), open GPU unlock, decline warning (n), back, quit (4).
         rc, out, _ = run_ui(["1", menu_number("gpu-unlock"), "n", BACK, "4"], deps)
         assert rc == 0
@@ -262,7 +268,18 @@ class TestGpuUnlockGate:
         assert "Not confirmed. No commands were shown." in out
         assert "nvidia-smi -pl" not in out
         assert "To rollback changes, run:" not in out
-        assert calls == []
+        # Every GPU is listed, including the AMD integrated GPU, and the
+        # headroom is labeled as headroom, never as a speed gain.
+        assert "GPUs detected on this machine: 2" in out
+        assert "NVIDIA GeForce RTX 5060 Ti" in out
+        assert "AMD Radeon 610M" in out
+        assert "gpu-unlock does not apply to this GPU" in out
+        assert "power-limit headroom: 20.0%" in out
+        assert "not a measured speed gain" in out
+        assert gpu_unlock.NO_SPEED_MEASUREMENT in out
+        # Only the read-only preflight query was ever passed to the runner.
+        assert len(calls) == 1
+        assert "--query-gpu=" in calls[0][1]
 
         # Accept the warning: commands and rollback appear, still only printed.
         rc2, out2, _ = run_ui(["1", menu_number("gpu-unlock"), "y", "", "", BACK, "4"], deps)
@@ -270,9 +287,11 @@ class TestGpuUnlockGate:
         assert "nvidia-smi -pl 180" in out2
         assert "To rollback changes, run:" in out2
         assert "Saint did not run any of these." in out2
-        # Only the read-only preflight query was ever passed to the runner.
-        assert len(calls) == 1
-        assert "--query-gpu=" in calls[0][1]
+        # Still only read-only queries; nothing mutating was ever requested.
+        assert len(calls) == 2
+        assert all("--query-gpu=" in c[1] for c in calls)
+        assert not any("-pl" in a or "-lgc" in a or "-rgc" in a
+                       for c in calls for a in c)
 
     def test_unknown_os_gpu_unlock_is_not_recommended(self):
         sensor = oslayer.detect(platform_system="Plan9", machine=None,
