@@ -195,14 +195,55 @@ class SnapshotVerifyCliTests(unittest.TestCase):
         with open(self.manifest_path, "w", encoding="utf-8") as f:
             f.write(json.dumps(entry, sort_keys=True) + "\n")
 
-    def run_verify(self, sensor):
+    def run_verify(self, sensor, filename="snap.bin", manifest_path=None):
         out, err = io.StringIO(), io.StringIO()
+        if manifest_path is None:
+            manifest_path = self.manifest_path
         with mock.patch.object(oslayer, "detect", return_value=sensor), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            rc = cli.main(["snapshot", "verify", "--filename", "snap.bin",
-                           "--manifest", self.manifest_path,
+            rc = cli.main(["snapshot", "verify", "--filename", filename,
+                           "--manifest", manifest_path,
                            "--slot-dir", self.slot_dir])
         return rc, out.getvalue(), err.getvalue()
+
+    def assert_verify_error(self, expected, filename="snap.bin",
+                            manifest_path=None):
+        rc, out, err = self.run_verify(
+            SENSORS["linux"], filename=filename, manifest_path=manifest_path)
+        self.assertEqual(rc, 2)
+        self.assertIn(expected, err)
+        self.assertIn("OS notes: Saint detected Linux.", err)
+        self.assertNotIn("MISMATCH: file differs from the manifest", out + err)
+
+    def test_missing_manifest_is_reported_with_os_notes(self):
+        path = os.path.join(self.root, "missing-manifest.json")
+        self.assert_verify_error("manifest file not found: " + path,
+                                 manifest_path=path)
+
+    def test_directory_manifest_is_reported_with_os_notes(self):
+        path = os.path.join(self.root, "manifest-directory")
+        os.mkdir(path)
+        self.assert_verify_error(
+            "manifest path is a directory, not a manifest file: " + path,
+            manifest_path=path)
+
+    def test_missing_snapshot_is_reported_with_os_notes(self):
+        self.assert_verify_error("snapshot file not found:",
+                                 filename="missing.bin")
+
+    def test_directory_snapshot_is_reported_with_os_notes(self):
+        path = os.path.join(self.slot_dir, "snapshot-directory")
+        os.mkdir(path)
+        self.assert_verify_error(
+            "snapshot path is a directory, not a snapshot file: " + path,
+            filename="snapshot-directory")
+
+    def test_name_absent_from_manifest_is_not_reported_as_hash_mismatch(self):
+        with open(os.path.join(self.slot_dir, "other.bin"), "wb") as f:
+            f.write(b"snapshot not recorded in manifest")
+        self.assert_verify_error(
+            "snapshot name is not in the manifest: other.bin",
+            filename="other.bin")
 
     def test_every_simulated_os(self):
         for name, sensor in SENSORS.items():

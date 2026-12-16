@@ -827,7 +827,25 @@ def _snapshot_main(a, ap):
         if a.action == "verify":
             if not (a.manifest and a.slot_dir):
                 ap.error("verify needs --manifest and --slot-dir")
-            ok = ps.SnapshotManifest(a.manifest).verify(a.filename, a.slot_dir)
+            if os.path.isdir(a.manifest):
+                raise ValueError(
+                    "manifest path is a directory, not a manifest file: %s"
+                    % a.manifest)
+            if not os.path.isfile(a.manifest):
+                raise ValueError("manifest file not found: %s" % a.manifest)
+            snapshot_path = os.path.join(a.slot_dir, a.filename)
+            if os.path.isdir(snapshot_path):
+                raise ValueError(
+                    "snapshot path is a directory, not a snapshot file: %s"
+                    % snapshot_path)
+            if not os.path.isfile(snapshot_path):
+                raise ValueError("snapshot file not found: %s" % snapshot_path)
+            manifest = ps.SnapshotManifest(a.manifest)
+            if not any(entry["name"] == a.filename
+                       for entry in manifest.entries):
+                raise ValueError(
+                    "snapshot name is not in the manifest: %s" % a.filename)
+            ok = manifest.verify(a.filename, a.slot_dir)
             print("verified: SHA-256 matches" if ok else "MISMATCH: file differs from the manifest")
             print(ps.verify_os_explanation(oslayer.detect()))
             return 0 if ok else 1
