@@ -1,10 +1,14 @@
-"""Step 40/41 OS layer: the ladder, recommender, catalog, roofline and bench-engines list explain
-the OS per feature; unknown detection says support could not be confirmed and never recommends."""
+"""Step 40/41 OS layer: the ladder, recommender, catalog, roofline and bench-engines list and
+results table explain the OS per feature; unknown detection says support could not be confirmed
+and never recommends. Windows and macOS are simulated only, not tested on real machines."""
 import io
 import contextlib
+import json
 import os
 import sys
+import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
 
@@ -133,6 +137,46 @@ class TestRooflineAndBenchList(unittest.TestCase):
             code = cli.main(["bench-engines", "--list"])
         self.assertEqual(code, 0)
         self.assertIn("OS notes (Saint detected:", buf.getvalue())
+
+    def test_bench_engines_results_table_explains_os_on_every_sensor(self):
+        scratch = tempfile.mkdtemp(prefix="saint-bench-os-notes-",
+                                   dir=os.environ.get("TMPDIR"))
+        path = os.path.join(scratch, "results.json")
+        run = {"decode_tps": 40.0, "prefill_tps": 400.0,
+               "tokens_md5": "a" * 32, "n_predicted": 128, "prompt_id": "code"}
+        with open(path, "x", encoding="utf-8") as f:
+            json.dump({"llama-server": [run],
+                       "basalt": [dict(run, decode_tps=60.0)]}, f)
+
+        cases = (
+            ("Linux", "x86_64", "Saint detected Linux."),
+            ("Windows", "x86_64", "Saint detected Windows."),
+            ("Darwin", "arm64", "Saint detected macOS on Apple Silicon."),
+            ("Plan9", "x86_64", oslayer.UNKNOWN_PHRASE),
+        )
+        for system, machine, expected in cases:
+            with self.subTest(system=system):
+                buf = io.StringIO()
+                with mock.patch.object(oslayer, "detect",
+                                       return_value=_sensor(system, machine=machine)), \
+                        contextlib.redirect_stdout(buf):
+                    code = cli.main(["bench-engines", "--results", path,
+                                     "--baseline", "llama-server"])
+                self.assertEqual(code, 0)
+                out = buf.getvalue()
+                table, notes = out.split("OS notes (Saint detected:", 1)
+                self.assertIn("| llama-server |", table)
+                self.assertIn("| basalt |", table)
+                self.assertIn(expected, notes)
+                for fid in oslayer.ENGINE_NOTE_IDS:
+                    self.assertIn(oslayer.EXPLAIN[fid]["title"] + ":", notes)
+                for label in ("Linux:", "Windows:", "macOS:"):
+                    self.assertIn(label, notes)
+                if system == "Plan9":
+                    self.assertIn("will not recommend", notes)
+                    self.assertNotIn("That is why it is available here.", notes)
+                self.assertNotIn("\u2014", out)
+                self.assertNotIn("\u2013", out)
 
 
 class TestNoDashes(unittest.TestCase):
