@@ -11,7 +11,7 @@ import tempfile
 import unittest
 
 SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src")
-SUBCOMMANDS = ("run", "once", "check", "report", "rotate-logs", "apply", "rollback", "gguf-audit", "weight-audit", "weight-tune", "snapshot", "reasoning-guard", "thinking-budget", "gpu-unlock", "bench-engines", "route", "export-results", "cold-experts", "cold-stream", "bandwidth-pool", "bandwidth-runtime", "roofline", "find-models", "start", "ui", "findings", "memory", "diagnose", "tune", "basalt", "os", "idle-hardware", "igpu-check", "npu-check", "second-gpu", "tensor-split", "optane-snapshot", "cpu-topology", "nvfp4-hints", "loop-plan", "memtruth", "output-labels", "optane-experts", "idle-drafter", "cliff-replay", "profile-slow", "specdecode", "draft-policy", "restart-manager", "metrics-source", "dio-check", "headroom", "time-to-answer", "speed-levers", "turboquant", "prompt-cache", "batch-tuning", "engine-catalog", "ternary-kernel", "launch-snippets", "cli-ui", "describe")
+SUBCOMMANDS = ("run", "once", "check", "report", "rotate-logs", "apply", "rollback", "gguf-audit", "weight-audit", "weight-tune", "snapshot", "reasoning-guard", "thinking-budget", "gpu-unlock", "bench-engines", "route", "export-results", "cold-experts", "cold-stream", "bandwidth-pool", "bandwidth-runtime", "roofline", "find-models", "start", "ui", "findings", "memory", "diagnose", "tune", "basalt", "os", "idle-hardware", "igpu-check", "npu-check", "second-gpu", "tensor-split", "optane-snapshot", "cpu-topology", "nvfp4-hints", "loop-plan", "memtruth", "output-labels", "identity", "optane-experts", "idle-drafter", "cliff-replay", "profile-slow", "specdecode", "draft-policy", "restart-manager", "metrics-source", "dio-check", "headroom", "time-to-answer", "speed-levers", "turboquant", "prompt-cache", "batch-tuning", "engine-catalog", "ternary-kernel", "launch-snippets", "cli-ui", "describe")
 TOP_FIELDS = ("schema_version", "program", "version", "subcommands", "environment",
               "files_written", "exit_codes", "engine_adapters", "safety")
 
@@ -161,6 +161,18 @@ class DescribeTests(unittest.TestCase):
         self.assertEqual(flags["--records"]["type"], "string")
         self.assertFalse(flags["--records"]["required"])
         self.assertEqual(flags["--min-gain-pct"]["default"], 3.0)
+
+    def test_describe_identity_exit_codes_and_flags(self):
+        m, _ = self.manifest()
+        command = next(s for s in m["subcommands"] if s["name"] == "identity")
+        flags = {flag["name"]: flag for flag in command["flags"]}
+        self.assertEqual(set(flags), {"--baseline", "--candidate"})
+        self.assertIn("identity", {
+            subcommand for entry in m["exit_codes"] if entry["code"] == 0
+            for subcommand in entry["subcommands"]})
+        self.assertIn("identity", {
+            subcommand for entry in m["exit_codes"] if entry["code"] == 2
+            for subcommand in entry["subcommands"]})
 
     def test_describe_metrics_source_flags(self):
         m, _ = self.manifest()

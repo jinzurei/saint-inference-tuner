@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, loop-plan, memtruth, output-labels, optane-snapshot, optane-experts, cliff-replay, profile-slow, specdecode, restart-manager, metrics-source, dio-check, headroom, draft-policy, time-to-answer, speed-levers, turboquant, prompt-cache, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, loop-plan, memtruth, output-labels, identity, optane-snapshot, optane-experts, cliff-replay, profile-slow, specdecode, restart-manager, metrics-source, dio-check, headroom, draft-policy, time-to-answer, speed-levers, turboquant, prompt-cache, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -319,7 +319,7 @@ def usage_error_os_notes(argv):
     try:
         from . import oslayer
         if command in ("npu-check", "igpu-check", "cpu-topology", "nvfp4-hints",
-                       "loop-plan", "output-labels", "headroom", "draft-policy"):
+                       "loop-plan", "output-labels", "identity", "headroom", "draft-policy"):
             sensor = oslayer.detect(which=lambda _name: None,
                                     read_text=lambda _path: None,
                                     run=lambda _argv: None)
@@ -490,6 +490,9 @@ def usage_error_os_notes(argv):
         if command == "output-labels":
             from . import output_labels_cli
             return output_labels_cli.os_explanation(sensor)
+        if command == "identity":
+            from . import identity_cli
+            return identity_cli.missing_files_message() + "\n" + identity_cli.os_explanation(sensor)
         if command == "draft-policy":
             from . import draft_policy_cli
             return draft_policy_cli.NEEDS_INPUTS + "\n" + draft_policy_cli.os_explanation(sensor)
@@ -1254,6 +1257,29 @@ def build_parser(prog=None):
                      help="caller-supplied candidate per-position probabilities, "
                           "a JSON list of {token: probability} dicts")
     olp.add_argument("--json", action="store_true", help="print the report as JSON")
+    ic = sp.add_parser(
+        "identity",
+        help="compare caller-supplied greedy token-id JSON files (read-only)",
+        description=("Compare two caller-supplied JSON files mapping prompt ids "
+                     "to objects with a tokens list and optional text, reusing "
+                     "identity.compare. Only identical token ids are labeled "
+                     "'output unchanged'; a mismatch is labeled 'changes output'. "
+                     "No server is contacted, no inference is sent, no setting is "
+                     "changed, no weights are edited, and no speedup is claimed. "
+                     "Uses stock weights only. If OS support cannot be confirmed, "
+                     "prints exactly: Saint could not confirm support on this "
+                     "machine, so it will not recommend this. Missing files are "
+                     "explained without inventing token ids. Exit code: 0 compared, "
+                     "2 bad or missing input."),
+        epilog=_ex("examples:\n"
+                   "  saint-tuner identity --baseline before.json --candidate after.json\n"
+                   "  saint-tuner identity --baseline before.json "
+                   "--candidate changed-output.json\n", prog),
+        formatter_class=_Fmt)
+    ic.add_argument("--baseline", metavar="PATH",
+                    help="caller-supplied JSON map of prompt ids to token runs")
+    ic.add_argument("--candidate", metavar="PATH",
+                    help="caller-supplied JSON map of prompt ids to token runs")
     oexp = sp.add_parser(
         "optane-experts",
         help="read-only check whether a cold-expert or model directory is on a detected Optane drive",
@@ -1558,7 +1584,7 @@ def build_parser(prog=None):
                                     "break-even, cliff log replay, the opt-in GPU unlock yes-or-no flow, idle "
                                     "hardware advice, the idle-drafter CPU self-check, the read-only second-GPU inventory, CPU topology and NUMA placement advice, tensor-split advice, read-only NVFP4 file hints, the read-only shared-expert dedup loop plan, the opt-in output-labels list, Optane snapshot placement, a sanitize-and-preview export, bottleneck diagnosis, the "
                                     "Update 2 findings and bounded open evidence view, the engine recommender "
-                                    "and speed ladder, speed levers, prompt cache reuse, batch/threads/flash-attention advice, time to answer, warm-pair "
+                                    "and speed ladder, speed levers, prompt cache reuse, batch/threads/flash-attention advice, time to answer, output identity from two caller-supplied token files, warm-pair "
                                     "routing advice, the reasoning context guard, cold-expert and bandwidth-pool "
                                     "advice, the cold-stream cold-expert streaming self-check, the bandwidth-runtime two-scheme self-check, the opt-in thinking-budget hint, head-to-head engine results, GGUF integrity and weight audits, "
                                     "the read-only specdecode counter comparison, local metrics-path fallback parsing, direct-I/O recorded-pair keep-or-revert check, caller-supplied speculation memory headroom check, read-only per-workload draft policy from caller-supplied sweep records, snapshot contents, restore-proof, verify and speedup helpers, the read-only "
@@ -2159,6 +2185,9 @@ def main(argv=None):
     if cmd == "output-labels":
         from . import oslayer, output_labels_cli
         return output_labels_cli.cmd_output_labels(a, sensor=oslayer.detect())
+    if cmd == "identity":
+        from . import identity_cli, oslayer
+        return identity_cli.cmd_identity(a, os_sensor=oslayer.detect())
     if cmd == "diagnose":
         from . import diagnose
         return diagnose.cmd_diagnose(a)

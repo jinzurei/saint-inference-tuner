@@ -96,6 +96,7 @@ EXPERT_FEATURES = (
     ("loop-plan", "Shared-expert dedup loop plan (caller-supplied GGUF header, read-only)"),
     ("memtruth", "Looped-model memory truth (caller-supplied GGUF header, read-only)"),
     ("output-labels", "Output labels: opt-in list of options that change output"),
+    ("identity", "Output identity (two caller-supplied token files, read-only, stock weights)"),
     ("tensor-split", "Tensor split (caller-supplied sizes, advice only)"),
     ("optane-snapshot", "Optane snapshot placement check (read-only)"),
     ("optane-experts", "Optane cold-expert placement check (read-only)"),
@@ -1076,6 +1077,22 @@ class CliUi:
             json=False)
         output_labels_cli.cmd_output_labels(
             args, sensor=sensor, out=self.out, err=self.out)
+
+    def show_identity(self):
+        from . import identity_cli
+        sensor = self.deps.sensor()
+        self.write(identity_cli.os_explanation(sensor))
+        baseline = self.ask("Caller-supplied baseline token JSON path: ")
+        if baseline is None:
+            return
+        candidate = self.ask("Caller-supplied candidate token JSON path: ")
+        if candidate is None:
+            return
+        args = types.SimpleNamespace(
+            baseline=baseline.strip() or None,
+            candidate=candidate.strip() or None)
+        identity_cli.cmd_identity(
+            args, os_sensor=sensor, out=self.out, err=self.out)
 
     def show_optane_snapshot(self):
         from . import optane_snapshot

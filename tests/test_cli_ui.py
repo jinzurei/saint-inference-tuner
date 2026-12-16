@@ -769,6 +769,12 @@ class TestNewExpertFeatures:
             "basalt": [{"decode_tps": 25.0, "prefill_tps": 120.0,
                         "tokens_md5": "same", "n_predicted": 5}],
         }), encoding="utf-8")
+        identity_baseline = tmp_path / "identity-before.json"
+        identity_candidate = tmp_path / "identity-after.json"
+        identity_baseline.write_text(json.dumps({"prompt": {"tokens": [1, 2]}}),
+                                     encoding="utf-8")
+        identity_candidate.write_text(json.dumps({"prompt": {"tokens": [1, 2]}}),
+                                      encoding="utf-8")
         plan = make_oversized_plan()
         deps = cli_ui.CliUiDeps(plan_fn=lambda: plan, os_sensor=sensor)
         inputs = {
@@ -800,6 +806,7 @@ class TestNewExpertFeatures:
             "loop-plan": [model, ""],
             "memtruth": [model, ""],
             "output-labels": ["n", "", "", "", ""],
+            "identity": [str(identity_baseline), str(identity_candidate)],
             "tensor-split": [""],
             "launch-snippets": [],
             "optane-snapshot": [""],
