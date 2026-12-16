@@ -71,6 +71,7 @@ COMMAND_TO_FEATURE = {
     "profile-slow": ("profile-slow",),
     "specdecode": ("specdecode",),
     "draft-policy": ("draft-policy",),
+    "spec-candidates": ("spec-candidates",),
     "restart-manager": ("restart-manager",),
     "metrics-source": ("metrics-source",),
     "dio-check": ("dio-check",),

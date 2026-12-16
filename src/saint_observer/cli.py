@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, loop-plan, memtruth, output-labels, optane-snapshot, optane-experts, cliff-replay, profile-slow, specdecode, restart-manager, metrics-source, dio-check, headroom, draft-policy, time-to-answer, speed-levers, turboquant, prompt-cache, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, loop-plan, memtruth, output-labels, optane-snapshot, optane-experts, cliff-replay, profile-slow, specdecode, restart-manager, metrics-source, dio-check, headroom, draft-policy, spec-candidates, time-to-answer, speed-levers, turboquant, prompt-cache, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -319,7 +319,8 @@ def usage_error_os_notes(argv):
     try:
         from . import oslayer
         if command in ("npu-check", "igpu-check", "cpu-topology", "nvfp4-hints",
-                       "loop-plan", "output-labels", "headroom", "draft-policy"):
+                       "loop-plan", "output-labels", "headroom", "draft-policy",
+                       "spec-candidates"):
             sensor = oslayer.detect(which=lambda _name: None,
                                     read_text=lambda _path: None,
                                     run=lambda _argv: None)
@@ -493,6 +494,9 @@ def usage_error_os_notes(argv):
         if command == "draft-policy":
             from . import draft_policy_cli
             return draft_policy_cli.NEEDS_INPUTS + "\n" + draft_policy_cli.os_explanation(sensor)
+        if command == "spec-candidates":
+            from . import spec_candidates_cli
+            return spec_candidates_cli.NEEDS_INPUTS + "\n" + spec_candidates_cli.os_explanation(sensor)
         if command == "second-gpu":
             from . import second_gpu
             return joined(second_gpu.os_notes(sensor))
@@ -1348,6 +1352,27 @@ def build_parser(prog=None):
     dp.add_argument("--min-gain-pct", type=float, default=3.0, metavar="PCT",
                     help="minimum median decode gain percentage (default: 3.0)")
 
+    sc = sp.add_parser(
+        "spec-candidates",
+        help="build speculative decoding candidates from caller-supplied inputs (read-only)",
+        description=("Build the Update 2 step 15 candidate list by reusing "
+                     "spec_candidates.build_candidates on a caller-supplied JSON "
+                     "inputs file: the build's llama-server help text, its draft "
+                     "files with sizes, and the free VRAM in MiB after the target "
+                     "model and its KV cache. This command runs no llama-server, "
+                     "starts no server, measures no GPU, changes no setting, uses "
+                     "stock weights only, and reports no measured speedup. "
+                     "Without --inputs, it explains the required input and invents "
+                     "no candidates. OS support is explained for Linux, Windows "
+                     "and macOS; unknown support withholds a recommendation."),
+        epilog=_ex("examples:\n"
+                   "  saint-tuner spec-candidates --inputs spec-inputs.json\n"
+                   "  saint-tuner spec-candidates\n", prog),
+        formatter_class=_Fmt)
+    sc.add_argument("--inputs", metavar="PATH",
+                    help="caller-supplied JSON file with help_text, draft_files "
+                         "and free_vram_mib")
+
     rm = sp.add_parser(
         "restart-manager",
         help="read-only restart manager rules; does not start, stop, or restart a server",
@@ -1561,7 +1586,7 @@ def build_parser(prog=None):
                                     "and speed ladder, speed levers, prompt cache reuse, batch/threads/flash-attention advice, time to answer, warm-pair "
                                     "routing advice, the reasoning context guard, cold-expert and bandwidth-pool "
                                     "advice, the cold-stream cold-expert streaming self-check, the bandwidth-runtime two-scheme self-check, the opt-in thinking-budget hint, head-to-head engine results, GGUF integrity and weight audits, "
-                                    "the read-only specdecode counter comparison, local metrics-path fallback parsing, direct-I/O recorded-pair keep-or-revert check, caller-supplied speculation memory headroom check, read-only per-workload draft policy from caller-supplied sweep records, snapshot contents, restore-proof, verify and speedup helpers, the read-only "
+                                    "the read-only specdecode counter comparison, local metrics-path fallback parsing, direct-I/O recorded-pair keep-or-revert check, caller-supplied speculation memory headroom check, read-only per-workload draft policy from caller-supplied sweep records, read-only speculative decoding candidates from caller-supplied build inputs, snapshot contents, restore-proof, verify and speedup helpers, the read-only "
                                     "copy-only local agent-CLI launch snippets, "
                                     "server adapter contract check, the preview-only daily observer report, "
                                     "find-models, dry-run log rotation, the describe JSON manifest, and one "
@@ -2077,6 +2102,9 @@ def main(argv=None):
     if cmd == "draft-policy":
         from . import draft_policy_cli
         return draft_policy_cli.cmd_draft_policy(a)
+    if cmd == "spec-candidates":
+        from . import spec_candidates_cli
+        return spec_candidates_cli.cmd_spec_candidates(a)
     if cmd == "metrics-source":
         from . import metrics_source_cli, oslayer
         return metrics_source_cli.cmd_metrics_source(a, os_sensor=oslayer.detect())

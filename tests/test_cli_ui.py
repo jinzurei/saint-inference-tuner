@@ -780,6 +780,7 @@ class TestNewExpertFeatures:
             "profile-slow": [],
             "specdecode": ["", ""],
             "draft-policy": [""],
+            "spec-candidates": [""],
             "restart-manager": [""],
             "metrics-source": ["", ""],
             "dio-check": [""],
