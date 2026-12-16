@@ -9,7 +9,7 @@ measured stack view and base vs update 1 vs update 2 benchmarks, the
 existing slow-spot review,
 the semi-trusted engine catalog, roofline and drafting break-even,
 offline cliff log replay, the opt-in GPU unlock yes-or-no flow, idle
-hardware advice, the read-only integrated-GPU check, the read-only NPU check, the read-only idle-drafter CPU self-check, the read-only second-GPU inventory, the read-only tensor-split advisor, the read-only NVFP4 file hint (caller-supplied names, changes output), the read-only shared-expert dedup loop plan (caller-supplied GGUF header and optional engine log), a sanitize-and-preview results export, bottleneck
+hardware advice, the read-only integrated-GPU check, the read-only NPU check, the read-only idle-drafter CPU self-check, the read-only second-GPU inventory, the read-only tensor-split advisor, the read-only NVFP4 file hint (caller-supplied names, changes output), the read-only shared-expert dedup loop plan (caller-supplied GGUF header and optional engine log), the read-only looped-model drafting planner (pass-p agreement probe and shorter-draft defaults), a sanitize-and-preview results export, bottleneck
 diagnosis, the engine recommender and speed ladder, speed levers, the
 read-only TurboQuant KV support report per engine, prompt cache reuse
 advice, batch, threads and flash-attention advice, time
@@ -104,6 +104,7 @@ EXPERT_FEATURES = (
     ("autofit", "Auto-fit plan (caller-supplied GGUF and hardware, advice only)"),
     ("speedcheck", "Paired speed check replay (caller-supplied recorded pairs, read-only)"),
     ("loop-plan", "Shared-expert dedup loop plan (caller-supplied GGUF header, read-only)"),
+    ("loop-drafting", "Looped-model drafting: pass-p agreement probe and shorter-draft defaults (caller-supplied inputs, read-only)"),
     ("memtruth", "Looped-model memory truth (caller-supplied GGUF header, read-only)"),
     ("output-labels", "Output labels: opt-in list of options that change output"),
     ("identity", "Output identity (two caller-supplied token files, read-only, stock weights)"),
@@ -1057,6 +1058,37 @@ class CliUi:
         args = types.SimpleNamespace(
             gguf=gguf, engine_log=log or None, json=False)
         loop_plan_cli.cmd_loop_plan(
+            args, sensor=sensor, out=self.out, err=self.out)
+
+    def show_loop_drafting(self):
+        from . import loop_drafting_cli
+        sensor = self.deps.sensor()
+        self.write(loop_drafting_cli.os_explanation(sensor))
+        action = self.ask_choice(
+            "Looped-model drafting: 1. Pass-p agreement probe from a JSON file, "
+            "2. Shorter-draft K set from a GGUF header, 3. Shorter-draft K set "
+            "from a yes/no looped answer [1-3]: ", 1, 3)
+        if action is None:
+            return
+        if action == 1:
+            path = self.ask("Caller-supplied pass-agreement JSON path "
+                            "(blank to explain required input): ")
+            args = types.SimpleNamespace(
+                inputs=(path or "").strip() or None, gguf=None,
+                looped=False, not_looped=False, json=False)
+        elif action == 2:
+            path = self.ask("Caller-supplied GGUF path to inspect read-only "
+                            "(blank to explain required input): ")
+            args = types.SimpleNamespace(
+                inputs=None, gguf=(path or "").strip() or None,
+                looped=False, not_looped=False, json=False)
+        else:
+            looped = _apply.approved(self.ask(
+                "Is the model looped (repeats a core layer range)? [y/N]: "))
+            args = types.SimpleNamespace(
+                inputs=None, gguf=None, looped=looped,
+                not_looped=not looped, json=False)
+        loop_drafting_cli.cmd_loop_drafting(
             args, sensor=sensor, out=self.out, err=self.out)
 
     def show_autofit(self):
