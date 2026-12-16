@@ -1,0 +1,19 @@
+b12977-ngram-mod rep0 code       prompt   216.8 t/s  decode  20.47 t/s  md5 fa40d8bb
+b12977-ngram-mod rep0 math       prompt    32.5 t/s  decode  40.53 t/s  md5 72c2b939
+b12977-ngram-mod rep0 json       prompt    38.7 t/s  decode  44.39 t/s  md5 ffca9c35
+b12977-ngram-mod rep0 prose      prompt    57.1 t/s  decode  48.71 t/s  md5 d65af8ec
+b12977-ngram-mod rep0 agentic    prompt    59.5 t/s  decode  47.64 t/s  md5 1ec78d3c
+b12977-ngram-mod rep0 long       prompt   539.0 t/s  decode  45.13 t/s  md5 77ad2959
+b12977-ngram-mod rep1 code       prompt    81.4 t/s  decode  33.77 t/s  md5 fd9ac101
+b12977-ngram-mod rep1 math       prompt    14.5 t/s  decode  31.67 t/s  md5 5f960c11
+b12977-ngram-mod rep1 json       prompt    17.1 t/s  decode  42.61 t/s  md5 ffca9c35
+b12977-ngram-mod rep1 prose      prompt    46.2 t/s  decode  46.36 t/s  md5 684e1485
+b12977-ngram-mod rep1 agentic    prompt    45.9 t/s  decode  31.66 t/s  md5 e685ed9e
+b12977-ngram-mod rep1 long       prompt   544.9 t/s  decode  44.91 t/s  md5 1d131541
+b12977-ngram-mod rep2 code       prompt    94.1 t/s  decode  49.10 t/s  md5 76ddb1be
+b12977-ngram-mod rep2 math       prompt    22.0 t/s  decode  51.76 t/s  md5 44c22636
+b12977-ngram-mod rep2 json       prompt    54.0 t/s  decode 109.12 t/s  md5 ffca9c35
+b12977-ngram-mod rep2 prose      prompt    95.0 t/s  decode  50.50 t/s  md5 0afede1c
+b12977-ngram-mod rep2 agentic    prompt    55.3 t/s  decode  45.40 t/s  md5 9a94c462
+b12977-ngram-mod rep2 long       prompt   567.3 t/s  decode  65.35 t/s  md5 c934ccb1
+{"decode_tps_median_all": 45.26253763849603, "prompt_tps_median_long": 544.8522703435887, "identity_across_reps": false}

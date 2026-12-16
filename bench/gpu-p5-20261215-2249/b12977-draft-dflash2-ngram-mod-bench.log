@@ -1,0 +1,19 @@
+b12977-draft-dflash2-ngram-mod rep0 code       prompt   206.4 t/s  decode  25.10 t/s  md5 60aa213e
+b12977-draft-dflash2-ngram-mod rep0 math       prompt    41.3 t/s  decode  43.79 t/s  md5 72c2b939
+b12977-draft-dflash2-ngram-mod rep0 json       prompt    56.8 t/s  decode  49.51 t/s  md5 ffca9c35
+b12977-draft-dflash2-ngram-mod rep0 prose      prompt    87.2 t/s  decode  33.46 t/s  md5 3ae4d6d1
+b12977-draft-dflash2-ngram-mod rep0 agentic    prompt    76.0 t/s  decode  35.17 t/s  md5 94dba0e2
+b12977-draft-dflash2-ngram-mod rep0 long       prompt   554.9 t/s  decode  52.74 t/s  md5 1d131541
+b12977-draft-dflash2-ngram-mod rep1 code       prompt    78.1 t/s  decode  43.45 t/s  md5 67cca4a5
+b12977-draft-dflash2-ngram-mod rep1 math       prompt    35.6 t/s  decode  46.65 t/s  md5 44c22636
+b12977-draft-dflash2-ngram-mod rep1 json       prompt    25.4 t/s  decode  58.51 t/s  md5 ffca9c35
+b12977-draft-dflash2-ngram-mod rep1 prose      prompt    63.5 t/s  decode  37.01 t/s  md5 6a5bb1ac
+b12977-draft-dflash2-ngram-mod rep1 agentic    prompt    70.6 t/s  decode  31.76 t/s  md5 432bc2c1
+b12977-draft-dflash2-ngram-mod rep1 long       prompt   641.6 t/s  decode  63.34 t/s  md5 19cef20d
+b12977-draft-dflash2-ngram-mod rep2 code       prompt   129.2 t/s  decode  53.55 t/s  md5 fd9ac101
+b12977-draft-dflash2-ngram-mod rep2 math       prompt    99.0 t/s  decode 134.05 t/s  md5 44c22636
+b12977-draft-dflash2-ngram-mod rep2 json       prompt    69.3 t/s  decode 105.62 t/s  md5 ffca9c35
+b12977-draft-dflash2-ngram-mod rep2 prose      prompt    99.3 t/s  decode  49.55 t/s  md5 44a2eb74
+b12977-draft-dflash2-ngram-mod rep2 agentic    prompt    75.6 t/s  decode  37.82 t/s  md5 29844acd
+b12977-draft-dflash2-ngram-mod rep2 long       prompt   654.7 t/s  decode  98.19 t/s  md5 c934ccb1
+{"decode_tps_median_all": 48.081812241853925, "prompt_tps_median_long": 641.6444467571215, "identity_across_reps": false}
