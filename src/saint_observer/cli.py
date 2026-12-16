@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, optane-snapshot, optane-experts, cliff-replay, profile-slow, time-to-answer, speed-levers, turboquant, prompt-cache, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, optane-snapshot, optane-experts, cliff-replay, profile-slow, time-to-answer, speed-levers, turboquant, prompt-cache, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -358,6 +358,9 @@ def usage_error_os_notes(argv):
         if command == "prompt-cache":
             from . import prompt_cache
             return prompt_cache.os_explanation(sensor) + "\n" + joined(oslayer.engine_notes(sensor, prompt_cache.OS_FEATURES))
+        if command == "tensor-split":
+            from . import tensor_split_cli
+            return "\n".join(tensor_split_cli.os_explanation(tensor_split_cli.os_sensor_without_gpu_probe(sensor)))
         if command == "engine-catalog":
             return joined(oslayer.engine_notes(sensor))
         if command in ("gguf-audit",):
@@ -987,6 +990,29 @@ def build_parser(prog=None):
                     "recommend this.",
         epilog=_ex(SECOND_GPU_EXAMPLES, prog), formatter_class=_Fmt)
     sg.add_argument("--json", action="store_true", help="print the report as JSON")
+    ts = sp.add_parser(
+        "tensor-split",
+        help="read-only tensor-split advice from caller-supplied GPU and model sizes",
+        description=("Compute a simulated llama.cpp tensor-split proposal from GPU descriptions "
+                     "and model/KV sizes supplied on the command line or in a JSON file. "
+                     "This is output-neutral advice, untested on hardware. It never inventories "
+                     "or queries a GPU, starts an engine, or applies a split; no speedup is measured. "
+                     "GPU arguments use NAME,FREE_VRAM_MIB,BANDWIDTH_GBPS. A JSON input has "
+                     "gpus, model_bytes, and kv_bytes fields. Without inputs it explains what is "
+                     "needed and reports that tensor split is not offered."),
+        epilog=_ex("examples:\n"
+                   "  saint-tuner tensor-split --gpu 'GPU A,24000,900' "
+                   "--gpu 'GPU B,24000,900' --model-bytes 16777216000 --kv-bytes 2097152000\n"
+                   "  saint-tuner tensor-split --input-json split-input.json\n", prog),
+        formatter_class=_Fmt)
+    ts.add_argument("--gpu", action="append", default=None, metavar="NAME,FREE_VRAM_MIB,BANDWIDTH_GBPS",
+                    help="caller-supplied GPU description; repeat for each GPU")
+    ts.add_argument("--model-bytes", default=None, metavar="N",
+                    help="model size in bytes")
+    ts.add_argument("--kv-bytes", default=None, metavar="N",
+                    help="KV cache size in bytes")
+    ts.add_argument("--input-json", default=None, metavar="FILE",
+                    help="JSON file with gpus, model_bytes, and kv_bytes")
     osnap = sp.add_parser(
         "optane-snapshot",
         help="read-only check whether a snapshot directory is on a detected Optane drive",
@@ -1152,7 +1178,7 @@ def build_parser(prog=None):
                                     "setting, Basalt knobs, measured base vs update 1 vs update 2 benchmarks, "
                                     "slow-spot review, the semi-trusted engine catalog, roofline and drafting "
                                     "break-even, cliff log replay, the opt-in GPU unlock yes-or-no flow, idle "
-                                    "hardware advice, the idle-drafter CPU self-check, the read-only second-GPU inventory, Optane snapshot placement, a sanitize-and-preview export, bottleneck diagnosis, the "
+                                    "hardware advice, the idle-drafter CPU self-check, the read-only second-GPU inventory, tensor-split advice, Optane snapshot placement, a sanitize-and-preview export, bottleneck diagnosis, the "
                                     "Update 2 findings and bounded open evidence view, the engine recommender "
                                     "and speed ladder, speed levers, time to answer, warm-pair "
                                     "routing advice, the reasoning context guard, cold-expert and bandwidth-pool "
@@ -1688,6 +1714,9 @@ def main(argv=None):
         rep = second_gpu.report()
         print(json.dumps(rep, indent=2) if getattr(a, "json", False) else second_gpu.render_text(rep))
         return 0
+    if cmd == "tensor-split":
+        from . import tensor_split_cli
+        return tensor_split_cli.cmd_tensor_split(a)
     if cmd == "optane-snapshot":
         from . import optane_snapshot
         print(optane_snapshot.render_text(optane_snapshot.report(directory=a.directory)))

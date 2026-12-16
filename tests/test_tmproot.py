@@ -20,6 +20,7 @@ def ensure_root():
         _root = tempfile.mkdtemp(prefix=PREFIX)         # honours $TMPDIR
         tempfile.tempdir = _root
         os.environ["TMPDIR"] = _root
+        print("PERSISTENT_TEST_TEMP_ROOT=%s" % _root, file=sys.stderr, flush=True)
     return _root
 
 

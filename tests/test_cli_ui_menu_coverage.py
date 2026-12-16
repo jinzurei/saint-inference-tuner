@@ -57,6 +57,7 @@ COMMAND_TO_FEATURE = {
     "igpu-check": ("igpu-check",),
     "npu-check": ("npu-check",),
     "second-gpu": ("second-gpu",),
+    "tensor-split": ("tensor-split",),
     "optane-snapshot": ("optane-snapshot",),
     "optane-experts": ("optane-experts",),
     "idle-drafter": ("idle-drafter",),
@@ -120,7 +121,7 @@ class CliUiMenuCoverageTests(unittest.TestCase):
             cli.build_parser("saint-tuner").parse_args(["cli-ui", "--help"])
         self.assertEqual(cm.exception.code, 0)
         help_text = " ".join(out.getvalue().split())
-        for phrase in ("Update 2 findings",
+        for phrase in ("Update 2 findings", "tensor-split advice",
                        "snapshot contents, restore-proof, verify and speedup",
                        "find-models", "log rotation", "describe JSON manifest",
                        "copy-only local agent-CLI launch snippets",
