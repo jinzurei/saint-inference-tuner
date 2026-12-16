@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, bandwidth-pool, bandwidth-runtime, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, idle-drafter, second-gpu, optane-snapshot, cliff-replay, profile-slow, time-to-answer, speed-levers, engine-catalog, ternary-kernel, cli-ui. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, idle-drafter, second-gpu, optane-snapshot, cliff-replay, profile-slow, time-to-answer, speed-levers, engine-catalog, ternary-kernel, cli-ui. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -125,6 +125,11 @@ EXPORT_EXAMPLES = """examples:
 COLD_EXPERTS_EXAMPLES = """examples:
   saint-tuner cold-experts --model ~/models/qwen4/Qwen4-35B-A3B-Q4_K_M.gguf
   saint-tuner cold-experts --model model.gguf --vram-free-mib 4000 --ram-free-mib 40000 --json
+"""
+
+COLD_STREAM_EXAMPLES = """examples:
+  saint-tuner cold-stream
+  saint-tuner cold-stream --json
 """
 
 BANDWIDTH_POOL_EXAMPLES = """examples:
@@ -280,6 +285,9 @@ def usage_error_os_notes(argv):
         if command == "cold-experts":
             from . import cold_expert_tuner
             return joined(cold_expert_tuner.os_notes(sensor))
+        if command == "cold-stream":
+            from . import cold_stream
+            return cold_stream.os_explanation(sensor)
         if command == "route":
             from . import warm_router
             return joined(oslayer.engine_notes(sensor, warm_router.ROUTE_OS_FEATURES)) + "\n" + warm_router.os_explanation(sensor)
@@ -614,6 +622,21 @@ def build_parser(prog=None):
     ce.add_argument("--vram-free-mib", type=float, default=0, metavar="N", help="free VRAM in MiB for the VRAM cache tier (default: 0)")
     ce.add_argument("--ram-free-mib", type=float, default=0, metavar="N", help="free RAM in MiB for the RAM cache tier (default: 0)")
     ce.add_argument("--json", action="store_true", help="print the plan as JSON")
+
+    cs = sp.add_parser("cold-stream", help="read-only in-process cold-expert streaming self-check: streamed slices vs in-memory rows (no speed claim)",
+                       description="Run a built-in in-process self-check of cold-expert weight "
+                                   "streaming with the Python standard library only. A small synthetic "
+                                   "expert table is packed into cold byte buffers; for a routed token, "
+                                   "the top-k expert slices are streamed out of the cold buffer and "
+                                   "multiplied by the activations, then compared for exact equality "
+                                   "against the same computation from the rows held in memory. Reports "
+                                   "bytes streamed, experts touched and whether the results matched. "
+                                   "Unlike cold-experts (an advice-only GGUF planner), this runs the "
+                                   "streaming arithmetic itself. It starts no engine, touches no GPU, "
+                                   "edits no weights and claims no speedup. "
+                                   "Exit code: 0 results match, 1 they differ.",
+                       epilog=_ex(COLD_STREAM_EXAMPLES, prog), formatter_class=_Fmt)
+    cs.add_argument("--json", action="store_true", help="print the self-check report as JSON")
 
     bp = sp.add_parser("bandwidth-pool", help="advice only: pool PCIe, VRAM, DDR5 and NVMe bandwidth and pick the expert-layer split",
                        description="Advice only. Computes decode tok/s upper bounds for streaming offloaded expert weights "
@@ -1007,7 +1030,7 @@ def build_parser(prog=None):
                                     "Update 2 findings and bounded open evidence view, the engine recommender "
                                     "and speed ladder, speed levers, time to answer, warm-pair "
                                     "routing advice, the reasoning context guard, cold-expert and bandwidth-pool "
-                                    "advice, the bandwidth-runtime two-scheme self-check, head-to-head engine results, GGUF integrity and weight audits, "
+                                    "advice, the cold-stream cold-expert streaming self-check, the bandwidth-runtime two-scheme self-check, head-to-head engine results, GGUF integrity and weight audits, "
                                     "the read-only snapshot contents, restore-proof, verify and speedup helpers, the read-only "
                                     "server adapter contract check, the preview-only daily observer report, "
                                     "find-models, dry-run log rotation, the describe JSON manifest, and one "
@@ -1468,6 +1491,10 @@ def main(argv=None):
         return _export_results_main(a, ap)
     if cmd == "cold-experts":
         return _cold_experts_main(a, ap)
+    if cmd == "cold-stream":
+        from . import cold_stream, oslayer
+        return cold_stream.cmd_cold_stream(os_sensor=oslayer.detect(),
+                                           as_json=a.json)
     if cmd == "bandwidth-pool":
         return _bandwidth_pool_main(a, ap)
     if cmd == "bandwidth-runtime":

@@ -58,6 +58,7 @@ class UsageErrorOsNotes(unittest.TestCase):
         ("time-to-answer", ["time-to-answer"]),
         ("reasoning-guard", ["reasoning-guard"]),
         ("cold-experts", ["cold-experts"]),
+        ("cold-stream", ["cold-stream", "--nope"]),
         ("gguf-audit", ["gguf-audit"]),
         ("weight-tune", ["weight-tune", "--nope"]),
         ("export-results", ["export-results"]),

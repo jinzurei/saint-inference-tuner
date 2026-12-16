@@ -43,6 +43,7 @@ COMMAND_TO_FEATURE = {
     "route": ("route",),
     "export-results": ("export",),
     "cold-experts": ("cold-experts",),
+    "cold-stream": ("cold-stream",),
     "bandwidth-pool": ("bandwidth-pool",),
     "bandwidth-runtime": ("bandwidth-runtime",),
     "roofline": ("roofline",),
