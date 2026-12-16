@@ -145,3 +145,20 @@ TMPDIR: `/home/jin/saint-update2-20261210-1905/tmpdir-kimi-buckwell-menu-2026121
 - Existing outputs remain in `/home/jin/saint-update2-20261210-1905/buckwell-path-evidence-20261216-0826-01/`. No engine/model was run in this task.
 - Validation: 43 Buckwell tests and 25 CLI tests passed; `git diff --check` passed. Test-created folders were retained and listed in the report.
 - Report: `BUCKWELL-RESIDENT-20261216-0920.md`. Next: final status review and local commit with the requested identity.
+
+## Buckwell matched comparison plan (2026-12-16, copilot-buckwell-match-20261216-0940)
+
+- Current branch is `copilot-buckwell-match-20261216-0940`; the starting worktree includes unrelated untracked `BRIEF.md` and `copilot.log`, which are being left untouched.
+- Current scope: add a read-only `saint-tuner buckwell --matched-plan` feature that shares explicit prompt token IDs and `--max-new` across a one-shot argv and resident `GEN` request, and records the `--reproducible` launch setting without claiming path identity.
+- Existing default behavior stays advice-only. Matched mode is not a request to execute Basalt; `--run` will be mutually exclusive.
+- No engine or model has been started or loaded.
+
+### Implementation and focused verification
+
+- Added `--matched-plan` to `saint-tuner buckwell`, mutually exclusive with `--run`; ordinary advice-only mode is unchanged.
+- Matched plans require explicit `--max-new`, use the same prompt IDs/max-new in one-shot argv and resident `GEN`, pass through shared sampling and applicable launch settings, and record `reproducible_requested` plus `not-claimed-identical`.
+- Matched mode rejects one-shot-only `--stop-eos` / `--eos-ids` controls rather than silently making the two requests differ on them.
+- Added API and CLI tests for matched inputs, true/false reproducibility, advice-only behavior, JSON/text output, one-shot-only controls, and the `--run` exclusion.
+- Focused validation: 49 Buckwell tests passed. `git diff --check` passed; `saint-tuner buckwell --help` displays `--matched-plan`.
+- Test artifacts are retained in the requested TMPDIR: basetemps `pytest-buckwell-match-20261216-0940-01` and `pytest-buckwell-match-20261216-0940-02`; logs `pytest-buckwell-match-20261216-0940-01.log` and `pytest-buckwell-match-20261216-0940-02.log` are outside the basetemp folders.
+- Final report: `BUCKWELL-MATCH-20261216-0940.md`. Next: review staged scope and create the requested local commit only.

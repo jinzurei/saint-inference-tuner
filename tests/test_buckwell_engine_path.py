@@ -187,6 +187,62 @@ class TestArgumentBuilding(BuckwellPathCase):
             "not-claimed-identical",
         )
 
+    def test_matched_comparison_plan_shares_prompt_and_limit_and_records_reproducibility(self):
+        plan = buckwell.launch_plan(
+            _sensor(),
+            model_path="/packs/stock.basalt",
+            tokens=[1, 2, 3],
+            max_new=24,
+            seed=7,
+            temperature=0.0,
+            reproducible=True,
+            matched_comparison=True,
+        )
+        comparison = plan["matched_comparison"]
+        self.assertEqual(comparison["prompt_tokens"], [1, 2, 3])
+        self.assertEqual(comparison["max_new"], 24)
+        self.assertEqual(comparison["matched_fields"], ["prompt_token_ids", "max_new"])
+        self.assertEqual(
+            comparison["resident_gen_request"],
+            "GEN 24 temperature=0.0 seed=7 1,2,3",
+        )
+        self.assertIn("--reproducible", comparison["one_shot_argv"])
+        self.assertIn("--reproducible", comparison["resident_argv"])
+        self.assertTrue(comparison["reproducible_requested"])
+        self.assertEqual(comparison["path_identity"]["status"], "not-claimed-identical")
+        self.assertTrue(comparison["advice_only"])
+
+    def test_matched_comparison_requires_explicit_max_new_and_matched_generation_options(self):
+        with self.assertRaisesRegex(RuntimeError, "explicit --max-new"):
+            buckwell.launch_plan(
+                _sensor(),
+                model_path="/packs/stock.basalt",
+                tokens=[1, 2, 3],
+                matched_comparison=True,
+            )
+        with self.assertRaisesRegex(RuntimeError, "one-shot-only"):
+            buckwell.launch_plan(
+                _sensor(),
+                model_path="/packs/stock.basalt",
+                tokens=[1, 2, 3],
+                max_new=24,
+                stop_eos=True,
+                matched_comparison=True,
+            )
+
+    def test_matched_comparison_records_reproducible_as_not_requested_by_default(self):
+        plan = buckwell.launch_plan(
+            _sensor(),
+            model_path="/packs/stock.basalt",
+            tokens=[4, 5],
+            max_new=8,
+            matched_comparison=True,
+        )
+        comparison = plan["matched_comparison"]
+        self.assertFalse(comparison["reproducible_requested"])
+        self.assertNotIn("--reproducible", comparison["one_shot_argv"])
+        self.assertNotIn("--reproducible", comparison["resident_argv"])
+
     def test_serve_command_and_memory_cap_scope(self):
         argv = buckwell.serve_command(
             model_path="/packs/stock.basalt", max_context=4096, kv="int8"
@@ -482,6 +538,46 @@ class TestCliEnginePath(unittest.TestCase):
         self.assertIn("--max-new 32 --kv int8 --seed 7", text)
         self.assertIn("Path identity: not-claimed-identical", text)
         subproc.assert_not_called()
+
+    def test_matched_plan_is_read_only_and_shares_both_request_inputs(self):
+        rc, text, subproc = self._run_cli([
+            "buckwell", "--model", "/packs/stock.basalt", "--tokens", "1,2,3",
+            "--max-new", "24", "--matched-plan", "--reproducible", "--json",
+        ])
+        self.assertEqual(rc, 0)
+        data = json.loads(text)
+        comparison = data["plan"]["matched_comparison"]
+        self.assertEqual(comparison["prompt_tokens"], [1, 2, 3])
+        self.assertEqual(comparison["max_new"], 24)
+        self.assertEqual(comparison["resident_gen_request"], "GEN 24 1,2,3")
+        self.assertTrue(comparison["reproducible_requested"])
+        self.assertIn("--reproducible", comparison["one_shot_argv"])
+        self.assertIn("--reproducible", comparison["resident_argv"])
+        self.assertEqual(comparison["path_identity"]["status"], "not-claimed-identical")
+        self.assertTrue(comparison["advice_only"])
+        subproc.assert_not_called()
+
+    def test_matched_plan_text_shows_both_paths_without_starting_them(self):
+        rc, text, subproc = self._run_cli([
+            "buckwell", "--model", "/packs/stock.basalt", "--tokens", "7,42",
+            "--max-new", "8", "--matched-plan",
+        ])
+        self.assertEqual(rc, 0)
+        self.assertIn("One-shot argv: /opt/buckwell --model /packs/stock.basalt "
+                      "--tokens 7,42 --max-new 8", text)
+        self.assertIn("Resident GEN request: GEN 8 7,42", text)
+        self.assertIn("Reproducible requested for both launches: no", text)
+        self.assertIn("Path identity: not-claimed-identical", text)
+        self.assertIn("nothing is executed", text)
+        subproc.assert_not_called()
+
+    def test_matched_plan_cannot_be_combined_with_run(self):
+        with self.assertRaises(SystemExit) as raised:
+            cli.main([
+                "buckwell", "--model", "/packs/stock.basalt", "--tokens", "1,2,3",
+                "--max-new", "24", "--matched-plan", "--run",
+            ])
+        self.assertEqual(raised.exception.code, 2)
 
     def test_explicit_run_flag_executes_once_and_prints_tokens(self):
         rc, text, subproc = self._run_cli([

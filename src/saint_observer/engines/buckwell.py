@@ -415,8 +415,19 @@ def launch_plan(
     relaxed_drafting: float | None = None,
     extra_args: Sequence[str] = (),
     memory_cap_gib: float | None = None,
+    matched_comparison: bool = False,
 ) -> dict:
     """Build an opt-in command plan, gated by OS support and explicit approval."""
+    if matched_comparison:
+        if max_new is None:
+            raise RuntimeError(
+                "A matched Buckwell comparison plan requires an explicit --max-new."
+            )
+        if stop_eos or eos_ids is not None:
+            raise RuntimeError(
+                "A matched Buckwell comparison plan cannot include one-shot-only "
+                "--stop-eos or --eos-ids settings."
+            )
     available, reason = availability(os_sensor)
     if not available:
         raise RuntimeError(reason)
@@ -454,7 +465,7 @@ def launch_plan(
         route_tail_skip=route_tail_skip,
         relaxed_drafting=relaxed_drafting,
     )
-    return {
+    plan = {
         "argv": argv,
         "scoped_argv": scoped_argv(argv, memory_cap_gib=memory_cap_gib),
         "memory_cap_gib": memory_cap_gib,
@@ -482,6 +493,38 @@ def launch_plan(
             "time; Saint never starts it unless you pass --run explicitly"
         ),
     }
+    if matched_comparison:
+        prompt = _validate_tokens(tokens)
+        resident_argv = serve_command(
+            binary=binary,
+            model_path=model_path,
+            max_context=max_context,
+            kv=kv,
+            spec=spec,
+            reproducible=reproducible,
+            route_tail_skip=route_tail_skip,
+            relaxed_drafting=relaxed_drafting,
+            extra_args=extra_args,
+        )
+        plan["matched_comparison"] = {
+            "one_shot_argv": list(argv),
+            "resident_argv": resident_argv,
+            "resident_gen_request": build_gen_request(
+                prompt,
+                max_new,
+                temperature=temperature,
+                top_k=top_k,
+                top_p=top_p,
+                seed=seed,
+            ),
+            "prompt_tokens": prompt,
+            "max_new": max_new,
+            "matched_fields": ["prompt_token_ids", "max_new"],
+            "reproducible_requested": reproducible,
+            "path_identity": _path_identity(),
+            "advice_only": True,
+        }
+    return plan
 
 
 def _parse_id_list(text: str) -> list[int]:

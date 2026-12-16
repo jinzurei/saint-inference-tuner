@@ -141,6 +141,7 @@ BUCKWELL_EXAMPLES = """examples:
   saint-tuner buckwell --model PATH --tokens 1,2,3 --max-new 32
   saint-tuner buckwell --model PATH --tokens 1,2,3 --max-new 32 --kv int8 --seed 7
   saint-tuner buckwell --model PATH --tokens 1,2,3 --max-new 32 --run
+  saint-tuner buckwell --model PATH --tokens 1,2,3 --max-new 32 --matched-plan --reproducible
   saint-tuner buckwell --model PATH --tokens 1,2,3 --json
 """
 
@@ -1863,8 +1864,11 @@ def build_parser(prog=None):
     bw.add_argument("--relaxed-drafting", default=None,
                     type=buckwell_cli.parse_float_in_range(0.0, 1.0, "--relaxed-drafting", lo_open=True),
                     metavar="P", help="opt-in lossy draft acceptance probability in (0, 1] (changes output)")
-    bw.add_argument("--run", action="store_true",
-                    help="explicitly execute the one-shot generation command once instead of printing advice only")
+    run_or_compare = bw.add_mutually_exclusive_group()
+    run_or_compare.add_argument("--run", action="store_true",
+                                help="explicitly execute the one-shot generation command once instead of printing advice only")
+    run_or_compare.add_argument("--matched-plan", action="store_true",
+                                help="print a read-only one-shot/resident request plan with shared prompt IDs and --max-new")
     bw.add_argument("--timeout", default=buckwell.DEFAULT_TIMEOUT_S,
                     type=buckwell_cli.parse_float_in_range(0.0, 86400.0, "--timeout", lo_open=True),
                     metavar="SECONDS", help="bounded timeout for --run (default 180 seconds)")

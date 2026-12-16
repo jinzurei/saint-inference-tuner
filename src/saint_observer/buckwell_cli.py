@@ -100,7 +100,11 @@ def build_plan(args, sensor=None):
     if tokens is None:
         raise RuntimeError("Explicit --tokens are required.")
     return buckwell.launch_plan(
-        sensor, model_path=model_path, tokens=tokens, **_plan_kwargs(args)
+        sensor,
+        model_path=model_path,
+        tokens=tokens,
+        matched_comparison=bool(getattr(args, "matched_plan", False)),
+        **_plan_kwargs(args)
     )
 
 
@@ -275,6 +279,21 @@ def render_with_status(args, sensor=None, runner=None):
                     "Lossy routing flags active (changes output): "
                     + ", ".join(plan["lossy_flags"])
                 )
+            comparison = plan.get("matched_comparison")
+            if comparison is not None:
+                lines.extend((
+                    "",
+                    "Matched comparison plan (read only; nothing is executed):",
+                    "One-shot argv: " + shlex.join(comparison["one_shot_argv"]),
+                    "Resident --serve argv: " + shlex.join(comparison["resident_argv"]),
+                    "Resident GEN request: " + comparison["resident_gen_request"],
+                    "Matched prompt token IDs: "
+                    + ",".join(str(token) for token in comparison["prompt_tokens"]),
+                    "Matched max_new: %d" % comparison["max_new"],
+                    "Reproducible requested for both launches: %s"
+                    % ("yes" if comparison["reproducible_requested"] else "no"),
+                    "Path identity: " + comparison["path_identity"]["status"],
+                ))
     else:
         lines.append(
             "Launch plan unavailable until the required OS support, binary, "
