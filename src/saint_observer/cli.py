@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, bandwidth-pool, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, cliff-replay, profile-slow, time-to-answer, speed-levers, engine-catalog, ternary-kernel, cli-ui. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, bandwidth-pool, bandwidth-runtime, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, cliff-replay, profile-slow, time-to-answer, speed-levers, engine-catalog, ternary-kernel, cli-ui. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -118,6 +118,10 @@ COLD_EXPERTS_EXAMPLES = """examples:
 BANDWIDTH_POOL_EXAMPLES = """examples:
   saint-tuner bandwidth-pool
   saint-tuner bandwidth-pool --pcie-gen 4 --pcie-lanes 8 --vram-budget-mib 4000 --json
+"""
+
+BANDWIDTH_RUNTIME_EXAMPLES = """examples:
+  saint-tuner bandwidth-runtime
 """
 
 FINDINGS_EXAMPLES = """examples:
@@ -276,6 +280,9 @@ def usage_error_os_notes(argv):
         if command == "bandwidth-pool":
             from . import bandwidth_pool
             return joined(bandwidth_pool.os_notes(sensor))
+        if command == "bandwidth-runtime":
+            from . import bandwidth_runtime
+            return bandwidth_runtime.os_explanation(sensor)
         if command == "bench-engines":
             return joined(oslayer.engine_notes(sensor))
         if command == "export-results":
@@ -613,6 +620,20 @@ def build_parser(prog=None):
                     help="skip the read-only hardware probe (Optane and NVMe tiers, idle iGPU, second GPU)")
     bp.add_argument("--json", action="store_true", help="print the plan as JSON")
 
+    brt = sp.add_parser("bandwidth-runtime", help="read-only runtime self-check: two expert-offload schemes, same result, bytes moved (no speed claim)",
+                        description="Run a built-in, in-process runtime self-check of heterogeneous "
+                                    "bandwidth pooling with the Python standard library only. Expert "
+                                    "weight rows stay pinned in memory while scheme 1 streams the "
+                                    "offloaded expert weights across the link and computes with the "
+                                    "streamed copy, and scheme 2 computes the offloaded experts where "
+                                    "the rows stay pinned and ships only the activations and partial "
+                                    "sums. Both schemes must produce the exactly equal numeric result "
+                                    "for the same inputs, and the bytes moved are counted for each. "
+                                    "It never touches the GPU, never starts an engine, reads or changes "
+                                    "no model weights, and claims no measured speedup. "
+                                    "Exit code: 0 schemes match, 1 they differ.",
+                        epilog=_ex(BANDWIDTH_RUNTIME_EXAMPLES, prog), formatter_class=_Fmt)
+
     rf = sp.add_parser("roofline", help="advice only: memory-bandwidth speed ceiling, fraction reached and the drafting break-even guard",
                        description="Advice only, pure arithmetic. Divides your memory bandwidth by the weight bytes read per "
                                    "generated token to get the decode speed ceiling, shows what fraction of it your measured "
@@ -931,7 +952,7 @@ def build_parser(prog=None):
                                     "Update 2 findings and bounded open evidence view, the engine recommender "
                                     "and speed ladder, speed levers, time to answer, warm-pair "
                                     "routing advice, the reasoning context guard, cold-expert and bandwidth-pool "
-                                    "advice, head-to-head engine results, GGUF integrity and weight audits, "
+                                    "advice, the bandwidth-runtime two-scheme self-check, head-to-head engine results, GGUF integrity and weight audits, "
                                     "the read-only snapshot contents, restore-proof, verify and speedup helpers, the read-only "
                                     "server adapter contract check, the preview-only daily observer report, "
                                     "find-models, dry-run log rotation, the describe JSON manifest, and one "
@@ -1394,6 +1415,9 @@ def main(argv=None):
         return _cold_experts_main(a, ap)
     if cmd == "bandwidth-pool":
         return _bandwidth_pool_main(a, ap)
+    if cmd == "bandwidth-runtime":
+        from . import bandwidth_runtime
+        return bandwidth_runtime.cmd_bandwidth_runtime()
     if cmd == "roofline":
         return _roofline_main(a, ap)
     if cmd == "findings":

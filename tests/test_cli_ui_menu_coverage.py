@@ -44,6 +44,7 @@ COMMAND_TO_FEATURE = {
     "export-results": ("export",),
     "cold-experts": ("cold-experts",),
     "bandwidth-pool": ("bandwidth-pool",),
+    "bandwidth-runtime": ("bandwidth-runtime",),
     "roofline": ("roofline",),
     "find-models": ("find-models",),
     "findings": ("findings", "benchmarks"),
@@ -120,8 +121,11 @@ class CliUiMenuCoverageTests(unittest.TestCase):
         top_out = io.StringIO()
         with contextlib.redirect_stdout(top_out), self.assertRaises(SystemExit):
             cli.build_parser("saint-tuner").parse_args(["--help"])
+        top_help = " ".join(top_out.getvalue().split())
+        # argparse may wrap a help line at a hyphen when the longest
+        # subcommand name narrows the help column; unwrap before checking.
         self.assertIn("save, restore, verify, speedup, describe or restore-proof",
-                      " ".join(top_out.getvalue().split()))
+                      top_help.replace("- ", "-"))
 
 
 if __name__ == "__main__":
