@@ -646,8 +646,7 @@ def once(a):
                "os": os_sample(pid, False), "game_running": game_running(),
                "memtruth": memtruth.MemTruth().sample(argv, kv_file("/proc/meminfo", {"MemAvailable"}).get("MemAvailable"), memtruth.read_log_tail(LOG_FILE)), "session_source": session_source()}
     text = json.dumps(payload, indent=1)
-    from . import osport
-    print(text[:6000] if osport.platform_name() == "linux" else text)
+    print(text)
     if f is not None:
         print(json.dumps(f))
 
