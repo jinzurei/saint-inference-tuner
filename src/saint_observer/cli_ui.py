@@ -93,6 +93,7 @@ EXPERT_FEATURES = (
     ("second-gpu", "Second GPU (read-only inventory and advice)"),
     ("cpu-topology", "CPU topology and NUMA placement (read-only, stock weights)"),
     ("nvfp4-hints", "NVFP4 file hint (caller-supplied names, read-only, changes output)"),
+    ("autofit", "Auto-fit plan (caller-supplied GGUF and hardware, advice only)"),
     ("loop-plan", "Shared-expert dedup loop plan (caller-supplied GGUF header, read-only)"),
     ("memtruth", "Looped-model memory truth (caller-supplied GGUF header, read-only)"),
     ("output-labels", "Output labels: opt-in list of options that change output"),
@@ -1011,6 +1012,39 @@ class CliUi:
         args = types.SimpleNamespace(
             gguf=gguf, engine_log=log or None, json=False)
         loop_plan_cli.cmd_loop_plan(
+            args, sensor=sensor, out=self.out, err=self.out)
+
+    def show_autofit(self):
+        from . import autofit_cli
+        sensor = self.deps.sensor()
+
+        def cancelled():
+            self.write(autofit_cli.os_explanation(sensor))
+
+        model = self.ask("Caller-supplied GGUF model path (required): ")
+        if model is None:
+            cancelled()
+            return
+        vram = self.ask("Total GPU VRAM in MiB (required): ")
+        if vram is None:
+            cancelled()
+            return
+        cap = self.ask("RAM memory cap in GiB (required): ")
+        if cap is None:
+            cancelled()
+            return
+        total_ram = self.ask("Optional total system RAM in MiB (blank to skip): ")
+        if total_ram is None:
+            cancelled()
+            return
+        context = self.ask("Optional requested context in tokens (blank to skip): ")
+        if context is None:
+            cancelled()
+            return
+        args = types.SimpleNamespace(
+            model=model, vram_mib=vram, cap_gib=cap,
+            total_ram_mib=total_ram or None, context=context or None)
+        autofit_cli.cmd_autofit(
             args, sensor=sensor, out=self.out, err=self.out)
 
     def show_memtruth(self):

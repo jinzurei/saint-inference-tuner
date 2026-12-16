@@ -11,7 +11,7 @@ import tempfile
 import unittest
 
 SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src")
-SUBCOMMANDS = ("run", "once", "check", "report", "rotate-logs", "apply", "rollback", "gguf-audit", "weight-audit", "weight-tune", "snapshot", "reasoning-guard", "thinking-budget", "gpu-unlock", "bench-engines", "route", "export-results", "cold-experts", "cold-stream", "bandwidth-pool", "bandwidth-runtime", "roofline", "find-models", "start", "ui", "findings", "memory", "diagnose", "tune", "basalt", "os", "idle-hardware", "igpu-check", "npu-check", "second-gpu", "tensor-split", "optane-snapshot", "cpu-topology", "nvfp4-hints", "loop-plan", "memtruth", "output-labels", "optane-experts", "idle-drafter", "cliff-replay", "profile-slow", "specdecode", "draft-policy", "restart-manager", "metrics-source", "dio-check", "headroom", "time-to-answer", "speed-levers", "turboquant", "prompt-cache", "batch-tuning", "engine-catalog", "ternary-kernel", "launch-snippets", "cli-ui", "describe")
+SUBCOMMANDS = ("run", "once", "check", "report", "rotate-logs", "apply", "rollback", "gguf-audit", "weight-audit", "weight-tune", "snapshot", "reasoning-guard", "thinking-budget", "gpu-unlock", "bench-engines", "route", "export-results", "cold-experts", "cold-stream", "bandwidth-pool", "bandwidth-runtime", "roofline", "find-models", "autofit", "start", "ui", "findings", "memory", "diagnose", "tune", "basalt", "os", "idle-hardware", "igpu-check", "npu-check", "second-gpu", "tensor-split", "optane-snapshot", "cpu-topology", "nvfp4-hints", "loop-plan", "memtruth", "output-labels", "optane-experts", "idle-drafter", "cliff-replay", "profile-slow", "specdecode", "draft-policy", "restart-manager", "metrics-source", "dio-check", "headroom", "time-to-answer", "speed-levers", "turboquant", "prompt-cache", "batch-tuning", "engine-catalog", "ternary-kernel", "launch-snippets", "cli-ui", "describe")
 TOP_FIELDS = ("schema_version", "program", "version", "subcommands", "environment",
               "files_written", "exit_codes", "engine_adapters", "safety")
 
@@ -185,6 +185,19 @@ class DescribeTests(unittest.TestCase):
             ["--free-vram", "--draft-weights", "--draft-kv",
              "--verify-buffer", "--safety-margin", "--direct-io",
              "--page-cache-churn"])
+
+    def test_describe_autofit_flags_and_exit_codes(self):
+        manifest, _ = self.manifest()
+        command = next(s for s in manifest["subcommands"]
+                       if s["name"] == "autofit")
+        self.assertEqual(
+            [flag["name"] for flag in command["flags"]],
+            ["--model", "--vram-mib", "--cap-gib",
+             "--total-ram-mib", "--context"])
+        codes = {entry["code"]: entry["subcommands"]
+                 for entry in manifest["exit_codes"]}
+        self.assertIn("autofit", codes[0])
+        self.assertIn("autofit", codes[2])
 
     def test_describe_flag_help_has_defaults_expanded(self):
         _, out = self.manifest()
