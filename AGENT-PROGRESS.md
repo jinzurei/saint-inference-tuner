@@ -134,3 +134,5 @@ TMPDIR: `/home/jin/saint-update2-20261210-1905/tmpdir-kimi-buckwell-menu-2026121
 - Coverage maps updated: `COMMAND_TO_FEATURE` in `tests/test_cli_ui_menu_coverage.py` and the per-feature OS-explanation inputs in `tests/test_cli_ui.py`.
 - No GPU run started, no speedup claimed.
 - Test scratch kept: `pytest-menu-20261216-0855-01` and `pytest-menu-20261216-0855-02` under the named TMPDIR.
+- Focused runs: menu coverage + Buckwell tests 45 passed / 186 subtests; cli_ui sweep (test_cli_ui, test_cli_ui_describe, test_crossos_cli_update2, test_advice_report_error_os_notes) 130 passed / 168 subtests.
+- Report: `BUCKWELL-MENU-20261216-0843.md`. Committed locally as `9f93924` on `kimi-buckwell-menu-20261216-0843` only (no push, no merge into update-2-dev).
