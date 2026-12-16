@@ -65,6 +65,7 @@ EXPERT_FEATURES = (
     ("memory", "Memory setting"),
     ("basalt", "Basalt knobs"),
     ("benchmarks", "Benchmarks: base vs update 1 vs update 2 and stack view"),
+    ("findings", "Update 2 findings (read-only)"),
     ("profile-slow", "Slow-spot review (existing measurements only)"),
     ("engine-catalog", "Semi-trusted engine catalog (advice only)"),
     ("roofline", "Roofline and drafting break-even (advice only)"),
@@ -475,6 +476,10 @@ class CliUi:
         basalt_tune.cmd_basalt(args, out=self.out, err=self.err, io=io_)
 
     def show_benchmarks(self):
+        from . import update2_findings
+        self.write(update2_findings.render_text(os_sensor=self.deps.sensor()))
+
+    def show_findings(self):
         from . import update2_findings
         self.write(update2_findings.render_text(os_sensor=self.deps.sensor()))
 
