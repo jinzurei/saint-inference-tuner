@@ -569,6 +569,7 @@ def run(a):
     emit({"type": "note", "msg": "observer start", "version": VERSION, "interval": a.interval, "backend": BACKEND, "gpu_sampling": a.gpu, "log_file": LOG_FILE,
           "adapter": ADAPTER.name, "adapter_config": bool(ADAPTER.conf_file), "log_source": f"{src_kind}:{src_where}"})
     from . import oslayer, osport
+    print("\n".join(os_support_notes(oslayer.detect())))
     platform = osport.platform_name()
     if platform != "linux" and ADAPTER.log_source == "journal":
         sensor = {"os": platform, "features": {
