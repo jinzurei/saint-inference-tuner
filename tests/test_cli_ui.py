@@ -786,6 +786,11 @@ class TestNewExpertFeatures:
                                      encoding="utf-8")
         identity_candidate.write_text(json.dumps({"prompt": {"tokens": [1, 2]}}),
                                       encoding="utf-8")
+        speedcheck_pairs = tmp_path / "every-speedcheck-pairs.json"
+        speedcheck_pairs.write_text(json.dumps([
+            {"A": {"prompt_tps": 100.0, "decode_tps": 30.0},
+             "B": {"prompt_tps": 105.0, "decode_tps": 31.5}}
+        ]), encoding="utf-8")
         plan = make_oversized_plan()
         deps = cli_ui.CliUiDeps(plan_fn=lambda: plan, os_sensor=sensor)
         inputs = {
@@ -848,6 +853,7 @@ class TestNewExpertFeatures:
             "report": [""],
             "find-models": [],
             "autofit": [model, "16384", "14", "", ""],
+            "speedcheck": [str(speedcheck_pairs), "decode_tps"],
             "rotate-logs": [],
             "describe": [],
             "once": [],

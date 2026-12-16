@@ -50,6 +50,7 @@ COMMAND_TO_FEATURE = {
     "roofline": ("roofline",),
     "find-models": ("find-models",),
     "autofit": ("autofit",),
+    "speedcheck": ("speedcheck",),
     "findings": ("findings", "benchmarks"),
     "memory": ("memory",),
     "diagnose": ("diagnose",),
@@ -145,6 +146,7 @@ class CliUiMenuCoverageTests(unittest.TestCase):
                        "direct-I/O recorded-pair keep-or-revert check",
                        "copy-only local agent-CLI launch snippets",
                        "output identity from two caller-supplied token files",
+                       "paired speed check replay",
                        "per-workload draft policy",
                        "one observer sample"):
             self.assertIn(phrase, help_text)

@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, autofit, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, loop-plan, memtruth, output-labels, identity, optane-snapshot, optane-experts, cliff-replay, profile-slow, specdecode, restart-manager, metrics-source, dio-check, headroom, draft-policy, cost-model, time-to-answer, speed-levers, turboquant, prompt-cache, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, autofit, speedcheck, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, loop-plan, memtruth, output-labels, identity, optane-snapshot, optane-experts, cliff-replay, profile-slow, specdecode, restart-manager, metrics-source, dio-check, headroom, draft-policy, cost-model, time-to-answer, speed-levers, turboquant, prompt-cache, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -319,7 +319,7 @@ def usage_error_os_notes(argv):
     try:
         from . import oslayer
         if command in ("npu-check", "igpu-check", "cpu-topology", "nvfp4-hints",
-                       "loop-plan", "output-labels", "identity", "headroom", "draft-policy", "cost-model", "autofit"):
+                       "loop-plan", "output-labels", "identity", "headroom", "draft-policy", "cost-model", "autofit", "speedcheck"):
             sensor = oslayer.detect(which=lambda _name: None,
                                     read_text=lambda _path: None,
                                     run=lambda _argv: None)
@@ -487,6 +487,9 @@ def usage_error_os_notes(argv):
         if command == "autofit":
             from . import autofit_cli
             return autofit_cli.os_explanation(sensor)
+        if command == "speedcheck":
+            from . import speedcheck_cli
+            return speedcheck_cli.os_explanation(sensor)
         if command == "memtruth":
             from . import memtruth_cli
             return memtruth_cli.os_explanation(sensor)
@@ -911,6 +914,28 @@ def build_parser(prog=None):
                     help="optional total system RAM in MiB, supplied by you")
     af.add_argument("--context", type=int, default=None, metavar="TOKENS",
                     help="optional requested context size in tokens")
+
+    sc = sp.add_parser(
+        "speedcheck",
+        help="replay caller-supplied recorded A/B pairs through the confidence sequence (read-only)",
+        description=("Replay caller-supplied recorded A and B pairs with prompt_tps and decode_tps "
+                     "through speedcheck's confidence sequence and verdict. Requires --inputs PATH "
+                     "(a JSON list or object of pairs); --metric is decode_tps (default) or "
+                     "prompt_tps. Never runs a live benchmark, starts a server, touches the GPU, "
+                     "changes a setting, or invents pairs. The verdict comes from the "
+                     "caller-supplied pairs, not a new measurement. Stock weights only. If OS "
+                     "support cannot be confirmed, prints exactly: Saint could not confirm "
+                     "support on this machine, so it will not recommend this. "
+                     "Exit code: 0 replay printed, 2 missing or bad input."),
+        epilog=_ex("examples:\n"
+                   "  saint-tuner speedcheck --inputs recorded-pairs.json\n"
+                   "  saint-tuner speedcheck --inputs recorded-pairs.json "
+                   "--metric prompt_tps\n", prog),
+        formatter_class=_Fmt)
+    sc.add_argument("--inputs", default=None, metavar="PATH",
+                    help="caller-supplied JSON list or object of recorded pairs with A and B prompt_tps and decode_tps")
+    sc.add_argument("--metric", choices=("decode_tps", "prompt_tps"), default="decode_tps",
+                    help="metric for the verdict (default: %(default)s)")
 
     st = sp.add_parser("start", help="guided walkthrough: hardware, your models, then a numbered tuning plan",
                        description="A guided walkthrough for a first tuned run: your hardware, the models on "
@@ -1641,7 +1666,7 @@ def build_parser(prog=None):
                                     "break-even, cliff log replay, the opt-in GPU unlock yes-or-no flow, idle "
                                     "hardware advice, the idle-drafter CPU self-check, the read-only second-GPU inventory, CPU topology and NUMA placement advice, tensor-split advice, read-only NVFP4 file hints, the read-only shared-expert dedup loop plan, the opt-in output-labels list, Optane snapshot placement, a sanitize-and-preview export, bottleneck diagnosis, the "
                                     "Update 2 findings and bounded open evidence view, the engine recommender "
-                                    "and speed ladder, speed levers, prompt cache reuse, batch/threads/flash-attention advice, time to answer, output identity from two caller-supplied token files, warm-pair "
+                                    "and speed ladder, paired speed check replay from caller-supplied recorded pairs, speed levers, prompt cache reuse, batch/threads/flash-attention advice, time to answer, output identity from two caller-supplied token files, warm-pair "
                                     "routing advice, the reasoning context guard, cold-expert and bandwidth-pool "
                                     "advice, the cold-stream cold-expert streaming self-check, the bandwidth-runtime two-scheme self-check, the opt-in thinking-budget hint, head-to-head engine results, GGUF integrity and weight audits, "
                                     "the read-only specdecode counter comparison, local metrics-path fallback parsing, direct-I/O recorded-pair keep-or-revert check, caller-supplied speculation memory headroom check, read-only per-workload draft policy from caller-supplied sweep records, snapshot contents, restore-proof, verify and speedup helpers, the read-only "
@@ -2121,6 +2146,9 @@ def main(argv=None):
     if cmd == "autofit":
         from . import autofit_cli, oslayer
         return autofit_cli.cmd_autofit(a, sensor=oslayer.detect())
+    if cmd == "speedcheck":
+        from . import speedcheck_cli
+        return speedcheck_cli.cmd_speedcheck(a)
     if cmd == "memtruth":
         from . import memtruth_cli, oslayer
         return memtruth_cli.cmd_memtruth(a, os_sensor=oslayer.detect())

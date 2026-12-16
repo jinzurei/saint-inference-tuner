@@ -28,7 +28,8 @@ the read-only caller-supplied speculation memory headroom check,
 the caller-supplied per-workload draft policy,
 and the read-only saint-tuner once single sample printed here,
 plus the read-only snapshot verify and snapshot speedup helpers, and the
-read-only snapshot restore-proof token comparison.
+read-only snapshot restore-proof token comparison, and the read-only paired
+speed check replay from caller-supplied recorded pairs.
 Live engine sweeps
 (saint-tuner tune), server slot writes (saint-tuner snapshot save and
 restore), and service restarts (saint-tuner apply and rollback) stay as
@@ -95,6 +96,7 @@ EXPERT_FEATURES = (
     ("cpu-topology", "CPU topology and NUMA placement (read-only, stock weights)"),
     ("nvfp4-hints", "NVFP4 file hint (caller-supplied names, read-only, changes output)"),
     ("autofit", "Auto-fit plan (caller-supplied GGUF and hardware, advice only)"),
+    ("speedcheck", "Paired speed check replay (caller-supplied recorded pairs, read-only)"),
     ("loop-plan", "Shared-expert dedup loop plan (caller-supplied GGUF header, read-only)"),
     ("memtruth", "Looped-model memory truth (caller-supplied GGUF header, read-only)"),
     ("output-labels", "Output labels: opt-in list of options that change output"),
@@ -1050,6 +1052,24 @@ class CliUi:
             model=model, vram_mib=vram, cap_gib=cap,
             total_ram_mib=total_ram or None, context=context or None)
         autofit_cli.cmd_autofit(
+            args, sensor=sensor, out=self.out, err=self.out)
+
+    def show_speedcheck(self):
+        from . import speedcheck_cli
+        sensor = self.deps.sensor()
+        path = self.ask("Caller-supplied recorded pairs JSON path "
+                        "(blank to explain required input): ")
+        if path is None:
+            self.write(speedcheck_cli.os_explanation(sensor))
+            return
+        metric = self.ask("Metric (decode_tps or prompt_tps) [decode_tps]: ")
+        if metric is None:
+            self.write(speedcheck_cli.os_explanation(sensor))
+            return
+        args = types.SimpleNamespace(
+            inputs=path.strip() or None,
+            metric=metric.strip() or "decode_tps")
+        speedcheck_cli.cmd_speedcheck(
             args, sensor=sensor, out=self.out, err=self.out)
 
     def show_memtruth(self):
