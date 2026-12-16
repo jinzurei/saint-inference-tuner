@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Step 33 A/B runner: mmap vs direct I/O on a looped model (Inkling-2-Mini).
+"""Step 33 looped-model storage A/B runner (Inkling-2-Mini).
 
 See PLAN.md in this directory for the arms, prompts, reps and the pass rule.
 Run by hand in a GPU window: python3 bench/ab_step33/run_ab.py
@@ -11,6 +11,7 @@ Standard library only, Python 3.9.
 """
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -28,12 +29,16 @@ CUDART_LIB = "/home/jin/llama.cpp/opt/cudart-llama-b12977-bin-ubuntu-cuda-12.8-x
 MODEL = "/home/jin/models/inkling2-mini-20261210-1905/Inkling-2-Mini-IQ4_NL.gguf"
 RUN_BENCH = os.path.join(REPO, "bench", "graph_protocol", "run_bench.py")
 PORT = 18191
-MAX_PAIRS = 12
+MAX_PAIRS = 4
+INITIAL_PAIRS = 2
+MIN_AVAILABLE_KB = 3 * 1024 * 1024
+MAX_SWAP_GROWTH_KB = 2 * 1024 * 1024
+MEMORY_SAMPLE_SECONDS = 5
 GPU_BUSY_MIB = 512
 GAME_NAMES = ("steam", "minecraft", "gamescope", "proton", "java")
 
 COMMON = ["-m", MODEL, "-c", "8192", "-np", "1", "-ngl", "99",
-          "--n-cpu-moe", "22", "-fa", "on", "--cache-ram", "0",
+          "--n-cpu-moe", "6", "-fa", "on", "--cache-ram", "0",
           "--host", "127.0.0.1", "--port", str(PORT), "--metrics"]
 
 
@@ -72,14 +77,48 @@ def game_running():
             continue
         try:
             with open(os.path.join("/proc", pid, "cmdline"), "rb") as f:
-                cmd = f.read().decode("utf-8", "replace").lower()
+                argv = [part.decode("utf-8", "replace").lower()
+                        for part in f.read().split(b"\0") if part]
+            exe = os.path.basename(os.readlink(os.path.join("/proc", pid, "exe"))).lower()
         except OSError:
             continue
+        process_names = {exe}
+        if argv:
+            process_names.add(os.path.basename(argv[0]))
         for name in GAME_NAMES:
-            if name in cmd:
+            if any(name in process_name for process_name in process_names):
                 hits.append("%s (pid %s)" % (name, pid))
                 break
     return hits
+
+
+def memory_snapshot():
+    """Return system-wide available RAM and used swap in KiB."""
+    values = {}
+    with open("/proc/meminfo", encoding="ascii") as f:
+        for line in f:
+            match = re.match(r"(MemAvailable|SwapTotal|SwapFree):\s+(\d+)", line)
+            if match:
+                values[match.group(1)] = int(match.group(2))
+    available = values.get("MemAvailable")
+    swap_total = values.get("SwapTotal")
+    swap_free = values.get("SwapFree")
+    if available is None or swap_total is None or swap_free is None:
+        raise RuntimeError("/proc/meminfo is missing required memory counters")
+    return {"available_kb": available, "swap_used_kb": swap_total - swap_free}
+
+
+def memory_abort_reason(snapshot, initial_swap_used_kb):
+    if snapshot["available_kb"] < MIN_AVAILABLE_KB:
+        return "available RAM below 3 GiB (%d KiB)" % snapshot["available_kb"]
+    swap_growth = snapshot["swap_used_kb"] - initial_swap_used_kb
+    if swap_growth > MAX_SWAP_GROWTH_KB:
+        return "swap grew by more than 2 GiB (%d KiB)" % swap_growth
+    return None
+
+
+class ArmAborted(Exception):
+    """A measurement arm was safely stopped before a usable result."""
 
 
 def check_gates():
@@ -102,10 +141,12 @@ def server_env():
     return env
 
 
-def wait_health(proc, seconds=360):
+def wait_health(proc, seconds=360, check_memory=None):
     url = "http://127.0.0.1:%d/health" % PORT
     deadline = time.time() + seconds
     while time.time() < deadline:
+        if check_memory:
+            check_memory()
         try:
             with urllib.request.urlopen(url, timeout=5) as r:
                 if r.status == 200:
@@ -128,7 +169,7 @@ def stop_server(proc):
         proc.wait()
 
 
-def measure_factory(arm, extra_flags, out_dir, log, md5_log, counters):
+def measure_factory(arm, extra_flags, out_dir, log, counters, run_records):
     """One measure function for speedcheck.run_ab: start a fresh server for
     this arm, run one run_bench pass (6 prompts x 1 rep), return the medians
     and record the per-prompt token md5s for the identity check."""
@@ -141,116 +182,301 @@ def measure_factory(arm, extra_flags, out_dir, log, md5_log, counters):
         cmd = [SERVER] + COMMON + list(extra_flags)
         log.write("%s: %s\n" % (run_id, " ".join(cmd)))
         log.flush()
-        with open(os.path.join(run_dir, "server.log"), "x") as sf:
-            proc = subprocess.Popen(cmd, stdout=sf,
-                                    stderr=subprocess.STDOUT, env=server_env())
+        record = {"run_id": run_id, "arm": arm, "samples": []}
+        run_records.append(record)
+        before = memory_snapshot()
+        record["before"] = before
+        initial_swap = before["swap_used_kb"]
+        last_sample = [0.0]
+
+        def check_memory(force_sample=False):
+            now = time.monotonic()
+            if force_sample or now - last_sample[0] >= MEMORY_SAMPLE_SECONDS:
+                current = memory_snapshot()
+                record["samples"].append({
+                    "elapsed_s": round(now - started_mono, 1),
+                    **current,
+                })
+                last_sample[0] = now
+            else:
+                current = memory_snapshot()
+            reason = memory_abort_reason(current, initial_swap)
+            if reason:
+                raise ArmAborted(reason)
+
+        started_mono = time.monotonic()
+        record["started"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+        log.write("%s: before arm memory %s\n" % (run_id, json.dumps(before)))
+        proc = None
+        bench_proc = None
         try:
-            if not wait_health(proc):
-                log.write("%s: server exited during load\n" % run_id)
-                log.flush()
-                fail(7, "%s server failed to come up; see %s"
-                     % (run_id, os.path.join(run_dir, "server.log")))
+            used = gpu_busy_mib()
+            if used is None:
+                raise ArmAborted("GPU state unknown before arm")
+            if used > GPU_BUSY_MIB:
+                raise ArmAborted("GPU busy before arm (%d MiB held)" % used)
+            games = game_running()
+            if games:
+                raise ArmAborted("game running before arm: %s" % ", ".join(games))
+            reason = memory_abort_reason(before, initial_swap)
+            if reason:
+                raise ArmAborted(reason)
+            check_memory(force_sample=True)
+            with open(os.path.join(run_dir, "server.log"), "x") as sf:
+                proc = subprocess.Popen(cmd, stdout=sf,
+                                        stderr=subprocess.STDOUT, env=server_env())
+            if not wait_health(proc, check_memory=check_memory):
+                raise ArmAborted("server exited during load")
             bench_out = os.path.join(run_dir, "bench")
-            bench = subprocess.run(
-                [sys.executable, RUN_BENCH,
-                 "--url", "http://127.0.0.1:%d" % PORT,
-                 "--label", run_id, "--out", bench_out,
-                 "--server-cmd", " ".join(cmd),
-                 "--server-env", "LD_LIBRARY_PATH=" + server_env()["LD_LIBRARY_PATH"],
-                 "--reps", "1"],
-                capture_output=True, text=True, timeout=7200)
+            bench_cmd = [
+                sys.executable, RUN_BENCH,
+                "--url", "http://127.0.0.1:%d" % PORT,
+                "--label", run_id, "--out", bench_out,
+                "--server-cmd", " ".join(cmd),
+                "--server-env", "LD_LIBRARY_PATH=" + server_env()["LD_LIBRARY_PATH"],
+                "--reps", "1",
+            ]
+            deadline = time.monotonic() + 1800
             with open(os.path.join(run_dir, "bench.log"), "x") as bf:
-                bf.write(bench.stdout)
-                bf.write(bench.stderr)
+                bench_proc = subprocess.Popen(
+                    bench_cmd,
+                    stdout=bf,
+                    stderr=subprocess.STDOUT,
+                    env=os.environ.copy(),
+                )
+                while bench_proc.poll() is None:
+                    check_memory()
+                    if time.monotonic() >= deadline:
+                        raise ArmAborted("benchmark exceeded 1800 seconds")
+                    time.sleep(2)
+            if bench_proc.returncode != 0:
+                raise ArmAborted("benchmark exited with status %d" % bench_proc.returncode)
+            check_memory(force_sample=True)
             with open(os.path.join(bench_out, "summary.json"),
                       encoding="utf-8") as f:
                 summary = json.load(f)
-            for pid, pp in summary["per_prompt"].items():
-                md5_log.setdefault(pid, set()).update(pp["tokens_md5"])
             got = {"prompt_tps": summary["prompt_tps_median_long"],
                    "decode_tps": summary["decode_tps_median_all"]}
+            record["result"] = got
+            record["prompt_token_md5"] = {
+                pid: pp["tokens_md5"] for pid, pp in summary["per_prompt"].items()
+            }
+            record["status"] = "complete"
             log.write("%s: decode %.2f tok/s, long-prefill %.1f tok/s\n"
                       % (run_id, got["decode_tps"] or -1,
                          got["prompt_tps"] or -1))
             log.flush()
             return got
+        except ArmAborted as exc:
+            record["status"] = "aborted"
+            record["abort_reason"] = str(exc)
+            log.write("%s: aborted: %s\n" % (run_id, exc))
+            log.flush()
+            raise
         finally:
-            stop_server(proc)
+            if bench_proc is not None and bench_proc.poll() is None:
+                bench_proc.terminate()
+                try:
+                    bench_proc.wait(timeout=30)
+                except subprocess.TimeoutExpired:
+                    bench_proc.kill()
+                    bench_proc.wait()
+            if proc is not None:
+                stop_server(proc)
             time.sleep(10)
+            record["after"] = memory_snapshot()
+            record["finished"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+            log.write("%s: after arm memory %s\n"
+                      % (run_id, json.dumps(record["after"])))
+            log.flush()
 
     return measure
 
 
 def decide(ab, identity_ok):
-    """The step-8 keep-or-revert rule (dio_check.keep_or_revert), applied to
-    the already-run A/B. A = mmap (current), B = dio (candidate)."""
+    """Apply the step-8 decision rule to the completed measurement."""
     pr = ab["intervals"]["prompt_tps"]
-    dc = ab["intervals"]["decode_tps"]
+    if identity_ok is None:
+        return "inconclusive", "output identity could not be assessed"
     prompt_worse = pr["n"] > 0 and pr["upper"] < 0
     if not identity_ok:
-        return "revert", "output differs between mmap and dio arms"
+        return "inconclusive", "output identity differs between arms"
     if ab["verdict"] == "B faster" and not prompt_worse:
         return "keep", "decode faster, prompt not worse"
     if ab["verdict"] == "B faster":
-        return "ask", "decode faster but prompt slower; your call"
-    return "revert", "no clear decode win (%s); stay on mmap" % ab["verdict"]
+        return "inconclusive", "decode faster but prompt speed is clearly worse"
+    if ab["verdict"] == "A faster":
+        return "revert", "A is faster with output identity"
+    if ab["verdict"] == "no meaningful difference":
+        return "no change", "no meaningful speed difference"
+    return "inconclusive", "decode interval does not support a verdict"
+
+
+def compare_output_identity(run_records):
+    hashes = {"A": {}, "B": {}}
+    for run in run_records:
+        if run.get("status") != "complete":
+            continue
+        for prompt_id, digests in run.get("prompt_token_md5", {}).items():
+            hashes[run["arm"]].setdefault(prompt_id, set()).update(digests)
+    if not hashes["A"] or not hashes["B"]:
+        return None, {}
+    if set(hashes["A"]) != set(hashes["B"]):
+        return None, {}
+    by_prompt = {
+        prompt_id: {
+            "A": sorted(hashes["A"][prompt_id]),
+            "B": sorted(hashes["B"][prompt_id]),
+        }
+        for prompt_id in sorted(hashes["A"])
+    }
+    identical = all(
+        len(digests["A"]) == 1
+        and len(digests["B"]) == 1
+        and digests["A"] == digests["B"]
+        for digests in by_prompt.values()
+    )
+    return identical, by_prompt
+
+
+def analyze_runs(run_records):
+    seqs = {"prompt_tps": speedcheck.ConfidenceSequence(0.05),
+            "decode_tps": speedcheck.ConfidenceSequence(0.05)}
+    pairs = []
+    for i in range(len(run_records) // 2):
+        order = ("A", "B") if i % 2 == 0 else ("B", "A")
+        records = run_records[2 * i:2 * i + 2]
+        got = {record["arm"]: record["result"] for record in records}
+        pair = {"pair": i, "order": "".join(order), "A": got["A"], "B": got["B"]}
+        for metric, sequence in seqs.items():
+            a, b = got["A"].get(metric), got["B"].get(metric)
+            if a and b and a > 0:
+                difference = (b - a) / a
+                pair["d_" + metric] = difference
+                sequence.update(difference)
+        pairs.append(pair)
+    decode = seqs["decode_tps"]
+    verdict = speedcheck.verdict(decode.lower, decode.upper) if decode.t else None
+    result = {"pairs": pairs, "metric": "decode_tps", "alpha": 0.05,
+              "verdict": verdict or "inconclusive",
+              "intervals": {
+                  metric: {"lower": sequence.lower, "upper": sequence.upper,
+                           "n": sequence.t}
+                  for metric, sequence in seqs.items()
+              }}
+    result["median_rel_diff"] = {}
+    for metric in seqs:
+        differences = sorted(pair["d_" + metric] for pair in pairs
+                             if "d_" + metric in pair)
+        result["median_rel_diff"][metric] = (
+            differences[len(differences) // 2] if differences else None
+        )
+    return result
+
+
+def write_result(out_dir, result, run_records, log):
+    with open(os.path.join(out_dir, "ab_result.json"), "x") as f:
+        json.dump(result, f, indent=1)
+    lines = ["# Step 33 A/B result", "",
+             "verdict: %s" % result["verdict"],
+             "reason: %s" % result["reason"],
+             "pairs completed: %d" % result["completed_pairs"],
+             "output identity across arms: %s"
+             % ("identical" if result["identity_ok"] is True else
+                "different" if result["identity_ok"] is False else "not assessed"),
+             "", "Per-run results (decode tok/s, long-prefill prompt tok/s):"]
+    for run in run_records:
+        if run.get("status") == "complete":
+            got = run["result"]
+            lines.append("- %s: %.2f decode, %.1f prompt" %
+                         (run["run_id"], got["decode_tps"], got["prompt_tps"]))
+        else:
+            lines.append("- %s: aborted: %s" %
+                         (run["run_id"], run.get("abort_reason", "unknown reason")))
+    if result.get("ab"):
+        ab = result["ab"]
+        med = ab["median_rel_diff"]
+        prompt = ab["intervals"]["prompt_tps"]
+        decode = ab["intervals"]["decode_tps"]
+        lines.extend([
+            "", "Median relative difference of B vs A:",
+            "- decode tok/s: %s" % _pct(med.get("decode_tps")),
+            "- prompt tok/s (long prefill): %s" % _pct(med.get("prompt_tps")),
+            "", "95% anytime-valid intervals:",
+            "- decode: %s to %s (n=%d)" %
+            (_pct(decode["lower"]), _pct(decode["upper"]), decode["n"]),
+            "- prompt: %s to %s (n=%d)" %
+            (_pct(prompt["lower"]), _pct(prompt["upper"]), prompt["n"]),
+        ])
+    with open(os.path.join(out_dir, "report.md"), "x") as f:
+        f.write("\n".join(lines) + "\n")
+    log.write("verdict %s: %s\n" % (result["verdict"], result["reason"]))
+    log.flush()
 
 
 def main():
     check_gates()
-    stamp = time.strftime("%Y%m%d-%H%M%S")
+    stamp = "%s-%09d" % (time.strftime("%Y%m%d-%H%M%S"),
+                          time.time_ns() % 1000000000)
     out_dir = os.path.join(HERE, "out-" + stamp)
     try:
         os.makedirs(out_dir)  # NEW dir only; never an existing path
     except OSError:
         fail(5, "output dir %s already exists; nothing started." % out_dir)
 
-    md5_log = {}
     counters = {"A": 0, "B": 0}
+    run_records = []
     with open(os.path.join(out_dir, "launch.log"), "x") as log:
-        log.write("step 33 A/B: A=mmap (current), B=dio, started %s\n" % stamp)
+        log.write("step 33 A/B: A=current, B=candidate, started %s\n" % stamp)
         measure_a = measure_factory("A", ["-lm", "mmap"], out_dir, log,
-                                    md5_log, counters)
+                                    counters, run_records)
         measure_b = measure_factory("B", ["-lm", "dio"], out_dir, log,
-                                    md5_log, counters)
-        ab = speedcheck.run_ab(measure_a, measure_b, max_pairs=MAX_PAIRS,
-                               warmup=0, alpha=0.05, metric="decode_tps",
-                               min_pairs=3)
-        identity_ok = all(len(v) == 1 for v in md5_log.values()) and bool(md5_log)
-        decision, reason = decide(ab, identity_ok)
-        result = {"arms": {"A": "-lm mmap (current default)",
-                           "B": "-lm dio (candidate)"},
-                  "identity_ok": identity_ok,
-                  "decision": decision, "reason": reason, "ab": ab}
-        with open(os.path.join(out_dir, "ab_result.json"), "x") as f:
-            json.dump(result, f, indent=1)
-        med = ab.get("median_rel_diff", {})
-        pr = ab["intervals"]["prompt_tps"]
-        dc = ab["intervals"]["decode_tps"]
-        lines = ["# Step 33 A/B result: mmap (A) vs direct I/O (B)",
-                 "",
-                 "decision: %s (%s)" % (decision, reason),
-                 "verdict (decode): %s" % ab["verdict"],
-                 "pairs run: %d" % len(ab["pairs"]),
-                 "token identity across arms (all 6 prompts): %s"
-                 % ("identical" if identity_ok else "DIFFERS"),
-                 "",
-                 "median relative diff of B vs A:",
-                 "  decode tok/s: %s" % _pct(med.get("decode_tps")),
-                 "  prompt tok/s (long prefill): %s" % _pct(med.get("prompt_tps")),
-                 "",
-                 "95% anytime-valid intervals (lower to upper):",
-                 "  decode: %s to %s (n=%d)"
-                 % (_pct(dc["lower"]), _pct(dc["upper"]), dc["n"]),
-                 "  prompt: %s to %s (n=%d)"
-                 % (_pct(pr["lower"]), _pct(pr["upper"]), pr["n"]),
-                 "",
-                 "Prompt tok/s and decode tok/s are kept separate; the pass rule",
-                 "is in PLAN.md. Default stays mmap unless decision is keep."]
-        with open(os.path.join(out_dir, "report.md"), "x") as f:
-            f.write("\n".join(lines) + "\n")
-        log.write("decision %s: %s\n" % (decision, reason))
-    print("ALL DONE %s (decision: %s)" % (out_dir, decision))
+                                    counters, run_records)
+        failure = None
+        for pair_index in range(MAX_PAIRS):
+            if pair_index == INITIAL_PAIRS:
+                first_pairs_clean = all(
+                    run.get("status") == "complete" for run in run_records
+                )
+                if not first_pairs_clean:
+                    break
+                log.write("first two pairs clean; extending to four pairs\n")
+            order = ("A", "B") if pair_index % 2 == 0 else ("B", "A")
+            try:
+                for arm in order:
+                    (measure_a if arm == "A" else measure_b)()
+            except ArmAborted as exc:
+                failure = str(exc)
+                break
+
+        identity_ok, identity_by_prompt = compare_output_identity(run_records)
+        completed_pairs = sum(
+            1 for i in range(len(run_records) // 2)
+            if all(run.get("status") == "complete"
+                   for run in run_records[2 * i:2 * i + 2])
+        )
+        if failure:
+            reason = failure
+            verdict = "inconclusive"
+            ab = None
+        else:
+            ab = analyze_runs(run_records)
+            decision, reason = decide(ab, identity_ok)
+            verdict = ab["verdict"] if decision in ("keep", "revert", "no change") else "inconclusive"
+        result = {
+            "arms": {"A": "-lm mmap (current default)",
+                     "B": "-lm dio (candidate)"},
+            "identity_ok": identity_ok,
+            "identity_by_prompt": identity_by_prompt,
+            "decision": decision if not failure else "inconclusive",
+            "verdict": verdict,
+            "reason": reason,
+            "completed_pairs": completed_pairs,
+            "runs": run_records,
+            "ab": ab,
+        }
+        write_result(out_dir, result, run_records, log)
+    print("DONE %s (verdict: %s)" % (out_dir, verdict))
     return 0
 
 
