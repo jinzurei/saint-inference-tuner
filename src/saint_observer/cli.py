@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, optane-snapshot, optane-experts, cliff-replay, profile-slow, time-to-answer, speed-levers, turboquant, prompt-cache, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, optane-snapshot, optane-experts, cliff-replay, profile-slow, time-to-answer, speed-levers, turboquant, prompt-cache, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -295,7 +295,7 @@ def usage_error_os_notes(argv):
         break
     try:
         from . import oslayer
-        if command in ("npu-check", "igpu-check"):
+        if command in ("npu-check", "igpu-check", "cpu-topology"):
             sensor = oslayer.detect(which=lambda _name: None, run=lambda _argv: None)
         else:
             sensor = oslayer.detect()
@@ -427,6 +427,9 @@ def usage_error_os_notes(argv):
         if command == "idle-drafter":
             from . import idle_drafter
             return "\n".join(idle_drafter.os_explanation(sensor))
+        if command == "cpu-topology":
+            from . import cpu_topology
+            return cpu_topology.usage_error_os_explanation(sensor)
         if command == "second-gpu":
             from . import second_gpu
             return joined(second_gpu.os_notes(sensor))
@@ -1033,6 +1036,21 @@ def build_parser(prog=None):
                     "macOS disk and mount APIs are not queried, so support cannot be confirmed there.",
         epilog=_ex(OPTANE_SNAPSHOT_EXAMPLES, prog), formatter_class=_Fmt)
     osnap.add_argument("directory", nargs="?", help="snapshot directory to check (read-only)")
+    cpu_topology_parser = sp.add_parser(
+        "cpu-topology",
+        help="read-only CPU, NUMA and P-core placement advice (Linux sysfs only; stock weights)",
+        description="Read CPU, P-core and NUMA topology from Linux sysfs and reuse the "
+                    "read-only topology suggester to show llama-server thread-placement "
+                    "arguments. Windows and macOS do not use Linux sysfs here, so no "
+                    "placement is recommended there. It never pins threads, changes process "
+                    "affinity, starts an engine, applies a setting or edits weights. Stock "
+                    "weights only; no speedup is measured or claimed. The output explains "
+                    "how Linux, Windows and macOS differ for this feature.",
+        epilog=_ex("examples:\n  saint-tuner cpu-topology\n  saint-tuner cpu-topology --prio 2\n", prog),
+        formatter_class=_Fmt)
+    cpu_topology_parser.add_argument(
+        "--prio", type=int, choices=range(4), default=None, metavar="0..3",
+        help="optionally include llama-server priority 0 through 3")
     oexp = sp.add_parser(
         "optane-experts",
         help="read-only check whether a cold-expert or model directory is on a detected Optane drive",
@@ -1213,7 +1231,7 @@ def build_parser(prog=None):
                                     "setting, Basalt knobs, measured base vs update 1 vs update 2 benchmarks, "
                                     "slow-spot review, the semi-trusted engine catalog, roofline and drafting "
                                     "break-even, cliff log replay, the opt-in GPU unlock yes-or-no flow, idle "
-                                    "hardware advice, the idle-drafter CPU self-check, the read-only second-GPU inventory, tensor-split advice, Optane snapshot placement, a sanitize-and-preview export, bottleneck diagnosis, the "
+                                    "hardware advice, the idle-drafter CPU self-check, the read-only second-GPU inventory, CPU topology and NUMA placement advice, tensor-split advice, Optane snapshot placement, a sanitize-and-preview export, bottleneck diagnosis, the "
                                     "Update 2 findings and bounded open evidence view, the engine recommender "
                                     "and speed ladder, speed levers, prompt cache reuse, batch/threads/flash-attention advice, time to answer, warm-pair "
                                     "routing advice, the reasoning context guard, cold-expert and bandwidth-pool "
@@ -1484,6 +1502,21 @@ def _cold_experts_main(a, ap):
         print(cet.render_text(plan))
         print("")
         print("\n".join(notes))
+    return 0
+
+
+def _cpu_topology_main(a):
+    from . import cpu_topology, oslayer
+    sensor = {"os": "unknown", "features": {}}
+    try:
+        sensor = oslayer.detect(which=lambda _name: None,
+                                run=lambda _argv: None)
+        report = cpu_topology.build_report(sensor=sensor, prio=a.prio)
+    except (ValueError, OSError) as e:
+        print("cpu-topology: %s" % e, file=sys.stderr)
+        print(cpu_topology.usage_error_os_explanation(sensor), file=sys.stderr)
+        return 2
+    print(cpu_topology.render_text(report))
     return 0
 
 
@@ -1766,6 +1799,8 @@ def main(argv=None):
     if cmd == "idle-drafter":
         from . import idle_drafter
         return idle_drafter.cmd_idle_drafter()
+    if cmd == "cpu-topology":
+        return _cpu_topology_main(a)
     if cmd == "diagnose":
         from . import diagnose
         return diagnose.cmd_diagnose(a)

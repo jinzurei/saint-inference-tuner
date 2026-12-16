@@ -2,11 +2,22 @@
 tempfile.mkdtemp. Trees are left in place for /tmp to reap; nothing is
 deleted.
 """
+import contextlib
+import io
 import os
+import sys
 import tempfile
 import unittest
+from unittest import mock
 
-from saint_observer import cpu_topology as ct
+from saint_observer import cli, cpu_topology as ct
+
+
+def temp_dir(prefix):
+    root = tempfile.mkdtemp(prefix=prefix)
+    print("PERSISTENT_CPU_TOPOLOGY_TEST_TEMP_PATH=%s" % root,
+          file=sys.stderr, flush=True)
+    return root
 
 
 def write(root, *parts, text):
@@ -37,7 +48,7 @@ def add_node(root, node, cpulist):
 def make_285h():
     """Core Ultra 9 285H look-alike: 6 P (2 threads each) + 8 E + 2 LP E,
     22 logical CPUs on one node."""
-    root = tempfile.mkdtemp(prefix="saint-topo-285h-")
+    root = temp_dir("saint-topo-285h-")
     for i in range(12):
         pair = (i // 2) * 2
         add_cpu(root, i, siblings="%d,%d" % (pair, pair + 1))
@@ -50,7 +61,7 @@ def make_285h():
 
 
 def make_plain8():
-    root = tempfile.mkdtemp(prefix="saint-topo-plain8-")
+    root = temp_dir("saint-topo-plain8-")
     for i in range(8):
         add_cpu(root, i, siblings=str(i))
     add_node(root, 0, "0-7")
@@ -58,7 +69,7 @@ def make_plain8():
 
 
 def make_two_node():
-    root = tempfile.mkdtemp(prefix="saint-topo-2node-")
+    root = temp_dir("saint-topo-2node-")
     for i in range(32):
         pair = (i // 2) * 2
         add_cpu(root, i, siblings="%d,%d" % (pair, pair + 1))
@@ -108,7 +119,7 @@ class Detect(unittest.TestCase):
         self.assertEqual(len(t["numa_nodes"]), 2)
 
     def test_cpu_capacity_classification(self):
-        root = tempfile.mkdtemp(prefix="saint-topo-cap-")
+        root = temp_dir("saint-topo-cap-")
         for i in range(8):
             add_cpu(root, i, siblings=str(i),
                     capacity=1024 if i < 4 else 512)
@@ -119,14 +130,14 @@ class Detect(unittest.TestCase):
         self.assertEqual(t["p_cpus"], [0, 1, 2, 3])
 
     def test_missing_topology_counts_each_cpu_as_a_core(self):
-        root = tempfile.mkdtemp(prefix="saint-topo-notopo-")
+        root = temp_dir("saint-topo-notopo-")
         for i in range(4):
             add_cpu(root, i)
         t = ct.detect(root=root)
         self.assertEqual(t["physical_cores"], 4)
 
     def test_empty_tree(self):
-        t = ct.detect(root=tempfile.mkdtemp(prefix="saint-topo-empty-"))
+        t = ct.detect(root=temp_dir("saint-topo-empty-"))
         self.assertEqual(t["physical_cores"], 0)
         self.assertEqual(t["numa_nodes"], [])
 
@@ -156,7 +167,7 @@ class Suggest(unittest.TestCase):
         self.assertNotIn("--numa", one["argv"])
 
     def test_noncontiguous_p_cpus_fall_back_to_a_mask(self):
-        root = tempfile.mkdtemp(prefix="saint-topo-mask-")
+        root = temp_dir("saint-topo-mask-")
         for i in range(6):
             add_cpu(root, i, siblings=str(i))
         write(root, ("sys", "devices", "cpu_core", "cpus"), text="0-1,4-5\n")
@@ -175,9 +186,75 @@ class Suggest(unittest.TestCase):
                 ct.suggest(ct.detect(root=make_plain8()), prio=bad)
 
     def test_empty_tree_declines(self):
-        s = ct.suggest(ct.detect(root=tempfile.mkdtemp(prefix="saint-topo-none-")))
+        s = ct.suggest(ct.detect(root=temp_dir("saint-topo-none-")))
         self.assertFalse(s["offered"])
         self.assertEqual(s["argv"], [])
+
+
+class OsGatedReport(unittest.TestCase):
+    def test_linux_report_uses_sysfs_suggester_and_prio(self):
+        report = ct.build_report(
+            sensor={"os": "linux"},
+            prio=2,
+            root=make_285h(),
+        )
+        self.assertTrue(report["supported"])
+        self.assertEqual(report["suggestion"]["argv"][-2:],
+                         ["--prio", "2"])
+        text = ct.render_text(report)
+        self.assertIn("Linux: when support is confirmed, reads live CPU", text)
+        self.assertIn("Windows:", text)
+        self.assertIn("macOS:", text)
+        self.assertIn("No speedup was measured or is claimed.", text)
+        self.assertIn("stock weights only", text)
+
+    def test_non_linux_and_unknown_os_never_inspect_or_recommend_sysfs(self):
+        phrase = ct.UNKNOWN_PHRASE
+        for os_name in ("windows", "macos", "unknown"):
+            with self.subTest(os=os_name):
+                report = ct.build_report(sensor={"os": os_name},
+                                         root="/path/that/does/not/exist")
+                self.assertFalse(report["supported"])
+                self.assertIsNone(report["topology"])
+                text = ct.render_text(report)
+                self.assertEqual(text.count(phrase), 1)
+                self.assertIn("Linux:", text)
+                self.assertIn("Windows:", text)
+                self.assertIn("macOS:", text)
+                self.assertIn("No placement is recommended.", text)
+
+    def test_linux_without_readable_topology_declines(self):
+        report = ct.build_report(sensor={"os": "linux"},
+                                 root=temp_dir("saint-topo-report-empty-"))
+        self.assertFalse(report["supported"])
+        self.assertIn(ct.UNKNOWN_PHRASE, ct.render_text(report))
+
+    def test_linux_report_rejects_invalid_priority(self):
+        with self.assertRaises(ValueError):
+            ct.build_report(sensor={"os": "linux"},
+                            prio=4,
+                            root=make_plain8())
+
+    def test_usage_error_marks_linux_support_unknown_without_sysfs_topology(self):
+        with mock.patch.object(ct, "detect", return_value={"physical_cores": 0}):
+            notes = ct.usage_error_os_explanation({"os": "linux"})
+        self.assertEqual(notes.count(ct.UNKNOWN_PHRASE), 1)
+        self.assertIn("Linux:", notes)
+        self.assertIn("Windows:", notes)
+        self.assertIn("macOS:", notes)
+
+    def test_cli_topology_error_prints_os_explanation_and_exits_two(self):
+        err = io.StringIO()
+        with mock.patch.object(ct, "detect",
+                               side_effect=OSError("sysfs read failed")):
+            with contextlib.redirect_stderr(err):
+                result = cli.main(["cpu-topology"])
+        self.assertEqual(result, 2)
+        text = err.getvalue()
+        self.assertIn("sysfs read failed", text)
+        self.assertEqual(text.count(ct.UNKNOWN_PHRASE), 1)
+        for system in ("Linux:", "Windows:", "macOS:"):
+            self.assertIn(system, text)
 
 
 if __name__ == "__main__":

@@ -57,6 +57,7 @@ COMMAND_TO_FEATURE = {
     "igpu-check": ("igpu-check",),
     "npu-check": ("npu-check",),
     "second-gpu": ("second-gpu",),
+    "cpu-topology": ("cpu-topology",),
     "tensor-split": ("tensor-split",),
     "optane-snapshot": ("optane-snapshot",),
     "optane-experts": ("optane-experts",),

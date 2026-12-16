@@ -11,7 +11,7 @@ import tempfile
 import unittest
 
 SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src")
-SUBCOMMANDS = ("run", "once", "check", "report", "rotate-logs", "apply", "rollback", "gguf-audit", "weight-audit", "weight-tune", "snapshot", "reasoning-guard", "gpu-unlock", "bench-engines", "route", "export-results", "cold-experts", "cold-stream", "bandwidth-pool", "bandwidth-runtime", "roofline", "find-models", "start", "ui", "findings", "memory", "diagnose", "tune", "basalt", "os", "idle-hardware", "igpu-check", "npu-check", "second-gpu", "tensor-split", "optane-snapshot", "optane-experts", "idle-drafter", "cliff-replay", "profile-slow", "time-to-answer", "speed-levers", "turboquant", "prompt-cache", "batch-tuning", "engine-catalog", "ternary-kernel", "launch-snippets", "cli-ui", "describe")
+SUBCOMMANDS = ("run", "once", "check", "report", "rotate-logs", "apply", "rollback", "gguf-audit", "weight-audit", "weight-tune", "snapshot", "reasoning-guard", "gpu-unlock", "bench-engines", "route", "export-results", "cold-experts", "cold-stream", "bandwidth-pool", "bandwidth-runtime", "roofline", "find-models", "start", "ui", "findings", "memory", "diagnose", "tune", "basalt", "os", "idle-hardware", "igpu-check", "npu-check", "second-gpu", "tensor-split", "optane-snapshot", "cpu-topology", "optane-experts", "idle-drafter", "cliff-replay", "profile-slow", "time-to-answer", "speed-levers", "turboquant", "prompt-cache", "batch-tuning", "engine-catalog", "ternary-kernel", "launch-snippets", "cli-ui", "describe")
 TOP_FIELDS = ("schema_version", "program", "version", "subcommands", "environment",
               "files_written", "exit_codes", "engine_adapters", "safety")
 
@@ -29,7 +29,7 @@ class HelpTests(unittest.TestCase):
         path = tempfile.mkdtemp(prefix="saint-cli-test-",
                                 dir=os.environ.get("TMPDIR",
                                                    tempfile.gettempdir()))
-        print("PERSISTENT_CLI_TEST_TEMP_PATH=%s" % path, flush=True)
+        print("PERSISTENT_CLI_TEST_TEMP_PATH=%s" % path, file=sys.stderr, flush=True)
         self.tmp = path
 
     def test_help_has_no_stale_usage_or_stray_command_line(self):
@@ -87,6 +87,23 @@ class HelpTests(unittest.TestCase):
         p = run_cli("no-such-command", cwd=self.tmp)
         self.assertEqual(p.returncode, 2)
 
+    def test_cpu_topology_usage_error_prints_feature_os_explanation(self):
+        p = run_cli("cpu-topology", "--prio", "4", cwd=self.tmp)
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("Saint detected", p.stderr)
+        for system in ("Linux:", "Windows:", "macOS:"):
+            self.assertIn(system, p.stderr)
+        self.assertNotIn("\u2014", p.stderr)
+
+    def test_cpu_topology_command_is_read_only_and_explains_platforms(self):
+        p = run_cli("cpu-topology", cwd=self.tmp)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        for expected in ("CPU topology and NUMA placement advice",
+                         "Linux:", "Windows:", "macOS:",
+                         "No speedup was measured or is claimed."):
+            self.assertIn(expected, p.stdout)
+        self.assertNotIn("\u2014", p.stdout)
+
     def test_report_without_data_exits_1(self):
         p = run_cli("report", "--date", "2000-01-01", cwd=self.tmp)
         self.assertEqual(p.returncode, 1)
@@ -99,7 +116,7 @@ class DescribeTests(unittest.TestCase):
         path = tempfile.mkdtemp(prefix="saint-cli-test-",
                                 dir=os.environ.get("TMPDIR",
                                                    tempfile.gettempdir()))
-        print("PERSISTENT_CLI_TEST_TEMP_PATH=%s" % path, flush=True)
+        print("PERSISTENT_CLI_TEST_TEMP_PATH=%s" % path, file=sys.stderr, flush=True)
         self.tmp = path
 
     def manifest(self):

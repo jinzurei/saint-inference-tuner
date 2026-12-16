@@ -24,6 +24,9 @@ import os
 import re
 
 LABEL = "output-neutral"
+UNKNOWN_PHRASE = (
+    "Saint could not confirm support on this machine, so it will not recommend this."
+)
 
 _NODE_RE = re.compile(r"^node[0-9]+$")
 _CPU_RE = re.compile(r"^cpu[0-9]+$")
@@ -250,3 +253,86 @@ def suggest(topo, prio=None):
         "argv": argv,
         "reason": "; ".join(parts),
     }
+
+
+def os_explanation(sensor):
+    """Explain Linux sysfs support and the unsupported platform differences."""
+    from . import oslayer
+
+    os_name = sensor.get("os", "unknown") if isinstance(sensor, dict) else "unknown"
+    lines = [oslayer.detected_os_phrase(sensor)]
+    lines.extend((
+        "  Linux: when support is confirmed, reads live CPU, P-core and NUMA "
+        "topology from sysfs read-only; otherwise it makes no placement recommendation.",
+        "  Windows: Linux sysfs is not assumed and Windows topology APIs are not "
+        "queried, so placement cannot be confirmed.",
+        "  macOS: Linux sysfs is not assumed and macOS topology APIs are not "
+        "queried, so placement cannot be confirmed.",
+    ))
+    if os_name != "linux" and UNKNOWN_PHRASE not in lines:
+        lines.append(UNKNOWN_PHRASE)
+    return "\n".join(lines)
+
+
+def usage_error_os_explanation(sensor):
+    """Include the unsupported notice if Linux topology cannot be confirmed."""
+    explanation = os_explanation(sensor)
+    if not isinstance(sensor, dict) or sensor.get("os") != "linux":
+        return explanation
+    try:
+        if detect().get("physical_cores"):
+            return explanation
+    except (OSError, ValueError):
+        pass
+    if UNKNOWN_PHRASE not in explanation:
+        return UNKNOWN_PHRASE + "\n" + explanation
+    return explanation
+
+
+def build_report(sensor=None, prio=None, root="/"):
+    """Build read-only topology advice only when the detected OS is Linux."""
+    from . import oslayer
+
+    if not isinstance(sensor, dict):
+        sensor = oslayer.detect(which=lambda _name: None,
+                                run=lambda _argv: None)
+    os_name = sensor.get("os", "unknown")
+    topology = None
+    suggestion = None
+    if os_name == "linux":
+        topology = detect(root=root)
+        suggestion = suggest(topology, prio=prio)
+    supported = bool(suggestion and suggestion["offered"])
+    return {
+        "os": os_name,
+        "supported": supported,
+        "topology": topology,
+        "suggestion": suggestion if supported else None,
+        "os_explanation": os_explanation(sensor),
+    }
+
+
+def render_text(report):
+    """Render a read-only topology report without claiming measured gains."""
+    lines = [
+        "CPU topology and NUMA placement advice (read-only; stock weights only)",
+        report["os_explanation"],
+    ]
+    if not report["supported"]:
+        if UNKNOWN_PHRASE not in report["os_explanation"]:
+            lines.append(UNKNOWN_PHRASE)
+        lines.append("No placement is recommended. No setting or process affinity was changed.")
+    else:
+        topology = report["topology"]
+        suggestion = report["suggestion"]
+        lines.append(
+            "Detected %d logical CPUs, %d physical cores, %d P-cores and %d E-cores."
+            % (topology["logical_cpus"], topology["physical_cores"],
+               topology["p_cores"], topology["e_cores"])
+        )
+        lines.append("Suggestion only: " + suggestion["reason"] + ".")
+        lines.append("Suggested llama-server arguments: " + " ".join(
+            suggestion["argv"]))
+        lines.append("No setting or process affinity was changed.")
+    lines.append("No speedup was measured or is claimed.")
+    return "\n".join(lines)

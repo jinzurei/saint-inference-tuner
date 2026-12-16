@@ -82,6 +82,7 @@ EXPERT_FEATURES = (
     ("igpu-check", "Integrated GPU check (read-only, no drafter run)"),
     ("npu-check", "NPU check (read-only inventory, no engine started)"),
     ("second-gpu", "Second GPU (read-only inventory and advice)"),
+    ("cpu-topology", "CPU topology and NUMA placement (read-only, stock weights)"),
     ("tensor-split", "Tensor split (caller-supplied sizes, advice only)"),
     ("optane-snapshot", "Optane snapshot placement check (read-only)"),
     ("optane-experts", "Optane cold-expert placement check (read-only)"),
@@ -584,6 +585,9 @@ class CliUi:
         elif fid == "tensor-split":
             from . import tensor_split_cli
             self.write("\n".join(tensor_split_cli.os_explanation(sensor)))
+        elif fid == "cpu-topology":
+            from . import cpu_topology
+            self.write(cpu_topology.usage_error_os_explanation(sensor))
 
     def _basalt_io(self):
         from . import basalt_tune
@@ -909,6 +913,11 @@ class CliUi:
         from . import second_gpu
         rep = second_gpu.report(sensor=self.deps.sensor())
         self.write(second_gpu.render_text(rep))
+
+    def show_cpu_topology(self):
+        from . import cpu_topology
+        self.write(cpu_topology.render_text(
+            cpu_topology.build_report(sensor=self.deps.sensor())))
 
     def show_optane_snapshot(self):
         from . import optane_snapshot
