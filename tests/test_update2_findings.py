@@ -210,6 +210,70 @@ class TestRendering(unittest.TestCase):
             self.assertIn(key, data)
 
 
+class TestStackView(unittest.TestCase):
+    def test_recorded_pieces_ratios_and_labels(self):
+        rows = {row["id"]: row for row in uf.build_stack_rows()}
+        expected = {
+            "u2-nodraft-decode": (39.74, 1.04, "lossless"),
+            "u2-nodraft-long-prefill": (469.6, 1.00, "lossless"),
+            "ik-q4km-decode": (63.47, 1.67, "changes output"),
+            "ik-q4km-long-prefill": (1014.2, 2.15, "changes output"),
+            "basalt-nvfp4-long-prefill": (1780.0, 3.78, "changes output"),
+            "basalt-stq-structured": (400.0, 10.50, "changes output"),
+            "basalt-stq-decode": (328.2, 8.62, "changes output"),
+            "basalt-stq-svgjs-spec12": (325.7, 8.55, "changes output"),
+        }
+        for row_id, (value, ratio, label) in expected.items():
+            row = rows[row_id]
+            self.assertEqual(row["value"], value, row_id)
+            self.assertEqual(row["ratio"], ratio, row_id)
+            self.assertEqual(row["label"], label, row_id)
+            self.assertEqual(row["unit"], "tok/s", row_id)
+            self.assertEqual(row["u1_unit"], "tok/s", row_id)
+            self.assertIn("Update 1", row["u1_comparison"], row_id)
+
+        conc = rows["basalt-stq-concurrent-4"]
+        self.assertEqual(conc["piece"], "concurrent aggregate")
+        self.assertIsNone(conc["ratio"])
+        self.assertIsNone(conc["u1_value"])
+        self.assertIn("608.7", conc["measured"])
+        self.assertIn("155", conc["measured"])
+        self.assertEqual(conc["label"], "changes output")
+
+        snap = rows["disk-snapshot-ttft"]
+        self.assertEqual(snap["piece"], "time to first token")
+        self.assertEqual(snap["unit"], "ms")
+        self.assertIsNone(snap["ratio"])
+        self.assertIn("50x", snap["u1_comparison"])
+        self.assertIn("108x", snap["u1_comparison"])
+
+    def test_render_stack_text_has_no_combined_claim_or_dashes(self):
+        text = uf.render_stack_text()
+        self.assertIn(uf.STACK_NO_COMBINED_SPEEDUP, text)
+        self.assertIn("never multiplied", text)
+        self.assertNotIn("combined speedup of", text.lower())
+        self.assertNotIn("\u2014", text)
+        self.assertNotIn("\u2013", text)
+
+    def test_stack_view_os_notes(self):
+        from saint_observer import oslayer
+        cases = [
+            ("Linux", "x86_64", "Saint detected Linux."),
+            ("Windows", "AMD64", "Saint detected Windows."),
+            ("Darwin", "arm64", "Saint detected macOS"),
+            ("Plan9", "x86_64", oslayer.UNKNOWN_PHRASE),
+        ]
+        for system, machine, phrase in cases:
+            sensor = oslayer.detect(platform_system=system, machine=machine,
+                                    env={}, which=lambda n: None,
+                                    read_text=lambda p: None)
+            text = uf.render_stack_text(os_sensor=sensor)
+            self.assertIn(phrase, text)
+            for token in ("Linux:", "Windows:", "macOS:", "real Windows machine",
+                          "real macOS machine"):
+                self.assertIn(token, text)
+
+
 class TestSourceHygiene(unittest.TestCase):
     def test_source_has_no_dangerous_calls(self):
         path = os.path.abspath(uf.__file__)

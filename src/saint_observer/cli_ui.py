@@ -4,8 +4,9 @@ Opens with a simple view: detected hardware and local models, the guided
 plan in short plain words, plain "what to try" advice when a model does
 not fit, and a numbered choice to open expert settings. Expert settings
 expose the Update 2 advice and report features through numbered prompts:
-operating system notes, the memory size setting, Basalt knobs, measured
-base vs update 1 vs update 2 benchmarks, the existing slow-spot review,
+operating system notes, the memory size setting, Basalt knobs, the Update 2
+measured stack view and base vs update 1 vs update 2 benchmarks, the
+existing slow-spot review,
 the semi-trusted engine catalog, roofline and drafting break-even,
 offline cliff log replay, the opt-in GPU unlock command printer, idle
 hardware advice, a sanitize-and-preview results export, bottleneck
@@ -54,7 +55,7 @@ EXPERT_FEATURES = (
     ("os", "Operating system notes"),
     ("memory", "Memory setting"),
     ("basalt", "Basalt knobs"),
-    ("benchmarks", "Benchmarks: base vs update 1 vs update 2"),
+    ("benchmarks", "Benchmarks: base vs update 1 vs update 2 and stack view"),
     ("profile-slow", "Slow-spot review (existing measurements only)"),
     ("engine-catalog", "Semi-trusted engine catalog (advice only)"),
     ("roofline", "Roofline and drafting break-even (advice only)"),

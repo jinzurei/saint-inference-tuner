@@ -402,6 +402,33 @@ class TestNewExpertFeatures:
         assert "basalt" in out
         assert "Saint could not confirm support on this machine, so it will not recommend this." in out
 
+    @pytest.mark.parametrize("system,machine,expected", [
+        ("Linux", "x86_64", "Saint detected Linux."),
+        ("Windows", "AMD64", "Saint detected Windows."),
+        ("Darwin", "arm64", "Saint detected macOS"),
+        ("Plan9", "x86_64", "Saint could not confirm support on this machine, so it will not recommend this."),
+    ])
+    def test_benchmarks_stack_view_separate_results_and_os(
+            self, system, machine, expected):
+        sensor = oslayer.detect(platform_system=system, machine=machine,
+                                env={}, which=lambda n: None,
+                                read_text=lambda p: None)
+        plan = make_oversized_plan()
+        deps = cli_ui.CliUiDeps(plan_fn=lambda: plan, os_sensor=sensor)
+        rc, out, _ = run_ui(["1", menu_number("benchmarks"), BACK, "4"], deps)
+        assert rc == 0
+        assert "Update 2 measured stack view" in out
+        assert "never multiplied into one stacked speedup" in out
+        assert "608.7 tok/s total (155 tok/s one chat)" in out
+        assert "not compared: Update 1 ran one request at a time" in out
+        assert "144.8 ms restored (15701.1 ms cold)" in out
+        assert "changes output" in out
+        assert expected in out
+        assert "Linux:" in out and "Windows:" in out and "macOS:" in out
+        assert "No speed in this stack view was measured on a real Windows machine." in out
+        assert "No speed in this stack view was measured on a real macOS machine." in out
+        assert "\u2014" not in out and "\u2013" not in out
+
     def test_speed_levers_labels_changes_output_and_unknown_os(self):
         plan = make_oversized_plan()
         deps = cli_ui.CliUiDeps(plan_fn=lambda: plan, os_sensor=unknown_sensor())

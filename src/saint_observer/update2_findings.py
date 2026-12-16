@@ -1890,6 +1890,248 @@ def tensorfold_hints():
     return out
 
 
+UPDATE2_NODRAFT_ROW = {
+    "id": "update2-nodraft",
+    "title": "Update 2 lossless no-draft crossover cache (P14)",
+    "decode_tps": 39.74,
+    "long_prefill_tps": 469.6,
+    "changes_output": False,
+    "label": "lossless",
+    "source": "bench/graph-update2-20261211-p14/update2-control-nodraft/summary.json",
+}
+
+DISK_SNAPSHOT_TTFT_ROW = {
+    "id": "disk-snapshot-ttft",
+    "title": "Disk snapshot repeat long prompt (stock b12977)",
+    "cold_ttft_ms": 15701.1,
+    "restored_ttft_ms": 144.8,
+    "cold_speedup_x": 108.5,
+    "u1_warm_speedup_x": 50.0,
+    "changes_output": False,
+    "label": "lossless",
+    "source": "bench/speedup-p20-20261211/snapshot/result.json",
+}
+
+STACK_NO_COMBINED_SPEEDUP = (
+    "No combined multiplier: these rows measure separate pieces (and some "
+    "different prompt types). They are never multiplied into one stacked "
+    "speedup, so Update 2 as a whole is not claimed to be 3x, 10x or 50x "
+    "faster than Update 1."
+)
+
+
+def _basalt_by_id(row_id):
+    for row in BASALT_ROWS:
+        if row["id"] == row_id:
+            return row
+    raise ValueError("no Basalt row with id " + repr(row_id))
+
+
+def _sweep_by_config(config):
+    for row in BASALT_KNOB_SWEEP_ROWS:
+        if row["config"] == config:
+            return row
+    raise ValueError("no sweep row with config " + repr(config))
+
+
+def _tps_stack_row(row_id, piece, title, metric, value, u1_value, u1_metric,
+                   changes_output, source, reference=False, approx=None,
+                   extra_vs=None, note=None):
+    ratio = round(value / u1_value, 2) if u1_value else None
+    if reference:
+        comparison = "Update 1 reference"
+    elif ratio is not None:
+        comparison = "%.2fx vs Update 1 %s" % (ratio, u1_metric)
+        if approx:
+            comparison += " (about %s)" % approx
+        if extra_vs:
+            comparison += "; " + extra_vs
+    else:
+        comparison = "not compared: units differ or no Update 1 measurement"
+    return {
+        "id": row_id,
+        "piece": piece,
+        "title": title,
+        "metric": metric,
+        "value": value,
+        "unit": "tok/s",
+        "measured": "%s tok/s" % value,
+        "u1_value": u1_value,
+        "u1_unit": "tok/s" if u1_value is not None else None,
+        "ratio": ratio,
+        "u1_comparison": comparison,
+        "changes_output": bool(changes_output),
+        "label": CHANGES_OUTPUT if changes_output else "lossless",
+        "note": note,
+        "source": source,
+    }
+
+
+def build_stack_rows():
+    """Recorded Update 2 speed pieces as separate results, never multiplied.
+
+    Each row names the measured piece, its units, the Update 1 comparison
+    only where the units match, and whether output changes versus Update 1.
+    """
+    u1 = _row_by_id("update1")
+    u1_decode = u1["decode_tps"]
+    u1_prefill = u1["long_prefill_tps"]
+    nodraft = UPDATE2_NODRAFT_ROW
+    ik = _row_by_id("update2-ik-q4km")
+    nvfp4 = _basalt_by_id("qwen4-35b-a3b-nvfp4-samewindow")
+    stq = _basalt_by_id("qwen4-35b-a3b-stq-2.75")
+    stq_spec = _basalt_by_id("qwen4-35b-a3b-stq-2.75-spec12")
+    stq_dec = _sweep_by_config("U1-stq275-adapt-2-256-070")
+    conc = _sweep_by_config("C2-stq275-maxrun4")
+    snap = DISK_SNAPSHOT_TTFT_ROW
+
+    return [
+        _tps_stack_row(
+            "u1-decode", "decode", "Update 1 (crossover + 3 GiB cache)",
+            "decode_tps", u1_decode, u1_decode, "decode", False,
+            u1["source"], reference=True),
+        _tps_stack_row(
+            "u1-long-prefill", "long prefill",
+            "Update 1 (crossover + 3 GiB cache)", "long_prefill_tps",
+            u1_prefill, u1_prefill, "long prefill", False, u1["source"],
+            reference=True),
+        _tps_stack_row(
+            "u2-nodraft-decode", "decode",
+            "Update 2 no-draft crossover cache (P14)", "decode_tps",
+            nodraft["decode_tps"], u1_decode, "decode", False,
+            nodraft["source"], extra_vs="about flat"),
+        _tps_stack_row(
+            "u2-nodraft-long-prefill", "long prefill",
+            "Update 2 no-draft crossover cache (P14)",
+            "long_prefill_tps", nodraft["long_prefill_tps"], u1_prefill,
+            "long prefill", False, nodraft["source"], extra_vs="about flat"),
+        _tps_stack_row(
+            "ik-q4km-decode", "decode", "ik_llama.cpp Q4_K_M -ncmoe 14, KV q8_0",
+            "decode_tps", ik["decode_tps"], u1_decode, "decode", True,
+            ik["source"], extra_vs="+66.6%"),
+        _tps_stack_row(
+            "ik-q4km-long-prefill", "long prefill",
+            "ik_llama.cpp Q4_K_M -ncmoe 14, KV q8_0",
+            "long_prefill_tps", ik["long_prefill_tps"], u1_prefill,
+            "long prefill", True, ik["source"]),
+        _tps_stack_row(
+            "basalt-nvfp4-long-prefill", "long prefill",
+            "Basalt NVFP4 pack (14 GiB cap)", "long_prefill_tps",
+            nvfp4["long_prefill_tps"], u1_prefill, "long prefill", True,
+            nvfp4["source"], approx="3.8x"),
+        _tps_stack_row(
+            "basalt-stq-structured", "structured",
+            "Basalt STQ 2.75-bit (structured)", "structured_tps",
+            stq["bench_struct_tps"], u1_decode, "decode", True,
+            stq["source"], approx="10.5x",
+            note=("structured-output decode prompt compared with Update 1 "
+                  "graph-v1 median decode; the prompt mix differs")),
+        _tps_stack_row(
+            "basalt-stq-decode", "decode",
+            "Basalt STQ 2.75-bit decode (P32 U1)", "decode_tps",
+            stq_dec["decode_tps_median"], u1_decode, "decode", True,
+            BASALT_KNOB_SWEEP_SOURCE, approx="8.6x"),
+        _tps_stack_row(
+            "basalt-stq-svgjs-spec12", "SVG+JS",
+            "Basalt STQ 2.75-bit + --spec 12", "svgjs_tps",
+            stq_spec["svgjs_tps"], u1_decode, "decode", True,
+            stq_spec["source"], approx="8.6x",
+            note=("SVG+JS prompt compared with Update 1 graph-v1 median "
+                  "decode; Update 1 has no SVG+JS row")),
+        {
+            "id": "basalt-stq-concurrent-4",
+            "piece": "concurrent aggregate",
+            "title": "Basalt STQ 2.75-bit, 4 requests",
+            "metric": "concurrent_aggregate_tps",
+            "value": conc["conc"]["aggregate_tps_best"],
+            "unit": "tok/s",
+            "measured": "608.7 tok/s total (155 tok/s one chat)",
+            "u1_value": None,
+            "u1_unit": None,
+            "ratio": None,
+            "u1_comparison": "not compared: Update 1 ran one request at a time",
+            "changes_output": True,
+            "label": CHANGES_OUTPUT,
+            "note": ("aggregate of 4 chats, not one chat; single chat was "
+                     "155 tok/s; output identity unchecked, which counts as "
+                     "changes output"),
+            "source": BASALT_KNOB_SWEEP_SOURCE,
+        },
+        {
+            "id": snap["id"],
+            "piece": "time to first token",
+            "title": "Disk snapshot repeat long prompt",
+            "metric": "ttft_ms",
+            "value": snap["restored_ttft_ms"],
+            "unit": "ms",
+            "measured": "%.1f ms restored (%.1f ms cold)"
+                        % (snap["restored_ttft_ms"], snap["cold_ttft_ms"]),
+            "u1_value": None,
+            "u1_unit": "ms",
+            "ratio": None,
+            "u1_comparison": "about 50x start vs Update 1 warm; 108x vs cold",
+            "changes_output": False,
+            "label": "lossless",
+            "note": ("start time for a repeated long prompt, not generation "
+                     "speed; greedy tokens after restore matched in P20"),
+            "source": snap["source"],
+        },
+    ]
+
+
+def _stack_os_lines(os_sensor):
+    from saint_observer import oslayer
+    sensor = os_sensor if isinstance(os_sensor, dict) else {
+        "os": "unknown", "features": {}}
+    os_name = sensor.get("os", "unknown")
+    lines = ["OS notes for this stack view:"]
+    lines.append("  " + oslayer.detected_os_phrase(sensor))
+    lines.append(
+        "  Linux: every row above was measured on Laplace, one Linux machine "
+        "with an RTX 5060 Ti running Qwen4-35B-A3B, using CUDA builds of stock "
+        "llama.cpp, the crossover build, ik_llama.cpp and Basalt under systemd "
+        "memory scopes; disk snapshots used the llama-server slot API.")
+    lines.append(
+        "  Windows: CUDA builds of llama.cpp and Basalt can run on NVIDIA "
+        "Blackwell on Windows, but Windows has no systemd memory scopes or "
+        "Linux direct I/O, so memory-cap and cold-expert behavior differ. "
+        "No speed in this stack view was measured on a real Windows machine.")
+    lines.append(
+        "  macOS: Basalt and CUDA do not run on Apple Silicon; a Mac would use "
+        "llama.cpp Metal or MLX with unified memory, a different performance "
+        "profile. No speed in this stack view was measured on a real macOS "
+        "machine.")
+    if os_name == "unknown":
+        lines.append("  No row in this stack view is recommended here.")
+    else:
+        lines.append(
+            "  Windows and macOS support was checked on simulated sensors "
+            "only, never on a real Windows or macOS machine.")
+    return lines
+
+
+def render_stack_text(os_sensor=None):
+    """Render the measured Update 2 pieces as a stack of separate results."""
+    widths = (20, 42, 36, 50, 15)
+    headers = ("piece", "configuration", "measured", "vs Update 1", "output")
+    lines = [
+        "Update 2 measured stack view (Laplace RTX 5060 Ti, Qwen4-35B-A3B)",
+        STACK_NO_COMBINED_SPEEDUP,
+        "",
+        " ".join(h.ljust(w) for h, w in zip(headers, widths)),
+        " ".join("-" * w for w in widths),
+    ]
+    for row in build_stack_rows():
+        cells = (row["piece"], row["title"], row["measured"],
+                 row["u1_comparison"], row["label"])
+        lines.append(" ".join(str(c).ljust(w) for c, w in zip(cells, widths)).rstrip())
+        if row.get("note"):
+            lines.append("  note: " + row["note"])
+    lines.append("")
+    lines.extend(_stack_os_lines(os_sensor))
+    return "\n".join(lines)
+
+
 def _lay_block(lay_lines):
     if not lay_lines:
         return []
@@ -1902,7 +2144,8 @@ def render_text(os_sensor=None):
     os_sensor: an oslayer.detect() dict, or None to skip the OS notes. When
     given, the text ends with per-feature notes on how Linux, Windows and
     macOS differ and why a feature may not work or may only warn."""
-    lines = []
+    lines = render_stack_text(os_sensor=os_sensor).splitlines()
+    lines.append("")
     lines.append("Saint Update 2 verified findings (Laplace, RTX 5060 Ti 16 GB)")
     lines.append("")
 
@@ -2079,6 +2322,8 @@ def as_json(os_sensor=None):
 
     os_sensor: an oslayer.detect() dict, or None to skip the OS notes."""
     data = {
+            "stack_rows": build_stack_rows(),
+            "stack_no_combined_speedup": STACK_NO_COMBINED_SPEEDUP,
             "rows": VERIFIED_LAPLACE_ROWS,
             "speedups": speedups(),
             "defer_ple": defer_ple_hint("ik_llama.cpp", "NVFP4", True),
