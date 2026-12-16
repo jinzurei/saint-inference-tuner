@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, autofit, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, loop-plan, memtruth, output-labels, identity, optane-snapshot, optane-experts, cliff-replay, profile-slow, specdecode, restart-manager, metrics-source, dio-check, headroom, draft-policy, cost-model, time-to-answer, speed-levers, turboquant, prompt-cache, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, autofit, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, loop-plan, memtruth, output-labels, identity, optane-snapshot, optane-experts, cliff-replay, profile-slow, profile-store, specdecode, restart-manager, metrics-source, dio-check, headroom, draft-policy, cost-model, time-to-answer, speed-levers, turboquant, prompt-cache, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -375,6 +375,10 @@ def usage_error_os_notes(argv):
         if command == "profile-slow":
             from . import profile_slow
             return joined(oslayer.engine_notes(sensor, profile_slow.PROFILE_SLOW_OS_FEATURES)) + "\n" + profile_slow.os_explanation(sensor)
+        if command == "profile-store":
+            from . import profile_store_cli
+            return profile_store_cli.os_explanation(
+                sensor.get("os") if isinstance(sensor, dict) else None)
         if command == "restart-manager":
             from . import restart_manager_cli
             return restart_manager_cli.os_explanation(sensor)
@@ -1369,6 +1373,22 @@ def build_parser(prog=None):
         formatter_class=_Fmt)
     ps.add_argument("--json", action="store_true", help="print the report as JSON")
 
+    pstore = sp.add_parser(
+        "profile-store",
+        help="read-only listing of a caller-supplied profile store",
+        description=("Read and list entries and keys from a caller-supplied JSONL profile store. "
+                     "Optionally show the winning entry for --key HASH, including any borrowed "
+                     "winner returned by the profile store. This command never creates or changes "
+                     "the store and does not invent measurements."),
+        epilog=_ex("examples:\n"
+                   "  saint-tuner profile-store --store profiles.jsonl\n"
+                   "  saint-tuner profile-store --store profiles.jsonl --key 0123abcd\n", prog),
+        formatter_class=_Fmt)
+    pstore.add_argument("--store", default=None, metavar="PATH",
+                        help="caller-supplied JSONL profile store to read (required)")
+    pstore.add_argument("--key", default=None, metavar="HASH",
+                        help="print the winning entry for this key hash")
+
     sd = sp.add_parser(
         "specdecode",
         help="compare two caller-supplied Prometheus spec-decode metrics files (read-only)",
@@ -1637,7 +1657,7 @@ def build_parser(prog=None):
                                     "try' advice when a model does not fit, and a numbered choice to open expert "
                                     "settings. Expert settings cover operating system notes, the memory size "
                                     "setting, Basalt knobs, measured base vs update 1 vs update 2 benchmarks, "
-                                    "slow-spot review, the semi-trusted engine catalog, roofline and drafting "
+                                    "slow-spot review, the read-only caller-supplied profile store, the semi-trusted engine catalog, roofline and drafting "
                                     "break-even, cliff log replay, the opt-in GPU unlock yes-or-no flow, idle "
                                     "hardware advice, the idle-drafter CPU self-check, the read-only second-GPU inventory, CPU topology and NUMA placement advice, tensor-split advice, read-only NVFP4 file hints, the read-only shared-expert dedup loop plan, the opt-in output-labels list, Optane snapshot placement, a sanitize-and-preview export, bottleneck diagnosis, the "
                                     "Update 2 findings and bounded open evidence view, the engine recommender "
@@ -2154,6 +2174,9 @@ def main(argv=None):
     if cmd == "profile-slow":
         from . import profile_slow
         return profile_slow.cmd_profile_slow(a)
+    if cmd == "profile-store":
+        from . import profile_store_cli
+        return profile_store_cli.cmd_profile_store(a)
     if cmd == "restart-manager":
         from . import restart_manager_cli, oslayer
         return restart_manager_cli.cmd_restart_manager(a, os_sensor=oslayer.detect())

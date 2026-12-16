@@ -77,6 +77,7 @@ EXPERT_FEATURES = (
     ("benchmarks", "Benchmarks: base vs update 1 vs update 2 and stack view"),
     ("findings", "Update 2 findings and bounded open evidence (read-only, not accepted)"),
     ("profile-slow", "Slow-spot review (existing measurements only)"),
+    ("profile-store", "Profile store (caller-supplied JSONL, read-only)"),
     ("specdecode", "Speculative-decoding counters (two local files, read-only)"),
     ("draft-policy", "Draft policy (caller-supplied sweep records, read-only)"),
     ("cost-model", "Cost model (caller-supplied numbers, read-only estimate)"),
@@ -521,6 +522,7 @@ class CliUi:
         """Print an expert feature's existing OS explanation on an error path."""
         from . import (bandwidth_pool, check, cliff_warning, cold_expert_tuner,
                        diagnose, find_models, memory_cap, profile_slow,
+                       profile_store_cli,
                        reasoning_guard, report, results_export, roofline_cmd,
                        speed_levers, time_to_answer_cmd, warm_router)
         if fid == "npu-check" and self.deps.os_sensor is None:
@@ -573,6 +575,9 @@ class CliUi:
         elif fid == "profile-slow":
             self._write_os_notes(profile_slow.PROFILE_SLOW_OS_FEATURES)
             self.write(profile_slow.os_explanation(sensor))
+        elif fid == "profile-store":
+            self.write(profile_store_cli.os_explanation(
+                sensor.get("os") if isinstance(sensor, dict) else None))
         elif fid == "specdecode":
             from . import specdecode_cli
             self.write(specdecode_cli.os_explanation(sensor))
@@ -692,6 +697,23 @@ class CliUi:
         self.write(profile_slow.render_text(report))
         self._write_os_notes(profile_slow.PROFILE_SLOW_OS_FEATURES)
         self.write(profile_slow.os_explanation(self.deps.sensor()))
+
+    def show_profile_store(self):
+        from . import profile_store_cli
+        sensor = self.deps.sensor()
+        self.write(profile_store_cli.os_explanation(
+            sensor.get("os") if isinstance(sensor, dict) else None))
+        path = self.ask("Path to caller-supplied profile store (blank to cancel): ")
+        if not path:
+            self.write("Cancelled. Nothing was written.")
+            return
+        key_hash = self.ask("Optional key hash (blank to list only): ")
+        try:
+            report = profile_store_cli.read_report(path, key_hash or None)
+        except (OSError, ValueError) as exc:
+            self.write("error: cannot read profile store %s: %s" % (path, exc))
+            return
+        self.write(profile_store_cli.render_text(report))
 
     def show_engine_catalog(self):
         from . import engine_recommender
