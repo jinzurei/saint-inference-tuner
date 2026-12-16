@@ -30,6 +30,13 @@ ROOFLINE_LAY = {
 
 DEFAULT_DRAFT_K = 3
 
+ROOFLINE_OS_FEATURES = ("llama_cpp_cuda", "llama_cpp_metal")
+
+
+def os_notes(sensor):
+    """Per-feature OS lines for the engine paths behind the roofline ceiling."""
+    return oslayer.engine_notes(sensor, ROOFLINE_OS_FEATURES)
+
 
 def _validate_positive(value, name):
     """Raise ValueError if *value* is not a positive finite number."""
@@ -147,12 +154,11 @@ def analyze(
         if measured_hardware else None,
     }
 
-    os_notes = oslayer.engine_notes(os_sensor, ("llama_cpp_cuda", "llama_cpp_metal")) \
-        if os_sensor is not None else None
+    notes_os = os_notes(os_sensor) if os_sensor is not None else None
 
     return {
         "advice_only": True,
-        "os_notes": os_notes,
+        "os_notes": notes_os,
         "model": model,
         "inputs": inputs,
         "ceiling": ceiling,

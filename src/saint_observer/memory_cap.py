@@ -923,6 +923,13 @@ def render_memory(view):
     return "\n".join(lines)
 
 
+def _error_with_os_notes(err, msg, os_sensor=None):
+    from saint_observer import oslayer
+    sensor = os_sensor if os_sensor is not None else oslayer.detect()
+    print("error: %s" % msg, file=err)
+    print("\n".join(oslayer.engine_notes(sensor, MEMORY_OS_FEATURES)), file=err)
+
+
 def cmd_memory(args, out=None, err=None, io=None, os_sensor=None):
     """The saint-tuner memory command. Advice only by default; --set and
     --reset write the saved setting only after an explicit y typed on a
@@ -937,14 +944,14 @@ def cmd_memory(args, out=None, err=None, io=None, os_sensor=None):
     try:
         snap = io.snap()
     except ValueError as e:
-        print("error: %s" % e, file=err)
+        _error_with_os_notes(err, e, os_sensor)
         return 2
     total_mib = snap["total_mib"]
 
     set_to = getattr(args, "set_gib", None)
     do_reset = getattr(args, "reset", False)
     if set_to is not None and do_reset:
-        print("error: pick one of --set or --reset", file=err)
+        _error_with_os_notes(err, "pick one of --set or --reset", os_sensor)
         return 2
 
     if set_to is None and not do_reset:
@@ -955,7 +962,7 @@ def cmd_memory(args, out=None, err=None, io=None, os_sensor=None):
             view = memory_view(io, model_path=getattr(args, "model", None),
                                os_sensor=sensor)
         except ValueError as e:
-            print("error: %s" % e, file=err)
+            _error_with_os_notes(err, e, os_sensor)
             return 2
         if getattr(args, "json", False):
             print(json.dumps(view, indent=2, sort_keys=True), file=out)
@@ -968,7 +975,7 @@ def cmd_memory(args, out=None, err=None, io=None, os_sensor=None):
         new = (float(default_cap_gib(total_mib)) if do_reset
                else parse_cap_value(set_to, "--set", total_mib))
     except ValueError as e:
-        print("error: %s" % e, file=err)
+        _error_with_os_notes(err, e, os_sensor)
         return 2
     warning = cap_warning(new, total_mib)
 

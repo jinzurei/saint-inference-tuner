@@ -13,6 +13,7 @@ import json
 import math
 import os
 import statistics
+import sys
 from datetime import datetime
 
 from . import oslayer
@@ -414,12 +415,24 @@ def build_parser(prog="saint-tuner report"):
 def main(argv=None, parsed=None, os_sensor=None):
     """Run report. parsed lets the top-level CLI reuse its own subparser."""
     a = parsed if parsed is not None else build_parser().parse_args(argv)
-    rep = build_report(a.date, a.data_dir, a.profiles, os_sensor=os_sensor)
-    md, js = write_reports(rep, a.out_dir)
+    sensor = os_sensor if os_sensor is not None else oslayer.detect()
+    try:
+        rep = build_report(a.date, a.data_dir, a.profiles, os_sensor=sensor)
+        md, js = write_reports(rep, a.out_dir)
+    except FileNotFoundError as e:
+        print("error: %s" % e, file=sys.stderr)
+        print("\n".join(os_notes(sensor)), file=sys.stderr)
+        return 1
+    except (ValueError, OSError) as e:
+        print("error: %s" % e, file=sys.stderr)
+        print("\n".join(os_notes(sensor)), file=sys.stderr)
+        return 2
     print("wrote %s and %s" % (md, js))
     print("\n".join(rep["os_notes"]))
     return md, js
 
 
 if __name__ == "__main__":
-    main()
+    _result = main()
+    if isinstance(_result, int):
+        sys.exit(_result)

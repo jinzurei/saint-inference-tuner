@@ -549,6 +549,13 @@ def apply_fix(finding, evidence, io, out_lines):
     return outcome
 
 
+def _error_with_os_notes(err, msg, os_sensor=None):
+    from saint_observer import oslayer
+    sensor = os_sensor if os_sensor is not None else oslayer.detect()
+    print("error: %s" % msg, file=err)
+    print("\n".join(_os_note_lines(sensor)), file=err)
+
+
 def cmd_diagnose(args, out=None, err=None, io=None, evidence_fn=None,
                  os_sensor=None):
     """The saint-tuner diagnose command. Advice only by default; --fix
@@ -565,7 +572,7 @@ def cmd_diagnose(args, out=None, err=None, io=None, evidence_fn=None,
         evidence = evidence_fn() if evidence_fn is not None \
             else default_evidence(environ=io.environ)
     except ValueError as e:
-        print("error: %s" % e, file=err)
+        _error_with_os_notes(err, e, os_sensor)
         return 2
     findings = diagnose(evidence)
     if os_sensor is None:
@@ -580,9 +587,9 @@ def cmd_diagnose(args, out=None, err=None, io=None, evidence_fn=None,
         return 0
     match = [f for f in findings if f["id"] == fix_id]
     if not match:
-        print("error: no current finding with id %r (run saint-tuner "
-              "diagnose for the list); nothing was written" % fix_id,
-              file=err)
+        _error_with_os_notes(
+            err, "no current finding with id %r (run saint-tuner "
+            "diagnose for the list); nothing was written" % fix_id, os_sensor)
         return 2
     lines = []
     result = apply_fix(match[0], evidence, io, lines)

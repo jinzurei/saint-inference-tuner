@@ -761,7 +761,7 @@ def _subparser_map(ap):
 
 def _gguf_audit_main(a, ap):
     """Run the read-only GGUF audit; exit 0 ok, 1 warnings, 2 alerts."""
-    from . import gguf_audit
+    from . import gguf_audit, osport
     row_pins = None
     try:
         pin = gguf_audit.normalize_pin(a.pin) if a.pin else None
@@ -769,6 +769,7 @@ def _gguf_audit_main(a, ap):
             with open(a.row_pins, encoding="utf-8") as f:
                 row_pins = json.load(f)
     except (ValueError, OSError) as e:
+        print("\n".join(gguf_audit.os_notes(osport.platform_name())), file=sys.stderr)
         ap.error(str(e))
     result = gguf_audit.audit(a.path, pin=pin, row_pins=row_pins, hash_file=not a.no_hash)
     print(gguf_audit.render_json(result) if a.json else gguf_audit.render_text(result))
@@ -778,14 +779,17 @@ def _gguf_audit_main(a, ap):
 def _route_main(a, ap):
     """Print a warm-pair routing decision (advice only); exit 0 ok, 2 bad input."""
     from . import oslayer, warm_router
+    sensor = oslayer.detect()
     try:
         cfg = warm_router.load_config_file(a.config) if a.config else warm_router.DEFAULT_CONFIG
         healthy = {n: False for n in a.down} if a.down else None
         decision = warm_router.route(cfg, workload=a.workload, max_tokens=a.max_tokens, healthy=healthy)
     except (ValueError, OSError, warm_router.NoBackendError) as e:
         print(f"error: {e}", file=sys.stderr)
+        print("\n".join(oslayer.engine_notes(sensor, warm_router.ROUTE_OS_FEATURES)),
+              file=sys.stderr)
+        print(warm_router.os_explanation(sensor), file=sys.stderr)
         return 2
-    sensor = oslayer.detect()
     if a.json:
         decision = dict(decision)
         decision["os"] = sensor.get("os", "unknown")
@@ -872,14 +876,17 @@ def _snapshot_main(a, ap):
 def _reasoning_guard_main(a, ap):
     from . import oslayer
     from . import reasoning_guard as rgm
+    sensor = oslayer.detect()
     try:
         t = rgm.ReasoningTracker(a.n_ctx, reserve_answer_tokens=a.reserve)
         t.add_prompt(a.prompt_tokens); t.add_reasoning(a.reasoning_tokens); t.add_answer(a.answer_tokens)
         res = t.check()
     except ValueError as e:
         print("reasoning-guard: %s" % e, file=sys.stderr)
+        print("\n".join(oslayer.engine_notes(sensor, rgm.REASONING_GUARD_OS_FEATURES)),
+              file=sys.stderr)
+        print(rgm.os_explanation(sensor), file=sys.stderr)
         return 2
-    sensor = oslayer.detect()
     if a.json:
         res = dict(res)
         res["os"] = sensor.get("os", "unknown")
@@ -904,12 +911,13 @@ def _gpu_unlock_main(a, ap):
 
 def _bench_engines_main(a, ap):
     from . import engine_runner as er
+    from . import oslayer
+    sensor = oslayer.detect()
     if a.list or not a.results:
         for k, v in er.ENGINES.items():
             print("%s: %s" % (k, v))
-        from . import oslayer
         print("")
-        print("\n".join(oslayer.engine_notes(oslayer.detect())))
+        print("\n".join(oslayer.engine_notes(sensor)))
         return 0
     try:
         with open(a.results) as f:
@@ -917,26 +925,29 @@ def _bench_engines_main(a, ap):
         table = er.compare_table(er.summarize(data), a.baseline)
     except (ValueError, OSError, KeyError) as e:
         print("bench-engines: %s" % e, file=sys.stderr)
+        print("\n".join(oslayer.engine_notes(sensor)), file=sys.stderr)
         return 2
-    from . import oslayer
     print(table)
     print("")
-    print("\n".join(oslayer.engine_notes(oslayer.detect())))
+    print("\n".join(oslayer.engine_notes(sensor)))
     return 0
 
 
 def _export_results_main(a, ap):
     """Build (and optionally write to a NEW file) a sanitized results bundle; nothing is uploaded."""
     from . import results_export
+    from . import oslayer
+    sensor = oslayer.detect()
     try:
         with open(a.input, "r", encoding="utf-8") as f:
             measurement = json.load(f)
-        bundle = results_export.build_bundle(measurement, private=tuple(a.private))
-        text = results_export.to_markdown(bundle) if a.format == "md" else results_export.to_json(bundle)
+        bundle = results_export.build_bundle(measurement, private=tuple(a.private), os_sensor=sensor)
+        text = results_export.to_markdown(bundle, os_sensor=sensor) if a.format == "md" else results_export.to_json(bundle)
         if a.out:
             results_export.write_new_file(a.out, text)
     except (ValueError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
+        print(results_export.os_notes_text(sensor), file=sys.stderr)
         return 2
     if a.out:
         print(f"wrote {a.out}. Nothing was uploaded. You choose whether to share this file.")
@@ -950,18 +961,15 @@ def _cold_experts_main(a, ap):
     """Print the read-only cold-expert plan (advice only); exit 0 ok, 2 bad input."""
     from . import cold_expert_tuner as cet
     from . import oslayer
+    sensor = oslayer.detect()
+    notes = cet.os_notes(sensor)
     try:
         plan = cet.analyze(a.model, vram_free_mib=a.vram_free_mib,
                            ram_free_mib=a.ram_free_mib)
     except (ValueError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
+        print("\n".join(notes), file=sys.stderr)
         return 2
-    sensor = oslayer.detect()
-    notes = oslayer.engine_notes(sensor, ("direct_io",))
-    notes.append(
-        "The model file itself is read with ordinary file permissions on Linux, "
-        "drive-letter paths and ACLs on Windows, and POSIX permissions on macOS; "
-        "a missing or permission-protected file cannot be read on any of them.")
     if a.json:
         d = plan.to_dict() if hasattr(plan, "to_dict") else dict(plan)
         d["os"] = sensor.get("os", "unknown")
@@ -977,14 +985,16 @@ def _cold_experts_main(a, ap):
 def _findings_main(a, ap):
     """Print the Update 2 findings (advice only); exit 0 ok, 1 when --check finds a mismatch."""
     from . import update2_findings as uf
+    from . import oslayer
+    sensor = oslayer.detect()
     if a.check:
         problems = uf.check_against_bench(a.check)
         for p in problems:
             print(p, file=sys.stderr)
         if problems:
+            print("\n".join(oslayer.engine_notes(sensor, uf.FINDINGS_OS_FEATURES)),
+                  file=sys.stderr)
             return 1
-    from . import oslayer
-    sensor = oslayer.detect()
     print(uf.as_json(os_sensor=sensor) if a.json
           else uf.render_text(os_sensor=sensor))
     return 0
@@ -1002,14 +1012,16 @@ def _roofline_main(a, ap):
     """Print the roofline ceiling and draft guard (advice only); exit 0 ok, 2 bad input."""
     from . import roofline_cmd as rc
     from . import oslayer
+    sensor = oslayer.detect()
     try:
         res = rc.analyze(model=a.model, active_gib=a.active_gib, bandwidth_gbs=a.bandwidth_gbs,
                          gpu=a.gpu, measured_tps=a.measured_tps, acceptance=a.acceptance,
                          draft_cost=a.draft_cost, draft_k=a.draft_k,
                          measured_hardware=_read_measured_hw(a),
-                         os_sensor=oslayer.detect())
+                         os_sensor=sensor)
     except ValueError as e:
         print(f"error: {e}", file=sys.stderr)
+        print("\n".join(rc.os_notes(sensor)), file=sys.stderr)
         return 2
     print(rc.render_json(res) if a.json else rc.render_text(res))
     return 0
@@ -1029,6 +1041,8 @@ def _bandwidth_pool_main(a, ap):
         v = getattr(a, flag)
         if v is not None:
             kwargs[key] = v
+    sensor = oslayer.detect()
+    notes = bp.os_notes(sensor)
     try:
         measured = _read_measured_hw(a)
         if measured:
@@ -1042,9 +1056,8 @@ def _bandwidth_pool_main(a, ap):
                        silicon=silicon, **kwargs)
     except ValueError as e:
         print(f"error: {e}", file=sys.stderr)
+        print("\n".join(notes), file=sys.stderr)
         return 2
-    sensor = oslayer.detect()
-    notes = oslayer.engine_notes(sensor, ("optane_numa", "idle_hardware_probe"))
     if a.json:
         d = plan.to_dict() if hasattr(plan, "to_dict") else dict(plan)
         d["os"] = sensor.get("os", "unknown")
@@ -1060,13 +1073,15 @@ def _bandwidth_pool_main(a, ap):
 def _find_models_main(a, ap):
     """Print the read-only model scan; exit 0 ok, 2 bad input."""
     from . import find_models
+    from . import oslayer
+    sensor = oslayer.detect()
     try:
         result = find_models.scan(dirs=a.dirs, max_depth=a.max_depth)
     except ValueError as e:
         print(f"error: {e}", file=sys.stderr)
+        print("\n".join(oslayer.engine_notes(sensor, find_models.FIND_MODELS_OS_FEATURES)),
+              file=sys.stderr)
         return 2
-    from . import oslayer
-    sensor = oslayer.detect()
     print(find_models.render_json(result, os_sensor=sensor) if a.json
           else find_models.render_text(result, os_sensor=sensor))
     return 0
@@ -1208,12 +1223,8 @@ def main(argv=None):
         return logrotate.main(parser=_subparser_map(ap)["rotate-logs"], parsed=a)
     if cmd == "report":
         from . import report
-        try:
-            report.main(parsed=a)
-        except FileNotFoundError as e:
-            print(f"error: {e}", file=sys.stderr)
-            return 1
-        return 0
+        result = report.main(parsed=a)
+        return result if isinstance(result, int) else 0
     from . import observer
     if cmd == "run":
         observer.run(a)

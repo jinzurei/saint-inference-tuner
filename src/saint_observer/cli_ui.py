@@ -381,6 +381,7 @@ class CliUi:
                 handler()
             except (ValueError, OSError) as e:
                 self.write("error: %s" % e)
+                self._write_expert_os_notes(fid)
             self.write("")
 
     def show_os(self):
@@ -433,7 +434,8 @@ class CliUi:
             args = types.SimpleNamespace(set_gib=set_gib,
                                          reset=(action == 2),
                                          model=None, json=False)
-            memory_cap.cmd_memory(args, out=self.out, err=self.err, io=io_)
+            memory_cap.cmd_memory(args, out=self.out, err=self.err, io=io_,
+                                  os_sensor=self.deps.sensor())
 
     def _write_os_notes(self, ids=oslayer.ENGINE_NOTE_IDS):
         self.write("\n".join(oslayer.engine_notes(self.deps.sensor(), ids)))
@@ -441,6 +443,54 @@ class CliUi:
     def _write_file_os_note(self):
         from . import weight_audit
         self.write(weight_audit.os_explanation(self.deps.sensor().get("os")))
+
+    def _write_expert_os_notes(self, fid):
+        """Print an expert feature's existing OS explanation on an error path."""
+        from . import (bandwidth_pool, check, cliff_warning, cold_expert_tuner,
+                       diagnose, find_models, memory_cap, profile_slow,
+                       reasoning_guard, report, results_export, roofline_cmd,
+                       speed_levers, time_to_answer_cmd, warm_router)
+        sensor = self.deps.sensor()
+        if fid == "report":
+            self.write("\n".join(report.os_notes(sensor)))
+        elif fid == "cliff-replay":
+            self.write("\n".join(cliff_warning.replay_os_notes(sensor)))
+        elif fid == "cold-experts":
+            self.write("\n".join(cold_expert_tuner.os_notes(sensor)))
+        elif fid == "route":
+            self._write_os_notes(warm_router.ROUTE_OS_FEATURES)
+            self.write(warm_router.os_explanation(sensor))
+        elif fid == "reasoning-guard":
+            self._write_os_notes(reasoning_guard.REASONING_GUARD_OS_FEATURES)
+            self.write(reasoning_guard.os_explanation(sensor))
+        elif fid == "roofline":
+            self.write("\n".join(roofline_cmd.os_notes(sensor)))
+        elif fid == "bandwidth-pool":
+            self.write("\n".join(bandwidth_pool.os_notes(sensor)))
+        elif fid == "bench-engines":
+            self._write_os_notes()
+        elif fid == "export":
+            self.write(results_export.os_notes_text(sensor))
+        elif fid == "profile-slow":
+            self._write_os_notes(profile_slow.PROFILE_SLOW_OS_FEATURES)
+            self.write(profile_slow.os_explanation(sensor))
+        elif fid == "memory":
+            self._write_os_notes(memory_cap.MEMORY_OS_FEATURES)
+        elif fid == "diagnose":
+            self._write_os_notes(diagnose.DIAGNOSE_OS_FEATURES)
+        elif fid == "find-models":
+            self._write_os_notes(find_models.FIND_MODELS_OS_FEATURES)
+        elif fid == "speed-levers":
+            self._write_os_notes(speed_levers.SPEED_LEVERS_OS_FEATURES)
+        elif fid == "engine-recommender":
+            self._write_os_notes()
+        elif fid == "gguf-audit":
+            self._write_file_os_note()
+        elif fid == "time-to-answer":
+            self._write_file_os_note()
+            self.write(time_to_answer_cmd.os_explanation(sensor))
+        elif fid == "check":
+            self.write("\n".join(check.os_notes(sensor)))
 
     def _basalt_io(self):
         from . import basalt_tune
@@ -490,7 +540,7 @@ class CliUi:
         from . import profile_slow
         report = profile_slow.build_report()
         self.write(profile_slow.render_text(report))
-        self._write_os_notes(("llama_cpp_cuda", "llama_cpp_metal"))
+        self._write_os_notes(profile_slow.PROFILE_SLOW_OS_FEATURES)
         self.write(profile_slow.os_explanation(self.deps.sensor()))
 
     def show_engine_catalog(self):
@@ -529,10 +579,8 @@ class CliUi:
 
     def show_cliff_replay(self):
         from . import cliff_warning
-        self.write("Report only: offline replay reads a file and works "
-                   "on Linux, Windows and macOS; live zram sampling is "
-                   "Linux-only.")
-        self._write_os_notes(("zram",))
+        sensor = self.deps.sensor()
+        self.write("\n".join(cliff_warning.replay_os_notes(sensor)))
         path = self.ask("Path to a measurement log to replay offline "
                         "(blank to cancel): ")
         if not path:
@@ -543,7 +591,7 @@ class CliUi:
         buf = io.StringIO()
         err_buf = io.StringIO()
         with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(err_buf):
-            rc = cliff_warning.cmd_cliff_replay(args)
+            rc = cliff_warning.cmd_cliff_replay(args, os_sensor=sensor)
         if buf.getvalue():
             self.write(buf.getvalue().rstrip("\n"))
         if err_buf.getvalue():
@@ -752,6 +800,7 @@ class CliUi:
     def show_export(self):
         from . import results_export
         self._write_file_os_note()
+        self.write(results_export.os_notes_text(self.deps.sensor()))
         path = self.ask("Path to one measurement JSON file (blank to "
                         "cancel): ")
         if not path:
@@ -856,8 +905,7 @@ class CliUi:
 
     def show_route(self):
         from . import warm_router
-        self._write_os_notes(("llama_cpp_cuda", "llama_cpp_metal",
-                              "systemd_dropin_settings"))
+        self._write_os_notes(warm_router.ROUTE_OS_FEATURES)
         self.write(warm_router.os_explanation(self.deps.sensor()))
         config_path = self.ask("Path to a warm-pair JSON config (blank for "
                                "the default 8081/8082 pair): ")
@@ -878,7 +926,7 @@ class CliUi:
 
     def show_reasoning_guard(self):
         from . import reasoning_guard
-        self._write_os_notes(("hard_memory_cap",))
+        self._write_os_notes(reasoning_guard.REASONING_GUARD_OS_FEATURES)
         self.write(reasoning_guard.os_explanation(self.deps.sensor()))
         n_ctx = _number(self.ask("Context size n_ctx in tokens "
                                  "(blank to cancel): "))
@@ -1068,6 +1116,7 @@ class CliUi:
                                       os_sensor=sensor)
         except (FileNotFoundError, ValueError) as e:
             self.write("error: %s" % e)
+            self.write("\n".join(report.os_notes(sensor)))
             return
         self.write(report.render_md(rep))
         save = self.ask("Save uniquely named report files to reports/? [yes/no]: ")
@@ -1084,6 +1133,7 @@ class CliUi:
             md_path, json_path = report.write_reports(rep, "reports")
         except OSError as e:
             self.write("error: unable to save report files: %s" % e)
+            self.write("\n".join(report.os_notes(sensor)))
             return
         self.write("Saved uniquely named report files: %s and %s"
                    % (md_path, json_path))

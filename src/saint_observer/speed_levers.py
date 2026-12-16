@@ -28,6 +28,15 @@ SAFETY = ("Changes no engine setting without your explicit approval each time; "
 LEVER_ORDER = ("smaller_packs", "more_tokens_per_check",
                "fit_more_vram", "serve_several_requests")
 
+SPEED_LEVERS_OS_FEATURES = ("basalt", "llama_cpp_cuda", "llama_cpp_metal",
+                            "hard_memory_cap")
+
+
+def os_notes(sensor):
+    """Per-feature OS lines for the levers in speed-levers."""
+    return oslayer.engine_notes(sensor, SPEED_LEVERS_OS_FEATURES)
+
+
 LEVER_META = {
     "smaller_packs": {
         "title": "Smaller packs",
@@ -638,10 +647,12 @@ def render_text(report):
 
 
 def cmd_speed_levers(args):
+    sensor = oslayer.detect()
     try:
-        report = build_report()
+        report = build_report(os_sensor=sensor)
     except (OSError, ValueError) as error:
         print("speed-levers: %s" % error, file=sys.stderr)
+        print("\n".join(os_notes(sensor)), file=sys.stderr)
         return 2
     if getattr(args, "json", False):
         print(json.dumps(report, indent=2))

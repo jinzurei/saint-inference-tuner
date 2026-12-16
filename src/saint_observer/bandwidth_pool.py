@@ -32,6 +32,15 @@ from dataclasses import dataclass, field
 
 MIB = 1024.0 * 1024.0
 
+BANDWIDTH_POOL_OS_FEATURES = ("optane_numa", "idle_hardware_probe")
+
+
+def os_notes(sensor):
+    """Per-feature OS lines for the hardware topology behind bandwidth pooling."""
+    from . import oslayer
+    return oslayer.engine_notes(sensor, BANDWIDTH_POOL_OS_FEATURES)
+
+
 # PCIe payload bandwidth per lane in GB/s (decimal, after encoding
 # overhead): gen 3 x16 is ~15.75 GB/s, so gen 4 x8 is also ~15.75.
 PCIE_PER_LANE_GBS = {3: 0.985, 4: 1.969, 5: 3.938}

@@ -526,6 +526,14 @@ def to_json(bundle):
     return json.dumps(bundle, indent=2, sort_keys=True) + "\n"
 
 
+def os_notes_text(sensor=None):
+    """Plain text OS notes for this export, using the same lines as Markdown."""
+    from . import oslayer
+    if sensor is None:
+        sensor = oslayer.detect()
+    return "\n".join(oslayer.engine_notes(sensor))
+
+
 def to_markdown(bundle, os_sensor=None):
     """Render a bundle as a Markdown report string."""
     lines = []
@@ -536,7 +544,7 @@ def to_markdown(bundle, os_sensor=None):
     sensor = os_sensor if os_sensor is not None else oslayer.detect()
     lines.append("## OS notes")
     lines.append("")
-    lines.extend(oslayer.engine_notes(sensor))
+    lines.extend(os_notes_text(sensor).splitlines())
     lines.append("")
 
     # Hardware table
