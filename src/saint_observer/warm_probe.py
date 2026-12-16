@@ -50,6 +50,9 @@ def probe_pair(cfg, timeout=0.4):
     healthy = {short["name"]: short_up, long_["name"]: long_up}
     lines = [
         "warm-pair listen check (loopback TCP only, no request forwarded):",
+        "why it helps: it tells you whether the short-draft and long-draft servers are actually up, so routing advice is not pointed at a placeholder port.",
+        "pros: you can see which warm server can take a request before you send one, and Saint only checks the local port without starting a server or changing a setting.",
+        "cons: listening only means something accepted a local connection. It does not prove that server is the short-draft or long-draft model, and it does not measure speed or output identity.",
         "%s %s: %s" % (short["name"], short["url"], "listening" if short_up else "not listening"),
         "%s %s: %s" % (long_["name"], long_["url"], "listening" if long_up else "not listening"),
     ]
