@@ -920,7 +920,7 @@ def main_flow(argv_accept, info, sensor=None, **kw):
 
     lines.append("Before you proceed, Saint's safety net if the change does not work out:")
     lines.append("  1. Stop using the new power or clock setting.")
-    lines.append("  2. In `saint-tuner cli-ui`, answer yes when asked to undo the changed part; Saint then restores the reported default power limit or resets the core clock without administrator permission.")
+    lines.append("  2. In `saint-tuner cli-ui`, answer yes when asked to undo the changed part. Saint then tries to restore the reported default power limit or reset the core clock. If administrator permission is required, Saint says the setting was not restored.")
     lines.append("  3. If the display or driver is unresponsive, reboot the machine so the card returns to its stock power limit and automatic clocks.")
     lines.append("  4. Saint does not change the memory clock, voltage, or firmware. If another tool changed the memory clock, undo that change with the same tool.")
     lines.append("")
