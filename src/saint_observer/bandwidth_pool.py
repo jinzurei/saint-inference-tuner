@@ -98,6 +98,12 @@ BANDWIDTH_POOL_LAY = {
     ),
 }
 
+BANDWIDTH_POOL_TECHNICAL = (
+    "For each CPU/GPU layer split, the planner compares weight bytes over "
+    "PCIe with CPU DDR5 plus activation traffic, then selects the split with "
+    "the highest minimum link-bound decode ceiling."
+)
+
 
 def pcie_bandwidth_gbs(gen=DEFAULT_PCIE_GEN, lanes=DEFAULT_PCIE_LANES):
     """Effective PCIe payload bandwidth in GB/s for a generation/lane pair."""
@@ -432,8 +438,11 @@ def render_text(plan):
                      simd["bytes_per_weight"]["two_bit_pack"],
                      simd["bytes_per_weight"]["q4"]),
         "what: %s" % lay["what"],
+        "Why it helps: the split and bottleneck estimate help compare "
+        "candidate data placements before changing an engine.",
         "pros: %s" % lay["pros"],
         "cons: %s" % lay["cons"],
+        "Technical details: %s" % BANDWIDTH_POOL_TECHNICAL,
         "who: %s" % lay["who"],
     ]
     if d.get("silicon"):

@@ -27,6 +27,25 @@ OS_DIFFERENCES = (
     "README-based support for the fork and has not measured it on a Mac.",
 )
 
+TURBOQUANT_LAY = {
+    "why": (
+        "A smaller KV cache may let a compatible engine reserve less memory "
+        "for stored context."
+    ),
+    "pros": (
+        "This report separates known per-engine support from unknown or "
+        "unsupported combinations without changing the stock setup."
+    ),
+    "cons": (
+        "TurboQuant changes output, support is engine/version-specific, and "
+        "Saint has not measured it on this machine."
+    ),
+    "technical": (
+        "The report reads the upgrade stacker's applicability table for "
+        "turboquant_kv. It applies no setting and starts no engine."
+    ),
+}
+
 
 def os_explanation(sensor):
     """Explain which OS was detected and how Linux, Windows and macOS differ.
@@ -86,6 +105,7 @@ def build_report(sensor=None):
         "os_confirmed": os_confirmed,
         "os_explanation": os_explanation(sensor),
         "engine_os_notes": oslayer.engine_notes(sensor, OS_FEATURES),
+        "explanation": dict(TURBOQUANT_LAY),
         "engines": engines,
     }
 
@@ -96,6 +116,10 @@ def render_text(report):
         "TurboQuant KV support per engine (read-only report)",
         "Method: %s" % report["title"],
         "TurboQuant KV changes output and stays opt-in.",
+        "Why it helps: " + TURBOQUANT_LAY["why"],
+        "Pros: " + TURBOQUANT_LAY["pros"],
+        "Cons: " + TURBOQUANT_LAY["cons"],
+        "Technical details: " + TURBOQUANT_LAY["technical"],
         "Stock weights only: no weights are edited, nothing is applied, no "
         "engine is started, and no measured speedup is claimed.",
         "",

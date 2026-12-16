@@ -31,6 +31,25 @@ import sys
 from . import oslayer
 
 DEFAULT_PACK_CODE = "f"
+COLD_STREAM_LAY = {
+    "why": (
+        "It checks the basic idea of reading only routed cold experts instead "
+        "of loading every expert for each token."
+    ),
+    "pros": (
+        "It verifies exact output agreement with resident rows and reports "
+        "which experts and how many bytes the selected route touched."
+    ),
+    "cons": (
+        "The cold tier is a synthetic byte buffer, not an SSD or a real "
+        "inference engine; this is not measured streaming performance."
+    ),
+    "technical": (
+        "Top-k routing selects expert slices in a packed per-layer byte table. "
+        "The selected slices are unpacked and compared with the same "
+        "matrix-vector operations over resident tuples."
+    ),
+}
 PACK_CODES = {
     "f": ("float32", 4, "f"),
     "d": ("float64", 8, "d"),
@@ -315,6 +334,10 @@ def render_text(report):
     """Plain multi-line text version of the cold-expert streaming report."""
     return "\n".join([
         "Cold-expert streaming self-check (in-process synthetic expert table)",
+        "Why it helps: " + COLD_STREAM_LAY["why"],
+        "Pros: " + COLD_STREAM_LAY["pros"],
+        "Cons: " + COLD_STREAM_LAY["cons"],
+        "Technical details: " + COLD_STREAM_LAY["technical"],
         "streamed and in-memory expert outputs match exactly: %s"
         % ("YES" if report["matched"] else "NO"),
         "bytes streamed: %d of %d synthetic expert table bytes (%s)"
@@ -334,6 +357,7 @@ def render_text(report):
 def render_json(report, sensor=None):
     """JSON version of the report, with detected OS and per-feature OS notes."""
     data = dict(report)
+    data["explanation"] = dict(COLD_STREAM_LAY)
     if isinstance(sensor, dict):
         data["os"] = sensor.get("os", "unknown")
         data["os_notes"] = os_explanation(sensor).splitlines()

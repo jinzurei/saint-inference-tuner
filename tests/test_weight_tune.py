@@ -50,6 +50,15 @@ def _scratch(prefix):
 
 
 class WeightTuneTests(unittest.TestCase):
+    def test_explanation_names_os_and_uses_shared_unknown_phrase(self):
+        text = weight_tune.render_text(weight_tune.build_report(platform="unknown"))
+        self.assertIn(weight_tune.oslayer.UNKNOWN_PHRASE, text)
+        self.assertIn("Linux uses POSIX", text)
+        self.assertIn("Windows uses drive-letter paths", text)
+        self.assertIn("macOS uses POSIX", text)
+        self.assertIn("Technical details:", text)
+        self.assertIn("Why it helps:", text)
+
     def test_default_command_reports_only_and_keeps_source_bytes(self):
         scratch = _scratch("saint-weight-tune-report-")
         source = scratch / "source.gguf"

@@ -1,6 +1,25 @@
 """Read-only, copy-only local agent CLI snippets."""
 from . import oslayer
 
+LAUNCH_SNIPPETS_LAY = {
+    "why": (
+        "It saves setup time when connecting an agent CLI to a local "
+        "OpenAI-compatible server that you already started."
+    ),
+    "pros": (
+        "The snippets are short, loopback-only, and separated for POSIX "
+        "shells and PowerShell."
+    ),
+    "cons": (
+        "The server and agent CLI must already exist and support the shown "
+        "base-URL setting; Saint starts neither one."
+    ),
+    "technical": (
+        "The output sets OPENAI_BASE_URL to 127.0.0.1 and lists the models "
+        "endpoint with curl or curl.exe. It executes no shell command."
+    ),
+}
+
 
 def os_explanation(sensor):
     """Explain shell-specific copying and use for this feature."""
@@ -18,6 +37,10 @@ def os_explanation(sensor):
         "The endpoint is loopback, so the local OpenAI-compatible server must already be running on this same machine.",
         "Saint only prints text; it does not start a server or agent and does not change settings.",
         "Stock weights only; this read-only helper does not access or modify model weights and makes no speedup claim.",
+        "Why it helps: " + LAUNCH_SNIPPETS_LAY["why"],
+        "Pros: " + LAUNCH_SNIPPETS_LAY["pros"],
+        "Cons: " + LAUNCH_SNIPPETS_LAY["cons"],
+        "Technical details: " + LAUNCH_SNIPPETS_LAY["technical"],
     ]
     if not supported:
         lines.insert(0, oslayer.UNKNOWN_PHRASE)

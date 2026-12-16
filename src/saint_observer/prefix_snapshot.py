@@ -37,6 +37,15 @@ PREFIX_SNAPSHOT_LAY = {
 }
 
 SNAPSHOT_LAY = PREFIX_SNAPSHOT_LAY
+SNAPSHOT_WHY = (
+    "Reusing a saved slot can avoid processing a repeated prompt again and "
+    "shorten warm-start time."
+)
+SNAPSHOT_TECHNICAL = (
+    "The llama.cpp sequence-state header exposes token IDs, while its state "
+    "body is opaque. A same-model restored-token comparison is evidence of "
+    "restored output, not byte-level proof of recurrent-state contents."
+)
 
 _VALID_ACTIONS = ("save", "restore")
 _CHUNK_SIZE = 65536
@@ -614,7 +623,13 @@ def describe_snapshot(path, platform=None):
 
 def render_describe_text(result):
     """Render a describe_snapshot result as plain English. Report only."""
-    lines = ["Snapshot contents report (read-only, no server contact)."]
+    lines = [
+        "Snapshot contents report (read-only, no server contact).",
+        "Why it helps: " + SNAPSHOT_WHY,
+        "Pros: " + PREFIX_SNAPSHOT_LAY["pros"],
+        "Cons: " + PREFIX_SNAPSHOT_LAY["cons"],
+        "Technical details: " + SNAPSHOT_TECHNICAL,
+    ]
     if result["status"] == "missing":
         lines.append("Could not read %s (%s)." % (result["path"], result.get("error")))
         lines.append(result["os_explanation"])

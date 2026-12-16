@@ -55,6 +55,11 @@ def test_cli_runs_self_check_and_explains_os(monkeypatch, capsys):
     assert "no engine was started" in output
     assert "Saint detected Linux." in output
     assert "Linux:" in output and "Windows:" in output and "macOS:" in output
+    assert "Why it helps:" in output
+    assert "Pros:" in output and "Cons:" in output
+    assert "Technical details:" in output
+    assert "Kernel status: packed Python reference self-check only" in output
+    assert "no native kernel is integrated" in output
     assert "llama.cpp" not in output
     assert "speedup" not in output.lower()
 
@@ -81,6 +86,8 @@ def test_cli_and_ui_report_unknown_os_without_recommending(monkeypatch, capsys):
 
     text = output.getvalue()
     assert "Ternary kernel self-check (read-only, no speed claim)" in text
+    assert "Technical details:" in text
+    assert "no native kernel is integrated" in text
     assert "Packed and reference results match: YES" in text
     assert unknown in text
     assert "Linux:" in text and "Windows:" in text and "macOS:" in text

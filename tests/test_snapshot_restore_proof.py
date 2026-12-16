@@ -97,6 +97,26 @@ class RestoreProofOsExplanationTests(unittest.TestCase):
                     self.assertIn(SIMULATED_NOTE, text)
                     self.assertIn("token", text)
 
+    def test_snapshot_describe_explains_benefits_and_recurrent_limit(self):
+        result = {
+            "status": "ok",
+            "path": "snapshot.bin",
+            "bytes": 128,
+            "container": "llama-seq-state",
+            "version": 4,
+            "n_tokens": 2,
+            "body_bytes": 108,
+            "sha256": "abc123",
+            "os_explanation": "OS notes: " + UNKNOWN_PHRASE,
+        }
+        text = ps.render_describe_text(result)
+        self.assertIn("Why it helps:", text)
+        self.assertIn("Pros:", text)
+        self.assertIn("Cons:", text)
+        self.assertIn("Technical details:", text)
+        self.assertIn("Recurrent Gated-DeltaNet state: not confirmable", text)
+        self.assertIn(UNKNOWN_PHRASE, text)
+
     def test_wsl_and_intel_mac_phrases(self):
         self.assertIn("Saint detected Linux under WSL.",
                       ps.restore_proof_os_explanation(simulate("linux", wsl=True)))

@@ -59,6 +59,12 @@ COLD_EXPERT_LAY = {
     ),
 }
 
+COLD_EXPERT_TECHNICAL = (
+    "The planner reads GGUF tensor metadata and calculates expert slice "
+    "sizes and 4096-byte alignment. Cache sizes use caller-supplied free "
+    "memory and assume a zero hit rate for worst-case streamed bytes."
+)
+
 _LAYER_RE = re.compile(r"blk\.(\d+)\.")
 _SHARED_RE = re.compile(r"(shexp|shared_expert)")
 
@@ -384,9 +390,12 @@ def render_text(plan):
     lines += ["  - " + h for h in d["pinning_hints"]]
     lines += [
         "what: %s" % lay["what"],
+        "Why it helps: it surfaces alignment and cache-size constraints "
+        "before an engine or model path is changed.",
         "pros: %s" % lay["pros"],
         "cons: %s" % lay["cons"],
         "who: %s" % lay["who"],
+        "Technical details: %s" % COLD_EXPERT_TECHNICAL,
         "advice only: this never changes an engine setting or edits the model",
     ]
     return "\n".join(lines)

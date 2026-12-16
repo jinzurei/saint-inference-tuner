@@ -53,6 +53,25 @@ def build_report(path=None, platform=None):
         "tensors": [],
         "statement": NO_WRITE,
         "result": "report only",
+        "why": (
+            "A tensor report helps you identify a specific candidate before "
+            "deciding whether an opt-in, separately audited output edit is "
+            "appropriate."
+        ),
+        "pros": (
+            "The report identifies tensor names, shapes, types and byte sizes "
+            "without changing stock weights."
+        ),
+        "cons": (
+            "It does not prove a replacement is numerically valid or improves "
+            "quality or speed; an edited output copy changes output and stays "
+            "opt-in."
+        ),
+        "technical": (
+            "The GGUF header is parsed read-only for the report. An approved "
+            "edit writes a new output GGUF plus a SHA-256 audit record next "
+            "to it; the source GGUF is never modified."
+        ),
     }
     if path is None:
         report["how_to_use"] = (
@@ -94,6 +113,10 @@ def render_text(report):
         report["statement"],
         "No engine is started and no speedup is claimed.",
         report["os_explanation"],
+        "Why it helps: " + report["why"],
+        "Pros: " + report["pros"],
+        "Cons: " + report["cons"],
+        "Technical details: " + report["technical"],
     ]
     if report["status"] == "usage":
         lines.extend(("No file was given, so no model facts are reported.",

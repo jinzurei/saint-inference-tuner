@@ -34,6 +34,26 @@ from . import oslayer
 
 DEFAULT_DTYPE_BYTES = 2
 
+BANDWIDTH_RUNTIME_LAY = {
+    "why": (
+        "It compares two ways to move expert work so you can see which "
+        "scheme would move fewer bytes in a small routed example."
+    ),
+    "pros": (
+        "Both schemes use the same inputs and routing, and the report checks "
+        "equal results while counting weight or activation bytes."
+    ),
+    "cons": (
+        "The model and link are simulated in process; the counts are not a "
+        "measurement of real PCIe traffic or of any real engine gain."
+    ),
+    "technical": (
+        "A deterministic top-k route runs over immutable in-memory rows. "
+        "The stream path counts copied weight bytes; the activation path "
+        "counts activation and partial-sum bytes."
+    ),
+}
+
 
 def _check_positive_int(name, value):
     if not isinstance(value, int) or isinstance(value, bool) or value < 1:
@@ -267,6 +287,10 @@ def os_explanation(sensor):
 def render_text(report):
     """Plain multi-line text version of the runtime self-check report."""
     return "\n".join([
+        "Why it helps: " + BANDWIDTH_RUNTIME_LAY["why"],
+        "Pros: " + BANDWIDTH_RUNTIME_LAY["pros"],
+        "Cons: " + BANDWIDTH_RUNTIME_LAY["cons"],
+        "Technical details: " + BANDWIDTH_RUNTIME_LAY["technical"],
         "Scheme 1 (stream offloaded expert weights) and scheme 2 (ship "
         "activations and partial sums) results match: %s"
         % ("YES" if report["matched"] else "NO"),

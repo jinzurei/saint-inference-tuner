@@ -96,3 +96,55 @@ Next step:
 
 - Commit `aed7045` (`Add read-only loop-drafting CLI and audit Update 2 CLI coverage`) on branch `kimi-cli-coverage-20261216-0720`, parent `9b78f2b`. Not pushed, not merged into `update-2-dev`.
 - Task complete: coverage report written in `CLI-COVERAGE-20261216-0720.md`, looped-model drafting items 30 and 32 exposed read-only via `saint-tuner loop-drafting` and the `loop-drafting` expert entry, 279 focused tests and 248 subtests passing, and all scratch and test folders kept in place.
+
+## Roadmap salvage batch: Part 1, inspect
+
+- Read `git diff 88ed17b 17693fb` (19 files, 612 insertions, 438 deletions)
+  and `17693fb:ROADMAP-AUDIT-20261216-1047.md` read-only; nothing checked
+  out, cherry-picked or merged.
+- Classified every hunk in `ROADMAP-SALVAGE-20261216-1420.md`: additions to
+  keep (ternary-kernel status + why/pros/cons/technical/OS lines; report
+  explanations in bandwidth_runtime, cold_stream, turboquant,
+  prefix_snapshot describe, launch_snippets, cold_expert_tuner,
+  bandwidth_pool, weight_tune report), removals to drop (gpu-unlock
+  apply/undo stubbing, weight-tune write removal, cli_ui/cli rewordings),
+  and test changes that only support removals.
+
+## Part 2, rebuild additions
+
+- Re-applied only the additions by hand on this branch. All additions are
+  new lines; the only touched existing lines are the ternary
+  `os_explanation` OS gate (unknown OS now uses the shared
+  `oslayer.UNKNOWN_PHRASE`) and the describe-report header expansion.
+- Kept at 88ed17b exactly: every function, menu flow, apply/undo/rollback
+  path, command, and test. `gpu_unlock.py`, `cli_ui.py`, `cli.py` are
+  untouched. `weight_tune.tune_weights` write path kept.
+- Adapted two audit wordings: bandwidth_pool keeps its lowercase
+  `pros:`/`cons:` lines (audit capitalization dropped); bandwidth_runtime
+  cons says "any real engine gain" instead of "an engine speedup" because an
+  existing test asserts the word "speedup" never appears.
+- New tests: `test_snapshot_describe_explains_benefits_and_recurrent_limit`
+  (re-added as a proper method; 17693fb inserted it inside another test and
+  broke syntax) and `test_explanation_names_os_and_uses_shared_unknown_phrase`;
+  plus added assertions in the two existing ternary tests.
+
+## Part 3, verify
+
+- Focused run (12 changed/named test files): 325 passed, 38 subtests passed.
+- Full suite on this branch: 2818 passed, 5 skipped, 977 subtests passed,
+  0 failed. Baseline full suite at 88ed17b (git archive extract under
+  TMPDIR): 2816 passed, 5 skipped, 977 subtests, 0 failed. Delta is exactly
+  the two added tests; no new failures.
+- `git diff 88ed17b`: 221 insertions, 2 line replacements, 0 removals of
+  any function, menu flow, apply/undo path, or test.
+
+Kept scratch paths (nothing deleted):
+- Test temp roots under
+  `/home/jin/saint-update2-20261210-1905/tmpdir-kimi-roadmap-salvage-20261216-1420/`
+  (three `saint-tests-*` run folders plus `baseline-88ed17b-run/`).
+- Weight-tune scratch dirs are logged in `.weight-tune-scratch.log` as
+  before.
+
+Next step:
+- Commit locally on `kimi-roadmap-salvage-20261216-1420` only, no push, no
+  merge.

@@ -16,6 +16,26 @@ class PackedTernaryWeights:
 _VALUE_TO_CODE = {-1: 2, 0: 0, 1: 1}
 _CODE_TO_VALUE = (0, 1, -1, None)
 
+TERNARY_KERNEL_LAY = {
+    "why": (
+        "Ternary weights use only -1, 0 and +1, which can reduce weight "
+        "storage and replace multiply operations with simpler additions."
+    ),
+    "pros": (
+        "This check proves the packed representation returns the same values "
+        "as a straightforward reference calculation for its test inputs."
+    ),
+    "cons": (
+        "It is a Python CPU self-check, not an optimized native kernel, an "
+        "engine integration, or evidence that a model was trained for ternary weights."
+    ),
+    "technical": (
+        "Four ternary values are stored in one byte using two-bit codes. "
+        "The self-check unpacks those codes and uses add/subtract arithmetic "
+        "to compare against the unpacked matrix-vector reference."
+    ),
+}
+
 
 def pack_weights(weights):
     """Pack an iterable of -1, 0, and +1 values into a compact immutable form."""
@@ -103,13 +123,19 @@ def os_explanation(sensor):
     """Explain this Python-only self-check on the detected operating system."""
     os_name = sensor.get("os", "unknown") if isinstance(sensor, dict) else "unknown"
     detected = (oslayer.detected_os_phrase(sensor)
-                if isinstance(sensor, dict) else oslayer.UNKNOWN_PHRASE)
+                if os_name in ("linux", "windows", "macos")
+                else oslayer.UNKNOWN_PHRASE)
     lines = [detected]
     lines.extend((
         "Linux: same Python standard-library packing and arithmetic; no native kernel or engine.",
         "Windows: same Python standard-library packing and arithmetic; no native kernel or engine.",
         "macOS: same Python standard-library packing and arithmetic; no native kernel or engine.",
     ))
+    if os_name not in ("linux", "windows", "macos"):
+        lines.append(
+            "The native ternary-kernel support is unconfirmed, so Saint will "
+            "not recommend enabling one."
+        )
     return "\n".join(lines)
 
 
@@ -118,6 +144,12 @@ def cmd_ternary_kernel(os_sensor=None, out=None):
     sensor = os_sensor if os_sensor is not None else oslayer.detect()
     matched, results = self_check()
     stream = out if out is not None else sys.stdout
+    print("Why it helps: %s" % TERNARY_KERNEL_LAY["why"], file=stream)
+    print("Pros: %s" % TERNARY_KERNEL_LAY["pros"], file=stream)
+    print("Cons: %s" % TERNARY_KERNEL_LAY["cons"], file=stream)
+    print("Technical details: %s" % TERNARY_KERNEL_LAY["technical"], file=stream)
+    print("Kernel status: packed Python reference self-check only; no native "
+          "kernel is integrated into an inference engine.", file=stream)
     print("Packed and reference results match: %s" % ("YES" if matched else "NO"),
           file=stream)
     for label, packed, reference, _match in results:
