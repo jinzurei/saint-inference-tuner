@@ -595,8 +595,10 @@ class CliUi:
         if not path:
             self.write("Cancelled.")
             return
+        experimental_latched = _apply.approved(self.ask(
+            "Also show the experimental latched replay result? [y/N] "))
         args = types.SimpleNamespace(logfile=path, json=False,
-                                     experimental_latched=False)
+                                     experimental_latched=experimental_latched)
         buf = io.StringIO()
         err_buf = io.StringIO()
         with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(err_buf):

@@ -413,6 +413,37 @@ class TestNonTerminalAndWrites:
 
 
 class TestNewExpertFeatures:
+    @pytest.mark.parametrize("system,machine,expected", [
+        ("Linux", "x86_64", "Saint detected Linux."),
+        ("Windows", "AMD64", "Saint detected Windows."),
+        ("Darwin", "arm64", "Saint detected macOS"),
+        ("Plan9", "x86_64", "Saint could not confirm support on this machine, "
+         "so it will not recommend this."),
+    ])
+    def test_cliff_replay_experimental_latched_choice_is_opt_in(
+            self, tmp_path, system, machine, expected):
+        log = tmp_path / "cliff.json"
+        log.write_text("[]", encoding="utf-8")
+        sensor = oslayer.detect(platform_system=system, machine=machine,
+                                env={}, which=lambda n: None,
+                                read_text=lambda p: None)
+        deps = cli_ui.CliUiDeps(plan_fn=make_oversized_plan,
+                                os_sensor=sensor)
+
+        for answer, should_show_experimental in (("", False), ("y", True)):
+            rc, out, _ = run_ui(
+                ["1", menu_number("cliff-replay"), str(log), answer,
+                 BACK, "4"], deps)
+
+            assert rc == 0
+            assert "Also show the experimental latched replay result? [y/N]" in out
+            assert "cliff replay of" in out
+            assert "Linux:" in out and "Windows:" in out and "macOS:" in out
+            assert expected in out
+            assert ("experimental latched detector (opt-in;" in out) == should_show_experimental
+            if should_show_experimental:
+                assert "verdict (experimental)" in out
+
     @pytest.mark.parametrize("feature,prompts,explanation_module", [
         ("profile-slow", [], "profile_slow"),
         ("time-to-answer", [""], "time_to_answer_cmd"),
