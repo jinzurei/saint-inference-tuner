@@ -9,7 +9,7 @@ measured stack view and base vs update 1 vs update 2 benchmarks, the
 existing slow-spot review,
 the semi-trusted engine catalog, roofline and drafting break-even,
 offline cliff log replay, the opt-in GPU unlock yes-or-no flow, idle
-hardware advice, the read-only idle-drafter CPU self-check, the read-only second-GPU inventory, a sanitize-and-preview results export, bottleneck
+hardware advice, the read-only NPU check, the read-only idle-drafter CPU self-check, the read-only second-GPU inventory, a sanitize-and-preview results export, bottleneck
 diagnosis, the engine recommender and speed ladder, speed levers, time
 to a finished answer, warm-pair routing advice, the reasoning context
 guard, cold-expert cache planning, the read-only cold-stream cold-expert streaming self-check,
@@ -77,6 +77,7 @@ EXPERT_FEATURES = (
     ("cliff-replay", "Cliff log replay (report only)"),
     ("gpu-unlock", "GPU unlock (opt-in, at your own risk, yes or no)"),
     ("idle-hardware", "Idle hardware (advice only)"),
+    ("npu-check", "NPU check (read-only inventory, no engine started)"),
     ("second-gpu", "Second GPU (read-only inventory and advice)"),
     ("optane-snapshot", "Optane snapshot placement check (read-only)"),
     ("optane-experts", "Optane cold-expert placement check (read-only)"),
@@ -487,7 +488,11 @@ class CliUi:
                        diagnose, find_models, memory_cap, profile_slow,
                        reasoning_guard, report, results_export, roofline_cmd,
                        speed_levers, time_to_answer_cmd, warm_router)
-        sensor = self.deps.sensor()
+        if fid == "npu-check" and self.deps.os_sensor is None:
+            from . import npu_check
+            sensor = npu_check.detect_os()
+        else:
+            sensor = self.deps.sensor()
         if fid == "report":
             self.write("\n".join(report.os_notes(sensor)))
         elif fid == "cliff-replay":
@@ -513,6 +518,8 @@ class CliUi:
         elif fid == "idle-drafter":
             from . import idle_drafter
             self.write("\n".join(idle_drafter.os_explanation(sensor)))
+        elif fid == "npu-check":
+            self.write("\n".join(oslayer.engine_notes(sensor, ("npu_check",))))
         elif fid == "ternary-kernel":
             from . import ternary_kernel
             self.write(ternary_kernel.os_explanation(sensor))
@@ -855,6 +862,12 @@ class CliUi:
         from . import idle_hardware
         rep = idle_hardware.report(sensor=self.deps.sensor())
         self.write(idle_hardware.render_text(rep))
+
+    def show_npu_check(self):
+        from . import npu_check
+        sensor = (self.deps.os_sensor if self.deps.os_sensor is not None
+                  else npu_check.detect_os())
+        self.write(npu_check.render_text(npu_check.report(sensor=sensor)))
 
     def show_second_gpu(self):
         from . import second_gpu
