@@ -1676,7 +1676,21 @@ class CliUi:
 
     def show_spec_run(self):
         from . import spec_run_cli
-        self.write(oslayer.render_os_report(self.deps.sensor()))
+        sensor = self.deps.sensor()
+        self.write(oslayer.render_os_report(sensor))
+        self.write("Why it helps: keeps result JSON out of the system temp area "
+                   "and available for later review.")
+        self.write("Pros: previews write nothing, and approved results are retained.")
+        self.write("Cons: an unsafe TMPDIR falls back to the current directory; "
+                   "if that is under /tmp, set TMPDIR outside /tmp.")
+        self.write("Technical detail: canonical paths resolving under /tmp are "
+                   "refused; fallback names are unique and the folder is created "
+                   "only after approval.")
+        self.write("OS differences: Linux commonly uses /tmp; macOS may resolve "
+                   "/tmp through /private/tmp; Windows normally uses %TEMP% "
+                   "instead of POSIX /tmp.")
+        if sensor.get("os", "unknown") == "unknown":
+            self.write(oslayer.UNKNOWN_PHRASE)
         self.write("Live saint-spec runner; preview is the default. "
                    "K>0 changes output and has no general identity guarantee.")
         engine = self.ask_exact("Caller-supplied saint-spec executable path: ")

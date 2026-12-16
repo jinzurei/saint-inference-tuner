@@ -10,22 +10,44 @@ import uuid
 DEFAULT_ADAPTIVE_K_SET = "0,1,2,3,4,5,7"
 
 
+def _is_under_system_tmp(path):
+    """Return whether a path resolves to /tmp or a descendant of it."""
+    resolved = os.path.realpath(os.path.abspath(path))
+    tmp_root = os.path.realpath("/tmp")
+    try:
+        return os.path.commonpath((resolved, tmp_root)) == tmp_root
+    except ValueError:
+        return False
+
+
 def _result_path(args):
     """Return a caller path or a unique, retained engine-result path."""
     path = getattr(args, "result", None)
     if path:
         path = os.path.abspath(os.path.expanduser(path))
+        if _is_under_system_tmp(path):
+            raise ValueError("--result must not point into /tmp")
         if os.path.exists(path):
             raise ValueError("--result already exists; saint-spec will not overwrite it")
         return path
 
-    if "TMPDIR" in os.environ:
-        result_dir = os.environ["TMPDIR"]
-        if not result_dir or not os.path.isdir(result_dir):
+    tmpdir = os.environ.get("TMPDIR")
+    if tmpdir is not None:
+        if not tmpdir:
             raise ValueError("TMPDIR must name an existing directory")
-        result_dir = os.path.abspath(result_dir)
+        if _is_under_system_tmp(tmpdir):
+            tmpdir = None
+        elif not os.path.isdir(tmpdir):
+            raise ValueError("TMPDIR must name an existing directory")
+    if tmpdir is None:
+        workdir = os.getcwd()
+        if _is_under_system_tmp(workdir):
+            raise ValueError(
+                "current working directory is /tmp or under /tmp; "
+                "set TMPDIR to an existing directory outside /tmp")
+        result_dir = os.path.join(workdir, "saint-spec-results")
     else:
-        result_dir = os.path.join(os.getcwd(), "saint-spec-results")
+        result_dir = os.path.abspath(tmpdir)
 
     while True:
         path = os.path.join(
@@ -220,7 +242,11 @@ def cmd_spec_run(args, out=None, err=None, runner=None, confirm=None):
     out.flush()
     result_path = command[command.index("--saint-out") + 1]
     try:
-        if not getattr(args, "result", None) and "TMPDIR" not in os.environ:
+        tmpdir = os.environ.get("TMPDIR")
+        uses_cwd_fallback = (
+            not getattr(args, "result", None)
+            and (tmpdir is None or _is_under_system_tmp(tmpdir)))
+        if uses_cwd_fallback:
             os.makedirs(os.path.dirname(result_path), exist_ok=True)
         result = (subprocess.run if runner is None else runner)(command, check=False)
     except (OSError, ValueError) as exc:

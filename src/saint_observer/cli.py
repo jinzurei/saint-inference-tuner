@@ -1630,7 +1630,7 @@ def build_parser(prog=None):
     sr.add_argument("--n-gpu-layers", type=int, metavar="N",
                     help="optional llama.cpp GPU layer count (0 keeps model layers on CPU)")
     sr.add_argument("--result", metavar="PATH",
-                    help="engine JSON result path (default: unique file under TMPDIR)")
+                    help="engine JSON result path (default: unique safe path; /tmp is refused)")
     sr.add_argument("--yes", action="store_true",
                     help="run the caller-supplied executable (default: preview only)")
 
