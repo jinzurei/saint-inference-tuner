@@ -11,7 +11,7 @@ import tempfile
 import unittest
 
 SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src")
-SUBCOMMANDS = ("run", "once", "check", "report", "rotate-logs", "apply", "rollback", "gguf-audit", "weight-audit", "weight-tune", "snapshot", "reasoning-guard", "thinking-budget", "gpu-unlock", "bench-engines", "route", "export-results", "cold-experts", "cold-stream", "bandwidth-pool", "bandwidth-runtime", "roofline", "find-models", "autofit", "speedcheck", "start", "ui", "findings", "memory", "diagnose", "tune", "basalt", "os", "idle-hardware", "igpu-check", "npu-check", "second-gpu", "tensor-split", "optane-snapshot", "cpu-topology", "nvfp4-hints", "loop-plan", "loop-drafting", "memtruth", "output-labels", "identity", "optane-experts", "idle-drafter", "cliff-replay", "profile-slow", "profile-store", "specdecode", "draft-policy", "spec-candidates", "cost-model", "spec-policy", "restart-manager", "metrics-source", "dio-check", "headroom", "time-to-answer", "speed-levers", "turboquant", "upgrade-stacker", "prompt-cache", "reuse-hints", "batch-tuning", "engine-catalog", "ternary-kernel", "launch-snippets", "cli-ui", "describe")
+SUBCOMMANDS = ("run", "once", "check", "report", "rotate-logs", "apply", "rollback", "gguf-audit", "weight-audit", "weight-tune", "snapshot", "reasoning-guard", "thinking-budget", "gpu-unlock", "bench-engines", "route", "export-results", "cold-experts", "cold-stream", "bandwidth-pool", "bandwidth-runtime", "roofline", "find-models", "autofit", "speedcheck", "ab33-replay", "start", "ui", "findings", "memory", "diagnose", "tune", "basalt", "os", "idle-hardware", "igpu-check", "npu-check", "second-gpu", "tensor-split", "optane-snapshot", "cpu-topology", "nvfp4-hints", "loop-plan", "loop-drafting", "memtruth", "output-labels", "identity", "optane-experts", "idle-drafter", "cliff-replay", "profile-slow", "profile-store", "specdecode", "draft-policy", "spec-candidates", "cost-model", "spec-policy", "restart-manager", "metrics-source", "dio-check", "headroom", "time-to-answer", "speed-levers", "turboquant", "upgrade-stacker", "prompt-cache", "reuse-hints", "batch-tuning", "engine-catalog", "ternary-kernel", "launch-snippets", "cli-ui", "describe")
 TOP_FIELDS = ("schema_version", "program", "version", "subcommands", "environment",
               "files_written", "exit_codes", "engine_adapters", "safety")
 
@@ -223,6 +223,17 @@ class DescribeTests(unittest.TestCase):
                  for entry in manifest["exit_codes"]}
         self.assertIn("speedcheck", codes[0])
         self.assertIn("speedcheck", codes[2])
+
+    def test_describe_ab33_replay_positional_input_and_exit_codes(self):
+        manifest, _ = self.manifest()
+        command = next(s for s in manifest["subcommands"]
+                       if s["name"] == "ab33-replay")
+        self.assertEqual(command["flags"][0]["name"], "inputs")
+        self.assertTrue(command["flags"][0]["required"])
+        codes = {entry["code"]: entry["subcommands"]
+                 for entry in manifest["exit_codes"]}
+        self.assertIn("ab33-replay", codes[0])
+        self.assertIn("ab33-replay", codes[2])
     def test_describe_spec_policy_flags_and_exit_codes(self):
         manifest, _ = self.manifest()
         command = next(s for s in manifest["subcommands"]

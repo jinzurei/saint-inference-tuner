@@ -823,6 +823,22 @@ class TestNewExpertFeatures:
             {"A": {"prompt_tps": 100.0, "decode_tps": 30.0},
              "B": {"prompt_tps": 105.0, "decode_tps": 31.5}}
         ]), encoding="utf-8")
+        ab33_result = tmp_path / "every-ab33-result.json"
+        ab33_runs = []
+        for pair_index, b_decode in enumerate((110.0, 90.0)):
+            for arm in ("A", "B"):
+                decode = 100.0 if arm == "A" else b_decode
+                ab33_runs.append({
+                    "arm": arm, "status": "complete",
+                    "run_id": "pair-%d-%s" % (pair_index + 1, arm),
+                    "result": {"decode_tps": decode, "prompt_tps": decode * 10},
+                    "prompt_token_md5": {
+                        prompt_id: "same-%s" % prompt_id
+                        for prompt_id in (
+                            "code", "math", "json", "prose", "agentic", "long")},
+                })
+        ab33_result.write_text(json.dumps({"runs": ab33_runs}),
+                               encoding="utf-8")
         spec_inputs = tmp_path / "spec-policy-inputs.json"
         spec_inputs.write_text(json.dumps({
             "observations": [{"k": 0, "n_accepted": 0, "seconds": 0.03}],
@@ -896,6 +912,7 @@ class TestNewExpertFeatures:
             "find-models": [],
             "autofit": [model, "16384", "14", "", ""],
             "speedcheck": [str(speedcheck_pairs), "decode_tps"],
+            "ab33-replay": [str(ab33_result)],
             "rotate-logs": [],
             "describe": [],
             "once": [],

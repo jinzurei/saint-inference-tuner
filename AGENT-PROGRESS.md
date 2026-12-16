@@ -3,6 +3,22 @@ Step 2: Added the reuse-hints CLI adapter, command registration, per-feature OS 
 Step 3: Focused CLI and UI coverage passes: 139 tests passed, including 208 unittest subtests. This covers command help/examples, describe flags, hint-function arguments, known and unconfirmed OS behavior, usage errors with exit 2, expert-menu access and per-feature OS output. Files changed: AGENT-PROGRESS.md, src/saint_observer/cli.py, src/saint_observer/cli_ui.py, src/saint_observer/reuse_hints_cli.py, tests/test_cli.py, tests/test_cli_ui.py, tests/test_cli_ui_menu_coverage.py, tests/test_reuse_hints_cli.py. Next: review whitespace/status and create the local checkpoint commit.
 Step 4: Local implementation checkpoint committed as 6a768c27b700618d8f82060c6dd854562c4979c3 (Add read-only reuse hints command). The focused CLI/UI suite passed 139 tests and 208 subtests; git diff --check passed and the worktree was clean after the checkpoint. Files are listed in the commit. Next: commit this completion note and verify the final worktree.
 
+# AGENT-PROGRESS: Update 2 item 33 CLI replay (2026-12-16)
+
+Branch: copilot-ab33-cli-20261216-0843 (base da6337e)
+TMPDIR: /home/jin/saint-update2-20261210-1905/tmpdir-copilot-ab33-cli-20261216-0843
+
+## Step 1: Investigation
+
+Done:
+- Confirmed the branch starts at da6337e, which contains `bench/ab_step33/run_ab.py` recorded-result replay and the focused analysis tests.
+- Confirmed no `saint-tuner` subcommand or expert menu entry exposes that replay yet; the existing `speedcheck` is a different A/B format and verdict implementation.
+- Existing replay already reports output identity, speed intervals, abort reasons, separates storage from speed verdicts, and handles crossing-zero intervals without a winner.
+- No benchmark or service was started. No settings or weights were changed.
+- Preserved pre-existing untracked `BRIEF.md` and `copilot.log`.
+
+Next: expose the existing replay through a read-only `saint-tuner` command and expert menu, add focused tests, write the requested task report, validate, and commit locally.
+
 # AGENT-PROGRESS: Update 2 CLI coverage audit (2026-12-16)
 
 Branch: kimi-cli-coverage-20261216-0720 (base 9b78f2b)
@@ -233,3 +249,63 @@ Validation:
 
 Next: final diff review and local commit with the requested identity. No push or
 merge.
+
+## Step 2: Read-only CLI integration (copilot-ab33-cli-20261216-0843)
+
+Done:
+- Added `saint-tuner ab33-replay AB_RESULT_JSON`, which loads
+  `bench/ab_step33/run_ab.py` and calls its existing
+  `analyze_recorded_result` and `render_report`; no decision logic is copied.
+- Added the CLI UI expert entry and handler, command help and describe exit
+  code metadata, plus focused CLI replay and menu coverage tests.
+- Included the saved replay in the UI's cross-platform read-only explanation.
+- No benchmark or service was started. No settings or weights were changed.
+
+Initial focused run: 152 passed and 214 subtests passed; one new malformed-input
+test incorrectly treated an empty `runs` list (a valid inconclusive replay) as
+invalid. Tightened that fixture to a malformed completed record; no production
+code change was needed.
+
+Retained test paths:
+- pytest basetemp:
+  `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-ab33-cli-20261216-0843/pytest-basetemp-ab33-20261216-0848`
+- test logs, outside basetemp:
+  `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-ab33-cli-20261216-0843/pytest-logs-ab33-20261216-0848/`
+
+Corrected focused suite passed: 153 tests and 214 subtests. It covered the
+item 33 replay, CLI help and describe manifest, replay behavior and errors,
+CLI UI entry, and menu coverage. `AB33-CLI-20261216-0843.md` records behavior
+and validation.
+
+Retained final pytest basetemp:
+`/home/jin/saint-update2-20261210-1905/tmpdir-copilot-ab33-cli-20261216-0843/pytest-basetemp-ab33-20261216-0852`
+and logs outside basetemp:
+`/home/jin/saint-update2-20261210-1905/tmpdir-copilot-ab33-cli-20261216-0843/pytest-logs-ab33-20261216-0852/`.
+No test or measurement artifacts were deleted.
+
+Next: final diff review and local-only commit with the requested identity. No
+push or merge.
+
+Packaging note: this repository's wheel includes only `src/saint_observer`,
+while the replay implementation resides under `bench/`. Added a hatch wheel
+`force-include` mapping to ship that same script as a package resource, with a
+loader fallback for installed wheels. The venv did not have Hatchling installed,
+so wheel tooling was installed after the missing-tool validation failure.
+
+The venv also lacked pip. Bootstrapping pip via `ensurepip` used this inherited
+temporary path outside the task TMPDIR:
+`/home/jin/saint-update2-20261210-1905/tmpdir-eros-buckwell-router-20261216-0746/tmpjsfjcpmp`.
+It is left untouched; subsequent package/tool commands will explicitly set the
+requested TMPDIR.
+
+Packaging validation: installed the wheel tooling after discovering the missing
+tool, built a wheel, confirmed it contains
+`saint_observer/_bench/ab_step33/run_ab.py`, installed it into a fresh retained
+target directory, and confirmed the installed package loads the shared replay.
+The wheel and install check remain under the task TMPDIR.
+
+After adding the installed-wheel fallback, reran the focused suite: 153 passed
+and 214 subtests passed. Latest retained basetemp:
+`/home/jin/saint-update2-20261210-1905/tmpdir-copilot-ab33-cli-20261216-0843/pytest-basetemp-ab33-20261216-0920`
+and logs outside basetemp:
+`/home/jin/saint-update2-20261210-1905/tmpdir-copilot-ab33-cli-20261216-0843/pytest-logs-ab33-20261216-0920/`.
