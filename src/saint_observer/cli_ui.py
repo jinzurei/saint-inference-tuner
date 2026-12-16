@@ -90,6 +90,7 @@ EXPERT_FEATURES = (
     ("bandwidth-pool", "Bandwidth pool and expert-layer split (advice only)"),
     ("bandwidth-runtime", "Bandwidth runtime self-check (two schemes, bytes moved, read-only)"),
     ("ternary-kernel", "Ternary kernel self-check (read-only, no speed claim)"),
+    ("launch-snippets", "Local agent-CLI launch snippets (copy-only, no server or agent started)"),
     ("bench-engines", "Head-to-head engine results and engine list"),
     ("gguf-audit", "GGUF integrity audit (read-only, stock weights)"),
     ("weight-audit", "Weight-level tensor audit (report only, zero edits)"),
@@ -509,6 +510,9 @@ class CliUi:
         elif fid == "ternary-kernel":
             from . import ternary_kernel
             self.write(ternary_kernel.os_explanation(sensor))
+        elif fid == "launch-snippets":
+            from . import launch_snippets
+            self.write(launch_snippets.os_explanation(sensor))
         elif fid == "bench-engines":
             self._write_os_notes()
         elif fid == "export":
@@ -1150,6 +1154,10 @@ class CliUi:
         rc = ternary_kernel.cmd_ternary_kernel(os_sensor=sensor, out=self.out)
         if rc != 0:
             self.write("Ternary packed and reference self-check did not match.")
+
+    def show_launch_snippets(self):
+        from . import launch_snippets
+        self.write(launch_snippets.render_text(self.deps.sensor()))
 
     def show_bandwidth_runtime(self):
         from . import bandwidth_runtime

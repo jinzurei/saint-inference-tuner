@@ -62,6 +62,7 @@ COMMAND_TO_FEATURE = {
     "speed-levers": ("speed-levers",),
     "engine-catalog": ("engine-catalog",),
     "ternary-kernel": ("ternary-kernel",),
+    "launch-snippets": ("launch-snippets",),
     "describe": ("describe",),
 }
 
@@ -116,6 +117,7 @@ class CliUiMenuCoverageTests(unittest.TestCase):
         for phrase in ("Update 2 findings",
                        "snapshot contents, restore-proof, verify and speedup",
                        "find-models", "log rotation", "describe JSON manifest",
+                       "copy-only local agent-CLI launch snippets",
                        "one observer sample"):
             self.assertIn(phrase, help_text)
         self.assertNotIn("\u2014", help_text)
