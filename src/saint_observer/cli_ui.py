@@ -11,7 +11,8 @@ the semi-trusted engine catalog, roofline and drafting break-even,
 offline cliff log replay, the opt-in GPU unlock yes-or-no flow, idle
 hardware advice, the read-only integrated-GPU check, the read-only NPU check, the read-only idle-drafter CPU self-check, the read-only second-GPU inventory, a sanitize-and-preview results export, bottleneck
 diagnosis, the engine recommender and speed ladder, speed levers, the
-read-only TurboQuant KV support report per engine, time
+read-only TurboQuant KV support report per engine, prompt cache reuse
+advice, time
 to a finished answer, warm-pair routing advice, the reasoning context
 guard, cold-expert cache planning, the read-only cold-stream cold-expert streaming self-check,
 the bandwidth-pool expert split,
@@ -89,6 +90,7 @@ EXPERT_FEATURES = (
     ("engine-recommender", "Engine recommender and speed ladder (advice only)"),
     ("speed-levers", "Speed levers past 350 tok/s (stock weights, advice only)"),
     ("turboquant", "TurboQuant KV support per engine (read-only, changes output, opt-in)"),
+    ("prompt-cache", "Prompt cache reuse advice (read-only, output-neutral)"),
     ("time-to-answer", "Time to a finished answer (saved responses only)"),
     ("route", "Warm-pair routing advice (short vs long draft)"),
     ("reasoning-guard", "Reasoning context guard (advice only)"),
@@ -549,6 +551,9 @@ class CliUi:
         elif fid == "turboquant":
             from . import turboquant
             self.write(turboquant.os_explanation(sensor))
+        elif fid == "prompt-cache":
+            from . import prompt_cache
+            self.write(prompt_cache.os_explanation(sensor))
         elif fid == "engine-recommender":
             self._write_os_notes()
         elif fid == "gguf-audit":
@@ -1011,6 +1016,22 @@ class CliUi:
         from . import turboquant
         report = turboquant.build_report(sensor=self.deps.sensor())
         self.write(turboquant.render_text(report))
+
+    def show_prompt_cache(self):
+        from . import prompt_cache
+        sensor = self.deps.sensor()
+        self.write(prompt_cache.os_explanation(sensor))
+        raw = self.ask("Prompt file with one prompt per line, separated by "
+                       "spaces for several (blank to skip the analysis): ")
+        paths = raw.split() if raw else []
+        prompts = []
+        for path in paths:
+            try:
+                prompts.extend(prompt_cache.read_prompt_file(path))
+            except OSError as exc:
+                self.write("Cannot read %s: %s" % (path, exc))
+        report = prompt_cache.build_report(prompts, sensor=sensor)
+        self.write(prompt_cache.render_text(report))
 
     def show_time_to_answer(self):
         from . import time_to_answer_cmd

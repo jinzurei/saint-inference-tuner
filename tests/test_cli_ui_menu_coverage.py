@@ -65,6 +65,7 @@ COMMAND_TO_FEATURE = {
     "time-to-answer": ("time-to-answer",),
     "speed-levers": ("speed-levers",),
     "turboquant": ("turboquant",),
+    "prompt-cache": ("prompt-cache",),
     "engine-catalog": ("engine-catalog",),
     "ternary-kernel": ("ternary-kernel",),
     "launch-snippets": ("launch-snippets",),
