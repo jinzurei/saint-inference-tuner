@@ -107,3 +107,14 @@ Next step:
 - Test logs and scratch retained under the requested TMPDIR: `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-graph-bar-20261216-1024/graph-bar-tests-20261216-XUKoRx/pytest.log` and `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-graph-bar-20261216-1024/graph-bar-final-20261216-3DDjg7/pytest.log`.
 - An optional metadata smoke command mistakenly passed unsupported `--json` to `describe`; the existing usage-error path printed its OS/GPU inventory notes. It did not run a benchmark, start an engine, load a model, or change a setting. No further describe command was run.
 - Committed locally as `381f2097d7c07f1c4015805ebc8ec2eefde48164` on `copilot-graph-bar-20261216-1024`; no push or merge. Final verification confirmed the branch and commit, `git diff HEAD^ --check` passed, and only the pre-existing untracked `BRIEF.md` and `copilot.log` remain.
+
+## Graph bar review fixes: copilot-graph-bar-fix-20261216-1038
+
+- Confirmed branch `copilot-graph-bar-fix-20261216-1038`; preserved the pre-existing untracked `BRIEF.md` and `copilot.log`.
+- Added `graph-bar` to the expert-feature OS coverage inputs. Its report requires no answers; the existing parametrized check exercises Linux, Windows, macOS, and Plan9, including the exact unknown-OS phrase and cross-platform notes. Added an explicit assertion that the menu output includes technical detail.
+- Added `graph-bar` to `tests/test_cli.py`'s subcommand manifest tuple after `reuse-hints` and before `batch-tuning`, matching parser registration order.
+- Updated the graph-bar menu handler and its error-path OS notes to honor an injected OS sensor while retaining the dedicated no-probe detector when no sensor is injected.
+- Current changes are in `src/saint_observer/cli_ui.py`, `tests/test_cli.py`, and `tests/test_cli_ui.py`. Next: run the four requested test files with persistent test temp/log paths, write the requested report, then commit locally on this branch.
+- Focused validation passed: `tests/test_cli_ui.py`, `tests/test_cli_ui_menu_coverage.py`, `tests/test_cli.py`, and `tests/test_graph_bar_cli.py`: 124 passed, 218 subtests passed. `git diff --check` passed.
+- Test run and log are retained at `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-graph-bar-fix-20261216-1038/graph-bar-review-uk60yf8o/`; pytest's `pytest-basetemp` and its per-test directories remain in place, and the log is `pytest.log` outside that basetemp.
+- No benchmark, engine, GPU, or model was run. Next: commit only the review-fix files and verify the resulting local commit and worktree without touching pre-existing untracked files.

@@ -538,7 +538,8 @@ class CliUi:
                        speed_levers, time_to_answer_cmd, warm_router)
         if fid == "graph-bar":
             from . import graph_bar_cli
-            sensor = graph_bar_cli.detect_os_sensor()
+            sensor = (self.deps.os_sensor if self.deps.os_sensor is not None
+                      else graph_bar_cli.detect_os_sensor())
         elif fid == "npu-check" and self.deps.os_sensor is None:
             from . import npu_check
             sensor = npu_check.detect_os()
@@ -1100,7 +1101,8 @@ class CliUi:
 
     def show_graph_bar(self):
         from . import graph_bar_cli
-        sensor = graph_bar_cli.detect_os_sensor()
+        sensor = (self.deps.os_sensor if self.deps.os_sensor is not None
+                  else graph_bar_cli.detect_os_sensor())
         graph_bar_cli.cmd_graph_bar(
             types.SimpleNamespace(json=False), sensor=sensor,
             out=self.out, err=self.err)
