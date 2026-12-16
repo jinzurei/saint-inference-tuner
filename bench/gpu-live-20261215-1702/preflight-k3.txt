@@ -1,0 +1,5 @@
+Preflight K3 at 2026-12-15T16:59:54-07:00
+Game-related processes (comm match):
+GPU status:
+NVIDIA GeForce RTX 5060 Ti, 547, 16311, 7
+GPU compute processes:

@@ -1,0 +1,7 @@
+Preflight prose-k0 at 2026-12-15T17:01:23-07:00
+Game-related processes:
+
+GPU status:
+NVIDIA GeForce RTX 5060 Ti, 547, 16311, 6
+GPU compute processes:
+
