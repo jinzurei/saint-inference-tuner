@@ -13,6 +13,7 @@ from saint_observer.speed_ladder import (build_ladder, render_text, render_json,
                                          roofline_ceiling,
                                          render_technical_text)
 from saint_observer.ladder_defaults import laplace_current, laplace_upgrades, DEFAULT_SPEC
+from saint_observer import hints
 
 
 class TestSpeedLadder(unittest.TestCase):
@@ -21,13 +22,48 @@ class TestSpeedLadder(unittest.TestCase):
         upgrades = laplace_upgrades()
         ladder = build_ladder(current, upgrades, include_output_changing=True)
         rows = ladder["rows"]
-        # 1 current + 4 independent upgrades + the no-estimate stack row.
-        self.assertEqual(len(rows), 6)
+        # 1 current + 5 upgrade rows + the separate no-estimate stack row.
+        self.assertEqual(len(rows), 7)
         self.assertEqual(rows[0]["kind"], "current")
-        for i in range(1, 5):
+        for i in range(1, 6):
             self.assertEqual(rows[i]["kind"], "upgrade")
         self.assertEqual(rows[-1]["kind"], "stacked")
         self.assertEqual(rows[-1]["shown_as"], NO_ESTIMATE)
+
+    def test_recorded_ngram_mtp_upgrade_is_opt_in_and_has_plain_language(self):
+        upgrades = laplace_upgrades()
+        upgrade = next((row for row in upgrades
+                        if row["id"] == "ngram-mod-mtp-stack"), None)
+        self.assertIsNotNone(upgrade)
+        self.assertEqual(upgrade["title"],
+                         "ngram-mod + greedy MTP (measured stack)")
+        self.assertTrue(upgrade["changes_output"])
+        self.assertIn(LABEL_CHANGES, upgrade["note"])
+
+        hidden = build_ladder(laplace_current(), upgrades)
+        self.assertNotIn(
+            "ngram-mod-mtp-stack",
+            [row.get("upgrade_id") for row in hidden["rows"]])
+
+        shown = build_ladder(laplace_current(), upgrades,
+                             include_output_changing=True)
+        row = next(row for row in shown["rows"]
+                   if row.get("upgrade_id") == "ngram-mod-mtp-stack")
+        self.assertTrue(row["changes_output"])
+        self.assertIn(LABEL_CHANGES, row["note"])
+        self.assertEqual(row["shown_as"], "estimate")
+        self.assertAlmostEqual(row["decode_tps"]["value"],
+                               33.7 * 36.3 / 29.4)
+        stacked = next(row for row in shown["rows"]
+                       if row["kind"] == "stacked")
+        self.assertEqual(stacked["shown_as"], NO_ESTIMATE)
+
+        lay = hints.lay("upgrade:ngram-mod-mtp-stack")
+        self.assertIsNotNone(lay)
+        self.assertIn("both propose", lay["what"])
+        self.assertIn("36.3 over 29.4", lay["pros"])
+        self.assertIn("stays opt-in", lay["cons"])
+        self.assertIn("cost-model estimate", lay["technical"])
 
     def test_every_row_has_estimate_or_no_estimate_with_reason(self):
         current = laplace_current()
@@ -317,7 +353,7 @@ class TestEveryLevelShowsAnEstimate(unittest.TestCase):
         ladder = build_ladder(laplace_current(), laplace_upgrades(),
                               include_output_changing=True)
         kinds = [r["kind"] for r in ladder["rows"]]
-        self.assertEqual(kinds, ["current"] + ["upgrade"] * 4 + ["stacked"])
+        self.assertEqual(kinds, ["current"] + ["upgrade"] * 5 + ["stacked"])
         self.assertIsNotNone(ladder["rows"][-1]["no_estimate"])
         for row in ladder["rows"]:
             has_number = isinstance(row["decode_tps"], dict) and \
@@ -381,7 +417,8 @@ class TestLaplaceWiring(unittest.TestCase):
         output_neutral = set(u["id"] for u in ups if not u["changes_output"])
         self.assertEqual(output_neutral, {"ngram-mod", "expert-cache-3gib"})
         opt_in = set(u["id"] for u in ups if u["changes_output"])
-        self.assertEqual(opt_in, {"mtp-drafting", "dflash2-drafting"})
+        self.assertEqual(opt_in, {"mtp-drafting", "dflash2-drafting",
+                                  "ngram-mod-mtp-stack"})
 
 
 class TestRenderTextDetails(unittest.TestCase):

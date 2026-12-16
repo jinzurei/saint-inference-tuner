@@ -245,3 +245,27 @@ Next: add an explicit stacked-record input and an always-visible no-estimate fal
 Checkpoint:
 - Commit `6895218e6b56321bd6b2882273e2aed2932790b5` (`Add record-only stacked ladder results`) is on `copilot-ladder-stack-20261216-1024`.
 - Verified after commit: branch is correct; only pre-existing untracked `BRIEF.md` and `copilot.log` remain. No push or merge was performed.
+
+## LADDER-RESTORE-20261216-1040: Restore recorded ngram-MTP upgrade
+
+Branch: `copilot-ladder-restore-20261216-1040` (base `86710c7`)
+TMPDIR: `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-ladder-restore-20261216-1040`
+
+### Step 1: Inspect and restore
+
+- Confirmed the branch and preserved the pre-existing untracked `BRIEF.md` and `copilot.log`.
+- Compared commits `66988af` and `86710c7` and restored the exact recorded `ngram-mod-mtp-stack` factor row, including its changes-output gate, and the original plain-language/technical hint strings.
+- Updated strict ladder row counts and output-changing ID expectations, and added coverage for defaults membership, hidden-by-default behavior, opt-in ladder rendering, recorded factor and plain-language text.
+- The record-only separate stacked ladder row remains in place and has a test requiring its no-estimate fallback when no complete stacked run is supplied.
+- No benchmark, engine, GPU, or model was run.
+
+### Step 2: Focused verification and report
+
+- Focused speed-ladder, engine-recommender API/CLI, hints, speed-evidence wording, wording, P24 lay, and live-ladder tests pass: **160 tests**.
+- `git diff --check` passes. The separate no-estimate stacked row assertion remains unchanged.
+- The first focused run exposed an assertion looking for the measured ratio in `why`; the restored historical hint places that number in `pros`. Corrected the test to check the original section, then reran the full focused set successfully.
+- Full suite not run: this task forbids benchmark, engine, GPU, and model execution; the 164-file suite contains runtime-oriented tests beyond this change. Relevant ladder/recommender/hint/wording consumers were covered.
+- Test log: `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-ladder-restore-20261216-1040/verify-ladder-restore-final-20261216-1040/focused-tests.log`
+- All created test fixtures and logs remain under the requested TMPDIR; exact fixture paths are listed in `LADDER-RESTORE-20261216-1040.md`. No cleanup was performed.
+
+Wrote `LADDER-RESTORE-20261216-1040.md`. Next: review the final diff and commit locally on this branch only.

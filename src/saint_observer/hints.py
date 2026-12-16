@@ -464,6 +464,11 @@ LAY = {
         "Drafted tokens come cheap when they land.",
         "Measured slower than no drafting in the Dec 10 sweep on this machine (29.3 versus 29.4 decode tok/s), changed output (1 of 6 prompts identical), and the measured stack with n-gram was slower still; needs a restart.",
         "Suits no one on this machine today; the numbers say skip it here."),
+    "upgrade:ngram-mod-mtp-stack": _lay(
+        "N-gram and MTP drafting stacked: both propose, the target verifies.",
+        "The Dec 10 sweep measured a decode ratio of 36.3 over 29.4 on this machine.",
+        "Changed output (1 of 6 prompts identical), so it stays opt-in, and it does not stack further; needs a restart.",
+        "Suits someone who accepts a possible output change for the extra speed. Skip it when output must stay identical."),
     # ---------------- the two hints in this module ------------------------
     "hint:ngram-ram-residency": _lay(
         "Keep the n-gram drafting table resident in RAM rather than memory-mapped while n-gram drafting runs.",
@@ -819,6 +824,9 @@ LAY_EXPLANATIONS = {
     "upgrade:dflash2-drafting": (
         "It is intended to help by proposing several likely next tokens for the target to verify, but it did not help in the recorded run.",
         "DFlash2 proposal plus target verification adds work when acceptance is insufficient; the local sweep measured it slower than no drafting."),
+    "upgrade:ngram-mod-mtp-stack": (
+        "It can help if combining two guess sources gives the target more acceptable tokens per step.",
+        "The stacked proposal path incurs both drafter costs; the local ratio is a cost-model estimate and output identity is changed."),
     "hint:ngram-ram-residency": (
         "It may help n-gram drafting by avoiding disk-backed table access while generating.",
         "Keeping the lookup table resident avoids memory-mapped page faults; this is one community run, not measured by Saint."),
