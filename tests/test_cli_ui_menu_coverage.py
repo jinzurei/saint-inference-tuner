@@ -56,6 +56,7 @@ COMMAND_TO_FEATURE = {
     "idle-hardware": ("idle-hardware",),
     "second-gpu": ("second-gpu",),
     "optane-snapshot": ("optane-snapshot",),
+    "optane-experts": ("optane-experts",),
     "idle-drafter": ("idle-drafter",),
     "cliff-replay": ("cliff-replay",),
     "profile-slow": ("profile-slow",),
