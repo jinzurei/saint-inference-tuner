@@ -809,9 +809,21 @@ class CliUi:
             self.write("error: --kv must be one of %s"
                        % "/".join(buckwell.KV_TYPES))
             return
+        reproducible = False
+        if matched_plan:
+            reproducible_answer = self.ask(
+                "Request reproducible mode for both launches? [y/N]: ")
+            if reproducible_answer is None:
+                return
+            if reproducible_answer.strip().lower() in ("y", "yes"):
+                reproducible = True
+            elif reproducible_answer.strip().lower() not in ("", "n", "no"):
+                self.write("error: answer yes or no")
+                return
         args = types.SimpleNamespace(model=model, tokens=tokens,
                                      max_new=max_new, kv=kv, run=False,
-                                     matched_plan=matched_plan)
+                                     matched_plan=matched_plan,
+                                     reproducible=reproducible)
         text, _rc = buckwell_cli.render_with_status(args, sensor=sensor)
         self.write(text)
 

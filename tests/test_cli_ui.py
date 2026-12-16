@@ -425,14 +425,21 @@ class TestNonTerminalAndWrites:
 
 
 class TestNewExpertFeatures:
-    def test_buckwell_menu_prints_matched_plan_without_running_engine(self, monkeypatch):
+    @pytest.mark.parametrize(("reproducible_answer", "expected"), [
+        ("yes", True),
+        ("no", False),
+        ("", False),
+    ])
+    def test_buckwell_menu_prints_matched_plan_without_running_engine(
+            self, monkeypatch, reproducible_answer, expected):
         from saint_observer import buckwell_cli
         from saint_observer.engines import buckwell
 
         sensor = {"os": "linux", "features": {"basalt": True}}
         deps = cli_ui.CliUiDeps(os_sensor=sensor)
         out = io.StringIO()
-        answers = ("yes\n/models/stock.basalt\n7,42\n24\n\nyes\n")
+        answers = ("yes\n/models/stock.basalt\n7,42\n24\n\n%s\n"
+                   % reproducible_answer)
         ui = cli_ui.CliUi(stdin=io.StringIO(answers), stdout=out,
                           stderr=io.StringIO(), deps=deps,
                           is_tty=lambda: True)
@@ -451,6 +458,46 @@ class TestNewExpertFeatures:
         assert "Matched max_new: 24" in text
         assert "Resident GEN request: GEN 24 7,42" in text
         assert "Path identity: not-claimed-identical" in text
+        assert ("Reproducible requested for both launches: yes" if expected
+                else "Reproducible requested for both launches: no") in text
+        argv_lines = [line for line in text.splitlines()
+                      if line.startswith(("One-shot argv:", "Resident --serve argv:"))]
+        assert len(argv_lines) == 2
+        assert all(("--reproducible" in line) is expected for line in argv_lines)
+        assert all("--run" not in line for line in argv_lines)
+        assert "Buckwell launch plan (advice only" in text
+        assert "greedy requests replay the same text" in text
+        assert "gives up measured-cost adaptation" in text
+        assert "Technical details: --reproducible" in text
+
+    @pytest.mark.parametrize(("os_name", "feature", "expected"), [
+        ("linux", True, "Saint detected Linux."),
+        ("windows", True, "Saint detected Windows."),
+        ("macos", False, "Saint detected macOS"),
+        ("unknown", "unknown",
+         "Saint could not confirm support on this machine, so it will not recommend this."),
+    ])
+    def test_buckwell_menu_prints_cross_os_notes(
+            self, monkeypatch, os_name, feature, expected):
+        from saint_observer import buckwell_cli
+        from saint_observer.engines import buckwell
+
+        sensor = {"os": os_name, "features": {"basalt": feature}}
+        deps = cli_ui.CliUiDeps(os_sensor=sensor)
+        out = io.StringIO()
+        answers = "yes\n/models/stock.basalt\n7,42\n24\n\nno\n"
+        ui = cli_ui.CliUi(stdin=io.StringIO(answers), stdout=out,
+                          stderr=io.StringIO(), deps=deps,
+                          is_tty=lambda: True)
+        monkeypatch.setenv("SAINT_BUCKWELL_BIN", "/local/buckwell")
+        monkeypatch.setattr(buckwell_cli.os.path, "isfile", lambda _path: True)
+        monkeypatch.setattr(buckwell.os, "access", lambda *_args: True)
+
+        ui.show_buckwell()
+
+        text = out.getvalue()
+        assert expected in text
+        assert "Linux:" in text and "Windows:" in text and "macOS:" in text
 
     @pytest.mark.parametrize(("tokens", "max_new", "message"), [
         ("", "24", "matched comparison requires explicit prompt token IDs"),

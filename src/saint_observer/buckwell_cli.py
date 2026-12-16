@@ -284,6 +284,13 @@ def render_with_status(args, sensor=None, runner=None):
                 lines.extend((
                     "",
                     "Matched comparison plan (read only; nothing is executed):",
+                    "Reproducible mode (changes output): helps comparisons by "
+                    "fixing the engine's adaptive expert-placement decisions so "
+                    "greedy requests replay the same text.",
+                    "Pros: makes the compared requests more repeatable.",
+                    "Cons: may be slower because it gives up measured-cost adaptation.",
+                    "Technical details: --reproducible is included in both launch "
+                    "argvs only when requested; the resident GEN request is unchanged.",
                     "One-shot argv: " + shlex.join(comparison["one_shot_argv"]),
                     "Resident --serve argv: " + shlex.join(comparison["resident_argv"]),
                     "Resident GEN request: " + comparison["resident_gen_request"],

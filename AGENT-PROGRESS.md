@@ -175,3 +175,15 @@ TMPDIR: `/home/jin/saint-update2-20261210-1905/tmpdir-kimi-buckwell-menu-2026121
 - Retained pytest basetemp: `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-buckwell-menu-match-20261216-0956/pytest-buckwell-menu-match-20261216-0956-01`. Log kept outside the basetemp at `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-buckwell-menu-match-20261216-0956/pytest-buckwell-menu-match-20261216-0956-01.log`.
 - No Basalt execution, model load, or production service action was performed. No README changes.
 - Feature committed locally as `75c0015` (`Add matched Buckwell plan to expert menu`) on the requested branch; not pushed or merged. Only the pre-existing untracked `BRIEF.md` and `copilot.log` remain outside the commit.
+
+## Buckwell matched reproducible menu choice (2026-12-16, copilot-buckwell-repro-20261216-1038)
+
+- Added the expert-menu reproducibility yes/no prompt only for matched comparisons; blank/default and no both leave reproducibility off. The answer is passed into the existing plan builder, which controls both one-shot and resident launch argv.
+- The matched-plan explanation now states in plain words why reproducible mode can make greedy comparisons replay the same text, its repeatability benefit, the possible slowdown from giving up measured-cost adaptation, and a technical detail. Existing detected-OS and Linux/Windows/macOS notes remain in the output, including the exact unknown-OS phrase.
+- Focused yes/no/default and cross-OS tests are added. Menu arguments still set `run=False`; tests guard that generation is never called. Path identity remains `not-claimed-identical`.
+- No Basalt process was run and no model was loaded. README, pre-existing `BRIEF.md`, and pre-existing `copilot.log` remain untouched.
+- Final focused validation: 152 tests passed across `tests/test_cli_ui.py`, `tests/test_cli_ui_menu_coverage.py`, `tests/test_buckwell_cli.py`, `tests/test_buckwell_engine_path.py`, and `tests/test_buckwell_adapter.py`. The rerun covered yes/no/blank menu answers, paired argv inclusion/omission, no `--run` in either launch argv, no engine invocation, and Linux/Windows/macOS/unknown OS notes.
+- Retained test artifacts:
+  - Basetemps: `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-buckwell-repro-20261216-1038/pytest-basetemp-buckwell-repro-20261216-1038-01` and `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-buckwell-repro-20261216-1038/pytest-basetemp-buckwell-repro-20261216-1038-02`.
+  - Logs, outside basetemps: `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-buckwell-repro-20261216-1038/pytest-buckwell-repro-20261216-1038-01.log` and `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-buckwell-repro-20261216-1038/pytest-buckwell-repro-20261216-1038-02.log`.
+- No Basalt execution, model load, production-service interaction, GPU setting change, or README change. The implementation and completion report are ready for a local commit on this branch only.
