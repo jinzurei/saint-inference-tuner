@@ -228,3 +228,114 @@ class TestStartCLIModes(unittest.TestCase):
             outputs.append(out.getvalue())
         self.assertNotIn("numbers:", outputs[0])
         self.assertIn("numbers:", outputs[1])
+
+
+class TestDoesNotFitPlainAdvice(object):
+    """A too-big model must still give a plain recommendation, on a
+    small GPU and on a CPU-only PC, without expert mode."""
+
+    OVER_PLAN = {
+        "model": "demo.gguf", "fits": False, "top": None, "candidates": [],
+        "n_fitting": 0, "rejected": [], "split": None, "cap_gib": 10.0,
+        "vram_total_mib": 0.0, "notes": [],
+        "over_limit": {
+            "message": ("over the limit: demo.gguf does not fit this "
+                        "card and memory setting in any layout Saint "
+                        "tried"),
+            "closest_vram_mib": None,
+            "fixes": [
+                "a smaller quant of this model, or a smaller pack, "
+                "reads fewer bytes per token and needs less room",
+                "a lower context size shrinks the KV cache",
+            ],
+        },
+    }
+
+    DENSE_PLAN = {
+        "model": "demo.gguf", "fits": None, "top": None, "candidates": [],
+        "n_fitting": 0, "rejected": [], "split": None, "cap_gib": 10.0,
+        "vram_total_mib": 0.0, "notes": [],
+        "dense_advice": [
+            "Try a smaller quant for this model.",
+            "For llama.cpp, use -ngl N to choose how many layers go on "
+            "the GPU.",
+        ],
+    }
+
+    FITTING_PLAN = {
+        "model": "demo.gguf", "fits": True,
+        "top": {"kv": "f16", "kv_label": None, "context": 4096,
+                "load_mode": "mmap", "batch": None, "argv": [],
+                "vram_mib": 100.0, "ram_gib": 4.0, "est_tps": None,
+                "speed_basis": "estimate", "estimates_basis": "estimate",
+                "gpu_layers": [0], "cpu_layers": []},
+        "candidates": [], "n_fitting": 1, "rejected": [],
+        "split": "1 layer on the GPU, 0 on the CPU",
+        "cap_gib": 10.0, "vram_total_mib": 16380.0, "notes": [],
+    }
+
+    def _deps(self, tmp_path, hw, autofit_plan, verdict="too-big"):
+        path = tmp_path / "models" / "demo.gguf"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if not path.exists():
+            with open(path, "xb") as f:
+                f.write(b"\0" * 4096)
+        found = fm.FoundModel(
+            path=str(path), size_bytes=4096,
+            format="gguf", source="models-dir",
+            label="demo.gguf", parts=[str(path)],
+            fit={"verdict": verdict, "reason": "test fixture"},
+            lay=fm.format_lay("gguf"))
+        result = fm.ScanResult(models=[found], notes=[], searched=[],
+                               hardware=hw)
+        return gs.Deps(
+            hardware=hw, scan_fn=lambda dirs: result,
+            recommend_fn=lambda machine, model: {"engine_rows": [],
+                                                 "not_installed": []},
+            cpu_fn=lambda: {}, has_tty=lambda: False, clock=lambda: STAMP,
+            autofit_fn=lambda chosen, h, cap: autofit_plan)
+
+    def test_small_gpu_too_big_shows_plain_ways_out(self, tmp_path):
+        deps = self._deps(tmp_path, HW, dict(self.OVER_PLAN))
+        code, out, _ = run(make_args(tmp_path), deps)
+        assert code == 0
+        plan = gs.build_plan(deps=deps)
+        autofit_act = next(a for a in plan.actions if a["id"] == "autofit")
+        plain = autofit_act["plain"]
+        assert "does not fit" in plain
+        assert "smaller quant" in plain
+        assert "lower context" in plain
+        assert "tok/s" not in plain           # no invented speed claims
+        # visible in the default (simple) CLI output, without --expert
+        assert "what to try:" in out
+        assert "smaller quant" in out
+        assert "numbers:" not in out
+        # the expert details still carry the full numbers block
+        assert "over the limit" in autofit_act["expert"]
+
+    def test_cpu_only_too_big_names_the_pc_not_a_card(self, tmp_path):
+        cpu_hw = {k: v for k, v in HW.items()
+                  if k not in ("gpu_name", "vram_total_mib",
+                               "vram_free_mib")}
+        deps = self._deps(tmp_path, cpu_hw, dict(self.OVER_PLAN))
+        code, out, _ = run(make_args(tmp_path), deps)
+        assert code == 0
+        plan = gs.build_plan(deps=deps)
+        autofit_act = next(a for a in plan.actions if a["id"] == "autofit")
+        assert "this PC" in autofit_act["plain"]
+        assert "this card" not in autofit_act["plain"]
+        assert "smaller quant" in out
+
+    def test_dense_too_big_shows_plain_advice(self, tmp_path):
+        deps = self._deps(tmp_path, HW, dict(self.DENSE_PLAN))
+        plan = gs.build_plan(deps=deps)
+        autofit_act = next(a for a in plan.actions if a["id"] == "autofit")
+        assert "too big for this PC as-is" in autofit_act["plain"]
+        assert "smaller quant" in autofit_act["plain"]
+
+    def test_fitting_model_has_no_plain_dead_end_field(self, tmp_path):
+        deps = self._deps(tmp_path, HW, dict(self.FITTING_PLAN))
+        plan = gs.build_plan(deps=deps)
+        autofit_act = next(a for a in plan.actions if a["id"] == "autofit")
+        assert autofit_act is not None
+        assert "plain" not in autofit_act

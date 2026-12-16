@@ -413,6 +413,30 @@ def build_plan(dirs=None, model=None, expert=False, deps=None,
                       actions=actions, notes=notes, os_notes=os_notes)
 
 
+def _plain_does_not_fit(plan, hw):
+    """The plain recommendation for a model that does not fit, built
+    only from the auto-fit plan's existing advice: the over-the-limit
+    message and its fixes, or the dense-model advice lines. No new
+    claims and no speed figures."""
+    lines = []
+    if plan.get("dense_advice") is not None:
+        lines.append("This model is too big for this PC as-is. "
+                     "Ways to try anyway:")
+        lines.extend("- " + d for d in plan["dense_advice"])
+        return lines
+    over = plan.get("over_limit") or {}
+    msg = (over.get("message") or "").strip()
+    if msg and not hw.get("vram_total_mib"):
+        # CPU-only wording: there is no card to name.
+        msg = msg.replace("this card and memory setting", "this PC")
+    lines.append(msg or "This model does not fit this PC as-is.")
+    fixes = list(over.get("fixes") or ())
+    if fixes:
+        lines.append("Ways to try anyway:")
+        lines.extend("- " + f for f in fixes)
+    return lines
+
+
 def _autofit_action(chosen, hw, deps, add, notes, memory=None,
                     memory_cap_gib=None):
     """Advice for an oversized GGUF. Advice only."""
@@ -461,6 +485,10 @@ def _autofit_action(chosen, hw, deps, add, notes, memory=None,
                ("what", "pros", "cons", "who")},
               command=command,
               expert="\n".join(lines))
+    if not plan.get("fits"):
+        # The concrete ways out stay visible without expert mode, so a
+        # casual user is not left at a dead end.
+        act["plain"] = "\n".join(_plain_does_not_fit(plan, hw))
     top = plan.get("top") or {}
     if top.get("kv_label"):
         act["label"] = top["kv_label"]
@@ -694,6 +722,10 @@ def render_text(plan, expert=False, color=None):
         if a.get("command"):
             lines.append("   command (you run it, Saint never does): %s"
                          % a["command"])
+        if a.get("plain"):
+            lines.append("   what to try:")
+            for line in str(a["plain"]).splitlines():
+                lines.append("     " + line)
         if expert and a.get("expert"):
             for i, line in enumerate(str(a["expert"]).splitlines()):
                 lines.append("   numbers: %s" % line if i == 0
