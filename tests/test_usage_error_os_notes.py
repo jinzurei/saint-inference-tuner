@@ -59,6 +59,7 @@ class UsageErrorOsNotes(unittest.TestCase):
         ("reasoning-guard", ["reasoning-guard"]),
         ("cold-experts", ["cold-experts"]),
         ("gguf-audit", ["gguf-audit"]),
+        ("weight-tune", ["weight-tune", "--nope"]),
         ("export-results", ["export-results"]),
         ("snapshot-describe", ["snapshot", "describe"]),
         ("snapshot-verify", ["snapshot", "verify"]),

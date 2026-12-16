@@ -87,6 +87,7 @@ EXPERT_FEATURES = (
     ("bench-engines", "Head-to-head engine results and engine list"),
     ("gguf-audit", "GGUF integrity audit (read-only, stock weights)"),
     ("weight-audit", "Weight-level tensor audit (report only, zero edits)"),
+    ("weight-tune", "Weight-level tuning (opt-in, audited output edit)"),
     ("snapshot-describe", "Snapshot contents report (read-only, no server contact)"),
     ("check", "Server adapter contract check (read-only GETs, PASS/FAIL report)"),
     ("report", "Daily observer report (Markdown preview, optional unique save)"),
@@ -197,6 +198,19 @@ class CliUi:
         if not line:
             return None
         return line.strip()
+
+    def ask_exact(self, prompt):
+        if not self.tty_present():
+            return None
+        self.out.write(prompt)
+        self.out.flush()
+        try:
+            line = self.stdin.readline()
+        except (EOFError, OSError):
+            return None
+        if not line:
+            return None
+        return line.rstrip("\r\n")
 
     def ask_choice(self, prompt, low, high):
         raw = self.ask(prompt)
@@ -1055,6 +1069,40 @@ class CliUi:
         report = weight_audit.build_report(
             path.strip(), platform=self.deps.sensor().get("os"))
         self.write(weight_audit.render_text(report))
+
+    def show_weight_tune(self):
+        from . import weight_tune
+        self.write(weight_tune.os_explanation(self.deps.sensor().get("os")))
+        source = self.ask("Path to the source GGUF (blank for report only): ")
+        if not source:
+            self.write(weight_tune.render_text(weight_tune.build_report(
+                platform=self.deps.sensor().get("os"))))
+            return
+        report = weight_tune.build_report(
+            source.strip(), platform=self.deps.sensor().get("os"))
+        self.write(weight_tune.render_text(report))
+        if report["status"] == "error":
+            return
+        tensor = self.ask("Exact tensor name to replace (blank for report only): ")
+        replacement = self.ask("Replacement file path (blank for report only): ")
+        output = self.ask("New output GGUF path (blank for report only): ")
+        if not tensor or not replacement or not output:
+            self.write(weight_tune.NO_WRITE)
+            return
+        answer = self.ask_exact(
+            "Write edited output? Type exact y to approve [y/N]: ")
+        if answer != "y":
+            self.write(weight_tune.NO_WRITE)
+            return
+        result = weight_tune.tune_weights(
+            source.strip(), tensor.strip(), replacement.strip(), output.strip())
+        self.write(result["message"])
+        if result["status"] == "written":
+            self.write("Result: changes output.")
+        elif result["status"] == "refused":
+            self.write(weight_tune.NO_WRITE)
+        else:
+            self.write("The source was not modified. Check the output path before retrying.")
 
     def show_ternary_kernel(self):
         from . import ternary_kernel
