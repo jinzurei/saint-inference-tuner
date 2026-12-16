@@ -474,6 +474,11 @@ class CliUi:
 
     def show_roofline(self):
         from . import roofline_cmd
+        sensor = self.deps.sensor()
+        notes = oslayer.engine_notes(
+            sensor, ("llama_cpp_cuda", "llama_cpp_metal", "mlx"))
+        if notes:
+            self.write("OS notes:\n" + "\n".join(notes))
         active = _number(self.ask("Weight bytes read per token in GiB "
                                   "(blank to cancel): "))
         if active is None:
@@ -490,19 +495,18 @@ class CliUi:
                                "(optional): "))
         cost = _number(self.ask("Cost of one drafted token, as a fraction "
                                 "of a decode step (optional): "))
-        sensor = self.deps.sensor()
         res = roofline_cmd.analyze(
             active_gib=active, bandwidth_gbs=bw, gpu=gpu, measured_tps=tps,
             acceptance=acc, draft_cost=cost, os_sensor=sensor)
         text = roofline_cmd.render_text(res)
         self.write(text)
-        notes = oslayer.engine_notes(
-            sensor, ("llama_cpp_cuda", "llama_cpp_metal", "mlx"))
-        if notes:
-            self.write("OS notes:\n" + "\n".join(notes))
 
     def show_cliff_replay(self):
         from . import cliff_warning
+        self.write("Report only: offline replay reads a file and works "
+                   "on Linux, Windows and macOS; live zram sampling is "
+                   "Linux-only.")
+        self._write_os_notes(("zram",))
         path = self.ask("Path to a measurement log to replay offline "
                         "(blank to cancel): ")
         if not path:
@@ -518,10 +522,6 @@ class CliUi:
             self.write(buf.getvalue().rstrip("\n"))
         if err_buf.getvalue():
             self.write(err_buf.getvalue().rstrip("\n"))
-        self.write("Report only: offline replay reads a file and works "
-                   "on Linux, Windows and macOS; live zram sampling is "
-                   "Linux-only.")
-        self._write_os_notes(("zram",))
 
     def show_gpu_unlock(self):
         from . import gpu_unlock
@@ -656,6 +656,7 @@ class CliUi:
 
     def show_engine_recommender(self):
         from . import engine_recommender, guided_start
+        self._write_os_notes()
         d = self._plan_dict()
         hw = d.get("hardware") or {}
         chosen = d.get("chosen_model") or {}
@@ -708,6 +709,7 @@ class CliUi:
 
     def show_reasoning_guard(self):
         from . import reasoning_guard
+        self._write_os_notes(("hard_memory_cap",))
         n_ctx = _number(self.ask("Context size n_ctx in tokens "
                                  "(blank to cancel): "))
         if n_ctx is None:
@@ -724,10 +726,10 @@ class CliUi:
         tracker.add_reasoning(int(reasoning))
         tracker.add_answer(int(answer))
         self.write(reasoning_guard.render_text(tracker.check()))
-        self._write_os_notes(("hard_memory_cap",))
 
     def show_cold_experts(self):
         from . import cold_expert_tuner as cet
+        self._write_os_notes(("direct_io", "llama_cpp_cuda", "llama_cpp_metal"))
         d = self._plan_dict()
         hw = d.get("hardware") or {}
         chosen = d.get("chosen_model") or {}
@@ -746,11 +748,13 @@ class CliUi:
             ram_free_mib=(ram if ram is not None
                           else (hw.get("ram_free_mib") or 0)))
         self.write(cet.render_text(plan))
-        self._write_os_notes(("direct_io", "llama_cpp_cuda", "llama_cpp_metal"))
 
     def show_bandwidth_pool(self):
         from . import bandwidth_pool as bp
         from . import gpu_bandwidth
+        notes = oslayer.engine_notes(self.deps.sensor())
+        if notes:
+            self.write("OS notes:\n" + "\n".join(notes))
         hw = self._plan_dict().get("hardware") or {}
         budget = _number(self.ask("VRAM MiB available for resident expert "
                                   "layers [4000]: "))
@@ -763,12 +767,10 @@ class CliUi:
                 kwargs["vram_gbs"] = spec["bandwidth_gbs"]
         plan = bp.plan(**kwargs)
         self.write(bp.render_text(plan))
-        notes = oslayer.engine_notes(self.deps.sensor())
-        if notes:
-            self.write("OS notes:\n" + "\n".join(notes))
 
     def show_bench_engines(self):
         from . import engine_runner as er
+        self._write_os_notes()
         action = self.ask_choice(
             "Engine comparison: 1. List engines and OS notes, "
             "2. Compare a saved results JSON file [1-2]: ", 1, 2)
@@ -778,8 +780,6 @@ class CliUi:
             for key, desc in er.ENGINES.items():
                 self.write("%s: %s" % (key, desc))
             self.write("")
-            for line in oslayer.engine_notes(self.deps.sensor()):
-                self.write(line)
             return
         path = self.ask("Path to engine results JSON (blank to cancel): ")
         if not path:
@@ -790,7 +790,6 @@ class CliUi:
         baseline = self.ask("Baseline engine name [llama-server]: ")
         self.write(er.compare_table(er.summarize(data),
                                     (baseline or "").strip() or "llama-server"))
-        self._write_os_notes()
 
     def show_gguf_audit(self):
         from . import gguf_audit
@@ -813,6 +812,7 @@ class CliUi:
 
     def show_weight_audit(self):
         from . import weight_audit
+        self.write(weight_audit.os_explanation(self.deps.sensor().get("os")))
         path = self.ask("Path to the GGUF file to inspect (blank to cancel): ")
         if not path:
             self.write("Cancelled.")
@@ -823,6 +823,7 @@ class CliUi:
 
     def show_snapshot_describe(self):
         from . import prefix_snapshot as ps
+        self.write(ps.os_explanation(self.deps.sensor().get("os")))
         path = self.ask("Path to the saved snapshot file (blank to cancel): ")
         if not path:
             self.write("Cancelled.")
