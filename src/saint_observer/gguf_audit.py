@@ -14,12 +14,39 @@ import json
 import os
 import struct
 
-from saint_observer import gguf_bytes, hints
+from saint_observer import gguf_bytes, hints, osport
 
 
 THINK_TAGS = ("<think>", "</think>")
 
 ADVICE_ONLY = "advice only: this audit only reads the file; it never changes, repairs or replaces a model file"
+UNKNOWN_OS_NOTE = (
+    "Saint could not confirm support on this machine, so it will not recommend this."
+)
+
+
+def _os_notes(os_name):
+    """Explain how this read-only audit accesses files on each supported OS."""
+    detected = {
+        "linux": "Saint detected Linux.",
+        "windows": "Saint detected Windows.",
+        "macos": "Saint detected macOS.",
+    }
+    if os_name not in detected:
+        detected_note = "OS detected: unknown. " + UNKNOWN_OS_NOTE
+    else:
+        detected_note = detected[os_name]
+
+    return [
+        detected_note,
+        "This audit only reads the GGUF file. Linux uses the supplied path, ordinary "
+        "file permissions and mount access. Windows uses drive-letter paths and ACL "
+        "permissions. macOS uses POSIX paths and permissions, and privacy controls "
+        "may also block access.",
+        "Reading can fail if the path is wrong, the file is missing or unmounted, "
+        "permissions deny access, or the file is not GGUF, is truncated or corrupted, "
+        "or uses a GGUF version this audit does not support.",
+    ]
 
 
 def sha256_file(path, chunk=1 << 20):
@@ -378,6 +405,9 @@ def _check_control_rows(path, info, tokens, types, special_ids, row_pins,
 def audit(path, pin=None, row_pins=None, hash_file=True, max_control_rows=64):
     """Audit a GGUF file. Returns a result dict."""
     findings = []
+    platform = osport.platform_name()
+    notes = _os_notes(platform)
+    lay = hints.lay("hint:gguf_audit") if platform in ("linux", "windows", "macos") else None
 
     # Compute file hash
     actual_sha = None
@@ -408,6 +438,8 @@ def audit(path, pin=None, row_pins=None, hash_file=True, max_control_rows=64):
         )
         return {
             "advice": ADVICE_ONLY,
+            "os": platform,
+            "notes": notes,
             "path": path,
             "file_size": None,
             "sha256": actual_sha,
@@ -416,7 +448,7 @@ def audit(path, pin=None, row_pins=None, hash_file=True, max_control_rows=64):
             "control_rows": None,
             "findings": findings,
             "verdict": _compute_verdict(findings),
-            "lay": hints.lay("hint:gguf_audit"),
+            "lay": lay,
         }
 
     file_size = info["file_size"]
@@ -464,6 +496,8 @@ def audit(path, pin=None, row_pins=None, hash_file=True, max_control_rows=64):
 
     return {
         "advice": ADVICE_ONLY,
+        "os": platform,
+        "notes": notes,
         "path": path,
         "file_size": file_size,
         "sha256": actual_sha,
@@ -477,7 +511,7 @@ def audit(path, pin=None, row_pins=None, hash_file=True, max_control_rows=64):
         "control_rows": control_rows_result,
         "findings": findings,
         "verdict": _compute_verdict(findings),
-        "lay": hints.lay("hint:gguf_audit"),
+        "lay": lay,
     }
 
 
@@ -485,6 +519,8 @@ def render_text(result):
     """Render audit result as ASCII text."""
     lines = []
     lines.append(result["advice"])
+    lines.append("detected OS: {}".format(result["os"]))
+    lines.extend(result["notes"])
     lines.append("verdict: {}".format(result["verdict"]))
     lines.append("sha256: {}".format(result["sha256"] or "not computed"))
 
@@ -500,7 +536,7 @@ def render_text(result):
         lines.append("[{}] {}: {} - {}".format(
             f["severity"], f["id"], f["title"], f["detail"]))
 
-    lay_lines = hints.lay_lines("hint:gguf_audit")
+    lay_lines = hints.lay_lines("hint:gguf_audit") if result["os"] != "unknown" else []
     for ll in lay_lines:
         lines.append(ll)
 
