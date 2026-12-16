@@ -152,3 +152,11 @@ Test results (CPU only, no GPU run, no speedup claimed):
   - Test-created untracked files in the worktree (`.kept-test-fixtures.log`, `.weight-audit-scratch.log`, `.weight-tune-scratch.log`, `crossos-temp-dirs-20261215-1349.log`, `scratch-tmp-dirs.log`, `p31-e2e-*`, and appended `.scratch-temp-paths.log`) are left in place and uncommitted.
 
 Next step: write `SPEC-IDENTITY-20261216-0742.md` documenting what works, what still fails, the exact deferred GPU run needed, and the changes made; then final checkpoint commit.
+
+
+## Step 3: Final report and verification
+
+Done:
+- Wrote `SPEC-IDENTITY-20261216-0742.md` covering what works (bounded K=0 no-draft identity and K=3/K=7 equal-width stock speculative parity, plus the CPU-verified fixes), what still fails (upstream K>0 no-draft drift, no schedule-matched stock reference for adaptive mode, live GPU early-stop check still needed, no speedup on this GPU), what changed, and the exact deferred GPU run needed.
+- Verified `SPEC-IDENTITY-20261216-0742.md` has no em/en dashes, README.md line 7 is untouched, and items 22, 23, 24 remain `[~]` in `UPDATE-2-NOTES.md`.
+- Final full CPU test run: 2831 passed, 5 skipped, 1000 subtests passed. No GPU run started, no push, no merge into `update-2-dev`.
