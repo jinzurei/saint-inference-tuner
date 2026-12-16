@@ -188,6 +188,52 @@ class TestRoutes(ServerFixture):
         assert 'class="card expert-only" id="gpu-card"' in page
         assert 'class="card expert-only" id="os-card"' in page
 
+    def test_view_choice_is_persisted_in_the_browser(self):
+        code, body = self.get("/")
+        assert code == 200
+        # The choice is kept in the browser (localStorage), not on the
+        # server: no API write, nothing deleted, default stays simple.
+        assert 'var VIEW_KEY = "saint-view"' in body
+        assert "localStorage.setItem(VIEW_KEY, mode)" in body
+        assert "localStorage.getItem(VIEW_KEY)" in body
+        # On load the saved choice wins, and anything else falls back to
+        # the simple default.
+        assert 'setView(recalledView() === "expert" ? "expert" : "simple")' \
+            in body
+        assert '<html lang="en" data-view="simple">' in body
+
+    def test_plain_plan_advice_is_shown_outside_expert_only(self):
+        # The page renders an action's "plain" advice in both views, not
+        # inside the expert-only block that simple view hides.
+        code, body = self.get("/")
+        assert code == 200
+        assert "if (a.plain)" in body
+        assert 'esc(a.plain).replace(/\\n/g, "<br>")' in body
+
+    def test_plan_json_passes_plain_advice_through(self):
+        deps = dict(FAKE_DEPS)
+        plan = dict(FAKE_DEPS["plan"]())
+        actions = [dict(plan["actions"][0],
+                        plain="demo.gguf does not fit this PC as-is.\n"
+                              "Ways to try anyway:\n"
+                              "- a smaller quant needs less room")]
+        plan["actions"] = actions
+        deps["plan"] = lambda: plan
+        server = web_ui.make_server("127.0.0.1", 0, deps=deps)
+        t = threading.Thread(target=server.serve_forever,
+                             kwargs={"poll_interval": 0.02}, daemon=True)
+        t.start()
+        try:
+            base = "http://127.0.0.1:%d" % server.server_address[1]
+            with urllib.request.urlopen(base + "/api/plan", timeout=10) as r:
+                d = json.loads(r.read().decode("utf-8"))
+            assert d["ok"] is True
+            assert "smaller quant" in d["actions"][0]["plain"]
+        finally:
+            server.shutdown()
+            server.server_close()
+            t.join(5)
+
     def test_gpu_unlock_section_is_gated_and_marked(self):
         code, body = self.get("/")
         assert code == 200

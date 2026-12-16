@@ -659,8 +659,17 @@ input[type="range"] { width: 100%; }
 <script>
 (function () {
   var root = document.documentElement;
+  var VIEW_KEY = "saint-view";
+  function rememberView(mode) {
+    try { window.localStorage.setItem(VIEW_KEY, mode); } catch (e) {}
+  }
+  function recalledView() {
+    try { return window.localStorage.getItem(VIEW_KEY); }
+    catch (e) { return null; }
+  }
   function setView(mode) {
     root.dataset.view = mode;
+    rememberView(mode);
     document.getElementById("simple-view").setAttribute(
       "aria-pressed", mode === "simple" ? "true" : "false");
     document.getElementById("expert-view").setAttribute(
@@ -732,6 +741,9 @@ input[type="range"] { width: 100%; }
     d.actions.forEach(function (a) {
       out += "<li><b>" + esc(a.title) + "</b>" +
         (a.what ? "<p>" + esc(a.what) + "</p>" : "");
+      if (a.plain) {
+        out += "<p>" + esc(a.plain).replace(/\n/g, "<br>") + "</p>";
+      }
       if (a.pros || a.cons || a.who) {
         out += "<details><summary>Why this step?</summary><ul class=\"muted\">" +
           (a.pros ? "<li><b>Good:</b> " + esc(a.pros) + "</li>" : "") +
@@ -758,7 +770,7 @@ input[type="range"] { width: 100%; }
     planData = d;
     return drawPlan(d);
   });
-  setView(root.dataset.view || "simple");
+  setView(recalledView() === "expert" ? "expert" : "simple");
 
   function fmtG(x) {
     return (Math.round(Number(x) * 100) / 100).toString();
