@@ -200,6 +200,8 @@ class TestSimpleView:
             "Find local models (read-only)",
             "Rotate logs (dry-run preview only, no changes)",
             "One observer sample, printed (read-only, same as saint-tuner once)",
+            "Snapshot verify (read-only, checks the saved file against the manifest SHA-256, no server contact)",
+            "Snapshot speedup (cold ms vs warm ms ratio, prints the ratio only)",
             "Back to simple view",
         ):
             assert title in out
@@ -677,6 +679,8 @@ class TestNewExpertFeatures:
             "rotate-logs": [],
             "describe": [],
             "once": [],
+            "snapshot-verify": [""],
+            "snapshot-speedup": ["15701", "145"],
         }
         assert set(inputs) == {fid for fid, _ in cli_ui.EXPERT_FEATURES}
         scan = find_models.ScanResult(models=[], hardware=HW,
@@ -852,3 +856,112 @@ class TestOnceExpertEntry:
         assert rc == 0
         assert printed == [None]
         assert "One sample (same as saint-tuner once):" in out
+
+
+class TestSnapshotVerifyAndSpeedupEntries:
+    def _manifest_and_slot(self, tmp_path, content):
+        from saint_observer import prefix_snapshot as ps
+        slot = tmp_path / "slots"
+        slot.mkdir()
+        saved = slot / "long.bin"
+        saved.write_bytes(content)
+        manifest = tmp_path / "snapshots-manifest.jsonl"
+        entry = {"name": "long.bin",
+                 "prompt_sha256": "0" * 64,
+                 "file_sha256": ps.sha256_file(str(saved)),
+                 "n_tokens": 5, "bytes": len(content),
+                 "created": "2026-12-15T00:00:00Z"}
+        manifest.write_text(json.dumps(entry) + "\n", encoding="utf-8")
+        return str(manifest), str(saved), str(slot)
+
+    def test_snapshot_verify_matches_and_mismatches(self, tmp_path):
+        plan = make_oversized_plan()
+        deps = cli_ui.CliUiDeps(plan_fn=lambda: plan)
+        manifest, _saved, slot = self._manifest_and_slot(tmp_path, b"prefix data")
+        rc, out, _ = run_ui(
+            ["1", menu_number("snapshot-verify"), manifest, "long.bin", slot,
+             BACK, "4"], deps)
+        assert rc == 0
+        assert "verified: SHA-256 matches" in out
+        assert "Read-only: no server was contacted" in out
+
+        changed = tmp_path / "slots" / "long.bin"
+        changed.write_bytes(b"tampered prefix data")
+        rc2, out2, _ = run_ui(
+            ["1", menu_number("snapshot-verify"), manifest, "long.bin", slot,
+             BACK, "4"], deps)
+        assert rc2 == 0
+        assert "MISMATCH: file differs from the manifest" in out2
+
+    def test_snapshot_verify_cancelled_and_unknown_os(self, tmp_path):
+        plan = make_oversized_plan()
+        deps = cli_ui.CliUiDeps(plan_fn=lambda: plan, os_sensor=unknown_sensor())
+        rc, out, _ = run_ui(
+            ["1", menu_number("snapshot-verify"), "", BACK, "4"], deps)
+        assert rc == 0
+        assert "Cancelled." in out
+        assert "Saint could not confirm support on this machine, so it will not recommend this." in out
+        assert "Linux" in out and "Windows" in out and "macOS" in out
+
+    def test_snapshot_speedup_prints_ratio_and_explanation(self):
+        plan = make_oversized_plan()
+        deps = cli_ui.CliUiDeps(plan_fn=lambda: plan)
+        rc, out, _ = run_ui(
+            ["1", menu_number("snapshot-speedup"), "15701", "145",
+             BACK, "4"], deps)
+        assert rc == 0
+        assert "Restored prefix is 108.3x faster to first token (15701 ms cold, 145 ms restored)." in out
+        assert "the same on Linux, Windows and macOS" in out
+
+    @pytest.mark.parametrize(
+        "times", [("0",), ("-1",), ("15701", "0"), ("15701", "-1")])
+    def test_snapshot_speedup_rejects_non_positive_times(self, times):
+        plan = make_oversized_plan()
+        deps = cli_ui.CliUiDeps(plan_fn=lambda: plan)
+        rc, out, _ = run_ui(
+            ["1", menu_number("snapshot-speedup"), *times, BACK, "4"],
+            deps)
+        assert rc == 0
+        assert any(line.startswith("error: times must be positive numbers")
+                   for line in out.splitlines())
+
+    def test_snapshot_speedup_cancels(self):
+        plan = make_oversized_plan()
+        deps = cli_ui.CliUiDeps(plan_fn=lambda: plan)
+        rc2, out2, _ = run_ui(
+            ["1", menu_number("snapshot-speedup"), "", BACK, "4"], deps)
+        assert rc2 == 0
+        assert "Cancelled." in out2
+
+    @pytest.mark.parametrize("manifest_contents", [None, "{invalid json"])
+    def test_snapshot_verify_reports_manifest_errors(self, tmp_path,
+                                                     manifest_contents):
+        manifest = tmp_path / "manifest.jsonl"
+        if manifest_contents is not None:
+            manifest.write_text(manifest_contents, encoding="utf-8")
+            (tmp_path / "long.bin").write_bytes(b"snapshot")
+        plan = make_oversized_plan()
+        deps = cli_ui.CliUiDeps(plan_fn=lambda: plan)
+        rc, out, _ = run_ui(
+            ["1", menu_number("snapshot-verify"), str(manifest), "long.bin",
+             str(tmp_path), BACK, "4"], deps)
+        assert rc == 0
+        assert any(line.startswith("error: ") for line in out.splitlines())
+
+    def test_snapshot_verify_reports_missing_snapshot_file(self, tmp_path):
+        manifest = tmp_path / "manifest.jsonl"
+        manifest.write_text(json.dumps({
+            "name": "long.bin",
+            "prompt_sha256": "0" * 64,
+            "file_sha256": "0" * 64,
+            "n_tokens": 5,
+            "bytes": 1,
+            "created": "2026-12-15T00:00:00Z",
+        }) + "\n", encoding="utf-8")
+        plan = make_oversized_plan()
+        deps = cli_ui.CliUiDeps(plan_fn=lambda: plan)
+        rc, out, _ = run_ui(
+            ["1", menu_number("snapshot-verify"), str(manifest), "long.bin",
+             str(tmp_path), BACK, "4"], deps)
+        assert rc == 0
+        assert any(line.startswith("error: ") for line in out.splitlines())
