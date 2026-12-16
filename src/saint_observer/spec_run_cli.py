@@ -4,7 +4,6 @@ import os
 import shlex
 import subprocess
 import sys
-import tempfile
 import uuid
 
 
@@ -19,8 +18,20 @@ def _result_path(args):
         if os.path.exists(path):
             raise ValueError("--result already exists; saint-spec will not overwrite it")
         return path
-    return os.path.join(
-        tempfile.gettempdir(), "saint-spec-result-%s.json" % uuid.uuid4().hex)
+
+    if "TMPDIR" in os.environ:
+        result_dir = os.environ["TMPDIR"]
+        if not result_dir or not os.path.isdir(result_dir):
+            raise ValueError("TMPDIR must name an existing directory")
+        result_dir = os.path.abspath(result_dir)
+    else:
+        result_dir = os.path.join(os.getcwd(), "saint-spec-results")
+
+    while True:
+        path = os.path.join(
+            result_dir, "saint-spec-result-%s.json" % uuid.uuid4().hex)
+        if not os.path.exists(path):
+            return path
 
 
 def _parse_k_set(value, max_k):
@@ -209,6 +220,8 @@ def cmd_spec_run(args, out=None, err=None, runner=None, confirm=None):
     out.flush()
     result_path = command[command.index("--saint-out") + 1]
     try:
+        if not getattr(args, "result", None) and "TMPDIR" not in os.environ:
+            os.makedirs(os.path.dirname(result_path), exist_ok=True)
         result = (subprocess.run if runner is None else runner)(command, check=False)
     except (OSError, ValueError) as exc:
         print("spec-run: could not run saint-spec: %s" % exc, file=err)

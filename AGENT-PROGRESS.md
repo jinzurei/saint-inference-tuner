@@ -195,3 +195,11 @@ Step 2: Implemented `--mode adaptive` with a K set containing 0 and positive wid
 Retained test artifacts under `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-spec-adaptive-20261216-0956/`: pytest logs and basetemp directories `spec-adaptive-tests-20261216-0956-r1` through `r4` and `spec-adaptive-pytest-20261216-0956-r1` through `r4`; persistent test directories `saint-tests-9o0no8io`, `saint-tests-g36ij7wz`, `saint-tests-q3ypubwr`, and `saint-tests-tyzvchhe`.
 
 Step 3: Committed the implementation and report locally as `cdd9bd4` (`Add adaptive spec-run mode`) on `copilot-spec-adaptive-20261216-0956`. No push or merge. The only remaining untracked files are the provided `BRIEF.md` and `copilot.log`.
+
+## copilot-spec-result-path-20261216-1024
+
+Step 1: Confirmed the requested branch is checked out, with only the provided untracked `BRIEF.md` and `copilot.log` before edits. In `spec_run_cli.py`, the default result path used `tempfile.gettempdir()`, and preview built the command before approval. The existing test fixture logs persistent temp paths. No engine or model was started.
+
+Step 2: Changed default result selection to use an existing `TMPDIR` directory when set, or a fresh UUID-named path under `./saint-spec-results` when unset. Path selection does not create files or directories; the cwd fallback directory is created only after explicit approval and before invoking the caller-supplied runner. Existing `--result PATH` refusal is unchanged. Added focused path/preview/refusal tests; requested test suite is pending.
+
+Step 3: The requested test run passed: 118 tests and 141 subtests across `test_spec_run_cli.py`, `test_cli_ui.py`, and `test_cli_ui_menu_coverage.py`. No real engine or model was run. `git diff --check` passes. Persistent test temp paths are recorded in `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-spec-result-path-20261216-1024/spec-result-tests-20261216-1025-r1/test-temp-paths.txt`; pytest log is in the same run directory. Added `SPEC-RESULT-PATH-20261216-1024.md`. Next: commit locally on this branch and verify the resulting status.

@@ -63,6 +63,77 @@ def test_cli_default_previews_k_zero_without_running(persistent_dir, monkeypatch
     assert err.getvalue() == ""
 
 
+def test_default_result_path_uses_existing_tmpdir(persistent_dir, monkeypatch):
+    engine, model, _draft = caller_files(persistent_dir)
+    monkeypatch.setenv("TMPDIR", persistent_dir)
+    args = SimpleNamespace(
+        engine=engine, model=model, prompt="hello", n_predict=8, k=0,
+        enable_drafting=False, draft_model=None, spec_type=None, max_k=None,
+        ctx_size=None, threads=None, n_gpu_layers=None, yes=False)
+
+    command, changes_output = spec_run_cli.build_command(args)
+
+    result_path = command[command.index("--saint-out") + 1]
+    assert changes_output is False
+    assert os.path.dirname(result_path) == persistent_dir
+    assert not os.path.exists(result_path)
+
+
+def test_default_result_path_without_tmpdir_uses_cwd_and_preview_creates_nothing(
+        persistent_dir, monkeypatch):
+    engine, model, _draft = caller_files(persistent_dir)
+    workdir = os.path.join(persistent_dir, "preview-workdir")
+    os.mkdir(workdir)
+    monkeypatch.chdir(workdir)
+    monkeypatch.delenv("TMPDIR", raising=False)
+    args = SimpleNamespace(
+        engine=engine, model=model, prompt="hello", n_predict=8, k=0,
+        enable_drafting=False, draft_model=None, spec_type=None, max_k=None,
+        ctx_size=None, threads=None, n_gpu_layers=None, yes=False)
+
+    command, _changes_output = spec_run_cli.build_command(args)
+
+    result_path = command[command.index("--saint-out") + 1]
+    assert os.path.dirname(result_path) == os.path.join(workdir, "saint-spec-results")
+    assert not result_path.startswith("/tmp/")
+    assert not os.path.exists(os.path.dirname(result_path))
+
+    out = io.StringIO()
+    assert spec_run_cli.cmd_spec_run(args, out=out, err=io.StringIO()) == 0
+    assert "Preview only: nothing was run" in out.getvalue()
+    assert not os.path.exists(os.path.dirname(result_path))
+
+    args.yes = True
+    executed = []
+    assert spec_run_cli.cmd_spec_run(
+        args, out=io.StringIO(), err=io.StringIO(),
+        runner=lambda argv, check: (
+            executed.append((argv, check)), SimpleNamespace(returncode=1)
+        )[1]) == 1
+    assert len(executed) == 1
+    assert executed[0][1] is False
+    assert os.path.isdir(os.path.dirname(
+        executed[0][0][executed[0][0].index("--saint-out") + 1]))
+
+
+def test_result_path_refuses_existing_file(persistent_dir):
+    engine, model, _draft = caller_files(persistent_dir)
+    result_path = os.path.join(persistent_dir, "existing-result.json")
+    with open(result_path, "x", encoding="utf-8") as file:
+        file.write("preserve")
+    args = SimpleNamespace(
+        engine=engine, model=model, prompt="hello", n_predict=8, k=0,
+        enable_drafting=False, draft_model=None, spec_type=None, max_k=None,
+        ctx_size=None, threads=None, n_gpu_layers=None, yes=False,
+        result=result_path)
+
+    with pytest.raises(ValueError, match="--result already exists"):
+        spec_run_cli.build_command(args)
+
+    with open(result_path, encoding="utf-8") as file:
+        assert file.read() == "preserve"
+
+
 def test_yes_runs_only_caller_binary_with_requested_model_and_prompt(
         persistent_dir, monkeypatch):
     engine, model, _draft = caller_files(persistent_dir)
