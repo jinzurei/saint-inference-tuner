@@ -83,6 +83,9 @@ FAKE_DEPS = {
     "profile_slow": lambda: {
         "report": {"report_only": True, "new_profile_run": False},
         "text": "No new profile was run.", "advice_only": True},
+    "engine_catalog": lambda: {
+        "text": "advice only; engine catalog", "advice_only": True,
+        "general": [], "specialized": []},
     "roofline": lambda query: {
         "result": {"inputs": query}, "text": "advice only; no supplied values",
         "advice_only": True},
@@ -146,6 +149,7 @@ class TestRoutes(ServerFixture):
         assert "prefers-color-scheme" in body
         assert "theme-toggle" in body
         assert 'id="profile-slow-card"' in body
+        assert 'id="engine-catalog-card"' in body
         assert 'id="roofline-card"' in body
         assert 'id="cliff-replay-card"' in body
         assert "Acceptance failed" in body
@@ -198,6 +202,13 @@ class TestRoutes(ServerFixture):
         assert d["advice_only"] is True
         assert d["report"]["new_profile_run"] is False
         assert "No new profile was run." in d["text"]
+
+    def test_engine_catalog_route_is_read_only(self):
+        code, body = self.get("/api/engine-catalog")
+        d = json.loads(body)
+        assert code == 200 and d["ok"] is True
+        assert d["advice_only"] is True
+        assert "advice only" in d["text"]
 
     def test_roofline_route_uses_only_supplied_inputs(self):
         code, body = self.get(
@@ -254,7 +265,7 @@ class TestRoutes(ServerFixture):
         assert code == 405
         code, _ = self.get("/api/export-results")
         assert code == 405
-        for path in ("/api/profile-slow", "/api/roofline",
+        for path in ("/api/profile-slow", "/api/engine-catalog", "/api/roofline",
                      "/api/cliff-replay"):
             code, _ = self.post(path, "{}")
             assert code == 405

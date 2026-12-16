@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, bandwidth-pool, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, cliff-replay, profile-slow, time-to-answer, speed-levers. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, bandwidth-pool, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, cliff-replay, profile-slow, time-to-answer, speed-levers, engine-catalog. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -56,6 +56,11 @@ IDLE_HARDWARE_EXAMPLES = """examples:
 SPEED_LEVERS_EXAMPLES = """examples:
   saint-tuner speed-levers
   saint-tuner speed-levers --json
+"""
+
+ENGINE_CATALOG_EXAMPLES = """examples:
+  saint-tuner engine-catalog
+  saint-tuner engine-catalog --json
 """
 
 OS_EXAMPLES = """examples:
@@ -683,6 +688,16 @@ def build_parser(prog=None):
         epilog=_ex(SPEED_LEVERS_EXAMPLES, prog), formatter_class=_Fmt)
     sl.add_argument("--json", action="store_true", help="print the report as JSON")
 
+    ec = sp.add_parser(
+        "engine-catalog",
+        help="advice only: list semi-trusted inference engines and their trust/output labels",
+        description=("Print the semi-trusted engine catalog with trust tier, hardware, formats, "
+                     "speculative-decoding support, winning regime and source for each entry. "
+                     "This is advice only: Saint never launches, downloads, installs or switches "
+                     "an engine."),
+        epilog=_ex(ENGINE_CATALOG_EXAMPLES, prog), formatter_class=_Fmt)
+    ec.add_argument("--json", action="store_true", help="print the catalog as JSON")
+
     sp.add_parser("describe", help="print a JSON manifest describing this tool (for agents)",
                   description="Print a JSON manifest (schema_version 1) describing the whole tool: "
                               "subcommands and flags, environment variables, files written, exit codes "
@@ -929,6 +944,23 @@ def _ui_main(a, ap):
     return web_ui.serve(a)
 
 
+def _engine_catalog_main(a, ap):
+    """Print the semi-trusted engine catalog as advice only."""
+    from . import engine_recommender, oslayer
+    result = engine_recommender.semi_trusted_catalog(oslayer.detect())
+    if a.json:
+        from .engines import catalog
+        rows = list(result["general"]) + list(result["specialized"])
+        output = json.loads(catalog.catalog_json(rows))
+        for key in ("buckwell_note", "os_notes"):
+            if key in result:
+                output[key] = result[key]
+        print(json.dumps(output, indent=2))
+    else:
+        print(result["text"])
+    return 0
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     ap = build_parser()
@@ -994,6 +1026,8 @@ def main(argv=None):
     if cmd == "speed-levers":
         from . import speed_levers
         return speed_levers.cmd_speed_levers(a)
+    if cmd == "engine-catalog":
+        return _engine_catalog_main(a, ap)
     if cmd == "os":
         from . import oslayer
         sensor = oslayer.detect()

@@ -240,6 +240,21 @@ def default_deps(dirs=None):
         return {"report": report, "text": profile_slow.render_text(report),
                 "advice_only": True}
 
+    def engine_catalog_json():
+        from . import engine_recommender, oslayer
+        result = engine_recommender.semi_trusted_catalog(oslayer.detect())
+        return {
+            "advice": result["advice"],
+            "general": list(result["general"]),
+            "specialized": list(result["specialized"]),
+            "text": result["text"],
+            "advice_only": True,
+            **({"buckwell_note": result["buckwell_note"]}
+               if "buckwell_note" in result else {}),
+            **({"os_notes": result["os_notes"]}
+               if "os_notes" in result else {}),
+        }
+
     def roofline_json(query):
         from . import oslayer, roofline_cmd
 
@@ -390,7 +405,8 @@ def default_deps(dirs=None):
 
     return {"find_models": find_models_json, "plan": plan_json,
             "os": os_json,
-            "profile_slow": profile_slow_json, "roofline": roofline_json,
+            "profile_slow": profile_slow_json,
+            "engine_catalog": engine_catalog_json, "roofline": roofline_json,
             "cliff_replay": cliff_replay_json,
             "gpu_unlock": gpu_unlock_json, "export": export_bundle,
             "idle_hardware": idle_hardware_json,
@@ -562,6 +578,12 @@ input[type="range"] { width: 100%; }
   <h2>Slow-spot review (existing measurements only)</h2>
   <p class="muted">Reads existing local bench summaries. It starts no profiler, GPU, server or model, creates no files, and does not infer a cause when measurements are missing.</p>
   <div id="profile-slow">loading...</div>
+</section>
+
+<section class="card" id="engine-catalog-card">
+  <h2>Semi-trusted engine catalog (advice only)</h2>
+  <p class="muted">Catalog entries retain their trust tier and changes-output labels. Saint never launches, downloads, installs or switches an engine.</p>
+  <div id="engine-catalog">loading...</div>
 </section>
 
 <section class="card" id="roofline-card">
@@ -937,6 +959,11 @@ input[type="range"] { width: 100%; }
     return "<pre>" + esc(d.text || "") + "</pre>";
   });
 
+  getJSON("/api/engine-catalog", "engine-catalog", function (d) {
+    if (!d.ok) { return "<p>could not load: " + esc(d.error) + "</p>"; }
+    return "<pre>" + esc(d.text || "") + "</pre>";
+  });
+
   function runRoofline(query) {
     var target = document.getElementById("roofline");
     target.textContent = "calculating advice...";
@@ -1125,6 +1152,8 @@ def _make_handler(deps):
                                      advice_rows=ADVICE_ROWS))
             elif path == "/api/profile-slow":
                 self._feature_call("profile_slow")
+            elif path == "/api/engine-catalog":
+                self._feature_call("engine_catalog")
             elif path == "/api/roofline":
                 self._feature_call("roofline", parse_qs(parsed.query))
             elif path == "/api/cliff-replay":
@@ -1148,7 +1177,8 @@ def _make_handler(deps):
             if path in ("/", "/api/hardware-and-models", "/api/plan",
                         "/api/os", "/api/benchmarks", "/api/gpu-unlock",
                         "/api/idle-hardware", "/api/profile-slow",
-                        "/api/roofline", "/api/cliff-replay"):
+                        "/api/engine-catalog", "/api/roofline",
+                        "/api/cliff-replay"):
                 self._error(405, "this route is read-only (GET)")
                 return
             if path == "/api/memory":
