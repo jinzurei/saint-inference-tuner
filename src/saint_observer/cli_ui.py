@@ -439,7 +439,7 @@ class CliUi:
         args = types.SimpleNamespace(basalt_action="show", name=None,
                                      value=None, yes=False, json=False)
         if basalt_tune.cmd_basalt(args, out=self.out, err=self.err,
-                                  io=io_) != 0:
+                                  io=io_, include_os_notes=False) != 0:
             return
         self._write_os_notes(("basalt",))
         action = self.ask_choice(

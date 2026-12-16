@@ -1047,7 +1047,8 @@ def render_show(rows):
     return "\n".join(lines)
 
 
-def cmd_basalt(args, out=None, err=None, io=None):
+def cmd_basalt(args, out=None, err=None, io=None, os_sensor=None,
+               include_os_notes=True):
     """The saint-tuner basalt command: manual knob controls.
 
     show lists every knob (current value, auto value, engine default,
@@ -1070,7 +1071,13 @@ def cmd_basalt(args, out=None, err=None, io=None):
             print(json.dumps({"knobs": rows, "advice": ADVICE_ONLY},
                              indent=2, sort_keys=True), file=out)
         else:
-            print(render_show(rows), file=out)
+            text = render_show(rows)
+            if include_os_notes:
+                from saint_observer import oslayer
+                sensor = os_sensor if os_sensor is not None else oslayer.detect()
+                text += "\n\n" + "\n".join(
+                    oslayer.engine_notes(sensor, ("basalt",)))
+            print(text, file=out)
         return 0
     name = getattr(args, "name", None)
     try:
