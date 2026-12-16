@@ -10,7 +10,8 @@ from saint_observer.speed_ladder import (build_ladder, render_text, render_json,
                                          estimate, as_estimate, from_profile_entry,
                                          memory_fit, MIB, NO_ESTIMATE, LABEL_CHANGES,
                                          BASIS_MEASURED_HERE, MEASURED_BASES,
-                                         roofline_ceiling)
+                                         roofline_ceiling,
+                                         render_technical_text)
 from saint_observer.ladder_defaults import laplace_current, laplace_upgrades, DEFAULT_SPEC
 
 
@@ -524,6 +525,24 @@ class TestLayTerms(unittest.TestCase):
         row_count = len(ladder["rows"])
         self.assertGreaterEqual(text.count("pros:"), row_count)
         self.assertGreaterEqual(text.count("cons:"), row_count)
+        self.assertIn("what:", text)
+
+    def test_technical_detail_is_optional_and_not_in_default_render(self):
+        ladder = build_ladder(
+            laplace_current(), laplace_upgrades(), include_output_changing=True
+        )
+        ladder["rows"][0]["lay"]["technical"] = "Example technical mechanism."
+
+        default = render_text(ladder)
+        self.assertNotIn("Example technical mechanism.", default)
+        self.assertIn("pros:", default)
+        self.assertIn("cons:", default)
+
+        details = render_technical_text(ladder)
+        self.assertIn("Example technical mechanism.", details)
+        self.assertIn("technical detail is not written yet", details)
+        self.assertIn("Example technical mechanism.",
+                      render_text(ladder, technical=True))
 
     def test_render_json_rows_have_lay(self):
         import json

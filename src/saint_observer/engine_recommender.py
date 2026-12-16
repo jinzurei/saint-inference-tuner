@@ -638,7 +638,7 @@ def semi_trusted_catalog(os_sensor=None):
     return out
 
 
-def render_text(result):
+def render_text(result, technical=False):
     """The recommendation as plain text (ASCII only)."""
     lines = [result["advice"], ""]
     m = result["machine"]
@@ -652,7 +652,8 @@ def render_text(result):
                     mo.get("quant") or "quant unknown",
                     ", looped" if mo.get("looped") else ""))
     lines.append("")
-    lines.append(speed_ladder.render_text(result["ladder"]))
+    lines.append(speed_ladder.render_text(result["ladder"],
+                                          technical=technical))
     ranked = result.get("ranked") or []
     if ranked:
         lines.append("")
@@ -725,3 +726,8 @@ def render_text(result):
             for s in c["steps"]:
                 lines.append("    - " + s)
     return "\n".join(lines)
+
+
+def render_technical_text(result):
+    """Render only the optional technical detail for the speed ladder."""
+    return speed_ladder.render_technical_text(result["ladder"])

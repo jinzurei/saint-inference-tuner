@@ -117,3 +117,11 @@ Validation:
   - `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-explanations-20261216-0755/saint-web-cliff-unknown-v8dcn3gh`
 
 Next: commit these changes locally; do not push or merge.
+## CLI technical-detail dropdown (2026-12-16)
+
+- Added optional technical rendering to speed-ladder output while keeping the existing lay text, pros, and cons visible by default. Missing optional technical strings render as `technical detail is not written yet`.
+- Added the numbered `Technical detail dropdown` to the engine-recommender CLI UI and a `saint-tuner cli-ui --technical` path that shows optional detail inline.
+- Focused tests: `tests/test_speed_ladder.py` and `tests/test_cli_ui.py`; 140 passed. `git diff --check` passed.
+- Kept test directory and output log: `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-technical-menu-20261216-0755/verification-technical-menu-20261216-0756-4c72/` and `pytest.log`. An earlier focused run also used `pytest-technical-menu-20261216-0754-a91c/`.
+- No LAY table strings were changed. No scratch or test directories were deleted.
+- Next: review status, commit locally on `copilot-technical-menu-20261216-0755`; do not merge or push.

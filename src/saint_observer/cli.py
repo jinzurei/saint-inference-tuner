@@ -1844,7 +1844,9 @@ def build_parser(prog=None):
                                     "observer sample printed once. "
                                     "Advice only by default: "
                                     "nothing is started, stopped or changed, and every save asks for your "
-                                    "explicit approval. When stdin is not a terminal, prints the simple plan or "
+                                    "explicit approval. Engine-recommender rows show the lay explanation, pros "
+                                    "and cons by default; a numbered technical detail dropdown reveals optional "
+                                    "technical text. Pass --technical to show it inline when available. When stdin is not a terminal, prints the simple plan or "
                                     "a clear message and exits. Works on Linux, Windows and macOS terminals. "
                                     "Exit code: 0 ok, 2 bad input.",
                         epilog=_ex(CLI_UI_EXAMPLES, prog), formatter_class=_Fmt)
@@ -1855,6 +1857,8 @@ def build_parser(prog=None):
     cui.add_argument("--state-dir", default=None, metavar="DIR",
                      help="where approved settings and saved profiles are written "
                           "(default: $SAINT_STATE_DIR, else the platform state folder)")
+    cui.add_argument("--technical", action="store_true",
+                     help="show optional technical explanations inline in the engine recommender")
 
     sp.add_parser("describe", help="print a JSON manifest describing this tool (for agents)",
                   description="Print a JSON manifest (schema_version 1) describing the whole tool: "
