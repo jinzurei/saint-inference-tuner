@@ -170,3 +170,33 @@ Done:
   difference invented. No GPU run started; none required. Optional plan
   recorded for a 64-pair run (~2.5 h) if Jin wants a >=2% scale answer.
 - Final commit with this note and the review doc.
+
+## Step 5: Review and harden AB33 reporting (2026-12-16)
+
+Done:
+- Reviewed the retained feature note, runner, plan, and focused tests. Kept the
+  four-pair result inconclusive; no GPU or multi-hour run was started.
+- Fixed identity validation to require one digest for all six graph-v1 prompts
+  in every completed run. Partial or empty hashes are now unassessed.
+- Reports now separate the storage decision from the statistical speed
+  verdict, include partial completed-pair analysis on abort, and explicitly
+  explain when no noise/power estimate is possible. They do not label an
+  unavailable estimate as "no decision within 1500 pairs."
+- Aborted runs now return a nonzero status (7 for server load failure, 8 for
+  other arm aborts). Documented the transient user systemd memory/runtime
+  scope that must wrap the runner.
+- Added `AB33-REVIEW-20261216-0802.md` with lay and technical descriptions,
+  benefits, limitations, and the retained result's inconclusive interpretation.
+
+Validation:
+- `tests/test_ab_step33_analysis.py tests/test_ab_step33_memory.py`: 26 passed.
+- `git diff --check`: passed.
+- No benchmark was run and nothing was deleted.
+- Test scratch/log paths retained:
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-ab33-review-20261216-0802/ab33-review-tests-1797433475897439192`
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-ab33-review-20261216-0802/ab33-review-tests-1797433508095381267`
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-ab33-review-20261216-0802/ab33-review-tests-1797433544903146304`
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-eros-buckwell-router-20261216-0746/ab33-review-tests-1797433418033206161` (initial invocation inherited an unexpected TMPDIR; left untouched)
+
+Next: final diff review and local commit with the requested identity. No push or
+merge.

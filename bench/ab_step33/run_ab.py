@@ -2,10 +2,13 @@
 """Step 33 looped-model storage A/B runner (Inkling-2-Mini).
 
 See PLAN.md in this directory for the arms, prompts, reps and the pass rule.
-Run by hand in a GPU window: python3 bench/ab_step33/run_ab.py
+Run in a guarded user scope:
+systemd-run --user --scope --property=MemoryMax=12G --property=RuntimeMaxSec=10800 python3 bench/ab_step33/run_ab.py
 The runner refuses to start when the GPU is busy or a game is running, creates
 a NEW output directory bench/ab_step33/out-YYYYMMDD-HHMMSS, and writes only
-into it. It deletes nothing and changes no boot, service or engine setting.
+into it. The launcher supplies the 12 GiB scope limit and outer timeout; the
+runner separately checks system RAM and swap. It deletes nothing and changes
+no boot, service or engine setting.
 
 Standard library only, Python 3.9.
 """
@@ -320,15 +323,29 @@ def decide(ab, identity_ok):
 
 
 def compare_output_identity(run_records):
+    with open(os.path.join(os.path.dirname(RUN_BENCH), "prompts.json"),
+              encoding="utf-8") as f:
+        expected_prompts = {prompt["id"] for prompt in json.load(f)}
     hashes = {"A": {}, "B": {}}
+    complete_arms = {"A": 0, "B": 0}
     for run in run_records:
         if run.get("status") != "complete":
             continue
-        for prompt_id, digests in run.get("prompt_token_md5", {}).items():
+        arm = run.get("arm")
+        if arm not in hashes:
+            return None, {}
+        prompt_hashes = run.get("prompt_token_md5", {})
+        if set(prompt_hashes) != expected_prompts:
+            return None, {}
+        if any(not digests or len(set(digests)) != 1
+               for digests in prompt_hashes.values()):
+            return None, {}
+        complete_arms[arm] += 1
+        for prompt_id, digests in prompt_hashes.items():
             hashes[run["arm"]].setdefault(prompt_id, set()).update(digests)
-    if not hashes["A"] or not hashes["B"]:
+    if not complete_arms["A"] or not complete_arms["B"]:
         return None, {}
-    if set(hashes["A"]) != set(hashes["B"]):
+    if set(hashes["A"]) != expected_prompts or set(hashes["B"]) != expected_prompts:
         return None, {}
     by_prompt = {
         prompt_id: {
@@ -445,7 +462,9 @@ def write_result(out_dir, result, run_records, log):
     with open(os.path.join(out_dir, "ab_result.json"), "x") as f:
         json.dump(result, f, indent=1)
     lines = ["# Step 33 A/B result", "",
-             "verdict: %s" % result["verdict"],
+             "storage decision: %s" % result["verdict"],
+             "speed measurement verdict: %s"
+             % result.get("measurement_verdict", "not assessed"),
              "reason: %s" % result["reason"],
              "pairs completed: %d" % result["completed_pairs"],
              "output identity across arms: %s"
@@ -466,7 +485,11 @@ def write_result(out_dir, result, run_records, log):
         prompt = ab["intervals"]["prompt_tps"]
         decode = ab["intervals"]["decode_tps"]
         lines.extend([
-            "", "Median relative difference of B vs A:",
+            "", ("Completed-pair analysis (not a final decision because the "
+                 "run was inconclusive):" if result["verdict"] == "inconclusive"
+                 else "Median relative difference of B vs A:"),
+        ])
+        lines.extend([
             "- decode tok/s: %s" % _pct(med.get("decode_tps")),
             "- prompt tok/s (long prefill): %s" % _pct(med.get("prompt_tps")),
             "", "95% anytime-valid intervals:",
@@ -489,21 +512,37 @@ def write_result(out_dir, result, run_records, log):
                      "labeled")
         lines.append("decision when the true effect is that size; not a "
                      "guarantee):")
+        lines.append("- completed paired measurements: %d"
+                     % len(ab.get("pairs", [])))
         for metric in ("decode_tps", "prompt_tps"):
             sd = ab.get("pair_sd", {}).get(metric)
-            sd_txt = "n/a" if sd is None else "%.1f%%" % (100 * sd)
+            sd_txt = ("not estimable (fewer than two valid pairs)" if sd is None
+                      else "%.1f%%" % (100 * sd))
             needed = ab.get("pairs_needed", {}).get(metric, {})
             lines.append("- %s: per-pair sd %s; pairs until a decision for a "
                          "true effect of"
                          % (metric, sd_txt))
             for effect, info in sorted(needed.items(), reverse=True):
                 if info["pairs"] is None:
-                    lines.append("  %s: no decision within 1500 pairs"
-                                 % _pct(effect))
+                    if sd is None:
+                        estimate = "not estimated (too few valid pairs for sd)"
+                    elif sd <= 0:
+                        estimate = "not estimated (observed sd is zero)"
+                    else:
+                        estimate = "no decision within 1500 pairs in simulation"
+                    lines.append("  %s: %s" % (_pct(effect), estimate))
                 else:
                     lines.append("  %s: ~%d pairs (decision: %s)"
                                  % (_pct(effect), info["pairs"],
                                     info["verdict"]))
+    else:
+        lines.extend([
+            "", "Power context:",
+            "- no complete A/B pair was available, so per-pair noise and "
+            "pairs-to-decision cannot be estimated.",
+            "- the inconclusive reason above explains why no speed verdict "
+            "was reached.",
+        ])
     with open(os.path.join(out_dir, "report.md"), "x") as f:
         f.write("\n".join(lines) + "\n")
     log.write("verdict %s: %s\n" % (result["verdict"], result["reason"]))
@@ -554,11 +593,12 @@ def main():
         if failure:
             reason = failure
             verdict = "inconclusive"
-            ab = None
+            ab = analyze_runs(run_records[:completed_pairs * 2]) if completed_pairs else None
+            decision = "inconclusive"
         else:
             ab = analyze_runs(run_records)
             decision, reason = decide(ab, identity_ok)
-            verdict = ab["verdict"] if decision in ("keep", "revert", "no change") else "inconclusive"
+            verdict = decision
         result = {
             "arms": {"A": "-lm mmap (current default)",
                      "B": "-lm dio (candidate)"},
@@ -566,18 +606,28 @@ def main():
             "identity_by_prompt": identity_by_prompt,
             "decision": decision if not failure else "inconclusive",
             "verdict": verdict,
+            "measurement_verdict": ab["verdict"] if ab else "not assessed",
             "reason": reason,
             "completed_pairs": completed_pairs,
             "runs": run_records,
             "ab": ab,
         }
         write_result(out_dir, result, run_records, log)
+    if failure:
+        print("INCONCLUSIVE %s (arm stopped: %s)" % (out_dir, failure))
+        return _failure_exit_code(failure)
     print("DONE %s (verdict: %s)" % (out_dir, verdict))
     return 0
 
 
 def _pct(x):
     return "n/a" if x is None else "%+.1f%%" % (100 * x)
+
+
+def _failure_exit_code(reason):
+    if reason is None:
+        return 0
+    return 7 if reason == "server exited during load" else 8
 
 
 if __name__ == "__main__":

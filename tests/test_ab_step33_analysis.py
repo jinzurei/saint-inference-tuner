@@ -110,6 +110,12 @@ def test_pairs_needed_matches_calibration_point():
     assert needed[0.005]["verdict"] == "no meaningful difference"
 
 
+def test_arm_abort_exit_status_is_not_success():
+    assert RUNNER_MODULE._failure_exit_code(None) == 0
+    assert RUNNER_MODULE._failure_exit_code("server exited during load") == 7
+    assert RUNNER_MODULE._failure_exit_code("GPU busy before arm") == 8
+
+
 def test_analyze_runs_reports_pair_sd_and_power_context():
     runs = [
         make_run("A", 50.0, 800.0, "run-001-A"),
@@ -143,6 +149,7 @@ def test_write_result_includes_power_context(tmp_path):
             make_run("B", 50.5, 810.0, "run-001-B")]
     ab = RUNNER_MODULE.analyze_runs(runs)
     result = {"verdict": ab["verdict"],
+              "measurement_verdict": ab["verdict"],
               "reason": "decode interval does not support a verdict",
               "completed_pairs": 1, "identity_ok": True, "ab": ab}
     log_path = tmp_path / "launch.log"
@@ -154,3 +161,45 @@ def test_write_result_includes_power_context(tmp_path):
     assert "per-pair sd" in report
     assert "pairs until a decision" in report
     assert "Paired per-pair relative differences" in report
+    assert "not estimated (too few valid pairs for sd)" in report
+    assert "no decision within 1500 pairs" not in report
+
+
+def test_write_result_explains_power_when_no_complete_pair_exists(tmp_path):
+    result = {
+        "verdict": "inconclusive",
+        "measurement_verdict": "not assessed",
+        "decision": "inconclusive",
+        "reason": "GPU state unknown before arm",
+        "completed_pairs": 0,
+        "identity_ok": None,
+        "ab": None,
+    }
+
+    with open(tmp_path / "launch.log", "w") as log:
+        RUNNER_MODULE.write_result(str(tmp_path), result, [], log)
+
+    report = (tmp_path / "report.md").read_text()
+    assert "storage decision: inconclusive" in report
+    assert "speed measurement verdict: not assessed" in report
+    assert "no complete A/B pair was available" in report
+    assert "per-pair noise and pairs-to-decision cannot be estimated" in report
+    assert "B faster" not in report
+
+
+def test_write_result_separates_storage_decision_from_speed_signal(tmp_path):
+    result = {
+        "verdict": "no change",
+        "measurement_verdict": "B faster",
+        "reason": "output identity differs between arms; stay on mmap",
+        "completed_pairs": 4,
+        "identity_ok": False,
+        "ab": None,
+    }
+
+    with open(tmp_path / "launch.log", "w") as log:
+        RUNNER_MODULE.write_result(str(tmp_path), result, [], log)
+
+    report = (tmp_path / "report.md").read_text()
+    assert "storage decision: no change" in report
+    assert "speed measurement verdict: B faster" in report

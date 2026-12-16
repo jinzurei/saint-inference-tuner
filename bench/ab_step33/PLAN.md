@@ -59,8 +59,15 @@ interval and are reported separately.
 Before every arm, record available RAM and used swap. During each arm, sample
 those counters while loading and benchmarking. Abort the current arm and
 record the reason if available RAM drops below 3 GiB or used swap grows by
-more than 2 GiB from that arm's starting value. Run the benchmark under a
-12 GiB user systemd scope with an outer timeout.
+more than 2 GiB from that arm's starting value. Launch the runner in a 12 GiB
+user systemd scope with an outer timeout:
+
+```
+systemd-run --user --scope --property=MemoryMax=12G --property=RuntimeMaxSec=10800 python3 bench/ab_step33/run_ab.py
+```
+
+The launcher supplies the cgroup memory limit and overall timeout; the Python
+runner separately enforces RAM and swap guards. Do not invoke the runner bare.
 
 ## Pass rule
 
@@ -88,13 +95,18 @@ The same keep-or-revert rule as step 8 (saint_observer.dio_check.keep_or_revert)
 
 ## Output
 
+Output identity is assessed only when every run has exactly one digest for
+each of the six graph-v1 prompts; incomplete coverage is reported as
+unassessed and cannot produce a keep decision.
+
 The runner creates a NEW directory bench/ab_step33/out-YYYYMMDD-HHMMSS and
 writes only into it: launch.log, one sub-directory per arm run (server.log,
 bench output with runs.jsonl / meta.json / summary.json, bench.log),
-ab_result.json (pairs, intervals, verdict, identity, per-pair noise and a
-pairs-needed power estimate) and report.md with prompt and decode shown
-separately, the per-pair differences, and the power context for an
-inconclusive verdict. It deletes nothing and changes no boot, service
+ab_result.json (pairs, intervals, storage decision, speed measurement verdict,
+identity, per-pair noise and a pairs-needed power estimate) and report.md with
+prompt and decode shown separately, per-pair differences, and the power
+context, including why it cannot be estimated when no complete pair exists.
+It deletes nothing and changes no boot, service
 or engine setting. Exit codes: 0 done, 2 usage, 3 GPU busy or unknown,
 4 game running, 5 output dir collision, 6 missing input, 7 a server failed to
-come up.
+come up, 8 an arm was aborted by a safety/resource/benchmark condition.
