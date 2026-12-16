@@ -96,3 +96,30 @@ Next step:
 
 - Commit `aed7045` (`Add read-only loop-drafting CLI and audit Update 2 CLI coverage`) on branch `kimi-cli-coverage-20261216-0720`, parent `9b78f2b`. Not pushed, not merged into `update-2-dev`.
 - Task complete: coverage report written in `CLI-COVERAGE-20261216-0720.md`, looped-model drafting items 30 and 32 exposed read-only via `saint-tuner loop-drafting` and the `loop-drafting` expert entry, 279 focused tests and 248 subtests passing, and all scratch and test folders kept in place.
+
+# AGENT-PROGRESS: item 33 looped-model storage A/B (2026-12-16)
+
+Branch: kimi-ab33-20261216-0742 (base update-2-dev 88ed17b)
+TMPDIR: /home/jin/saint-update2-20261210-1905/tmpdir-kimi-ab33-20261216-0742
+
+## Step 1: Investigation
+
+Done:
+- Recomputed the retained four-pair result (bench evidence outside this
+  worktree at /home/jin/saint-update2-20261210-1905/ab33-20261215-2033/) with
+  the current code: the reported intervals (-16.9% to +16.8% decode) reproduce
+  exactly. Analysis math is faithful; the report is not stale.
+- Measured per-pair paired noise: sd ~1.2% decode. At n=4 the hedged betting
+  confidence sequence can resolve only about +-17%; a 2% effect needs ~60+
+  pairs, the observed ~0.3% median needs several hundred. The feature is
+  underpowered by design (MAX_PAIRS=4), not broken.
+- Evaluated per-prompt pairing on retained data: pair-level mean of the 6
+  per-prompt differences gives the same interval (noise is at pair level);
+  treating 24 per-prompt differences as independent would be dishonest
+  (within-pair clustering). No estimator change adopted.
+- Found two reporting defects: decide() disagrees with the documented pass
+  rule when output identity differs (returns inconclusive; PLAN.md says stay
+  on mmap), and the report gives no power context (what the data rules out,
+  how many pairs a verdict needs).
+
+No code changed yet. No GPU run started. No files deleted.
