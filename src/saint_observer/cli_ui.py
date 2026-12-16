@@ -15,7 +15,7 @@ read-only TurboQuant KV support report per engine, prompt cache reuse
 advice, batch, threads and flash-attention advice, time
 to a finished answer, warm-pair routing advice, the reasoning context
 guard, cold-expert cache planning, the read-only cold-stream cold-expert streaming self-check,
-the bandwidth-pool expert split,
+the opt-in thinking-budget hint, the bandwidth-pool expert split,
 the read-only bandwidth-runtime two-scheme self-check,
 and the read-only ternary-kernel self-check,
 head-to-head engine result comparison, the read-only GGUF integrity
@@ -98,6 +98,7 @@ EXPERT_FEATURES = (
     ("time-to-answer", "Time to a finished answer (saved responses only)"),
     ("route", "Warm-pair routing advice (short vs long draft)"),
     ("reasoning-guard", "Reasoning context guard (advice only)"),
+    ("thinking-budget", "Thinking-budget hint (changes output, opt-in)"),
     ("cold-experts", "Cold-expert cache plan (read-only GGUF advice)"),
     ("cold-stream", "Cold-expert streaming self-check (in-process, bytes streamed, no speed claim)"),
     ("bandwidth-pool", "Bandwidth pool and expert-layer split (advice only)"),
@@ -527,6 +528,9 @@ class CliUi:
         elif fid == "reasoning-guard":
             self._write_os_notes(reasoning_guard.REASONING_GUARD_OS_FEATURES)
             self.write(reasoning_guard.os_explanation(sensor))
+        elif fid == "thinking-budget":
+            from . import thinking_budget_cmd
+            self.write(thinking_budget_cmd.os_explanation(sensor))
         elif fid == "roofline":
             self.write("\n".join(roofline_cmd.os_notes(sensor)))
         elif fid == "bandwidth-pool":
@@ -1170,6 +1174,26 @@ class CliUi:
         tracker.add_reasoning(int(reasoning))
         tracker.add_answer(int(answer))
         self.write(reasoning_guard.render_text(tracker.check()))
+
+    def show_thinking_budget(self):
+        from . import thinking_budget_cmd
+        sensor = self.deps.sensor()
+        self.write(thinking_budget_cmd.os_explanation(sensor))
+        reasoning = _apply.approved(
+            self.ask("Is the model marked as a reasoning model? [y/N]: "))
+        args = types.SimpleNamespace(
+            reasoning_model=reasoning,
+            budget_tokens=_int_or_none(
+                self.ask("Thinking budget tokens (blank for suggested): "),
+                "thinking budget"),
+            think_end_token_id=_int_or_none(
+                self.ask("End-of-thinking token id (blank to skip): "),
+                "think-end token id"),
+            bias=_number(self.ask(
+                "Logit bias paired with that token id (blank to skip): ")),
+            n_ctx=None, prompt_tokens=None, answer_reserve=None)
+        report = thinking_budget_cmd.build_report(args, sensor)
+        self.write(thinking_budget_cmd.render_text(report, include_os=False))
 
     def show_cold_experts(self):
         from . import cold_expert_tuner as cet

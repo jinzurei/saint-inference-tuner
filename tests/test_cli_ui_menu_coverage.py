@@ -38,6 +38,7 @@ COMMAND_TO_FEATURE = {
     "snapshot": ("snapshot-describe", "snapshot-verify", "snapshot-speedup",
                  "snapshot-restore-proof"),
     "reasoning-guard": ("reasoning-guard",),
+    "thinking-budget": ("thinking-budget",),
     "gpu-unlock": ("gpu-unlock",),
     "bench-engines": ("bench-engines",),
     "route": ("route",),
