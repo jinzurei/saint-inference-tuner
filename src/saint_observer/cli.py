@@ -797,12 +797,14 @@ def _route_main(a, ap):
 
 def _snapshot_main(a, ap):
     from . import prefix_snapshot as ps
+    from . import oslayer
     try:
         if a.action == "speedup":
             if a.cold_ms is None or a.warm_ms is None:
                 ap.error("speedup needs --cold-ms and --warm-ms")
             print("Restored prefix is %.1fx faster to first token (%.0f ms cold, %.0f ms restored)."
                   % (ps.ttft_speedup(a.cold_ms, a.warm_ms), a.cold_ms, a.warm_ms))
+            print(ps.speedup_os_explanation(oslayer.detect()))
             return 0
         if a.action == "describe":
             if not a.file:
@@ -819,6 +821,7 @@ def _snapshot_main(a, ap):
                 ap.error("verify needs --manifest and --slot-dir")
             ok = ps.SnapshotManifest(a.manifest).verify(a.filename, a.slot_dir)
             print("verified: SHA-256 matches" if ok else "MISMATCH: file differs from the manifest")
+            print(ps.verify_os_explanation(oslayer.detect()))
             return 0 if ok else 1
         fn = ps.save_snapshot if a.action == "save" else ps.restore_snapshot
         print(json.dumps(fn(a.url, a.slot, a.filename), indent=2))

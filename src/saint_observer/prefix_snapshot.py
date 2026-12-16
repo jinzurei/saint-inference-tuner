@@ -56,6 +56,9 @@ RECURRENT_NOTE = (
     "restore whose generated tokens match the original run."
 )
 
+SIMULATED_NOTE = ("Windows and macOS notes are simulated only, not tested on a "
+                  "real machine.")
+
 
 def slot_action_url(base_url: str, slot_id: int, action: str) -> str:
     """Build the URL for a slot action endpoint.
@@ -413,6 +416,56 @@ def os_explanation(platform):
         )
     detected = {"linux": "Linux", "windows": "Windows", "macos": "macOS"}[platform]
     return "Saint detected %s. %s" % (detected, details[platform])
+
+
+def speedup_os_explanation(sensor=None):
+    """Per-feature OS note for the speedup ratio, or the exact unknown sentence.
+
+    The ratio is arithmetic on the supplied cold and warm timings, so it is the
+    same on Linux, Windows and macOS; the OS differences are in where those
+    timings come from and in restoring the snapshot file the warm timing relies
+    on. sensor is an oslayer.detect() dict; None detects the real machine.
+    """
+    if sensor is None:
+        sensor = oslayer.detect()
+    if not isinstance(sensor, dict) or sensor.get("os", "unknown") == "unknown":
+        return "OS notes: " + oslayer.UNKNOWN_PHRASE
+    return (
+        "OS notes: %s The speedup ratio is arithmetic on the supplied cold and "
+        "warm timings, so it is the same on Linux, Windows and macOS. The OS "
+        "difference is in where those timings come from and where the restored "
+        "snapshot file lives: Linux reads the slot save path with ordinary file "
+        "permissions and mount access, Windows uses drive-letter paths and ACL "
+        "permissions, and macOS uses POSIX permissions that privacy controls can "
+        "also block. Timings taken under different load, or a missing, "
+        "unmounted, or permission-protected snapshot file, can keep the reported "
+        "speedup from reproducing. " + SIMULATED_NOTE
+    ) % oslayer.detected_os_phrase(sensor)
+
+
+def verify_os_explanation(sensor=None):
+    """Per-feature OS note for snapshot verify, or the exact unknown sentence.
+
+    Verify hashes the named snapshot file against the manifest, and the hashing
+    is the same computation on Linux, Windows and macOS; the OS differences are
+    in reading the manifest and the snapshot file. sensor is an oslayer.detect()
+    dict; None detects the real machine.
+    """
+    if sensor is None:
+        sensor = oslayer.detect()
+    if not isinstance(sensor, dict) or sensor.get("os", "unknown") == "unknown":
+        return "OS notes: " + oslayer.UNKNOWN_PHRASE
+    return (
+        "OS notes: %s Verify hashes the named snapshot file against the "
+        "manifest, and the hashing is the same computation on Linux, Windows "
+        "and macOS. The OS difference is reading the manifest and the snapshot "
+        "file: Linux reads the supplied paths with ordinary file permissions "
+        "and mount access, Windows uses drive-letter paths and ACL permissions, "
+        "and macOS uses POSIX permissions that privacy controls can also block. "
+        "A missing, unmounted, or permission-protected file, or a manifest "
+        "recorded on another machine, can make verification fail on any of "
+        "them. " + SIMULATED_NOTE
+    ) % oslayer.detected_os_phrase(sensor)
 
 
 def describe_snapshot(path, platform=None):
