@@ -9,7 +9,7 @@ measured stack view and base vs update 1 vs update 2 benchmarks, the
 existing slow-spot review,
 the semi-trusted engine catalog, roofline and drafting break-even,
 offline cliff log replay, the opt-in GPU unlock yes-or-no flow, idle
-hardware advice, a sanitize-and-preview results export, bottleneck
+hardware advice, the read-only second-GPU inventory, a sanitize-and-preview results export, bottleneck
 diagnosis, the engine recommender and speed ladder, speed levers, time
 to a finished answer, warm-pair routing advice, the reasoning context
 guard, cold-expert cache planning, the bandwidth-pool expert split,
@@ -76,6 +76,7 @@ EXPERT_FEATURES = (
     ("cliff-replay", "Cliff log replay (report only)"),
     ("gpu-unlock", "GPU unlock (opt-in, at your own risk, yes or no)"),
     ("idle-hardware", "Idle hardware (advice only)"),
+    ("second-gpu", "Second GPU (read-only inventory and advice)"),
     ("optane-snapshot", "Optane snapshot placement check (read-only)"),
     ("export", "Export a result (sanitize and preview, no upload)"),
     ("diagnose", "Diagnose bottlenecks (advice first; memory fix asks y/N)"),
@@ -528,6 +529,9 @@ class CliUi:
             self.write(time_to_answer_cmd.os_explanation(sensor))
         elif fid == "check":
             self.write("\n".join(check.os_notes(sensor)))
+        elif fid == "second-gpu":
+            from . import second_gpu
+            self.write("\n".join(second_gpu.os_notes(sensor)))
 
     def _basalt_io(self):
         from . import basalt_tune
@@ -837,6 +841,11 @@ class CliUi:
         from . import idle_hardware
         rep = idle_hardware.report(sensor=self.deps.sensor())
         self.write(idle_hardware.render_text(rep))
+
+    def show_second_gpu(self):
+        from . import second_gpu
+        rep = second_gpu.report(sensor=self.deps.sensor())
+        self.write(second_gpu.render_text(rep))
 
     def show_optane_snapshot(self):
         from . import optane_snapshot

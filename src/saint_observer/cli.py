@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, bandwidth-pool, bandwidth-runtime, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, optane-snapshot, cliff-replay, profile-slow, time-to-answer, speed-levers, engine-catalog, ternary-kernel, cli-ui. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, bandwidth-pool, bandwidth-runtime, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, second-gpu, optane-snapshot, cliff-replay, profile-slow, time-to-answer, speed-levers, engine-catalog, ternary-kernel, cli-ui. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -79,6 +79,10 @@ GPU_UNLOCK_EXAMPLES = """examples:
 IDLE_HARDWARE_EXAMPLES = """examples:
   saint-tuner idle-hardware
   saint-tuner idle-hardware --json
+"""
+SECOND_GPU_EXAMPLES = """examples:
+  saint-tuner second-gpu
+  saint-tuner second-gpu --json
 """
 OPTANE_SNAPSHOT_EXAMPLES = """examples:
   saint-tuner optane-snapshot
@@ -351,6 +355,9 @@ def usage_error_os_notes(argv):
         if command == "optane-snapshot":
             from . import optane_snapshot
             return joined(optane_snapshot.os_notes(sensor))
+        if command == "second-gpu":
+            from . import second_gpu
+            return joined(second_gpu.os_notes(sensor))
         if command in ("os", "describe", "ui", None):
             return oslayer.render_os_report(sensor)
         if command == "snapshot":
@@ -871,6 +878,18 @@ def build_parser(prog=None):
                                    "the feature. --json prints the report as JSON.",
                        epilog=_ex(IDLE_HARDWARE_EXAMPLES, prog), formatter_class=_Fmt)
     ih.add_argument("--json", action="store_true", help="print the report as JSON")
+    sg = sp.add_parser(
+        "second-gpu",
+        help="read-only inventory of detected discrete GPUs; advice only",
+        description="List detected discrete GPUs using a read-only probe. If two or more "
+                    "are detected, identify the main GPU and each secondary GPU, which could "
+                    "hold a drafter or part of the KV cache. It starts no engine, changes no "
+                    "GPU power or clocks, uses stock weights only, and claims no speedup. "
+                    "Linux uses sysfs and nvidia-smi; Windows and macOS GPU APIs are not "
+                    "queried. If support cannot be confirmed, Saint says so and will not "
+                    "recommend this.",
+        epilog=_ex(SECOND_GPU_EXAMPLES, prog), formatter_class=_Fmt)
+    sg.add_argument("--json", action="store_true", help="print the report as JSON")
     osnap = sp.add_parser(
         "optane-snapshot",
         help="read-only check whether a snapshot directory is on a detected Optane drive",
@@ -966,7 +985,7 @@ def build_parser(prog=None):
                                     "setting, Basalt knobs, measured base vs update 1 vs update 2 benchmarks, "
                                     "slow-spot review, the semi-trusted engine catalog, roofline and drafting "
                                     "break-even, cliff log replay, the opt-in GPU unlock yes-or-no flow, idle "
-                                    "hardware advice, Optane snapshot placement, a sanitize-and-preview export, bottleneck diagnosis, the "
+                                    "hardware advice, the read-only second-GPU inventory, Optane snapshot placement, a sanitize-and-preview export, bottleneck diagnosis, the "
                                     "Update 2 findings and bounded open evidence view, the engine recommender "
                                     "and speed ladder, speed levers, time to answer, warm-pair "
                                     "routing advice, the reasoning context guard, cold-expert and bandwidth-pool "
@@ -1473,6 +1492,11 @@ def main(argv=None):
         from . import idle_hardware
         rep = idle_hardware.report()
         print(json.dumps(rep, indent=2) if getattr(a, "json", False) else idle_hardware.render_text(rep))
+        return 0
+    if cmd == "second-gpu":
+        from . import second_gpu
+        rep = second_gpu.report()
+        print(json.dumps(rep, indent=2) if getattr(a, "json", False) else second_gpu.render_text(rep))
         return 0
     if cmd == "optane-snapshot":
         from . import optane_snapshot
