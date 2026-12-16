@@ -776,6 +776,7 @@ class TestNewExpertFeatures:
             "findings": [],
             "profile-slow": [],
             "specdecode": ["", ""],
+            "restart-manager": [""],
             "engine-catalog": [],
             "ternary-kernel": [],
             "roofline": ["1.0", "400", "", "", ""],

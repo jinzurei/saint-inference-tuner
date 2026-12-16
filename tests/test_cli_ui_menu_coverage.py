@@ -69,6 +69,7 @@ COMMAND_TO_FEATURE = {
     "cliff-replay": ("cliff-replay",),
     "profile-slow": ("profile-slow",),
     "specdecode": ("specdecode",),
+    "restart-manager": ("restart-manager",),
     "time-to-answer": ("time-to-answer",),
     "speed-levers": ("speed-levers",),
     "turboquant": ("turboquant",),
