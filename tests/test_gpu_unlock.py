@@ -517,5 +517,24 @@ class TestMainFlow(unittest.TestCase):
         self.assertNotIn("nvidia-smi -i", result)
 
 
+    def test_accepted_listing_shows_fallback_when_hardware_change_fails(self):
+        def fake_run(cmd):
+            return "NVIDIA GeForce RTX 5060 Ti, 570.00, 180, 180, 216, 3120, 14001"
+
+        info = gpu_unlock.preflight(run=fake_run, cards=[])
+        result = gpu_unlock.main_flow(True, info)
+        self.assertIn("Fallback if a hardware change does not work:", result)
+        self.assertIn("sudo nvidia-smi -pl 180", result)
+        self.assertIn("sudo nvidia-smi -rgc", result)
+        self.assertIn("Saint does not apply GPU changes", result)
+
+    def test_fallback_does_not_invent_unknown_default_power(self):
+        lines = gpu_unlock.fallback_lines({"ok": True, "power_default_limit_w": None})
+        text = "\n".join(lines)
+        self.assertIn("The default power limit is unknown", text)
+        self.assertNotIn("sudo nvidia-smi -pl", text)
+        self.assertIn("sudo nvidia-smi -rgc", text)
+
+
 if __name__ == "__main__":
     unittest.main()

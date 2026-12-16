@@ -605,6 +605,45 @@ def render_gpu_lines(info):
     return lines
 
 
+
+def fallback_lines(info):
+    """Undo steps to use if a GPU hardware change does not work.
+
+    Saint never runs these. The power rollback uses the card's reported
+    default. If that default was not reported, the wattage is not invented.
+    """
+    lines = [
+        "Fallback if a hardware change does not work:",
+        "Saint does not apply GPU changes, so it cannot undo them for you.",
+        "If a power or clock change fails, crashes, overheats, or does not help, put the GPU back yourself:",
+    ]
+    default = None
+    if info.get("ok"):
+        default = info.get("power_default_limit_w")
+    if default is None:
+        lines.append("  The default power limit is unknown, so Saint will not invent a rollback wattage.")
+    else:
+        lines.append("  sudo nvidia-smi -pl %s" % _fmt_plain(default))
+    lines.append("  sudo nvidia-smi -rgc")
+    lines.append(
+        "  These restore the reported default power limit and reset the GPU clocks."
+    )
+    lines.append(
+        "  Saint does not print a memory-clock change command. If you changed a memory clock with another tool, undo that change with the same tool."
+    )
+    return lines
+
+
+def _fmt_plain(value):
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return str(value)
+    if number == int(number):
+        return str(int(number))
+    return str(number)
+
+
 def main_flow(argv_accept, info, sensor=None, **kw):
     """Produce the final advisory text based on user acceptance.
 
@@ -677,6 +716,9 @@ def main_flow(argv_accept, info, sensor=None, **kw):
         for cmd in result["rollback"]:
             lines.append(f"  {cmd}")
         lines.append("")
+
+    lines.extend(fallback_lines(info))
+    lines.append("")
 
     lines.append(NO_MEASURED_SPEEDUP)
     lines.append(
