@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, loop-plan, memtruth, output-labels, optane-snapshot, optane-experts, cliff-replay, profile-slow, specdecode, restart-manager, metrics-source, dio-check, time-to-answer, speed-levers, turboquant, prompt-cache, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, loop-plan, memtruth, output-labels, optane-snapshot, optane-experts, cliff-replay, profile-slow, specdecode, restart-manager, metrics-source, dio-check, headroom, time-to-answer, speed-levers, turboquant, prompt-cache, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -319,8 +319,10 @@ def usage_error_os_notes(argv):
     try:
         from . import oslayer
         if command in ("npu-check", "igpu-check", "cpu-topology", "nvfp4-hints",
-                       "loop-plan", "output-labels"):
-            sensor = oslayer.detect(which=lambda _name: None, run=lambda _argv: None)
+                       "loop-plan", "output-labels", "headroom"):
+            sensor = oslayer.detect(which=lambda _name: None,
+                                    read_text=lambda _path: None,
+                                    run=lambda _argv: None)
         else:
             sensor = oslayer.detect()
     except Exception:
@@ -389,6 +391,9 @@ def usage_error_os_notes(argv):
             from . import dio_check_cli
             return (dio_check_cli.missing_measurements_message() + "\n"
                     + dio_check_cli.os_explanation(sensor))
+        if command == "headroom":
+            from . import headroom_cli
+            return headroom_cli.os_explanation(sensor)
         if command == "memory":
             from . import memory_cap
             return joined(oslayer.engine_notes(sensor, memory_cap.MEMORY_OS_FEATURES))
@@ -1365,6 +1370,39 @@ def build_parser(prog=None):
     dc.add_argument("--measurements", metavar="PATH",
                     help="caller-supplied JSON file of at least 3 paired recorded measurements")
 
+    hp = sp.add_parser(
+        "headroom",
+        help="read-only speculation headroom check from caller-supplied byte counts",
+        description=("Pass caller-supplied free VRAM after target model weights and KV, "
+                     "draft weights, draft KV, and verify-buffer sizes in bytes. "
+                     "The optional safety margin defaults to 512 MiB. Direct-I/O or "
+                     "page-cache churn flags prevent speculation from being offered. "
+                     "The check reuses headroom.check and does not measure a GPU, start "
+                     "a server, change a setting, read or modify weights, or claim a "
+                     "measured speedup. Stock weights only. If OS support cannot be "
+                     "confirmed, prints exactly: Saint could not confirm support on "
+                     "this machine, so it will not recommend this. Exit code: 0 ok, "
+                     "2 missing or invalid input."),
+        epilog=_ex("examples:\n"
+                   "  saint-tuner headroom --free-vram 4294967296 --draft-weights 536870912 --draft-kv 268435456 --verify-buffer 134217728\n"
+                   "  saint-tuner headroom --free-vram 4294967296 --draft-weights 536870912 --draft-kv 268435456 --verify-buffer 134217728 --direct-io\n",
+                   prog),
+        formatter_class=_Fmt)
+    hp.add_argument("--free-vram", type=int, default=None, metavar="BYTES",
+                    help="caller-supplied free VRAM after target model weights and KV")
+    hp.add_argument("--draft-weights", type=int, default=None, metavar="BYTES",
+                    help="caller-supplied draft weight size")
+    hp.add_argument("--draft-kv", type=int, default=None, metavar="BYTES",
+                    help="caller-supplied draft KV and compute buffer size")
+    hp.add_argument("--verify-buffer", type=int, default=None, metavar="BYTES",
+                    help="caller-supplied verify buffer size for maximum K")
+    hp.add_argument("--safety-margin", type=int, default=None, metavar="BYTES",
+                    help="safety margin in bytes (default: 536870912)")
+    hp.add_argument("--direct-io", action="store_true",
+                    help="mark direct I/O as active; speculation is not offered")
+    hp.add_argument("--page-cache-churn", action="store_true",
+                    help="mark page-cache churn; speculation is not offered")
+
     tta = sp.add_parser(
         "time-to-answer",
         help="report time to a finished answer from saved completion responses",
@@ -1499,7 +1537,7 @@ def build_parser(prog=None):
                                     "and speed ladder, speed levers, prompt cache reuse, batch/threads/flash-attention advice, time to answer, warm-pair "
                                     "routing advice, the reasoning context guard, cold-expert and bandwidth-pool "
                                     "advice, the cold-stream cold-expert streaming self-check, the bandwidth-runtime two-scheme self-check, the opt-in thinking-budget hint, head-to-head engine results, GGUF integrity and weight audits, "
-                                    "the read-only specdecode counter comparison, local metrics-path fallback parsing, direct-I/O recorded-pair keep-or-revert check, snapshot contents, restore-proof, verify and speedup helpers, the read-only "
+                                    "the read-only specdecode counter comparison, local metrics-path fallback parsing, direct-I/O recorded-pair keep-or-revert check, caller-supplied speculation memory headroom check, snapshot contents, restore-proof, verify and speedup helpers, the read-only "
                                     "copy-only local agent-CLI launch snippets, "
                                     "server adapter contract check, the preview-only daily observer report, "
                                     "find-models, dry-run log rotation, the describe JSON manifest, and one "
@@ -2018,6 +2056,9 @@ def main(argv=None):
     if cmd == "dio-check":
         from . import dio_check_cli, oslayer
         return dio_check_cli.cmd_dio_check(a, os_sensor=oslayer.detect())
+    if cmd == "headroom":
+        from . import headroom_cli
+        return headroom_cli.cmd_headroom(a)
     if cmd == "time-to-answer":
         from . import time_to_answer_cmd
         return time_to_answer_cmd.cmd_time_to_answer(a)

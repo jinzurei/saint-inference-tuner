@@ -73,6 +73,7 @@ COMMAND_TO_FEATURE = {
     "restart-manager": ("restart-manager",),
     "metrics-source": ("metrics-source",),
     "dio-check": ("dio-check",),
+    "headroom": ("headroom",),
     "time-to-answer": ("time-to-answer",),
     "speed-levers": ("speed-levers",),
     "turboquant": ("turboquant",),

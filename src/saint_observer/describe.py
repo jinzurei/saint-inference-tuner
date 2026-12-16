@@ -167,13 +167,13 @@ FILES_WRITTEN = [
 ]
 
 EXIT_CODES = [
-    {"code": 0, "subcommands": ["run", "once", "check", "report", "rotate-logs", "apply", "rollback", "describe", "launch-snippets", "npu-check", "tensor-split", "cpu-topology", "nvfp4-hints", "output-labels",
+    {"code": 0, "subcommands": ["run", "once", "check", "report", "rotate-logs", "apply", "rollback", "describe", "launch-snippets", "npu-check", "tensor-split", "cpu-topology", "nvfp4-hints", "output-labels", "headroom",
                                 "find-models", "start", "ui", "memory", "diagnose", "tune", "basalt", "os",
                                 "profile-slow", "specdecode", "restart-manager", "metrics-source", "dio-check", "time-to-answer", "speed-levers", "turboquant", "prompt-cache", "batch-tuning", "thinking-budget", "loop-plan", "memtruth", "cold-stream"],
      "meaning": "Success. rotate-logs: run completed and the threshold was not exceeded. apply: applied and verified, or 'no change proposed'. rollback: rolled back, or nothing to roll back. cold-stream: streamed and in-memory expert outputs matched. Also used for --help and --version."},
     {"code": 1, "subcommands": ["report", "cold-stream"],
      "meaning": "report: no observer data for the requested date. cold-stream: streamed and in-memory expert outputs differed."},
-    {"code": 2, "subcommands": ["run", "once", "check", "report", "rotate-logs", "apply", "rollback", "describe", "launch-snippets", "npu-check", "tensor-split", "cpu-topology", "nvfp4-hints", "output-labels",
+    {"code": 2, "subcommands": ["run", "once", "check", "report", "rotate-logs", "apply", "rollback", "describe", "launch-snippets", "npu-check", "tensor-split", "cpu-topology", "nvfp4-hints", "output-labels", "headroom",
                                 "find-models", "start", "ui", "memory", "diagnose", "tune", "basalt", "os",
                                 "profile-slow", "specdecode", "restart-manager", "metrics-source", "dio-check", "time-to-answer", "speed-levers", "turboquant", "prompt-cache", "batch-tuning", "thinking-budget", "loop-plan", "memtruth", "cold-stream"],
      "meaning": "Usage error (unknown command or option, missing required option, invalid value). apply and rollback: not approved (any answer but y, end of input, or no terminal); nothing was written. start --apply: not approved (no --yes and no terminal); nothing was written. memory --set/--reset: not approved or no terminal; nothing was written. tune basalt --apply and basalt set/reset: not approved or no terminal; nothing was written."},
