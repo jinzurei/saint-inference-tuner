@@ -67,6 +67,7 @@ COMMAND_TO_FEATURE = {
     "cliff-replay": ("cliff-replay",),
     "profile-slow": ("profile-slow",),
     "specdecode": ("specdecode",),
+    "dio-check": ("dio-check",),
     "time-to-answer": ("time-to-answer",),
     "speed-levers": ("speed-levers",),
     "turboquant": ("turboquant",),
@@ -130,6 +131,7 @@ class CliUiMenuCoverageTests(unittest.TestCase):
                        "snapshot contents, restore-proof, verify and speedup",
                        "find-models", "log rotation", "describe JSON manifest",
                        "specdecode counter comparison",
+                       "direct-I/O recorded-pair keep-or-revert check",
                        "copy-only local agent-CLI launch snippets",
                        "one observer sample"):
             self.assertIn(phrase, help_text)
