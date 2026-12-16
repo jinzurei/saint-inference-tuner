@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, bandwidth-pool, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, cliff-replay, profile-slow, time-to-answer, speed-levers, engine-catalog. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, bandwidth-pool, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, cliff-replay, profile-slow, time-to-answer, speed-levers, engine-catalog, cli-ui. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -145,6 +145,12 @@ UI_EXAMPLES = """examples:
   saint-tuner ui
   saint-tuner ui --port 9000 --no-browser
   saint-tuner ui --open
+"""
+
+CLI_UI_EXAMPLES = """examples:
+  saint-tuner cli-ui
+  saint-tuner cli-ui --dirs ~/models
+  saint-tuner cli-ui --model ~/models/Qwen4-35B-A3B-Q4_K_M.gguf
 """
 
 
@@ -702,6 +708,29 @@ def build_parser(prog=None):
         epilog=_ex(ENGINE_CATALOG_EXAMPLES, prog), formatter_class=_Fmt)
     ec.add_argument("--json", action="store_true", help="print the catalog as JSON")
 
+    cui = sp.add_parser("cli-ui", help="interactive terminal CLI UI (standard library only, simple and expert views)",
+                        description="Open the interactive terminal CLI UI with numbered prompts, using the "
+                                    "Python standard library only. The default simple view shows your detected "
+                                    "hardware and models, the guided plan in short plain words, plain 'what to "
+                                    "try' advice when a model does not fit, and a numbered choice to open expert "
+                                    "settings. Expert settings cover operating system notes, the memory size "
+                                    "setting, Basalt knobs, measured base vs update 1 vs update 2 benchmarks, "
+                                    "slow-spot review, the semi-trusted engine catalog, roofline and drafting "
+                                    "break-even, cliff log replay, the opt-in GPU unlock command printer, idle "
+                                    "hardware advice and a sanitize-and-preview export. Advice only by default: "
+                                    "nothing is started, stopped or changed, and every save asks for your "
+                                    "explicit approval. When stdin is not a terminal, prints the simple plan or "
+                                    "a clear message and exits. Works on Linux, Windows and macOS terminals. "
+                                    "Exit code: 0 ok, 2 bad input.",
+                        epilog=_ex(CLI_UI_EXAMPLES, prog), formatter_class=_Fmt)
+    cui.add_argument("--dirs", action="append", default=None, metavar="DIR",
+                     help="extra folder to search for models; repeatable")
+    cui.add_argument("--model", default=None, metavar="PATH",
+                     help="build the plan around this model file instead of the best-fitting one found")
+    cui.add_argument("--state-dir", default=None, metavar="DIR",
+                     help="where approved settings and saved profiles are written "
+                          "(default: $SAINT_STATE_DIR, else the platform state folder)")
+
     sp.add_parser("describe", help="print a JSON manifest describing this tool (for agents)",
                   description="Print a JSON manifest (schema_version 1) describing the whole tool: "
                               "subcommands and flags, environment variables, files written, exit codes "
@@ -1060,6 +1089,9 @@ def main(argv=None):
         return _start_main(a, ap)
     if cmd == "ui":
         return _ui_main(a, ap)
+    if cmd == "cli-ui":
+        from . import cli_ui
+        return cli_ui.cmd_cli_ui(a)
     if cmd == "describe":
         from .describe import build_manifest
         print(json.dumps(build_manifest(ap), indent=2))
