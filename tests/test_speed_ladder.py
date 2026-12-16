@@ -540,7 +540,13 @@ class TestLayTerms(unittest.TestCase):
 
         details = render_technical_text(ladder)
         self.assertIn("Example technical mechanism.", details)
-        self.assertIn("technical detail is not written yet", details)
+        self.assertIn("why it helps:", default)
+        missing = build_ladder(
+            laplace_current(), laplace_upgrades(), include_output_changing=True
+        )
+        missing["rows"][0]["lay"].pop("technical", None)
+        self.assertIn("technical detail is not written yet",
+                      render_technical_text(missing))
         self.assertIn("Example technical mechanism.",
                       render_text(ladder, technical=True))
 

@@ -36,10 +36,12 @@ class TestLayExplanations(unittest.TestCase):
                 self.assertTrue(any(repr(field) in problem
                                     for problem in problems))
 
-    def test_lay_lines_include_both_explanations(self):
+    def test_lay_lines_show_why_and_hide_technical_by_default(self):
         lines = hints.lay_lines("method:quantization")
         self.assertTrue(any(line.startswith("  why it helps: ") for line in lines))
-        self.assertTrue(any(line.startswith("  technical: ") for line in lines))
+        self.assertFalse(any(line.startswith("  technical: ") for line in lines))
+        deep = hints.lay_lines("method:quantization", technical=True)
+        self.assertTrue(any(line.startswith("  technical: ") for line in deep))
 
 
 class TestNgramRamResidencyHint(unittest.TestCase):

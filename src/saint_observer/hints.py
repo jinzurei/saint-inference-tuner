@@ -938,17 +938,24 @@ def lay(key):
     return dict(entry) if entry is not None else None
 
 
-def lay_lines(key, indent="  "):
-    """Render the entry's explanation and trade-off lines, or [] if unknown."""
+def lay_lines(key, indent="  ", technical=False):
+    """Render the lay explanation, or [] if unknown.
+
+    The lay reason, pros, and cons are shown by default. Technical detail is
+    included only when technical is true, so a dropdown or --technical can
+    reveal it without crowding the plain view.
+    """
     entry = LAY.get(key)
     if entry is None:
         return []
-    return [indent + "what: " + entry["what"],
-            indent + "why it helps: " + entry["why"],
-            indent + "technical: " + entry["technical"],
-            indent + "pros: " + entry["pros"],
-            indent + "cons: " + entry["cons"],
-            indent + "who it suits: " + entry["who"]]
+    lines = [indent + "what: " + entry["what"],
+             indent + "why it helps: " + entry["why"],
+             indent + "pros: " + entry["pros"],
+             indent + "cons: " + entry["cons"],
+             indent + "who it suits: " + entry["who"]]
+    if technical:
+        lines.insert(2, indent + "technical: " + entry["technical"])
+    return lines
 
 
 def lay_problems(entries=None):

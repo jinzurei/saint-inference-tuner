@@ -457,13 +457,17 @@ def _lay_for_row(row):
 
 
 def _lay_lines(lay, indent="  "):
-    """Return four formatted lines describing the lay dict."""
-    return [
-        indent + "what: " + lay["what"],
+    """Return the lay explanation lines, including why it helps."""
+    lines = [indent + "what: " + lay["what"]]
+    why = lay.get("why")
+    if isinstance(why, str) and why.strip():
+        lines.append(indent + "why it helps: " + why)
+    lines.extend([
         indent + "pros: " + lay["pros"],
         indent + "cons: " + lay["cons"],
         indent + "who it suits: " + lay["who"],
-    ]
+    ])
+    return lines
 
 
 def _technical_text(lay):
