@@ -464,7 +464,15 @@ class CliUiErrorOsNotesTests(unittest.TestCase):
                     ["1", menu_number("route"), "/no/such/warm.json",
                      back_number(), "4"], make_ui_deps(sensor))
                 self.assertEqual(rc, 0)
-                self.assert_after_error(text, "error:", name, ("Settings saved as systemd drop-ins",))
+                # Route prints its OS explanation before the prompt, and the
+                # error path does not repeat it.
+                self.assertIn("error:", text)
+                self.assertIn(DETECTED_PHRASE[name], text)
+                self.assertIn("Settings saved as systemd drop-ins", text)
+                for label in ("Linux:", "Windows:", "macOS:"):
+                    self.assertIn(label, text)
+                if name == "unknown":
+                    self.assertIn(UNKNOWN_PHRASE, text)
 
     def test_reasoning_guard_invalid_n_ctx(self):
         for name, sensor in SENSORS.items():
@@ -473,7 +481,15 @@ class CliUiErrorOsNotesTests(unittest.TestCase):
                     ["1", menu_number("reasoning-guard"), "0", back_number(), "4"],
                     make_ui_deps(sensor))
                 self.assertEqual(rc, 0)
-                self.assert_after_error(text, "error:", name, ("Hard memory cap",))
+                # Reasoning guard prints its OS explanation before the prompt,
+                # and the error path does not repeat it.
+                self.assertIn("error:", text)
+                self.assertIn(DETECTED_PHRASE[name], text)
+                self.assertIn("Hard memory cap", text)
+                for label in ("Linux:", "Windows:", "macOS:"):
+                    self.assertIn(label, text)
+                if name == "unknown":
+                    self.assertIn(UNKNOWN_PHRASE, text)
 
     def test_roofline_negative_active_bytes(self):
         for name, sensor in SENSORS.items():

@@ -886,6 +886,7 @@ def build_parser(prog=None):
                      "standard-library code only. It reads or changes no "
                      "model weights, starts no engine, and makes no speed "
                      "claim; it is not integrated into llama.cpp."),
+        epilog=_ex("examples:\n  saint-tuner ternary-kernel\n", prog),
         formatter_class=_Fmt)
 
     cui = sp.add_parser("cli-ui", help="interactive terminal CLI UI (standard library only, simple and expert views)",
