@@ -9,7 +9,7 @@ measured stack view and base vs update 1 vs update 2 benchmarks, the
 existing slow-spot review,
 the semi-trusted engine catalog, roofline and drafting break-even,
 offline cliff log replay, the opt-in GPU unlock yes-or-no flow, idle
-hardware advice, the read-only integrated-GPU check, the read-only NPU check, the read-only idle-drafter CPU self-check, the read-only second-GPU inventory, the read-only tensor-split advisor, a sanitize-and-preview results export, bottleneck
+hardware advice, the read-only integrated-GPU check, the read-only NPU check, the read-only idle-drafter CPU self-check, the read-only second-GPU inventory, the read-only tensor-split advisor, the read-only NVFP4 file hint (caller-supplied names, changes output), a sanitize-and-preview results export, bottleneck
 diagnosis, the engine recommender and speed ladder, speed levers, the
 read-only TurboQuant KV support report per engine, prompt cache reuse
 advice, batch, threads and flash-attention advice, time
@@ -83,6 +83,7 @@ EXPERT_FEATURES = (
     ("npu-check", "NPU check (read-only inventory, no engine started)"),
     ("second-gpu", "Second GPU (read-only inventory and advice)"),
     ("cpu-topology", "CPU topology and NUMA placement (read-only, stock weights)"),
+    ("nvfp4-hints", "NVFP4 file hint (caller-supplied names, read-only, changes output)"),
     ("tensor-split", "Tensor split (caller-supplied sizes, advice only)"),
     ("optane-snapshot", "Optane snapshot placement check (read-only)"),
     ("optane-experts", "Optane cold-expert placement check (read-only)"),
@@ -588,6 +589,9 @@ class CliUi:
         elif fid == "cpu-topology":
             from . import cpu_topology
             self.write(cpu_topology.usage_error_os_explanation(sensor))
+        elif fid == "nvfp4-hints":
+            from . import nvfp4_hints_cli
+            self.write(nvfp4_hints_cli.os_explanation(sensor))
 
     def _basalt_io(self):
         from . import basalt_tune
@@ -918,6 +922,36 @@ class CliUi:
         from . import cpu_topology
         self.write(cpu_topology.render_text(
             cpu_topology.build_report(sensor=self.deps.sensor())))
+
+    def show_nvfp4_hints(self):
+        from . import nvfp4_hints_cli
+        sensor = self.deps.sensor()
+        self.write(nvfp4_hints_cli.os_explanation(sensor))
+        gpu_name = self.ask("GPU name (blank for missing input, Ctrl-D to cancel): ")
+        if gpu_name is None:
+            return
+        compute_capability = self.ask(
+            "Compute capability MAJOR.MINOR, for example 12.0: ")
+        if compute_capability is None:
+            return
+        model_file = self.ask("Current model file name or path: ")
+        if model_file is None:
+            return
+        quant = self.ask("Current GGUF quant, for example Q4_K_M: ")
+        if quant is None:
+            return
+        published = []
+        while True:
+            item = self.ask("Published NVFP4 file name (blank when finished): ")
+            if not item:
+                break
+            published.append(item)
+        args = types.SimpleNamespace(
+            gpu_name=gpu_name, compute_capability=compute_capability,
+            model_file=model_file, quant=quant,
+            published_nvfp4=published or None, json=False)
+        nvfp4_hints_cli.cmd_nvfp4_hints(
+            args, sensor=sensor, out=self.out, err=self.out)
 
     def show_optane_snapshot(self):
         from . import optane_snapshot

@@ -58,6 +58,7 @@ COMMAND_TO_FEATURE = {
     "npu-check": ("npu-check",),
     "second-gpu": ("second-gpu",),
     "cpu-topology": ("cpu-topology",),
+    "nvfp4-hints": ("nvfp4-hints",),
     "tensor-split": ("tensor-split",),
     "optane-snapshot": ("optane-snapshot",),
     "optane-experts": ("optane-experts",),
