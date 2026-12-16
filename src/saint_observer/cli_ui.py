@@ -12,7 +12,7 @@ offline cliff log replay, the opt-in GPU unlock yes-or-no flow, idle
 hardware advice, the read-only integrated-GPU check, the read-only NPU check, the read-only idle-drafter CPU self-check, the read-only second-GPU inventory, the read-only tensor-split advisor, a sanitize-and-preview results export, bottleneck
 diagnosis, the engine recommender and speed ladder, speed levers, the
 read-only TurboQuant KV support report per engine, prompt cache reuse
-advice, time
+advice, batch, threads and flash-attention advice, time
 to a finished answer, warm-pair routing advice, the reasoning context
 guard, cold-expert cache planning, the read-only cold-stream cold-expert streaming self-check,
 the bandwidth-pool expert split,
@@ -92,6 +92,7 @@ EXPERT_FEATURES = (
     ("speed-levers", "Speed levers past 350 tok/s (stock weights, advice only)"),
     ("turboquant", "TurboQuant KV support per engine (read-only, changes output, opt-in)"),
     ("prompt-cache", "Prompt cache reuse advice (read-only, output-neutral)"),
+    ("batch-tuning", "Batch, threads and flash attention (read-only, output-neutral)"),
     ("time-to-answer", "Time to a finished answer (saved responses only)"),
     ("route", "Warm-pair routing advice (short vs long draft)"),
     ("reasoning-guard", "Reasoning context guard (advice only)"),
@@ -132,6 +133,16 @@ def _number(text):
         return float(str(text).strip())
     except ValueError:
         return None
+
+
+def _int_or_none(text, label):
+    """Parse an optional integer from a prompt answer, or None for blank."""
+    if text is None or not str(text).strip():
+        return None
+    try:
+        return int(str(text).strip())
+    except ValueError:
+        raise ValueError("%s must be an integer, got %r" % (label, text.strip()))
 
 
 class CliUiDeps:
@@ -555,6 +566,9 @@ class CliUi:
         elif fid == "prompt-cache":
             from . import prompt_cache
             self.write(prompt_cache.os_explanation(sensor))
+        elif fid == "batch-tuning":
+            from . import batch_tuning
+            self.write(batch_tuning.os_explanation(sensor))
         elif fid == "engine-recommender":
             self._write_os_notes()
         elif fid == "gguf-audit":
@@ -1036,6 +1050,29 @@ class CliUi:
                 self.write("Cannot read %s: %s" % (path, exc))
         report = prompt_cache.build_report(prompts, sensor=sensor)
         self.write(prompt_cache.render_text(report))
+
+    def show_batch_tuning(self):
+        from . import batch_tuning
+        offload = self.ask("Offload state (gpu, partial or cpu_experts; "
+                           "blank to explain inputs): ")
+        if offload is not None:
+            offload = offload.strip() or None
+        raw_p = self.ask("Physical P-cores (blank to detect on Linux): ")
+        raw_e = self.ask("Physical E-cores (blank to detect on Linux): ")
+        try:
+            p_cores = _int_or_none(raw_p, "P-cores")
+            e_cores = _int_or_none(raw_e, "E-cores")
+        except ValueError as error:
+            self.write("error: %s" % error)
+            self._write_expert_os_notes("batch-tuning")
+            return
+        fa_on = self.ask("Is flash attention already on? [y/N]: ")
+        args = types.SimpleNamespace(
+            p_cores=p_cores, e_cores=e_cores, offload=offload,
+            current_flash_attn="on" if _apply.approved(fa_on) else None,
+            json=False)
+        batch_tuning.cmd_batch_tuning(
+            args, sensor=self.deps.sensor(), out=self.out, err=self.out)
 
     def show_time_to_answer(self):
         from . import time_to_answer_cmd

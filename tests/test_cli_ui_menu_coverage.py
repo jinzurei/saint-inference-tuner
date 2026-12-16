@@ -67,6 +67,7 @@ COMMAND_TO_FEATURE = {
     "speed-levers": ("speed-levers",),
     "turboquant": ("turboquant",),
     "prompt-cache": ("prompt-cache",),
+    "batch-tuning": ("batch-tuning",),
     "engine-catalog": ("engine-catalog",),
     "ternary-kernel": ("ternary-kernel",),
     "launch-snippets": ("launch-snippets",),

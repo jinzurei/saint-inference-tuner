@@ -72,6 +72,7 @@ class UsageErrorOsNotes(unittest.TestCase):
         ("rotate-logs", ["rotate-logs", "--nope"]),
         ("basalt", ["basalt"]),
         ("findings", ["findings", "--nope"]),
+        ("batch-tuning", ["batch-tuning", "--p-cores", "nope"]),
     )
 
     def test_usage_errors_print_os_explanation(self):

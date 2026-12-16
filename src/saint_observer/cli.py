@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, optane-snapshot, optane-experts, cliff-replay, profile-slow, time-to-answer, speed-levers, turboquant, prompt-cache, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, optane-snapshot, optane-experts, cliff-replay, profile-slow, time-to-answer, speed-levers, turboquant, prompt-cache, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -117,6 +117,12 @@ PROMPT_CACHE_EXAMPLES = """examples:
   saint-tuner prompt-cache --prompt "system prompt question one" --prompt "system prompt question two"
   saint-tuner prompt-cache --prompt-file recent-prompts.txt
   saint-tuner prompt-cache --prompt-file recent-prompts.txt --restarts-seen 2 --json
+"""
+
+BATCH_TUNING_EXAMPLES = """examples:
+  saint-tuner batch-tuning --p-cores 6 --e-cores 8 --offload cpu_experts
+  saint-tuner batch-tuning --offload gpu
+  saint-tuner batch-tuning --p-cores 6 --e-cores 8 --offload partial --json
 """
 
 ENGINE_CATALOG_EXAMPLES = """examples:
@@ -358,6 +364,9 @@ def usage_error_os_notes(argv):
         if command == "prompt-cache":
             from . import prompt_cache
             return prompt_cache.os_explanation(sensor) + "\n" + joined(oslayer.engine_notes(sensor, prompt_cache.OS_FEATURES))
+        if command == "batch-tuning":
+            from . import batch_tuning
+            return batch_tuning.os_explanation(sensor)
         if command == "tensor-split":
             from . import tensor_split_cli
             return "\n".join(tensor_split_cli.os_explanation(tensor_split_cli.os_sensor_without_gpu_probe(sensor)))
@@ -456,7 +465,7 @@ def usage_error_os_notes(argv):
 
 def build_parser(prog=None):
     """Top-level parser with every subcommand registered (also the source for describe)."""
-    from . import apply, logrotate, report
+    from . import apply, batch_tuning, logrotate, report
     from .check import CHECK_EXAMPLES
     from .describe import DESCRIBE_EXAMPLES
     prog = prog or prog_name()
@@ -1137,6 +1146,32 @@ def build_parser(prog=None):
                     help="server restarts this workload has lived through (default: 0)")
     pc.add_argument("--json", action="store_true", help="print the report as JSON")
 
+    bt = sp.add_parser(
+        "batch-tuning",
+        help="read-only: propose batch, thread and flash-attention candidates for a paired A/B",
+        description=("Read-only candidate grid for -b/--batch-size, -ub/--ubatch-size, "
+                     "-t/--threads, -tb/--threads-batch and -fa/--flash-attn, reusing "
+                     "batch_tuning.suggest. Accepts --p-cores, --e-cores and --offload "
+                     "gpu|partial|cpu_experts. When core counts are omitted on Linux, "
+                     "reads cpu_topology.detect (/sys) and never invents counts when "
+                     "topology cannot be read. With missing --offload it explains what "
+                     "the command needs. Candidates are labeled output-neutral, and the "
+                     "flash-attention toggle is output-neutral, identity-checked; no "
+                     "measured speedup is claimed. Saint does not start an engine, "
+                     "restart a server, apply a setting or edit weights. If OS support "
+                     "cannot be confirmed, Saint prints exactly: Saint could not confirm "
+                     "support on this machine, so it will not recommend this."),
+        epilog=_ex(BATCH_TUNING_EXAMPLES, prog), formatter_class=_Fmt)
+    bt.add_argument("--p-cores", type=int, default=None, metavar="N",
+                    help="physical performance-core count (default: cpu_topology.detect on Linux)")
+    bt.add_argument("--e-cores", type=int, default=None, metavar="N",
+                    help="physical efficiency-core count (default: cpu_topology.detect on Linux)")
+    bt.add_argument("--offload", choices=batch_tuning.OFFLOAD_STATES, default=None,
+                    help="GPU offload state: gpu, partial or cpu_experts (default: explain what is needed)")
+    bt.add_argument("--current-flash-attn", choices=("on", "off", "auto"), default=None,
+                    help="current -fa/--flash-attn value (default: not on)")
+    bt.add_argument("--json", action="store_true", help="print the report as JSON")
+
     ec = sp.add_parser(
         "engine-catalog",
         help="advice only: list semi-trusted inference engines and their trust/output labels",
@@ -1180,7 +1215,7 @@ def build_parser(prog=None):
                                     "break-even, cliff log replay, the opt-in GPU unlock yes-or-no flow, idle "
                                     "hardware advice, the idle-drafter CPU self-check, the read-only second-GPU inventory, tensor-split advice, Optane snapshot placement, a sanitize-and-preview export, bottleneck diagnosis, the "
                                     "Update 2 findings and bounded open evidence view, the engine recommender "
-                                    "and speed ladder, speed levers, time to answer, warm-pair "
+                                    "and speed ladder, speed levers, prompt cache reuse, batch/threads/flash-attention advice, time to answer, warm-pair "
                                     "routing advice, the reasoning context guard, cold-expert and bandwidth-pool "
                                     "advice, the cold-stream cold-expert streaming self-check, the bandwidth-runtime two-scheme self-check, head-to-head engine results, GGUF integrity and weight audits, "
                                     "the read-only snapshot contents, restore-proof, verify and speedup helpers, the read-only "
@@ -1679,6 +1714,9 @@ def main(argv=None):
     if cmd == "prompt-cache":
         from . import oslayer, prompt_cache
         return prompt_cache.cmd_prompt_cache(a, sensor=oslayer.detect())
+    if cmd == "batch-tuning":
+        from . import batch_tuning, oslayer
+        return batch_tuning.cmd_batch_tuning(a, sensor=oslayer.detect())
     if cmd == "engine-catalog":
         return _engine_catalog_main(a, ap)
     if cmd == "ternary-kernel":
