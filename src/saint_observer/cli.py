@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, bandwidth-pool, bandwidth-runtime, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, cliff-replay, profile-slow, time-to-answer, speed-levers, engine-catalog, ternary-kernel, cli-ui. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, bandwidth-pool, bandwidth-runtime, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, idle-drafter, cliff-replay, profile-slow, time-to-answer, speed-levers, engine-catalog, ternary-kernel, cli-ui. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -79,6 +79,10 @@ GPU_UNLOCK_EXAMPLES = """examples:
 IDLE_HARDWARE_EXAMPLES = """examples:
   saint-tuner idle-hardware
   saint-tuner idle-hardware --json
+"""
+
+IDLE_DRAFTER_EXAMPLES = """examples:
+  saint-tuner idle-drafter
 """
 
 SPEED_LEVERS_EXAMPLES = """examples:
@@ -344,6 +348,9 @@ def usage_error_os_notes(argv):
         if command == "idle-hardware":
             from . import idle_hardware
             return joined(idle_hardware._os_notes(sensor))
+        if command == "idle-drafter":
+            from . import idle_drafter
+            return "\n".join(idle_drafter.os_explanation(sensor))
         if command in ("os", "describe", "ui", None):
             return oslayer.render_os_report(sensor)
         if command == "snapshot":
@@ -864,6 +871,17 @@ def build_parser(prog=None):
                                    "the feature. --json prints the report as JSON.",
                        epilog=_ex(IDLE_HARDWARE_EXAMPLES, prog), formatter_class=_Fmt)
     ih.add_argument("--json", action="store_true", help="print the report as JSON")
+    sp.add_parser("idle-drafter", help="advice only: CPU n-gram draft self-check next to the idle-hardware report (no speed claim)",
+                        description="Read-only self-check that reuses the idle-hardware detection (an idle "
+                                    "integrated GPU, an NPU or a second discrete GPU) and then proposes draft "
+                                    "tokens from a fixed token history with a simple n-gram lookup, verifying "
+                                    "the draft against the same lookup in pure Python standard-library code. "
+                                    "The self-check runs on the CPU in this process: it starts no engine, "
+                                    "touches no GPU and claims no speedup. If no idle device is detected it "
+                                    "says so and still runs the CPU self-check. Where OS support cannot be "
+                                    "confirmed it prints exactly: Saint could not confirm support on this "
+                                    "machine, so it will not recommend this.",
+                        epilog=_ex(IDLE_DRAFTER_EXAMPLES, prog), formatter_class=_Fmt)
     cr_ = sp.add_parser("cliff-replay", help="replay a log offline for the Phase 32 cliff early warning (report only)",
                         description="Reads a measurement log read-only (JSON Lines or a JSON list) "
                                     "and replays the zram approach-rate warning against the existing "
@@ -948,7 +966,7 @@ def build_parser(prog=None):
                                     "setting, Basalt knobs, measured base vs update 1 vs update 2 benchmarks, "
                                     "slow-spot review, the semi-trusted engine catalog, roofline and drafting "
                                     "break-even, cliff log replay, the opt-in GPU unlock yes-or-no flow, idle "
-                                    "hardware advice, a sanitize-and-preview export, bottleneck diagnosis, the "
+                                    "hardware advice, the idle-drafter CPU self-check, a sanitize-and-preview export, bottleneck diagnosis, the "
                                     "Update 2 findings and bounded open evidence view, the engine recommender "
                                     "and speed ladder, speed levers, time to answer, warm-pair "
                                     "routing advice, the reasoning context guard, cold-expert and bandwidth-pool "
@@ -1456,6 +1474,9 @@ def main(argv=None):
         rep = idle_hardware.report()
         print(json.dumps(rep, indent=2) if getattr(a, "json", False) else idle_hardware.render_text(rep))
         return 0
+    if cmd == "idle-drafter":
+        from . import idle_drafter
+        return idle_drafter.cmd_idle_drafter()
     if cmd == "diagnose":
         from . import diagnose
         return diagnose.cmd_diagnose(a)

@@ -53,6 +53,7 @@ COMMAND_TO_FEATURE = {
     "basalt": ("basalt",),
     "os": ("os",),
     "idle-hardware": ("idle-hardware",),
+    "idle-drafter": ("idle-drafter",),
     "cliff-replay": ("cliff-replay",),
     "profile-slow": ("profile-slow",),
     "time-to-answer": ("time-to-answer",),

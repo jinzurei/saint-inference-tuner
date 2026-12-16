@@ -775,6 +775,7 @@ class TestNewExpertFeatures:
             "cliff-replay": ["/nonexistent/cliff.jsonl"],
             "gpu-unlock": ["n"],
             "idle-hardware": [],
+            "idle-drafter": [],
             "export": [""],
             "diagnose": ["2"],
             "engine-recommender": [model],
