@@ -10,7 +10,9 @@ into it. It deletes nothing and changes no boot, service or engine setting.
 Standard library only, Python 3.9.
 """
 import json
+import math
 import os
+import random
 import re
 import subprocess
 import sys
@@ -294,13 +296,18 @@ def measure_factory(arm, extra_flags, out_dir, log, counters, run_records):
 
 
 def decide(ab, identity_ok):
-    """Apply the step-8 decision rule to the completed measurement."""
+    """Apply the step-8 decision rule to the completed measurement.
+
+    PLAN.md pass rule: keep the candidate only on a clean decode win with
+    output identity; anything else, including any output difference, stays
+    on the mmap default, so an identity mismatch is a "no change" decision,
+    not an open question."""
     pr = ab["intervals"]["prompt_tps"]
     if identity_ok is None:
         return "inconclusive", "output identity could not be assessed"
     prompt_worse = pr["n"] > 0 and pr["upper"] < 0
     if not identity_ok:
-        return "inconclusive", "output identity differs between arms"
+        return "no change", "output identity differs between arms; stay on mmap"
     if ab["verdict"] == "B faster" and not prompt_worse:
         return "keep", "decode faster, prompt not worse"
     if ab["verdict"] == "B faster":
@@ -339,6 +346,60 @@ def compare_output_identity(run_records):
     return identical, by_prompt
 
 
+def sample_sd(values):
+    """Unbiased sd of a list of numbers; None when fewer than two values."""
+    if len(values) < 2:
+        return None
+    mean = sum(values) / len(values)
+    return math.sqrt(sum((v - mean) ** 2 for v in values) / (len(values) - 1))
+
+
+def pairs_needed(sd, effect_sizes=None, reps=60, cap=1500, seed=33):
+    """Median pairs until the real confidence sequence + verdict rule would
+    reach a decision when the true effect is `effect` and per-pair noise has
+    sd `sd`.
+
+    This answers "inconclusive, but what would it take?": synthetic paired
+    differences are drawn from N(effect, sd^2) and fed through the same
+    ConfidenceSequence and verdict() used for the real data, so the estimate
+    is calibrated to the actual test instead of a normal approximation.
+    Effects at or above the practical-significance threshold
+    (speedcheck.MIN_EFFECT) normally end as a directional verdict; smaller
+    effects usually end as "no meaningful difference" (the whole interval
+    inside +-MIN_EFFECT), but a persistently positive small effect can also
+    cross into "B faster" because the directional check (lower > 0) runs
+    first. The recorded verdict is whatever the real pass rule would report.
+    The result is a planning estimate (small simulation, fixed seed), not a
+    guarantee; "pairs" None means no decision within cap pairs.
+    Returns {effect: {"pairs": n-or-None, "verdict": name-or-None}}."""
+    if effect_sizes is None:
+        effect_sizes = [0.05, 0.02, 0.01]
+    if not sd or sd <= 0:
+        return {e: {"pairs": None, "verdict": None} for e in effect_sizes}
+    rng = random.Random(seed)
+    out = {}
+    for effect in effect_sizes:
+        stops = []
+        for _ in range(reps):
+            cs = speedcheck.ConfidenceSequence(0.05)
+            stop, verdict_name = None, None
+            for n in range(1, cap + 1):
+                cs.update(rng.gauss(effect, sd))
+                verdict_name = speedcheck.verdict(cs.lower, cs.upper)
+                if verdict_name:
+                    stop = n
+                    break
+            stops.append((stop if stop is not None else cap,
+                          verdict_name))
+        stops.sort()
+        median_pairs, median_verdict = stops[len(stops) // 2]
+        out[effect] = {
+            "pairs": None if median_pairs >= cap else median_pairs,
+            "verdict": median_verdict if median_pairs < cap else None,
+        }
+    return out
+
+
 def analyze_runs(run_records):
     seqs = {"prompt_tps": speedcheck.ConfidenceSequence(0.05),
             "decode_tps": speedcheck.ConfidenceSequence(0.05)}
@@ -365,12 +426,18 @@ def analyze_runs(run_records):
                   for metric, sequence in seqs.items()
               }}
     result["median_rel_diff"] = {}
+    pair_sd = {}
     for metric in seqs:
         differences = sorted(pair["d_" + metric] for pair in pairs
                              if "d_" + metric in pair)
         result["median_rel_diff"][metric] = (
             differences[len(differences) // 2] if differences else None
         )
+        pair_sd[metric] = sample_sd(differences)
+    result["pair_sd"] = pair_sd
+    result["pairs_needed"] = {
+        metric: pairs_needed(pair_sd[metric]) for metric in seqs
+    }
     return result
 
 
@@ -403,11 +470,40 @@ def write_result(out_dir, result, run_records, log):
             "- decode tok/s: %s" % _pct(med.get("decode_tps")),
             "- prompt tok/s (long prefill): %s" % _pct(med.get("prompt_tps")),
             "", "95% anytime-valid intervals:",
-            "- decode: %s to %s (n=%d)" %
-            (_pct(decode["lower"]), _pct(decode["upper"]), decode["n"]),
-            "- prompt: %s to %s (n=%d)" %
-            (_pct(prompt["lower"]), _pct(prompt["upper"]), prompt["n"]),
+            "- decode: %s to %s (n=%d)"
+            % (_pct(decode["lower"]), _pct(decode["upper"]), decode["n"]),
+            "- prompt: %s to %s (n=%d)"
+            % (_pct(prompt["lower"]), _pct(prompt["upper"]), prompt["n"]),
         ])
+        lines.append("")
+        lines.append("Paired per-pair relative differences of B vs A:")
+        for pair in ab["pairs"]:
+            lines.append("- pair %d (%s): decode %s, prompt %s"
+                         % (pair["pair"], pair["order"],
+                            _pct(pair.get("d_decode_tps")),
+                            _pct(pair.get("d_prompt_tps"))))
+        lines.append("")
+        lines.append("Power context (planning estimate from the observed "
+                     "per-pair noise;")
+        lines.append("median pairs until this confidence sequence reaches the "
+                     "labeled")
+        lines.append("decision when the true effect is that size; not a "
+                     "guarantee):")
+        for metric in ("decode_tps", "prompt_tps"):
+            sd = ab.get("pair_sd", {}).get(metric)
+            sd_txt = "n/a" if sd is None else "%.1f%%" % (100 * sd)
+            needed = ab.get("pairs_needed", {}).get(metric, {})
+            lines.append("- %s: per-pair sd %s; pairs until a decision for a "
+                         "true effect of"
+                         % (metric, sd_txt))
+            for effect, info in sorted(needed.items(), reverse=True):
+                if info["pairs"] is None:
+                    lines.append("  %s: no decision within 1500 pairs"
+                                 % _pct(effect))
+                else:
+                    lines.append("  %s: ~%d pairs (decision: %s)"
+                                 % (_pct(effect), info["pairs"],
+                                    info["verdict"]))
     with open(os.path.join(out_dir, "report.md"), "x") as f:
         f.write("\n".join(lines) + "\n")
     log.write("verdict %s: %s\n" % (result["verdict"], result["reason"]))

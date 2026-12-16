@@ -123,3 +123,21 @@ Done:
   how many pairs a verdict needs).
 
 No code changed yet. No GPU run started. No files deleted.
+
+## Step 2: Reporting and verdict-logic fixes
+
+Done:
+- bench/ab_step33/run_ab.py: decide() now returns "no change" (stay on mmap)
+  when output identity differs, matching the PLAN.md pass rule; added
+  sample_sd() and pairs_needed() (simulation against the real confidence
+  sequence + verdict rule, fixed seed, planning estimate); analyze_runs()
+  reports pair_sd and pairs_needed; report.md lists per-pair differences and
+  a "Power context" section (sd + pairs-to-decision table).
+- bench/ab_step33/PLAN.md: pass-rule and output wording aligned with code.
+- tests/test_ab_step33_analysis.py: 14 focused tests; all 19 focused tests
+  pass (new + existing test_ab_step33_memory.py).
+- Replayed retained four-pair data: same intervals, sd ~1.2%, +2% effect
+  needs ~64 pairs, +1% ends as "no meaningful difference". Replay outputs in
+  TMPDIR retained-replay-0742*/. No GPU run started, nothing deleted.
+
+Next: full suite, then AB33-FEATURE-20261216-0742.md and checkpoint commits.

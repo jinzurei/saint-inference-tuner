@@ -1,0 +1,156 @@
+import importlib.util
+from pathlib import Path
+
+import pytest
+
+RUNNER = Path(__file__).parents[1] / "bench" / "ab_step33" / "run_ab.py"
+SPEC = importlib.util.spec_from_file_location("ab33_runner", RUNNER)
+RUNNER_MODULE = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(RUNNER_MODULE)
+
+
+def make_ab(verdict, prompt_upper=0.1, prompt_n=4):
+    return {
+        "verdict": verdict,
+        "intervals": {
+            "prompt_tps": {"lower": -0.1, "upper": prompt_upper, "n": prompt_n},
+            "decode_tps": {"lower": -0.1, "upper": 0.1, "n": 4},
+        },
+    }
+
+
+def make_run(arm, decode_tps, prompt_tps, run_id):
+    return {"arm": arm, "status": "complete", "run_id": run_id,
+            "result": {"decode_tps": decode_tps, "prompt_tps": prompt_tps}}
+
+
+def test_decide_identity_differs_means_stay_on_mmap():
+    ab = make_ab("B faster")
+
+    decision, reason = RUNNER_MODULE.decide(ab, False)
+
+    assert decision == "no change"
+    assert "stay on mmap" in reason
+
+
+def test_decide_identity_not_assessed_stays_inconclusive():
+    decision, _ = RUNNER_MODULE.decide(make_ab("B faster"), None)
+
+    assert decision == "inconclusive"
+
+
+def test_decide_keep_requires_decode_win_prompt_not_worse_and_identity():
+    assert RUNNER_MODULE.decide(make_ab("B faster"), True)[0] == "keep"
+    worse_prompt = make_ab("B faster", prompt_upper=-0.05)
+    decision, _ = RUNNER_MODULE.decide(worse_prompt, True)
+    assert decision == "inconclusive"
+
+
+def test_decide_revert_when_a_faster_and_no_change_when_no_difference():
+    assert RUNNER_MODULE.decide(make_ab("A faster"), True)[0] == "revert"
+    assert RUNNER_MODULE.decide(
+        make_ab("no meaningful difference"), True)[0] == "no change"
+    inconclusive, _ = RUNNER_MODULE.decide(make_ab("inconclusive"), True)
+    assert inconclusive == "inconclusive"
+
+
+def test_sample_sd_needs_two_values():
+    assert RUNNER_MODULE.sample_sd([1.0]) is None
+    assert RUNNER_MODULE.sample_sd([]) is None
+    assert RUNNER_MODULE.sample_sd([1.0, 1.0]) == 0.0
+    assert RUNNER_MODULE.sample_sd([1.0, 2.0, 3.0]) == pytest.approx(1.0)
+
+
+def test_pairs_needed_reports_pairs_and_verdict():
+    needed = RUNNER_MODULE.pairs_needed(0.01, effect_sizes=[0.02])
+
+    info = needed[0.02]
+    assert info["pairs"] is not None and info["pairs"] >= 3
+    assert info["verdict"] in ("B faster", "A faster", "no meaningful difference")
+
+
+def test_pairs_needed_is_none_without_noise():
+    needed = RUNNER_MODULE.pairs_needed(None)
+
+    assert all(info["pairs"] is None and info["verdict"] is None
+               for info in needed.values())
+
+
+def test_pairs_needed_decreases_for_larger_effects_above_min_effect():
+    needed = RUNNER_MODULE.pairs_needed(0.01, effect_sizes=[0.05, 0.02, 0.01])
+
+    assert needed[0.05]["pairs"] < needed[0.02]["pairs"] < needed[0.01]["pairs"]
+
+
+def test_pairs_needed_small_effects_can_only_be_no_meaningful_difference():
+    needed = RUNNER_MODULE.pairs_needed(0.01, effect_sizes=[0.005])
+
+    info = needed[0.005]
+    assert info["pairs"] is not None
+    assert info["verdict"] == "no meaningful difference"
+
+
+def test_pairs_needed_deterministic():
+    first = RUNNER_MODULE.pairs_needed(0.01, effect_sizes=[0.02])
+    second = RUNNER_MODULE.pairs_needed(0.01, effect_sizes=[0.02])
+
+    assert first == second
+
+
+def test_pairs_needed_matches_calibration_point():
+    # With sd 0.0117 (the retained four-pair decode noise), a 2% effect
+    # reaches a directional verdict in well under 150 pairs, while a 0.5%
+    # effect can only ever be reported as "no meaningful difference". This
+    # pins the calibration against the documented retained-run analysis.
+    needed = RUNNER_MODULE.pairs_needed(
+        0.0117, effect_sizes=[0.02, 0.005], reps=40)
+
+    assert needed[0.02]["pairs"] < 150
+    assert needed[0.02]["verdict"] == "B faster"
+    assert needed[0.005]["verdict"] == "no meaningful difference"
+
+
+def test_analyze_runs_reports_pair_sd_and_power_context():
+    runs = [
+        make_run("A", 50.0, 800.0, "run-001-A"),
+        make_run("B", 50.5, 810.0, "run-001-B"),
+        make_run("B", 50.4, 805.0, "run-002-B"),
+        make_run("A", 49.5, 795.0, "run-002-A"),
+    ]
+
+    ab = RUNNER_MODULE.analyze_runs(runs)
+
+    assert ab["verdict"] == "inconclusive"
+    assert ab["pair_sd"]["decode_tps"] is not None
+    assert set(ab["pairs_needed"]) == {"prompt_tps", "decode_tps"}
+    for needed in ab["pairs_needed"].values():
+        assert set(needed) == {0.05, 0.02, 0.01}
+
+
+def test_analyze_runs_power_context_for_single_pair_is_not_assessable():
+    runs = [make_run("A", 50.0, 800.0, "run-001-A"),
+            make_run("B", 50.5, 810.0, "run-001-B")]
+
+    ab = RUNNER_MODULE.analyze_runs(runs)
+
+    assert ab["pair_sd"]["decode_tps"] is None
+    assert all(info["pairs"] is None
+               for info in ab["pairs_needed"]["decode_tps"].values())
+
+
+def test_write_result_includes_power_context(tmp_path):
+    runs = [make_run("A", 50.0, 800.0, "run-001-A"),
+            make_run("B", 50.5, 810.0, "run-001-B")]
+    ab = RUNNER_MODULE.analyze_runs(runs)
+    result = {"verdict": ab["verdict"],
+              "reason": "decode interval does not support a verdict",
+              "completed_pairs": 1, "identity_ok": True, "ab": ab}
+    log_path = tmp_path / "launch.log"
+
+    with open(log_path, "w") as log:
+        RUNNER_MODULE.write_result(str(tmp_path), result, runs, log)
+
+    report = (tmp_path / "report.md").read_text()
+    assert "per-pair sd" in report
+    assert "pairs until a decision" in report
+    assert "Paired per-pair relative differences" in report

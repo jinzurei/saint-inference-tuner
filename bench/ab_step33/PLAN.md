@@ -71,8 +71,11 @@ The same keep-or-revert rule as step 8 (saint_observer.dio_check.keep_or_revert)
   (its interval upper is not below zero), AND the token output is identical
   between A and B on all 6 prompts.
 - Decode faster but prompt clearly worse: ASK Jin; no default change.
-- Anything else (no clear decode win, or any output difference): stay on mmap.
-  Direct I/O stays reverted by default; this A/B is the only way it comes back.
+- Anything else (no clear decode win): stay on mmap.
+- Any output difference between arms: stay on mmap. The runner reports
+  this as decision "no change" (it is not an open inconclusive; the pass
+  rule already decided).
+- Direct I/O stays reverted by default; this A/B is the only way it comes back.
 
 ## Gates (the runner refuses to start when any of these trips)
 
@@ -88,8 +91,10 @@ The same keep-or-revert rule as step 8 (saint_observer.dio_check.keep_or_revert)
 The runner creates a NEW directory bench/ab_step33/out-YYYYMMDD-HHMMSS and
 writes only into it: launch.log, one sub-directory per arm run (server.log,
 bench output with runs.jsonl / meta.json / summary.json, bench.log),
-ab_result.json (pairs, intervals, verdict, identity) and report.md with prompt
-and decode shown separately. It deletes nothing and changes no boot, service
+ab_result.json (pairs, intervals, verdict, identity, per-pair noise and a
+pairs-needed power estimate) and report.md with prompt and decode shown
+separately, the per-pair differences, and the power context for an
+inconclusive verdict. It deletes nothing and changes no boot, service
 or engine setting. Exit codes: 0 done, 2 usage, 3 GPU busy or unknown,
 4 game running, 5 output dir collision, 6 missing input, 7 a server failed to
 come up.
