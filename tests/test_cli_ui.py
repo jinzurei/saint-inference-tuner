@@ -175,7 +175,7 @@ class TestSimpleView:
             "Memory setting",
             "Basalt knobs",
             "Benchmarks: base vs update 1 vs update 2",
-            "Update 2 findings (read-only)",
+            "Update 2 findings and bounded open evidence (read-only, not accepted)",
             "Slow-spot review (existing measurements only)",
             "Semi-trusted engine catalog (advice only)",
             "Roofline and drafting break-even (advice only)",

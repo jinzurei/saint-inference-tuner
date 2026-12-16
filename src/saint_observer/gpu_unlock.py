@@ -49,7 +49,7 @@ WARNING_BANNER = (
     "data loss, or a voided warranty from a GPU power or clock change. "
     "Saint never runs power or clock changes in this command, never prints "
     "commands for you to run, and never uses administrator privileges. "
-    "The interactive CLI UI asks yes or no for each part and yes or no to undo."
+    "The interactive CLI UI asks yes or no for each GPU and each part, and yes or no to undo."
     "\033[0m"
 )
 

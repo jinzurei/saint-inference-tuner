@@ -199,6 +199,15 @@ class TestRendering(unittest.TestCase):
             "pros:",
             "cons:",
             "who it suits:",
+            "Update 2 bounded evidence (not accepted yet)",
+            "22, 23, 24: Saint-spec identity (bounded, not accepted) (not accepted yet)",
+            "33: Looped-model storage A/B (bounded, not accepted) (not accepted yet)",
+            "35: Adapter for fawn's engine (bounded smoke test, not accepted) (not accepted yet)",
+            "roadmap: Roadmap bounded status (not accepted as complete) (not accepted yet)",
+            "not a completed general identity claim; not a speedup claim",
+            "not a speed win",
+            "not a speed claim; not an identity claim",
+            "not tuned weights; not runtime bandwidth pooling; not ternary kernels",
         ):
             self.assertIn(needle, text)
         self.assertNotIn("\u2014", text)
@@ -206,7 +215,7 @@ class TestRendering(unittest.TestCase):
 
     def test_as_json_keys(self):
         data = json.loads(uf.as_json())
-        for key in ("rows", "speedups", "defer_ple", "tensorfold_hints"):
+        for key in ("rows", "speedups", "defer_ple", "tensorfold_hints", "bounded_open_evidence"):
             self.assertIn(key, data)
 
 

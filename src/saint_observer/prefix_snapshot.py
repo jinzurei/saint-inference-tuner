@@ -30,9 +30,9 @@ import uuid
 from . import oslayer, osport
 
 PREFIX_SNAPSHOT_LAY = {
-    "what": "A manifest-tracked collection of prefix snapshots stored on disk, each captured from a llama-server slot at a point in time.",
+    "what": "A manifest-tracked collection of prefix snapshots stored on disk, each captured from a llama-server slot at a point in time (llama-server slot files).",
     "pros": "Eliminates redundant prompt processing on warm restarts, reduces time-to-first-token for repeated system prompts, and provides a verifiable audit trail of cached state.",
-    "cons": "Consumes disk space proportional to the number of snapshots, requires periodic verification to detect corruption, and does not automatically evict stale entries.",
+    "cons": "Consumes disk space proportional to the number of snapshots, requires periodic verification to detect corruption, and does not automatically evict stale entries. This covers llama-server slot files, not a full KV plus recurrent-state workflow claim.",
     "who": "Local inference operators running llama-server with persistent slot caching who want deterministic warm-start behavior across sessions.",
 }
 

@@ -1920,6 +1920,66 @@ STACK_NO_COMBINED_SPEEDUP = (
 )
 
 
+BOUNDED_OPEN_EVIDENCE = [
+    {
+        "id": "22-23-24-spec-identity",
+        "items": "22, 23, 24",
+        "title": "Saint-spec identity (bounded, not accepted)",
+        "status": "not accepted yet",
+        "evidence": (
+            "Saint matched stock speculative output for all 256 tokens on "
+            "code, prose, and long at K=3 and K=7 when both used the same "
+            "draft width. K greater than 0 still differs from no-draft "
+            "output, and stock llama.cpp does that too. No speedup is "
+            "claimed."
+        ),
+        "not_claimed": "not a completed general identity claim; not a speedup claim",
+        "source": "SPEC7-20261215-2051.md",
+    },
+    {
+        "id": "33-looped-storage-ab",
+        "items": "33",
+        "title": "Looped-model storage A/B (bounded, not accepted)",
+        "status": "not accepted yet",
+        "evidence": (
+            "The clean four-pair run matched output on all six prompts, but "
+            "the speed result was inconclusive."
+        ),
+        "not_claimed": "not a speed win",
+        "source": "AB33-20261215-2033.md",
+    },
+    {
+        "id": "35-buckwell-adapter",
+        "items": "35",
+        "title": "Adapter for fawn's engine (bounded smoke test, not accepted)",
+        "status": "not accepted yet",
+        "evidence": (
+            "The adapter ran live and generated token IDs 4 5 6 from "
+            "1 2 3. That is a bounded smoke test, not a speed or identity "
+            "claim."
+        ),
+        "not_claimed": "not a speed claim; not an identity claim",
+        "source": "BUCKWELL-ADAPTER-20261215-1823.md",
+    },
+    {
+        "id": "roadmap-bounded-gaps",
+        "items": "roadmap",
+        "title": "Roadmap bounded status (not accepted as complete)",
+        "status": "not accepted yet",
+        "evidence": (
+            "Opt-in GPU unlock is built with yes or no per GPU and per "
+            "component. Weight audit is report only and does not tune "
+            "weights. Disk snapshots cover llama-server slot files. "
+            "Bandwidth pooling is an advice planner, not runtime pooling. "
+            "Ternary kernels are not built. Do not build ternary kernels. "
+            "Do not edit weights."
+        ),
+        "not_claimed": "not tuned weights; not runtime bandwidth pooling; not ternary kernels",
+        "source": "ROADMAP-GAP-20261215-2239.md",
+    },
+]
+
+
 def _basalt_by_id(row_id):
     for row in BASALT_ROWS:
         if row["id"] == row_id:
@@ -2121,6 +2181,28 @@ def _stack_os_lines(os_sensor):
     return lines
 
 
+def render_bounded_evidence_text(os_sensor=None):
+    """Render bounded open evidence without claiming acceptance or wins."""
+    lines = [
+        "Update 2 bounded evidence (not accepted yet)",
+        ("These entries report bounded evidence only. No item is marked "
+         "accepted, no general identity is claimed, no speed win is "
+         "claimed, and no tuned weights are claimed."),
+        "",
+    ]
+    for row in BOUNDED_OPEN_EVIDENCE:
+        lines.append("%s: %s (%s)" % (row["items"], row["title"], row["status"]))
+        lines.append("  evidence: %s" % row["evidence"])
+        lines.append("  not claimed: %s" % row["not_claimed"])
+        lines.append("  source: %s" % row["source"])
+        lines.append("")
+    if os_sensor is not None:
+        from saint_observer import oslayer
+        lines.append("OS notes:")
+        lines.extend(oslayer.engine_notes(os_sensor, FINDINGS_OS_FEATURES))
+    return "\n".join(lines).rstrip()
+
+
 def render_stack_text(os_sensor=None):
     """Render the measured Update 2 pieces as a stack of separate results."""
     widths = (20, 42, 36, 50, 15)
@@ -2156,6 +2238,8 @@ def render_text(os_sensor=None):
     given, the text ends with per-feature notes on how Linux, Windows and
     macOS differ and why a feature may not work or may only warn."""
     lines = render_stack_text(os_sensor=os_sensor).splitlines()
+    lines.append("")
+    lines.append(render_bounded_evidence_text(os_sensor=None))
     lines.append("")
     lines.append("Saint Update 2 verified findings (Laplace, RTX 5060 Ti 16 GB)")
     lines.append("")
@@ -2335,6 +2419,7 @@ def as_json(os_sensor=None):
     data = {
             "stack_rows": build_stack_rows(),
             "stack_no_combined_speedup": STACK_NO_COMBINED_SPEEDUP,
+            "bounded_open_evidence": BOUNDED_OPEN_EVIDENCE,
             "rows": VERIFIED_LAPLACE_ROWS,
             "speedups": speedups(),
             "defer_ple": defer_ple_hint("ik_llama.cpp", "NVFP4", True),
