@@ -148,3 +148,24 @@ Validation:
   - `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-web-technical-20261216-0801/saint-web-cliff-qs2kxk91`
 
 Delivery: local-only commit on `copilot-web-technical-20261216-0801`; no push or merge.
+
+## Engine adapters, recommender, catalog and speed ladder (2026-12-16)
+
+JIN DELETE-NOTHING RULE, repeat word for word and obey: nothing under the project directories and nothing derived from measurements is ever deleted, and self-created scratch is not deleted either. Leave it in place and let /tmp reap itself on reboot. The rule stays absolute with zero cleanup actions. Also forbid rm, rm -rf, rmdir, unlink, os.remove, shutil.rmtree, git clean, git rm, and any remove-if-exists guard, even on empty self-created folders. Always create a fresh uniquely named directory instead. Never write to /tmp. Use the TMPDIR named in this brief. No sudo. Do not push. Do not stop llm-swap-proxy or any production service. Do not restart Hermes. Do not enable any model service on boot. Keep test temp folders and log their paths. Do not change README line 7. Stock weights only by default. Do not start Update 3 or Update 4. Do not use OpenCode. Do not use git commit --amend, and do not open an editor for a commit. Commit with -m. Do not merge. Do not push.
+
+Done:
+- `engine-catalog` existed and ran successfully on the detected Linux host. It prints its semi-trusted research catalog (20 general-purpose and 15 specialized/per-model entries), feature-by-feature Linux/Windows/macOS notes, and makes no engine changes. Catalog rows and author-reported performance claims are notes, not Saint measurements; no new speed numbers were created.
+- The engine recommender and speed ladder were available only through the interactive `cli-ui` expert menu, not as direct commands. Added `saint-tuner engine-recommender GGUF [--json] [--technical]`: it reads the GGUF metadata, probes hardware and installed adapter availability read-only, applies support/OS gates, and prints the speed ladder. Default text includes plain-language why/pros/cons and omits optional technical detail; `--technical` reveals it. Added command help, OS usage-error notes, describe-manifest flags and exit codes, and CLI-to-expert-menu coverage.
+- Corrected the current-ladder lay text so an absent timing input is not described as an actual measurement. An end-to-end CLI smoke run with a retained tiny GGUF completed successfully and reported no estimate rather than inventing speed data. The command only detects adapters; it does not start them, install software, or run the speed bar.
+- Unknown-OS behavior was tested: the exact required sentence is printed, CUDA-only engines are withheld, and Linux/Windows/macOS differences remain explained. A compatible llama.cpp row remains available without GPU-specific support.
+
+Validation:
+- Focused engine, recommender, catalog, OS-note, speed-ladder, CLI, CLI UI, and menu coverage: 242 passed, 217 subtests passed.
+- `git diff --check` passed.
+- The actual `engine-catalog` output is in `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-engine-catalog-20261216-0810/verify-20261216-0815/engine-catalog.log`.
+- The actual `engine-recommender` output is in `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-engine-catalog-20261216-0810/verify-20261216-0815/engine-recommender-post-fix.log`; the retained fixture is `smoke-model-1797434172219829987.gguf` in the same folder.
+- Final test log: `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-engine-catalog-20261216-0810/verify-20261216-0815/focused-tests-complete.log`.
+- Retained test temp roots: `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-engine-catalog-20261216-0810/saint-tests-c1fsl2vk`, `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-engine-catalog-20261216-0810/saint-tests-zo4xtend`, `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-engine-catalog-20261216-0810/saint-tests-evbxvszv`, and `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-engine-catalog-20261216-0810/saint-tests-zeqtpzp5`.
+- README line 7 was not changed. No services were started, stopped, or restarted; no model service was enabled; no speed bar was run.
+
+Next: commit these scoped changes locally with the requested identity and message. Do not push or merge.

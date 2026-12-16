@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, autofit, speedcheck, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, loop-plan, loop-drafting, memtruth, output-labels, identity, optane-snapshot, optane-experts, cliff-replay, profile-slow, profile-store, specdecode, restart-manager, metrics-source, dio-check, headroom, draft-policy, spec-candidates, cost-model, spec-policy, time-to-answer, speed-levers, turboquant, upgrade-stacker, prompt-cache, reuse-hints, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, autofit, speedcheck, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, loop-plan, loop-drafting, memtruth, output-labels, identity, optane-snapshot, optane-experts, cliff-replay, profile-slow, profile-store, specdecode, restart-manager, metrics-source, dio-check, headroom, draft-policy, spec-candidates, cost-model, spec-policy, time-to-answer, speed-levers, turboquant, upgrade-stacker, prompt-cache, reuse-hints, batch-tuning, engine-catalog, engine-recommender, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -134,6 +134,12 @@ BATCH_TUNING_EXAMPLES = """examples:
 ENGINE_CATALOG_EXAMPLES = """examples:
   saint-tuner engine-catalog
   saint-tuner engine-catalog --json
+"""
+
+ENGINE_RECOMMENDER_EXAMPLES = """examples:
+  saint-tuner engine-recommender ~/models/model.gguf
+  saint-tuner engine-recommender ~/models/model.gguf --technical
+  saint-tuner engine-recommender ~/models/model.gguf --json
 """
 
 SPEC_POLICY_EXAMPLES = """examples:
@@ -446,6 +452,8 @@ def usage_error_os_notes(argv):
             from . import tensor_split_cli
             return "\n".join(tensor_split_cli.os_explanation(tensor_split_cli.os_sensor_without_gpu_probe(sensor)))
         if command == "engine-catalog":
+            return joined(oslayer.engine_notes(sensor))
+        if command == "engine-recommender":
             return joined(oslayer.engine_notes(sensor))
         if command in ("gguf-audit",):
             from . import gguf_audit, osport
@@ -1801,6 +1809,20 @@ def build_parser(prog=None):
         epilog=_ex(ENGINE_CATALOG_EXAMPLES, prog), formatter_class=_Fmt)
     ec.add_argument("--json", action="store_true", help="print the catalog as JSON")
 
+    from . import engine_recommender_cli
+    er = sp.add_parser(
+        "engine-recommender",
+        help="recommend compatible engines and show the speed ladder (advice only)",
+        description=("Read a local GGUF header and detect installed engine adapters, "
+                     "then print compatibility advice and the speed ladder. Saint "
+                     "does not start or install an engine. Plain-language reasons, "
+                     "pros and cons are shown by default; optional technical detail "
+                     "is available with --technical. OS notes explain Linux, Windows "
+                     "and macOS differences and unknown support."),
+        epilog=_ex(ENGINE_RECOMMENDER_EXAMPLES, prog),
+        formatter_class=_Fmt)
+    engine_recommender_cli.add_arguments(er)
+
     sp.add_parser(
         "ternary-kernel",
         help="read-only packed ternary kernel self-check (no speed claim)",
@@ -2429,6 +2451,9 @@ def main(argv=None):
         return batch_tuning.cmd_batch_tuning(a, sensor=oslayer.detect())
     if cmd == "engine-catalog":
         return _engine_catalog_main(a, ap)
+    if cmd == "engine-recommender":
+        from . import engine_recommender_cli
+        return engine_recommender_cli.cmd_engine_recommender(a)
     if cmd == "ternary-kernel":
         from . import ternary_kernel
         return ternary_kernel.cmd_ternary_kernel()

@@ -553,10 +553,10 @@ LAY.update({
 # P24: lay terms for the two ladder rows that have no upgrade or engine key.
 LAY.update({
     "ladder:current": _lay(
-        "This is the baseline row, your current engine and settings with the tokens per second Saint actually measured on this machine. It is labeled measured because Saint timed it live, not estimated from a table.",
-        "It is real and measured on this machine, so every other row in the ladder is compared against it as a concrete reference point rather than a guess.",
-        "It is one measurement of one setup, so the number can shift with context length, background load, and temperature, and a single run may not capture the full range.",
-        "Everyone, because it is the reference point before changing anything and the number you compare against after each upgrade."
+        "This row is your current engine and settings. If Saint has timing data, it shows the measured baseline; if not, it says no estimate rather than making up a speed.",
+        "A measured baseline shows what your setup delivers before a change; without timing data, the row makes clear that a fair speed comparison is not available yet.",
+        "Without a measurement there is no speed comparison. Even with one, context length, background load, and temperature can change the result.",
+        "Everyone, as the reference point before deciding whether to change anything."
     ),
     "ladder:stacked": _lay(
         "An estimate of the speed you would get if you applied all the upgrades not flagged as changes output together, built by composing each upgrade's own speed factor into one combined projection.",

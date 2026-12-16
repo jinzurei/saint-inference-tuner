@@ -1,0 +1,140 @@
+"""End-to-end tests for the advice-only engine recommender command."""
+import contextlib
+import io
+import json
+import os
+import sys
+import unittest
+from unittest import mock
+
+SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                   "src")
+sys.path.insert(0, SRC)
+
+from saint_observer import cli, oslayer
+
+
+MODEL = {
+    "format": "gguf",
+    "file_name": "Qwen4-35B-A3B-Q4_K_M.gguf",
+    "architecture": "qwen4exp",
+    "quant": "Q4_K_M",
+    "file_size": 1024,
+    "looped": False,
+}
+HARDWARE = {
+    "gpu_name": "Example GPU",
+    "vram_total_mib": 16384,
+    "ram_total_mib": 32768,
+    "compute_cap": None,
+    "gpu_arch": None,
+    "pcie_gen": None,
+    "pcie_width": None,
+}
+
+
+def _sensor(system="Linux"):
+    gpu = "cuda" if system == "Linux" else "none"
+    return oslayer.detect(
+        platform_system=system, machine="x86_64", env={},
+        which=lambda name: "/usr/bin/nvidia-smi"
+        if name == "nvidia-smi" and gpu == "cuda" else None,
+        read_text=lambda _path: None,
+        run=lambda _argv: type("Result", (), {
+            "returncode": 0, "stdout": "Example GPU\n"})())
+
+
+class EngineRecommenderCliTests(unittest.TestCase):
+    def run_recommender(self, *args, sensor=None, facts=MODEL):
+        output = io.StringIO()
+        errors = io.StringIO()
+        detected = [
+            {"engine": name, "installed": False, "install_hint": None}
+            for name in ("llama.cpp", "llama.cpp-crossover", "qwengine",
+                         "basalt", "vllm", "sglang")
+        ]
+        with mock.patch("saint_observer.oslayer.detect",
+                        return_value=sensor or _sensor()), \
+                mock.patch("saint_observer.find_models.detect_hardware",
+                           return_value=HARDWARE), \
+                mock.patch("saint_observer.engine_recommender."
+                           "model_facts_from_gguf", return_value=facts), \
+                mock.patch("saint_observer.engines.detect_all",
+                           return_value=detected), \
+                contextlib.redirect_stdout(output), \
+                contextlib.redirect_stderr(errors):
+            code = cli.main(["engine-recommender", "model.gguf", *args])
+        return code, output.getvalue(), errors.getvalue()
+
+    def test_default_command_shows_lay_reason_pros_cons_and_os_differences(self):
+        code, text, errors = self.run_recommender()
+        self.assertEqual((code, errors), (0, ""))
+        self.assertIn("speed ladder:", text)
+        self.assertIn("why it helps:", text)
+        self.assertIn("pros:", text)
+        self.assertIn("cons:", text)
+        self.assertIn("without timing data", text)
+        self.assertNotIn("It is real and measured on this machine", text)
+        self.assertNotIn("technical detail:", text)
+        self.assertIn("Saint detected Linux.", text)
+        for os_name in ("Linux:", "Windows:", "macOS:"):
+            self.assertIn(os_name, text)
+        self.assertIn("advice only", text)
+
+    def test_technical_option_reveals_detail_without_inventing_speeds(self):
+        code, text, errors = self.run_recommender("--technical")
+        self.assertEqual((code, errors), (0, ""))
+        self.assertIn("technical detail:", text)
+        self.assertIn("no estimate", text.lower())
+        self.assertNotIn("estimate: 0.0", text.lower())
+
+    def test_json_is_structured_and_does_not_claim_unmeasured_speed(self):
+        code, text, errors = self.run_recommender("--json")
+        self.assertEqual((code, errors), (0, ""))
+        result = json.loads(text)
+        self.assertEqual(result["model"]["file_name"], MODEL["file_name"])
+        self.assertIn("speed ladder:", result["text"])
+        for row in result["engine_rows"] + result["ladder"]["rows"]:
+            lay = row["lay"]
+            for field in ("why", "pros", "cons"):
+                self.assertTrue(lay.get(field), "%s missing %s"
+                                % (row.get("engine") or row["name"], field))
+        for row in result["engine_rows"]:
+            self.assertNotIn("prompt_tps", row)
+            self.assertNotIn("decode_tps", row)
+            self.assertTrue(row["no_estimate"])
+
+    def test_unknown_os_withholds_gated_adapters_and_prints_exact_warning(self):
+        unknown = _sensor("Plan9")
+        code, text, errors = self.run_recommender(sensor=unknown)
+        self.assertEqual((code, errors), (0, ""))
+        self.assertIn(oslayer.UNKNOWN_PHRASE, text)
+        self.assertIn("Linux:", text)
+        self.assertIn("Windows:", text)
+        self.assertIn("macOS:", text)
+        self.assertNotIn("  vllm |", text)
+        self.assertNotIn("  sglang |", text)
+        self.assertIn("not supported here:", text)
+        self.assertIn("llama.cpp", text)
+
+    def test_bad_model_reports_error_and_os_explanation(self):
+        output = io.StringIO()
+        errors = io.StringIO()
+        with mock.patch("saint_observer.oslayer.detect",
+                        return_value=_sensor("Plan9")), \
+                mock.patch("saint_observer.find_models.detect_hardware",
+                           return_value=HARDWARE), \
+                mock.patch("saint_observer.engine_recommender."
+                           "model_facts_from_gguf",
+                           side_effect=OSError("missing model")), \
+                contextlib.redirect_stdout(output), \
+                contextlib.redirect_stderr(errors):
+            code = cli.main(["engine-recommender", "missing.gguf"])
+        self.assertEqual(code, 2)
+        self.assertEqual(output.getvalue(), "")
+        self.assertIn("missing model", errors.getvalue())
+        self.assertIn(oslayer.UNKNOWN_PHRASE, errors.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()
