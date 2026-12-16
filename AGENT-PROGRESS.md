@@ -163,3 +163,24 @@ Next: write the full inventory/audit report, then run all requested test files w
 - Commit `175a93775a5374411079c955c0c41d5c18987e62` (`Audit OS coverage across CLI and expert menu`) is on `copilot-os-coverage-20261216-1047`, with the requested Jin author identity and Copilot co-author trailer.
 - Verified the branch and commit, `git diff HEAD^ --check`, and an empty README diff. The only remaining untracked paths are the pre-existing `BRIEF.md` and `copilot.log`.
 - No push, merge, or cleanup was performed.
+
+## Normal-output OS coverage: kimi-os-normal-20261216-1420
+
+### Part 1: audit
+- Branch confirmed at b403dd0; pre-existing untracked BRIEF.md and copilot.log left untouched.
+- Built an audit harness (`audit-os-normal-20261216-r1/audit_os_normal.py` under the requested TMPDIR) that runs all 73 top-level commands plus the six nested snapshot actions through their NORMAL paths on simulated Linux, Windows, macOS and unknown OS. Safe fixture inputs under a unique TMPDIR folder; injected probes/mocks for server/console/hardware/memory; `ui` audited via `web_ui.os_panel_payload()` text building; no benchmark, engine, GPU workload, model or network run.
+- Result: 320 checks. Found one real gap: `apply`/`rollback` printed the OS explanation only on refusal/failure exits; the completed paths (applied, declined, no-change) on both the systemd and portable routes ended without notes.
+- Harness/fixture paths are recorded in OS-NORMAL-20261216-1420.md; nothing deleted.
+
+### Part 2: fill-in
+- Append-only change in src/saint_observer/apply.py: when `r.apply()` / `r.rollback()` returns (any completed path), print the same `oslayer.engine_notes(sensor, ("systemd_dropin_settings", "typed_ahead_clear"))` block the refusal paths already print, to stderr. No exit code, behavior or existing text changed.
+- Re-ran the audit: 320/320 PASS (audit-table-r3.md).
+- Wrote OS-NORMAL-20261216-1420.md with method, full per-command table and the fill-in description.
+
+Next: Part 3 regression test, focused + full suite, then local commit.
+
+### Part 3: regression test and validation
+- Added tests/test_os_normal_coverage_20261216_1420.py: a normal-output runner for every registered command path (bare `snapshot` excluded by design, it requires an action), each exercised on simulated Linux, Windows, macOS and unknown OS; the suite fails when any command loses its OS explanation or a new command appears without a runner. The expert-menu half lists every EXPERT_FEATURES entry and calls its real handler with harmless fixture inputs on the same four systems.
+- Focused run (new test + test_os_coverage_20261216.py + test_cli.py + test_cli_ui.py + test_cli_ui_menu_coverage.py): 126 passed, 1568 subtests passed. Log: /home/jin/saint-update2-20261210-1905/tmpdir-kimi-os-normal-20261216-1420/os-normal-test-runs-20261216-t1/pytest-focused.log
+- Full suite (tests/): 2828 passed, 5 skipped, 2338 subtests passed; no new failures. Log: .../os-normal-test-runs-20261216-t1/pytest-full.log
+- No benchmark, engine, GPU workload, model or network was run. All fixtures, audit tables and pytest temp roots remain in place under the TMPDIR.
