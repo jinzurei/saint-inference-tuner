@@ -93,8 +93,8 @@ class CliUiDescribeTests(unittest.TestCase):
             "%s. Server adapter contract check (read-only GETs, PASS/FAIL "
             "report)" % menu_number("check"), out)
         self.assertIn(
-            "%s. Daily observer report (Markdown preview, never overwrites "
-            "files)" % menu_number("report"), out)
+            "%s. Daily observer report (Markdown preview, optional unique "
+            "save)" % menu_number("report"), out)
         self.assertIn(
             "%s. Find local models (read-only)" % menu_number("find-models"),
             out)

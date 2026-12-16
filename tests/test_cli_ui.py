@@ -651,6 +651,7 @@ class TestNewExpertFeatures:
             "report": [""],
             "find-models": [],
             "rotate-logs": [],
+            "describe": [],
         }
         assert set(inputs) == {fid for fid, _ in cli_ui.EXPERT_FEATURES}
         scan = find_models.ScanResult(models=[], hardware=HW,
