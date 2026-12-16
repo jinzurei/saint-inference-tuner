@@ -20,6 +20,13 @@ _NAME_TO_FIELD = {name: field for field, names in _COUNTERS.items() for name in 
 _FIELDS = ("draft_tokens", "accepted_tokens", "drafts")
 
 
+def missing_counter_fields(samples):
+    """Names of required aggregate counters absent from parsed Prometheus samples."""
+    names = {sample.get("name") for sample in samples}
+    return [field for field, spellings in _COUNTERS.items()
+            if not names.intersection(spellings)]
+
+
 def extract(samples):
     """Spec-decode counters out of parse_prometheus samples -> {"draft_tokens",
     "accepted_tokens", "drafts", "accepted_per_pos": {position: accepted}}."""

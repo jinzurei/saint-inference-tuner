@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, optane-snapshot, optane-experts, cliff-replay, profile-slow, time-to-answer, speed-levers, turboquant, prompt-cache, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, optane-snapshot, optane-experts, cliff-replay, profile-slow, specdecode, time-to-answer, speed-levers, turboquant, prompt-cache, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -354,6 +354,10 @@ def usage_error_os_notes(argv):
         if command == "profile-slow":
             from . import profile_slow
             return joined(oslayer.engine_notes(sensor, profile_slow.PROFILE_SLOW_OS_FEATURES)) + "\n" + profile_slow.os_explanation(sensor)
+        if command == "specdecode":
+            from . import specdecode_cli
+            return (specdecode_cli.missing_files_message() + "\n"
+                    + specdecode_cli.os_explanation(sensor))
         if command == "memory":
             from . import memory_cap
             return joined(oslayer.engine_notes(sensor, memory_cap.MEMORY_OS_FEATURES))
@@ -1172,6 +1176,28 @@ def build_parser(prog=None):
         formatter_class=_Fmt)
     ps.add_argument("--json", action="store_true", help="print the report as JSON")
 
+    sd = sp.add_parser(
+        "specdecode",
+        help="compare two caller-supplied Prometheus spec-decode metrics files (read-only)",
+        description=("Read two caller-supplied local Prometheus text-format metrics files "
+                     "and compare llama.cpp speculative-decoding counters. Requires both "
+                     "--previous and --current files; missing counters are reported, not "
+                     "invented. No server is contacted, no setting is changed, and no engine "
+                     "is started. Optional cascade utility is arithmetic only and is not a "
+                     "measured speedup."),
+        epilog=_ex("examples:\n  saint-tuner specdecode --previous before.metrics --current after.metrics\n"
+                   "  saint-tuner specdecode --previous before.metrics --current after.metrics "
+                   "--tokens-per-step 4 --cost-ratio 1.5\n", prog),
+        formatter_class=_Fmt)
+    sd.add_argument("--previous", metavar="PATH",
+                    help="caller-supplied previous Prometheus metrics text file")
+    sd.add_argument("--current", metavar="PATH",
+                    help="caller-supplied current Prometheus metrics text file")
+    sd.add_argument("--tokens-per-step", type=float, default=None, metavar="N",
+                    help="optional tokens-per-step value for cascade utility arithmetic")
+    sd.add_argument("--cost-ratio", type=float, default=None, metavar="RATIO",
+                    help="optional verify-step to plain-step cost ratio")
+
     tta = sp.add_parser(
         "time-to-answer",
         help="report time to a finished answer from saved completion responses",
@@ -1306,7 +1332,7 @@ def build_parser(prog=None):
                                     "and speed ladder, speed levers, prompt cache reuse, batch/threads/flash-attention advice, time to answer, warm-pair "
                                     "routing advice, the reasoning context guard, cold-expert and bandwidth-pool "
                                     "advice, the cold-stream cold-expert streaming self-check, the bandwidth-runtime two-scheme self-check, the opt-in thinking-budget hint, head-to-head engine results, GGUF integrity and weight audits, "
-                                    "the read-only snapshot contents, restore-proof, verify and speedup helpers, the read-only "
+                                    "the read-only specdecode counter comparison, snapshot contents, restore-proof, verify and speedup helpers, the read-only "
                                     "copy-only local agent-CLI launch snippets, "
                                     "server adapter contract check, the preview-only daily observer report, "
                                     "find-models, dry-run log rotation, the describe JSON manifest, and one "
@@ -1807,6 +1833,9 @@ def main(argv=None):
     if cmd == "profile-slow":
         from . import profile_slow
         return profile_slow.cmd_profile_slow(a)
+    if cmd == "specdecode":
+        from . import specdecode_cli, oslayer
+        return specdecode_cli.cmd_specdecode(a, os_sensor=oslayer.detect())
     if cmd == "time-to-answer":
         from . import time_to_answer_cmd
         return time_to_answer_cmd.cmd_time_to_answer(a)

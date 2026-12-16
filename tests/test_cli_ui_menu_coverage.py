@@ -66,6 +66,7 @@ COMMAND_TO_FEATURE = {
     "idle-drafter": ("idle-drafter",),
     "cliff-replay": ("cliff-replay",),
     "profile-slow": ("profile-slow",),
+    "specdecode": ("specdecode",),
     "time-to-answer": ("time-to-answer",),
     "speed-levers": ("speed-levers",),
     "turboquant": ("turboquant",),
@@ -128,6 +129,7 @@ class CliUiMenuCoverageTests(unittest.TestCase):
         for phrase in ("Update 2 findings", "tensor-split advice",
                        "snapshot contents, restore-proof, verify and speedup",
                        "find-models", "log rotation", "describe JSON manifest",
+                       "specdecode counter comparison",
                        "copy-only local agent-CLI launch snippets",
                        "one observer sample"):
             self.assertIn(phrase, help_text)
