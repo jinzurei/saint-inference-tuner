@@ -226,10 +226,13 @@ def _upgrade_row(up, cur, memory):
                          % (up["id"], ", ".join(BASES), basis))
     mem = memory_fit(up.get("needs_vram_bytes"), up.get("needs_ram_bytes"),
                      memory)
+    extra = {"upgrade_id": up["id"]}
+    if up.get("output_identity"):
+        extra["output_identity"] = up["output_identity"]
     kw = {"restart": up.get("restart", True),
           "changes_output": up.get("changes_output", False),
           "note": up.get("note"),
-          "extra": {"upgrade_id": up["id"]}}
+          "extra": extra}
 
     abs_p = up.get("prompt_tps")
     abs_d = up.get("decode_tps")
@@ -318,9 +321,13 @@ def _stacked_row(upgrades, rows, cur, memory, include_output_changing):
         fp = tuple(a * b for a, b in zip(fp, p))
         fd = tuple(a * b for a, b in zip(fd, d))
     names = " + ".join(u["id"] for u, _p, _d in parts)
+    stacked_extra = None
+    if any(u.get("output_identity") == "unproven" for u, _p, _d in parts):
+        stacked_extra = {"output_identity": "unproven"}
     return _row("stacked: " + names, "stacked",
                 _scale(cur["prompt_tps"], fp), _scale(cur["decode_tps"], fd),
                 "cost model", mem, any(u.get("changes_output") for u, _p, _d in parts), True,
+                extra=stacked_extra,
                 note=("factors multiplied; the interaction between upgrades "
                       "is unverified until the A/B speed check measures the "
                       "combination"))
@@ -533,7 +540,9 @@ def render_text(ladder):
                  r["shown_as"],
                  r["basis"] or "-",
                  r["memory_fit"]["verdict"],
-                 LABEL_CHANGES if r["changes_output"] else "no",
+                 (LABEL_CHANGES if r["changes_output"]
+                  else ("unproven" if r.get("output_identity") == "unproven"
+                        else "no")),
                  "yes" if r["restart"] else "no")
         lines.append(" ".join(str(c).ljust(w) for c, w in zip(cells, widths)).rstrip())
         lay = r.get("lay")

@@ -1959,7 +1959,7 @@ BOUNDED_OPEN_EVIDENCE = [
             "claim."
         ),
         "not_claimed": "not a speed claim; not an identity claim",
-        "source": "BUCKWELL-ADAPTER-20261215-1823.md",
+        "source": "BUCKWELL-LIVE-20261215-2024.md",
     },
     {
         "id": "roadmap-bounded-gaps",
@@ -1971,8 +1971,7 @@ BOUNDED_OPEN_EVIDENCE = [
             "component. Weight audit is report only and does not tune "
             "weights. Disk snapshots cover llama-server slot files. "
             "Bandwidth pooling is an advice planner, not runtime pooling. "
-            "Ternary kernels are not built. Do not build ternary kernels. "
-            "Do not edit weights."
+            "Ternary kernels are not built."
         ),
         "not_claimed": "not tuned weights; not runtime bandwidth pooling; not ternary kernels",
         "source": "ROADMAP-GAP-20261215-2239.md",

@@ -38,6 +38,24 @@ class TestLadderNgramModWording(unittest.TestCase):
         self.assertNotIn("output identical on 6/6 prompts", note)
         self.assertNotIn("output-safe", note)
 
+
+    def test_rendered_ladder_does_not_call_ngram_mod_output_unchanged(self):
+        from saint_observer import speed_ladder
+        ladder = speed_ladder.build_ladder(
+            current=ladder_defaults.laplace_current(),
+            upgrades=ladder_defaults.laplace_upgrades(),
+        )
+        row = next(r for r in ladder["rows"] if r.get("upgrade_id") == "ngram-mod")
+        self.assertEqual(row.get("output_identity"), "unproven")
+        self.assertFalse(row["changes_output"])
+        text = speed_ladder.render_text(ladder)
+        line = next(ln for ln in text.splitlines() if ln.startswith("ngram-mod"))
+        self.assertIn("unproven", line)
+        self.assertNotRegex(line, r"\bno\b")
+        stacked = next(ln for ln in text.splitlines() if ln.startswith("stacked:"))
+        if "ngram-mod" in stacked:
+            self.assertIn("unproven", stacked)
+
     def test_default_spec_value_is_unchanged(self):
         self.assertEqual(ladder_defaults.DEFAULT_SPEC, "ngram-mod")
 

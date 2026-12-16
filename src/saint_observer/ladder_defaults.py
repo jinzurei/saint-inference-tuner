@@ -47,6 +47,7 @@ def laplace_upgrades():
             "basis": "cost model",
             "restart": True,
             "changes_output": False,
+            "output_identity": "unproven",
             "note": "Saint's DEFAULT spec candidate; token identity held only in the Dec 10 one-repetition sweep (6/6 prompts) and not repeatable in the later 3-repetition P14 and P5 runs (repetitions 1 and 2 diverged on 5 of 6 prompts), so identity is unproven and this level is excluded from the lossless Update 2 bar; ratio measured on this machine in the Dec 10 spec sweep, applied to the current row",
         },
         {
