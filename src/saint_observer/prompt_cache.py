@@ -325,6 +325,13 @@ def cmd_prompt_cache(args, sensor=None):
         except OSError as exc:
             print("saint-tuner prompt-cache: cannot read %s: %s" % (path, exc),
                   file=sys.stderr)
+            if sensor is None:
+                try:
+                    from . import oslayer
+                    sensor = oslayer.detect()
+                except Exception:
+                    sensor = {"os": "unknown", "features": {}}
+            print(os_explanation(sensor), file=sys.stderr)
             return 2
     restarts_seen = getattr(args, "restarts_seen", 0) or 0
     report = build_report(prompts, restarts_seen=restarts_seen, sensor=sensor)
