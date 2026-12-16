@@ -786,6 +786,7 @@ class TestNewExpertFeatures:
             "route": ["", "code", "256"],
             "reasoning-guard": ["4096", "100", "100", "0", "512"],
             "cold-experts": [model, "", ""],
+            "cold-stream": [],
             "bandwidth-pool": [""],
             "bandwidth-runtime": [],
             "bench-engines": ["2", str(results), ""],

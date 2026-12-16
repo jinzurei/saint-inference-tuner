@@ -12,7 +12,8 @@ offline cliff log replay, the opt-in GPU unlock yes-or-no flow, idle
 hardware advice, the read-only idle-drafter CPU self-check, the read-only second-GPU inventory, a sanitize-and-preview results export, bottleneck
 diagnosis, the engine recommender and speed ladder, speed levers, time
 to a finished answer, warm-pair routing advice, the reasoning context
-guard, cold-expert cache planning, the bandwidth-pool expert split,
+guard, cold-expert cache planning, the read-only cold-stream cold-expert streaming self-check,
+the bandwidth-pool expert split,
 the read-only bandwidth-runtime two-scheme self-check,
 and the read-only ternary-kernel self-check,
 head-to-head engine result comparison, the read-only GGUF integrity
@@ -87,6 +88,7 @@ EXPERT_FEATURES = (
     ("route", "Warm-pair routing advice (short vs long draft)"),
     ("reasoning-guard", "Reasoning context guard (advice only)"),
     ("cold-experts", "Cold-expert cache plan (read-only GGUF advice)"),
+    ("cold-stream", "Cold-expert streaming self-check (in-process, bytes streamed, no speed claim)"),
     ("bandwidth-pool", "Bandwidth pool and expert-layer split (advice only)"),
     ("bandwidth-runtime", "Bandwidth runtime self-check (two schemes, bytes moved, read-only)"),
     ("ternary-kernel", "Ternary kernel self-check (read-only, no speed claim)"),
@@ -490,6 +492,9 @@ class CliUi:
             self.write("\n".join(cliff_warning.replay_os_notes(sensor)))
         elif fid == "cold-experts":
             self.write("\n".join(cold_expert_tuner.os_notes(sensor)))
+        elif fid == "cold-stream":
+            from . import cold_stream
+            self.write(cold_stream.os_explanation(sensor))
         elif fid == "route":
             self._write_os_notes(warm_router.ROUTE_OS_FEATURES)
             self.write(warm_router.os_explanation(sensor))
@@ -1037,6 +1042,13 @@ class CliUi:
             ram_free_mib=(ram if ram is not None
                           else (hw.get("ram_free_mib") or 0)))
         self.write(cet.render_text(plan))
+
+    def show_cold_stream(self):
+        from . import cold_stream
+        rc = cold_stream.cmd_cold_stream(os_sensor=self.deps.sensor(),
+                                         out=self.out)
+        if rc != 0:
+            self.write("Cold-stream streamed and in-memory expert outputs did not match.")
 
     def show_bandwidth_pool(self):
         from . import bandwidth_pool as bp
