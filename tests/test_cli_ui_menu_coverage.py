@@ -54,6 +54,7 @@ COMMAND_TO_FEATURE = {
     "basalt": ("basalt",),
     "os": ("os",),
     "idle-hardware": ("idle-hardware",),
+    "npu-check": ("npu-check",),
     "second-gpu": ("second-gpu",),
     "optane-snapshot": ("optane-snapshot",),
     "idle-drafter": ("idle-drafter",),

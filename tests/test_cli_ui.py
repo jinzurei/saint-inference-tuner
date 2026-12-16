@@ -775,6 +775,7 @@ class TestNewExpertFeatures:
             "cliff-replay": ["/nonexistent/cliff.jsonl"],
             "gpu-unlock": ["n"],
             "idle-hardware": [],
+            "npu-check": [],
             "second-gpu": [],
             "launch-snippets": [],
             "optane-snapshot": [""],
@@ -829,6 +830,13 @@ class TestNewExpertFeatures:
                                   optane_snapshot.build_report(
                                       [{"name": "nvme1n1", "model": "Optane"}],
                                       sensor, directory))
+                    getattr(ui, "show_" + fid.replace("-", "_"))()
+            elif fid == "npu-check":
+                from saint_observer import npu_check
+                with monkeypatch.context() as patch:
+                    patch.setattr(npu_check, "report",
+                                  lambda sensor=None: npu_check.build_report(
+                                      sensor, []))
                     getattr(ui, "show_" + fid.replace("-", "_"))()
             else:
                 getattr(ui, "show_" + fid.replace("-", "_"))()

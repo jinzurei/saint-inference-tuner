@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, idle-drafter, second-gpu, optane-snapshot, cliff-replay, profile-slow, time-to-answer, speed-levers, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, npu-check, idle-drafter, second-gpu, optane-snapshot, cliff-replay, profile-slow, time-to-answer, speed-levers, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -79,6 +79,9 @@ GPU_UNLOCK_EXAMPLES = """examples:
 IDLE_HARDWARE_EXAMPLES = """examples:
   saint-tuner idle-hardware
   saint-tuner idle-hardware --json
+"""
+NPU_CHECK_EXAMPLES = """examples:
+  saint-tuner npu-check
 """
 SECOND_GPU_EXAMPLES = """examples:
   saint-tuner second-gpu
@@ -268,7 +271,10 @@ def usage_error_os_notes(argv):
         break
     try:
         from . import oslayer
-        sensor = oslayer.detect()
+        if command == "npu-check":
+            sensor = oslayer.detect(which=lambda _name: None, run=lambda _argv: None)
+        else:
+            sensor = oslayer.detect()
     except Exception:
         sensor = {"os": "unknown", "features": {}}
 
@@ -372,6 +378,8 @@ def usage_error_os_notes(argv):
         if command == "idle-hardware":
             from . import idle_hardware
             return joined(idle_hardware._os_notes(sensor))
+        if command == "npu-check":
+            return joined(oslayer.engine_notes(sensor, ("npu_check",)))
         if command == "optane-snapshot":
             from . import optane_snapshot
             return joined(optane_snapshot.os_notes(sensor))
@@ -916,6 +924,17 @@ def build_parser(prog=None):
                                    "the feature. --json prints the report as JSON.",
                        epilog=_ex(IDLE_HARDWARE_EXAMPLES, prog), formatter_class=_Fmt)
     ih.add_argument("--json", action="store_true", help="print the report as JSON")
+    sp.add_parser(
+        "npu-check",
+        help="read-only NPU inventory; no engine or accelerator is run",
+        description=("Read only accelerator metadata to check for an NPU. If found, name it and "
+                     "explain that it could in principle run a small drafter, but Saint has no "
+                     "NPU engine adapter and did not run one. No engine starts, no GPU or NPU is "
+                     "touched, and no speedup is claimed. Linux reads /sys/class/accel; Windows "
+                     "device APIs and macOS Neural Engine APIs are not queried. If NPU support "
+                     "cannot be confirmed, Saint prints exactly: Saint could not confirm support "
+                     "on this machine, so it will not recommend this."),
+        epilog=_ex(NPU_CHECK_EXAMPLES, prog), formatter_class=_Fmt)
     sg = sp.add_parser(
         "second-gpu",
         help="read-only inventory of detected discrete GPUs; advice only",
@@ -1560,6 +1579,10 @@ def main(argv=None):
         from . import idle_hardware
         rep = idle_hardware.report()
         print(json.dumps(rep, indent=2) if getattr(a, "json", False) else idle_hardware.render_text(rep))
+        return 0
+    if cmd == "npu-check":
+        from . import npu_check
+        print(npu_check.render_text(npu_check.report()))
         return 0
     if cmd == "second-gpu":
         from . import second_gpu

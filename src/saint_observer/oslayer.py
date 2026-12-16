@@ -10,14 +10,14 @@ FEATURE_IDS = ("systemd_memory_cap", "job_object_memory_cap", "hard_memory_cap",
                "gpu_unlock", "basalt", "llama_cpp_cuda", "llama_cpp_metal", "mlx",
                "systemd_dropin_settings", "cuda_server_engines", "typed_ahead_clear",
                "game_detection", "systemd_journal", "idle_hardware_probe",
-               "engine_unit_detection")
+               "engine_unit_detection", "npu_check")
 
 UNKNOWN_PHRASE = "Saint could not confirm support on this machine, so it will not recommend this."
 
 LINUX_ONLY_IDS = ("systemd_memory_cap", "systemd_dropin_settings", "proc_sys_readings",
                   "cgroup_pressure", "zram", "direct_io", "optane_numa",
                   "game_detection", "systemd_journal", "idle_hardware_probe",
-                  "engine_unit_detection")
+                  "engine_unit_detection", "npu_check")
 
 
 def _default_read_text(path):
@@ -424,6 +424,13 @@ EXPLAIN = {
         "Engine share unified memory, which this Linux probe does not inspect.",
         warn_on_os=("windows", "macos"),
         warn_text="So the probe can only warn here and will not recommend hardware it could not confirm."),
+    "npu_check": _entry(
+        "NPU inventory",
+        "Linux can read accelerator entries from /sys/class/accel; visibility depends on the kernel and driver.",
+        "Windows has device APIs for NPUs, but Saint does not query them, so NPU presence cannot be confirmed.",
+        "macOS has Apple Neural Engine hardware APIs, but Saint does not query them, so NPU presence cannot be confirmed.",
+        warn_on_os=("windows", "macos"),
+        warn_text=UNKNOWN_PHRASE),
     "engine_unit_detection": _entry(
         "Engine service and unit detection",
         "Linux can inspect the engine's systemd user unit and process details.",
