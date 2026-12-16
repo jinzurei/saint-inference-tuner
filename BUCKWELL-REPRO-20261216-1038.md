@@ -17,3 +17,4 @@ The menu remains advice-only (`run=False`), does not pass `--run`, and does not 
 - Logs retained outside the basetemps:
   - `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-buckwell-repro-20261216-1038/pytest-buckwell-repro-20261216-1038-01.log`
   - `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-buckwell-repro-20261216-1038/pytest-buckwell-repro-20261216-1038-02.log`
+- Local commit: `62ad77c` (`Add reproducible choice to Buckwell menu plan`); not pushed or merged.

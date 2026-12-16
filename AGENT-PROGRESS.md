@@ -186,4 +186,5 @@ TMPDIR: `/home/jin/saint-update2-20261210-1905/tmpdir-kimi-buckwell-menu-2026121
 - Retained test artifacts:
   - Basetemps: `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-buckwell-repro-20261216-1038/pytest-basetemp-buckwell-repro-20261216-1038-01` and `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-buckwell-repro-20261216-1038/pytest-basetemp-buckwell-repro-20261216-1038-02`.
   - Logs, outside basetemps: `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-buckwell-repro-20261216-1038/pytest-buckwell-repro-20261216-1038-01.log` and `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-buckwell-repro-20261216-1038/pytest-buckwell-repro-20261216-1038-02.log`.
-- No Basalt execution, model load, production-service interaction, GPU setting change, or README change. The implementation and completion report are ready for a local commit on this branch only.
+- No Basalt execution, model load, production-service interaction, GPU setting change, or README change.
+- Committed locally as `62ad77c` (`Add reproducible choice to Buckwell menu plan`) on this branch only; not pushed or merged.
