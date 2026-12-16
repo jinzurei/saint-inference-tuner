@@ -242,4 +242,6 @@ Next: add an explicit stacked-record input and an always-visible no-estimate fal
 - Retained logs: `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-ladder-stack-20261216-1024/test-run-20261216-1040/focused-tests.log`, `test-run-20261216-1045/recommender-cli.log`, `test-run-20261216-1048/final-stack-tests.log`; all generated fixture paths remain under this TMPDIR and are printed in those logs.
 - Wrote `LADDER-STACK-20261216-1024.md`.
 
-Next: inspect final status, stage only task files, and commit locally on this branch.
+Checkpoint:
+- Commit `6895218e6b56321bd6b2882273e2aed2932790b5` (`Add record-only stacked ladder results`) is on `copilot-ladder-stack-20261216-1024`.
+- Verified after commit: branch is correct; only pre-existing untracked `BRIEF.md` and `copilot.log` remain. No push or merge was performed.
