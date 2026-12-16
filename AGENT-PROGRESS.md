@@ -124,7 +124,7 @@ Next step:
 
 ## Hardware feature behavior gaps (copilot-hardware-gaps-20261216-0826)
 
-In progress:
+Completed:
 - Worktree is on `copilot-hardware-gaps-20261216-0826` at `66788e0`; existing untracked `BRIEF.md` and `copilot.log` are preserved.
 - Read `HARDWARE-FEATURES-20261216-0801.md` and inspected hardware CLI modules and tests.
 - Found that GPU telemetry parsing discards an otherwise identified NVIDIA GPU if any queried field is unavailable, rather than retaining it with unknown per-part values.
@@ -151,3 +151,24 @@ Kept test artifacts under `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-
 - Logs: `hardware-tests-first.log`, `hardware-tests-second.log`, `hardware-tests-final.log`, `hardware-tests-final-2.log`, `hardware-tests-final-3.log`.
 
 Completed: commit `beffe8a` (`Close hardware feature safety gaps`) is on `copilot-hardware-gaps-20261216-0826`, based on `66788e0`. The pre-existing untracked `BRIEF.md` and `copilot.log` remain untouched; no push or merge was performed.
+
+## Restart-manager approved draft-length restart path (2026-12-16)
+
+In progress:
+- Worktree is on `copilot-restart-feature-20261216-0835`, based on `103f7cd`. Preserved pre-existing untracked `BRIEF.md` and `copilot.log`.
+- Confirmed `RestartManager` could restart only an in-memory handle that it had started, but `saint-tuner restart-manager` exposed only read-only rules; there was no CLI path to start and later approve a draft-length restart.
+- Added opt-in `restart-manager --manage` mode. It requires `--approve-start`, a model, fresh run-directory path, non-8080 loopback port, and initial draft length; restarts are entered as `restart N` and confirmed interactively. Stopping is also confirmed. Default command stays report-only.
+- Managed mode requires confirmed Linux ownership checks, binds only to `127.0.0.1`, rejects occupied ports before manager creation, and does not use systemd or llm-swap-proxy. It launches only the llama-server executable directly.
+- Added tests for parser exposure, approved restart and stop flow, report-only default, missing approval, port 8080 and occupied port refusals, and unsupported OS. No model server was started for tests.
+
+Verification:
+- `tests/test_restart_manager.py`: 8 passed.
+- `tests/test_restart_manager_cli.py`: 13 passed.
+- `tests/test_cli.py`: 25 passed.
+- `git diff --check` passes.
+- `pytest` is unavailable in this Python environment, so targeted unittest modules were run directly. No production service or model was touched.
+
+Kept test artifacts under `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-restart-feature-20261216-0835/`; each test-created directory and journal path was printed during execution. No scratch or test artifacts were deleted.
+
+- Wrote `RESTART-FEATURE-20261216-0835.md` and `/home/jin/saint-update2-20261210-1905/progress-multi-20261216-0711/copilot-restart-feature-20261216-0835.md`.
+- Final verification passed; the local commit is the final task action. No push or merge.

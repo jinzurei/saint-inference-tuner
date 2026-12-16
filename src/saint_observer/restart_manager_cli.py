@@ -1,15 +1,18 @@
-"""Read-only CLI for the restart manager rules (Update 2 item 13).
+"""CLI for the report-only restart manager rules and explicit managed restarts.
 
 The restart manager starts and stops only llama-server processes that Saint
 started itself in this session, and every start or restart needs explicit
-approval. This command explains those rules. It does not start, stop, or
-restart a server, and it does not create a run directory. An optional
-caller-supplied journal is read and summarized. Nothing is written.
+approval. By default this command only explains those rules and does not
+create a run directory. An optional caller-supplied journal is read and
+summarized. Managed mode is separately opt-in and interactive.
 """
 import json
+import os
+import socket
 import sys
 
 from . import oslayer
+from .restart_manager import NotApproved, NotOurs, RestartManager
 
 UNKNOWN_PHRASE = oslayer.UNKNOWN_PHRASE
 CONFIRMED_OS = ("linux", "windows", "macos")
@@ -85,10 +88,130 @@ def render_journal(summary):
     return "\n".join(lines)
 
 
+def _read_approval(prompt, out, input_fn):
+    print(prompt + " [y/N] ", end="", file=out, flush=True)
+    return input_fn().strip().lower() in ("y", "yes")
+
+
+def _managed_restart(args, os_name, stream, error_stream, input_fn, manager_factory):
+    if os_name != "linux":
+        print("restart-manager: managed restarts require confirmed Linux /proc ownership checks",
+              file=error_stream)
+        return 2
+    if not getattr(args, "approve_start", False):
+        print("restart-manager: managed mode requires --approve-start", file=error_stream)
+        return 2
+    if getattr(args, "input_fn", None) is None and not sys.stdin.isatty():
+        print("restart-manager: managed mode requires an interactive terminal; no server was started",
+              file=error_stream)
+        return 2
+    model = getattr(args, "model", None)
+    run_dir = getattr(args, "run_dir", None)
+    port = getattr(args, "port", None)
+    draft_length = getattr(args, "draft_length", None)
+    if not model or not os.path.isfile(model):
+        print("restart-manager: --model must name an existing model file", file=error_stream)
+        return 2
+    if not run_dir:
+        print("restart-manager: managed mode requires --run-dir (a fresh directory)", file=error_stream)
+        return 2
+    if not isinstance(port, int) or port < 1024 or port > 65535 or port == 8080:
+        print("restart-manager: --port must be 1024..65535 and cannot be 8080", file=error_stream)
+        return 2
+    if not isinstance(draft_length, int) or draft_length < 0:
+        print("restart-manager: --draft-length must be a non-negative integer", file=error_stream)
+        return 2
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            probe.bind(("127.0.0.1", port))
+    except OSError as error:
+        print("restart-manager: managed port is already in use or unavailable (%s)" % error,
+              file=error_stream)
+        return 2
+
+    def approval(text):
+        if text.startswith("Saint wants to RESTART"):
+            return _read_approval("Approve this restart?", stream, input_fn)
+        if text.startswith("Saint wants to START"):
+            return bool(getattr(args, "approve_start", False))
+        return False
+
+    try:
+        manager = manager_factory(run_dir, approval)
+    except OSError as error:
+        print("restart-manager: could not create managed run directory (%s)" % error,
+              file=error_stream)
+        return 2
+    argv = ["llama-server", "-m", model, "--host", "127.0.0.1",
+            "--port", str(port), "--spec-draft-n-max", str(draft_length)]
+    print("Starting only the llama-server process launched by this command.", file=stream)
+    try:
+        handle = manager.start(argv, {}, port, "managed", "approved CLI-managed server")
+    except (NotApproved, OSError, ValueError) as error:
+        print("restart-manager: could not start managed server (%s)" % error, file=error_stream)
+        return 2
+    print("Managed server PID %s at %s; enter 'restart N' between bursts, or 'quit' to stop."
+          % (handle.pid, handle.url), file=stream)
+    while True:
+        print("restart-manager> ", end="", file=stream, flush=True)
+        raw_command = input_fn()
+        if raw_command == "":
+            print("Input closed; managed server remains running. Journal: %s"
+                  % manager.journal, file=stream)
+            return 0
+        command = raw_command.strip()
+        if command.lower() == "quit":
+            if _read_approval("Approve stopping this Saint-started server?", stream, input_fn):
+                try:
+                    manager.stop(handle)
+                except (NotOurs, OSError) as error:
+                    print("restart-manager: could not stop managed server (%s)" % error,
+                          file=error_stream)
+                    return 2
+                print("Managed server stopped.", file=stream)
+                return 0
+            print("Server remains managed; enter another command.", file=stream)
+            continue
+        parts = command.split()
+        if len(parts) == 2 and parts[0].lower() == "restart":
+            try:
+                new_length = int(parts[1])
+                if new_length < 0:
+                    raise ValueError()
+            except ValueError:
+                print("Enter a non-negative draft length: restart N", file=stream)
+                continue
+            new_argv = ["llama-server", "-m", model, "--host", "127.0.0.1",
+                        "--port", str(port), "--spec-draft-n-max", str(new_length)]
+            try:
+                updated = manager.restart(
+                    handle, new_argv, {}, "approved CLI draft-length change")
+            except (NotApproved, NotOurs, OSError, ValueError) as error:
+                print("restart-manager: restart failed (%s)" % error, file=error_stream)
+                continue
+            if updated is not None:
+                handle = updated
+                print("Managed server restarted with draft length %d (PID %s)."
+                      % (new_length, handle.pid), file=stream)
+            else:
+                print("Restart was skipped; the current server remains running.", file=stream)
+            continue
+        if not command:
+            print("Enter 'restart N' or 'quit'.", file=stream)
+        else:
+            print("Unknown command. Enter 'restart N' or 'quit'.", file=stream)
+
+
 def cmd_restart_manager(args, os_sensor=None, out=None, err=None):
     sensor = os_sensor if os_sensor is not None else oslayer.detect()
     stream = out if out is not None else sys.stdout
     error_stream = err if err is not None else sys.stderr
+    if getattr(args, "manage", False):
+        os_name = sensor.get("os", "unknown") if isinstance(sensor, dict) else "unknown"
+        return _managed_restart(
+            args, os_name, stream, error_stream,
+            getattr(args, "input_fn", None) or sys.stdin.readline,
+            getattr(args, "manager_factory", None) or RestartManager)
     journal = getattr(args, "journal", None)
     as_json = bool(getattr(args, "json", False))
     summary = None

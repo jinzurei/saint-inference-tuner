@@ -1,5 +1,6 @@
 import json
 import os
+import sys
 import tempfile
 import unittest
 
@@ -42,6 +43,7 @@ class Rig(object):
 
     def mgr(self):
         d = os.path.join(tempfile.mkdtemp(prefix="saint-rm-"), "run")
+        print("kept restart-manager test directory: " + os.path.dirname(d), file=sys.stderr)
         return rmod.RestartManager(d, self.approve, popen=self.popen, start_time=lambda pid: self.starts.get(pid),
                                    kill=self.kill, healthy=lambda url: True, clock=self.clock, sleep=lambda s: None,
                                    geteuid=lambda: 1000, environ={})
@@ -113,6 +115,7 @@ class RestartManagerTests(unittest.TestCase):
 
     def test_run_dir_must_be_fresh(self):
         d = tempfile.mkdtemp(prefix="saint-rm-")
+        print("kept restart-manager test directory: " + d, file=sys.stderr)
         with self.assertRaises(OSError):
             rmod.RestartManager(d, lambda t: True, geteuid=lambda: 1000)
 

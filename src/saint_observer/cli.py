@@ -1582,18 +1582,33 @@ def build_parser(prog=None):
 
     rm = sp.add_parser(
         "restart-manager",
-        help="read-only restart manager rules; does not start, stop, or restart a server",
+        help="report restart rules (default) or manage an explicitly approved local server",
         description=("Explain the restart manager rules. Saint starts and stops only "
                      "llama-server processes that Saint started itself in this session, "
                      "and every start or restart needs explicit approval. This command "
-                     "does not start, stop, or restart a server and does not create a "
-                     "run directory. Optional --journal PATH reads a caller-supplied "
-                     "restarts journal and summarizes events. If OS support cannot be "
+                     "is report-only by default and does not create a run directory. "
+                     "Optional --manage starts one loopback llama-server process owned "
+                     "by this command; --approve-start is required, each restart and "
+                     "stop is confirmed interactively, and --run-dir must be fresh. "
+                     "It never uses systemd or port 8080. Optional --journal PATH reads "
+                     "a caller-supplied restarts journal and summarizes events. If OS support cannot be "
                      "confirmed, prints exactly: Saint could not confirm support on "
                      "this machine, so it will not recommend this."),
         epilog=_ex("examples:\n  saint-tuner restart-manager\n"
-                   "  saint-tuner restart-manager --journal restarts.jsonl\n", prog),
+                   "  saint-tuner restart-manager --journal restarts.jsonl\n"
+                   "  saint-tuner restart-manager --manage --approve-start --model model.gguf "
+                   "--port 18190 --draft-length 4 --run-dir restarts-run\n", prog),
         formatter_class=_Fmt)
+    rm.add_argument("--manage", action="store_true",
+                    help="start an owned loopback server and accept interactive draft-length restarts")
+    rm.add_argument("--approve-start", action="store_true",
+                    help="explicitly approve starting the server when --manage is selected")
+    rm.add_argument("--model", metavar="PATH", help="existing GGUF model for managed mode")
+    rm.add_argument("--port", type=int, metavar="N", help="managed server loopback port (never 8080)")
+    rm.add_argument("--draft-length", type=int, metavar="N",
+                    help="initial non-negative --spec-draft-n-max value")
+    rm.add_argument("--run-dir", metavar="PATH",
+                    help="fresh directory for managed server logs and append-only journal")
     rm.add_argument("--journal", default=None, metavar="PATH",
                     help="caller-supplied restart journal to summarize read-only")
     rm.add_argument("--json", action="store_true", help="print the report as JSON")
