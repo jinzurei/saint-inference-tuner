@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, bandwidth-pool, bandwidth-runtime, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, cliff-replay, profile-slow, time-to-answer, speed-levers, engine-catalog, ternary-kernel, cli-ui. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, gpu-unlock, bench-engines, cold-experts, bandwidth-pool, bandwidth-runtime, roofline, find-models, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, optane-snapshot, cliff-replay, profile-slow, time-to-answer, speed-levers, engine-catalog, ternary-kernel, cli-ui. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -79,6 +79,10 @@ GPU_UNLOCK_EXAMPLES = """examples:
 IDLE_HARDWARE_EXAMPLES = """examples:
   saint-tuner idle-hardware
   saint-tuner idle-hardware --json
+"""
+OPTANE_SNAPSHOT_EXAMPLES = """examples:
+  saint-tuner optane-snapshot
+  saint-tuner optane-snapshot /var/lib/llama-server/slot-cache
 """
 
 SPEED_LEVERS_EXAMPLES = """examples:
@@ -344,6 +348,9 @@ def usage_error_os_notes(argv):
         if command == "idle-hardware":
             from . import idle_hardware
             return joined(idle_hardware._os_notes(sensor))
+        if command == "optane-snapshot":
+            from . import optane_snapshot
+            return joined(optane_snapshot.os_notes(sensor))
         if command in ("os", "describe", "ui", None):
             return oslayer.render_os_report(sensor)
         if command == "snapshot":
@@ -864,6 +871,17 @@ def build_parser(prog=None):
                                    "the feature. --json prints the report as JSON.",
                        epilog=_ex(IDLE_HARDWARE_EXAMPLES, prog), formatter_class=_Fmt)
     ih.add_argument("--json", action="store_true", help="print the report as JSON")
+    osnap = sp.add_parser(
+        "optane-snapshot",
+        help="read-only check whether a snapshot directory is on a detected Optane drive",
+        description="Detect Optane using the silicon disk probe, without querying GPUs. With no "
+                    "directory, report detection only. With a directory, use findmnt and lsblk "
+                    "to report whether its backing device is a detected Optane drive. This check "
+                    "never writes, moves or deletes files, starts no engine, touches no GPU and "
+                    "claims no speedup. Linux uses lsblk and findmnt; Windows storage APIs and "
+                    "macOS disk and mount APIs are not queried, so support cannot be confirmed there.",
+        epilog=_ex(OPTANE_SNAPSHOT_EXAMPLES, prog), formatter_class=_Fmt)
+    osnap.add_argument("directory", nargs="?", help="snapshot directory to check (read-only)")
     cr_ = sp.add_parser("cliff-replay", help="replay a log offline for the Phase 32 cliff early warning (report only)",
                         description="Reads a measurement log read-only (JSON Lines or a JSON list) "
                                     "and replays the zram approach-rate warning against the existing "
@@ -948,7 +966,7 @@ def build_parser(prog=None):
                                     "setting, Basalt knobs, measured base vs update 1 vs update 2 benchmarks, "
                                     "slow-spot review, the semi-trusted engine catalog, roofline and drafting "
                                     "break-even, cliff log replay, the opt-in GPU unlock yes-or-no flow, idle "
-                                    "hardware advice, a sanitize-and-preview export, bottleneck diagnosis, the "
+                                    "hardware advice, Optane snapshot placement, a sanitize-and-preview export, bottleneck diagnosis, the "
                                     "Update 2 findings and bounded open evidence view, the engine recommender "
                                     "and speed ladder, speed levers, time to answer, warm-pair "
                                     "routing advice, the reasoning context guard, cold-expert and bandwidth-pool "
@@ -1455,6 +1473,10 @@ def main(argv=None):
         from . import idle_hardware
         rep = idle_hardware.report()
         print(json.dumps(rep, indent=2) if getattr(a, "json", False) else idle_hardware.render_text(rep))
+        return 0
+    if cmd == "optane-snapshot":
+        from . import optane_snapshot
+        print(optane_snapshot.render_text(optane_snapshot.report(directory=a.directory)))
         return 0
     if cmd == "diagnose":
         from . import diagnose
