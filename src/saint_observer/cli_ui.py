@@ -24,6 +24,7 @@ snapshot contents report, the read-only server adapter contract check,
 and the preview-only daily observer report, plus the read-only
 saint-tuner describe JSON manifest with its os and os_notes fields,
 the read-only local Prometheus speculative-decoding counter comparison,
+the read-only caller-supplied speculation memory headroom check,
 and the read-only saint-tuner once single sample printed here,
 plus the read-only snapshot verify and snapshot speedup helpers, and the
 read-only snapshot restore-proof token comparison.
@@ -79,6 +80,7 @@ EXPERT_FEATURES = (
     ("restart-manager", "Restart manager rules (read-only, starts and stops nothing)"),
     ("metrics-source", "Metrics-path fallback (caller-supplied local files, read-only)"),
     ("dio-check", "Direct I/O keep-or-revert (recorded pairs only, read-only)"),
+    ("headroom", "Speculation memory headroom (caller-supplied bytes, read-only)"),
     ("engine-catalog", "Semi-trusted engine catalog (advice only)"),
     ("roofline", "Roofline and drafting break-even (advice only)"),
     ("cliff-replay", "Cliff log replay (report only)"),
@@ -577,6 +579,9 @@ class CliUi:
         elif fid == "dio-check":
             from . import dio_check_cli
             self.write(dio_check_cli.os_explanation(sensor))
+        elif fid == "headroom":
+            from . import headroom_cli
+            self.write(headroom_cli.os_explanation(sensor))
         elif fid == "memory":
             self._write_os_notes(memory_cap.MEMORY_OS_FEATURES)
         elif fid == "diagnose":
@@ -1430,6 +1435,33 @@ class CliUi:
         args = types.SimpleNamespace(measurements=path)
         dio_check_cli.cmd_dio_check(args, os_sensor=self.deps.sensor(),
                                     out=self.out, err=self.out)
+
+    def show_headroom(self):
+        from . import headroom_cli
+        self.write(headroom_cli.os_explanation(self.deps.sensor()))
+        values = {}
+        for attr, prompt in (
+                ("free_vram", "Free VRAM after target model and KV, in bytes: "),
+                ("draft_weights", "Draft weights, in bytes: "),
+                ("draft_kv", "Draft KV and compute buffer, in bytes: "),
+                ("verify_buffer", "Verify buffer, in bytes: "),
+                ("safety_margin", "Optional safety margin in bytes (blank for 512 MiB): ")):
+            raw = self.ask(prompt)
+            if raw is None or not raw.strip():
+                values[attr] = None
+                continue
+            try:
+                values[attr] = int(raw.strip())
+            except ValueError:
+                values[attr] = raw.strip()
+        direct_io = self.ask("Is direct I/O active? [y/N]: ")
+        churn = self.ask("Is the page cache churning? [y/N]: ")
+        args = types.SimpleNamespace(
+            **values,
+            direct_io=(direct_io or "").strip().lower() == "y",
+            page_cache_churn=(churn or "").strip().lower() == "y")
+        headroom_cli.cmd_headroom(args, os_sensor=self.deps.sensor(),
+                                  out=self.out, err=self.out)
 
     def show_gguf_audit(self):
         from . import gguf_audit
