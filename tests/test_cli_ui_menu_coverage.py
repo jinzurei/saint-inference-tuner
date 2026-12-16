@@ -72,6 +72,7 @@ COMMAND_TO_FEATURE = {
     "idle-drafter": ("idle-drafter",),
     "cliff-replay": ("cliff-replay",),
     "profile-slow": ("profile-slow",),
+    "profile-store": ("profile-store",),
     "specdecode": ("specdecode",),
     "draft-policy": ("draft-policy",),
     "cost-model": ("cost-model",),
@@ -140,6 +141,7 @@ class CliUiMenuCoverageTests(unittest.TestCase):
         self.assertEqual(cm.exception.code, 0)
         help_text = " ".join(out.getvalue().split())
         for phrase in ("Update 2 findings", "tensor-split advice",
+                       "read-only caller-supplied profile store",
                        "snapshot contents, restore-proof, verify and speedup",
                        "find-models", "log rotation", "describe JSON manifest",
                        "specdecode counter comparison",

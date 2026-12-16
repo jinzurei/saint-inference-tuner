@@ -768,6 +768,8 @@ class TestNewExpertFeatures:
                                 env={}, which=lambda n: None,
                                 read_text=lambda p: None)
         model = write_tiny_moe_gguf(tmp_path / "every.gguf")
+        profile_store_path = tmp_path / "profiles.jsonl"
+        profile_store_path.write_text("", encoding="utf-8")
         snap = tmp_path / "every-snap.bin"
         with open(snap, "wb") as f:
             f.write(struct.pack("<III", prefix_snapshot.SEQ_STATE_MAGIC, 4, 1))
@@ -800,6 +802,7 @@ class TestNewExpertFeatures:
             "benchmarks": [],
             "findings": [],
             "profile-slow": [],
+            "profile-store": [str(profile_store_path), ""],
             "specdecode": ["", ""],
             "draft-policy": [""],
             "cost-model": [""],

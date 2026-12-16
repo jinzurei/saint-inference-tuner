@@ -25,6 +25,7 @@ SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 
 sys.path.insert(0, SRC)
 
 from saint_observer import cli, gguf_bytes as gb, oslayer
+from saint_observer import profile_store
 
 UNKNOWN_PHRASE = oslayer.UNKNOWN_PHRASE
 
@@ -247,6 +248,84 @@ class ProfileSlowOsNotesTests(unittest.TestCase):
         for key in ("nvfp4_moe_decode", "speculative_path"):
             self.assertIn(key, d)
         self.assertEqual(d["os"], "linux")
+
+
+class ProfileStoreOsNotesTests(unittest.TestCase):
+    def setUp(self):
+        self.root = kept_dir()
+        print("PERSISTENT_PROFILE_STORE_TEST_TEMP_PATH=%s" % self.root,
+              file=sys.stderr, flush=True)
+        self.path = os.path.join(self.root, "profiles.jsonl")
+        key = profile_store.make_key(
+            {"gpu_name": "test GPU", "vram_mb": 8192},
+            {"id": "test-model"}, {"name": "test-engine"}, "prose")
+        self.entry = profile_store.build_entry(
+            key, {"n_gpu_layers": 1}, 10.0, 2.0, 1, "quick", True,
+            timestamp=1.0)
+        with open(self.path, "x", encoding="utf-8") as store_file:
+            store_file.write(json.dumps(self.entry) + "\n")
+
+    def test_unrecognized_os_name_is_treated_as_unknown(self):
+        from saint_observer import profile_store_cli
+        text = profile_store_cli.os_explanation("Plan9")
+        self.assertIn(UNKNOWN_PHRASE, text)
+        self.assertIn("OS detected: unknown.", text)
+        for label in ("Linux:", "Windows:", "macOS:"):
+            self.assertIn(label, text)
+
+    def test_lists_caller_data_and_keeps_store_unchanged_on_every_os(self):
+        with open(self.path, "rb") as store_file:
+            before = store_file.read()
+        for name, sensor in SENSORS.items():
+            with self.subTest(os=name):
+                rc, out, err = run_cli(
+                    ["profile-store", "--store", self.path,
+                     "--key", self.entry["key"]["hash"]], sensor)
+                self.assertEqual(rc, 0, err)
+                self.assertIn(json.dumps(self.entry, sort_keys=True), out)
+                self.assertIn(self.entry["key"]["hash"], out)
+                self.assertIn('"borrowed": false', out)
+                if name == "macos":
+                    self.assertIn("Saint detected macOS.", out)
+                    for label in ("Linux", "Windows", "macOS"):
+                        self.assertIn(label, out)
+                else:
+                    assert_os_notes(self, out, name)
+        with open(self.path, "rb") as store_file:
+            self.assertEqual(store_file.read(), before)
+
+    def test_missing_store_is_usage_error_with_os_notes(self):
+        for name, sensor in SENSORS.items():
+            with self.subTest(os=name):
+                rc, out, err = run_cli(["profile-store"], sensor)
+                self.assertEqual(rc, 2)
+                self.assertIn("--store PATH", err)
+                if name == "macos":
+                    self.assertIn("Saint detected macOS.", err)
+                    for label in ("Linux", "Windows", "macOS"):
+                        self.assertIn(label, err)
+                else:
+                    assert_os_notes(self, err, name)
+
+    def test_parser_usage_error_includes_feature_notes(self):
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(oslayer, "detect", return_value=SENSORS["unknown"]), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
+                self.assertRaises(SystemExit) as cm:
+            cli.main(["profile-store", "--store", self.path, "--unknown"])
+        self.assertEqual(cm.exception.code, 2)
+        assert_os_notes(self, err.getvalue(), "unknown")
+
+    def test_borrowed_winner_is_rendered_without_dropping_metadata(self):
+        borrowed = dict(self.entry, borrowed=True, borrowed_from="nearby-key")
+        with mock.patch.object(profile_store.ProfileStore, "best",
+                               return_value=borrowed):
+            rc, out, err = run_cli(
+                ["profile-store", "--store", self.path,
+                 "--key", "requested-key"], SENSORS["linux"])
+        self.assertEqual(rc, 0, err)
+        self.assertIn('"borrowed": true', out)
+        self.assertIn('"borrowed_from": "nearby-key"', out)
 
 
 class TimeToAnswerOsNotesTests(unittest.TestCase):
