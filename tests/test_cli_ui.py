@@ -179,7 +179,7 @@ class TestSimpleView:
             "Semi-trusted engine catalog (advice only)",
             "Roofline and drafting break-even (advice only)",
             "Cliff log replay (report only)",
-            "GPU unlock (opt-in, at your own risk, prints commands only)",
+            "GPU unlock (opt-in, at your own risk, yes or no)",
             "Idle hardware (advice only)",
             "Export a result (sanitize and preview, no upload)",
             "Diagnose bottlenecks (advice first; memory fix asks y/N)",
@@ -261,13 +261,15 @@ class TestGpuUnlockGate:
                                 os_sensor=sensor, gpu_run=fake_run,
                                 gpu_cards=[self.AMD_IGPU_CARD])
         # Open expert settings (1), open GPU unlock, decline warning (n), back, quit (4).
-        rc, out, _ = run_ui(["1", menu_number("gpu-unlock"), "n", BACK, "4"], deps)
+        rc, out, _ = run_ui(["1", menu_number("gpu-unlock"), "n", "n", BACK, "4"], deps)
         assert rc == 0
         assert "Saint detected Linux." in out
         assert "WARNING: Changing GPU power limits" in out
-        assert "Not confirmed. No commands were shown." in out
+        assert "No. Nothing was changed." in out
+        assert "Apply this GPU change? [y/N]:" in out
         assert "nvidia-smi -pl" not in out
         assert "To rollback changes, run:" not in out
+        assert "To apply changes, run:" not in out
         # Every GPU is listed, including the AMD integrated GPU, and the
         # headroom is labeled as headroom, never as a speed gain.
         assert "GPUs detected on this machine: 2" in out
@@ -288,12 +290,20 @@ class TestGpuUnlockGate:
         assert len(calls) == 1
         assert "--query-gpu=" in calls[0][1]
 
-        # Accept the warning: commands and rollback appear, still only printed.
-        rc2, out2, _ = run_ui(["1", menu_number("gpu-unlock"), "y", "", "", BACK, "4"], deps)
+        # Yes applies through the injected apply step, never by printing a command.
+        applied = []
+        def fake_apply(watts):
+            applied.append(watts)
+            return True, "ok"
+        deps.gpu_apply = fake_apply
+        rc2, out2, _ = run_ui(["1", menu_number("gpu-unlock"), "y", "y", BACK, "4"], deps)
         assert rc2 == 0
-        assert "nvidia-smi -pl 180" in out2
-        assert "To rollback changes, run:" in out2
-        assert "Saint did not run any of these." in out2
+        assert "Yes. The power limit was set to 180 W." in out2
+        assert "Yes. The power limit was restored to 150 W." in out2
+        assert applied == [180, 150]
+        assert "nvidia-smi -pl" not in out2
+        assert "To apply changes, run:" not in out2
+        assert "To rollback changes, run:" not in out2
         # Still only read-only queries; nothing mutating was ever requested.
         assert len(calls) == 2
         assert all("--query-gpu=" in c[1] for c in calls)

@@ -47,14 +47,13 @@ UNKNOWN_PHRASE = oslayer.UNKNOWN_PHRASE
 GPU_WARNING_PLAIN = (
     "WARNING: Changing GPU power limits and clock speeds can crash your "
     "system, cause overheating, void your warranty, and may result in "
-    "hardware damage. You must be able to undo changes with the rollback "
-    "commands listed. Proceed only if you fully understand the risks. "
+    "hardware damage. Proceed only if you fully understand the risks. "
     "Saint and its authors are not liable for hardware damage, overheating, "
     "crashes, data loss, or a voided warranty from a GPU power or clock "
-    "change. Saint prints the commands and does not run them. You choose "
-    "whether to proceed. Before you proceed, Saint shows the safety net: "
-    "stop the new setting, then use the rollback or fallback commands to "
-    "restore the previous GPU settings."
+    "change. You choose yes or no. "
+    "Before you proceed, Saint shows the safety net: if the change does "
+    "not work out, answer yes to undo and Saint restores the previous GPU "
+    "settings when it is allowed to."
 )
 
 EXPERT_FEATURES = (
@@ -66,7 +65,7 @@ EXPERT_FEATURES = (
     ("engine-catalog", "Semi-trusted engine catalog (advice only)"),
     ("roofline", "Roofline and drafting break-even (advice only)"),
     ("cliff-replay", "Cliff log replay (report only)"),
-    ("gpu-unlock", "GPU unlock (opt-in, at your own risk, prints commands only)"),
+    ("gpu-unlock", "GPU unlock (opt-in, at your own risk, yes or no)"),
     ("idle-hardware", "Idle hardware (advice only)"),
     ("export", "Export a result (sanitize and preview, no upload)"),
     ("diagnose", "Diagnose bottlenecks (advice first; memory fix asks y/N)"),
@@ -106,7 +105,7 @@ class CliUiDeps:
 
     def __init__(self, dirs=None, model=None, state_dir=None, hardware=None,
                  scan_fn=None, plan_fn=None, os_sensor=None, gpu_run=None,
-                 gpu_cards=None, export_fn=None):
+                 gpu_cards=None, export_fn=None, gpu_apply=None):
         self.dirs = dirs
         self.model = model
         self.state_dir = state_dir
@@ -116,6 +115,7 @@ class CliUiDeps:
         self.os_sensor = os_sensor
         self.gpu_run = gpu_run
         self.gpu_cards = gpu_cards
+        self.gpu_apply = gpu_apply
         self.export_fn = export_fn
         self._sensor = None
 
@@ -539,11 +539,11 @@ class CliUi:
             self.write(head)
             for line in gate["lines"]:
                 self.write(line)
-            self.write("No commands are shown. Nothing was changed.")
+            self.write("Nothing was changed.")
             return
         self.write("\n".join(gate["lines"]))
         self.write(GPU_WARNING_PLAIN)
-        # Read-only listing of every GPU, shown before the confirmation so
+        # Read-only listing of every GPU, shown before the yes or no so
         # the decision is informed. Only the preflight query ever runs.
         info = gpu_unlock.preflight(run=self.deps.gpu_run,
                                     cards=self.deps.gpu_cards)
@@ -553,35 +553,70 @@ class CliUi:
             self.write("GPU listing unavailable: %s"
                        % info.get("reason", "unknown error"))
         self.write(gpu_unlock.NO_MEASURED_SPEEDUP)
-        answer = self.ask("Type y to confirm you accept the risk and view "
-                          "the commands (Saint only prints them and never "
-                          "runs them) [y/N]: ")
-        if not _apply.approved(answer):
-            self.write("Not confirmed. No commands were shown. Nothing was "
-                       "changed.")
-            return
+        self.write("Safety net if the change does not work out:")
+        self.write("  If the change does not work out, answer yes to undo.")
+        self.write("  Saint then restores the reported default power limit when it is allowed to.")
+        self.write("  Saint asks yes or no before any change, and asks yes or no before any undo.")
         if not info.get("ok"):
-            self.write(_plain(gpu_unlock.main_flow(True, info, sensor=sensor)))
+            self.write("No GPU change can be offered. Nothing was changed.")
             return
-        watts = _number(self.ask(
-            "Power limit in watts (blank to suggest the card maximum of "
-            "%.0f W): " % info["power_max_limit_w"]))
-        clock = _number(self.ask(
-            "Lock SM clock in MHz (blank for no clock lock): "))
-        if watts is None and clock is None:
-            suggested = gpu_unlock.suggest(info)
-            if suggested.get("ok") and suggested.get("apply"):
-                text = _plain(gpu_unlock.main_flow(
-                    True, info, sensor=sensor,
-                    power_limit_w=info["power_max_limit_w"]))
-            else:
-                text = (_plain(gpu_unlock.main_flow(True, info, sensor=sensor))
-                        + "\nNo power or clock change suggested.")
+        current = info.get("power_limit_w")
+        maximum = info.get("power_max_limit_w")
+        default = info.get("power_default_limit_w")
+        if current is None or maximum is None:
+            self.write("The power limits are unknown, so Saint will not recommend a change.")
+            self.write("Nothing was changed.")
+            return
+        if maximum <= current:
+            self.write("The power limit is already at the card maximum of %.0f W."
+                       % maximum)
         else:
-            text = _plain(gpu_unlock.main_flow(
-                True, info, sensor=sensor,
-                power_limit_w=watts, lock_sm_mhz=clock))
-        self.write(text)
+            self.write("Suggested change: raise the power limit from %.0f W to %.0f W."
+                       % (current, maximum))
+        answer = self.ask("Apply this GPU change? [y/N]: ")
+        changed = False
+        if not _apply.approved(answer):
+            self.write("No. Nothing was changed.")
+        else:
+            apply_fn = self.deps.gpu_apply
+            if apply_fn is None and self.deps.gpu_run is not None:
+                # Injected query runner means this is a test or simulation.
+                # Do not touch the real GPU.
+                ok, detail = False, "no apply step was provided"
+            else:
+                ok, detail = gpu_unlock.try_power_limit(maximum, apply_fn=apply_fn)
+            if ok:
+                changed = True
+                self.write("Yes. The power limit was set to %.0f W." % maximum)
+            else:
+                self.write("Yes. The GPU was not changed.")
+                self.write("Saint could not apply the power limit without administrator permission.")
+                self.write("Nothing was changed.")
+        undo = self.ask("If a GPU change does not work out, undo it and restore "
+                        "the default power limit%s? [y/N]: "
+                        % ("" if default is None else " of %.0f W" % default))
+        if not _apply.approved(undo):
+            self.write("No undo. Nothing was changed." if not changed
+                       else "No undo. The current GPU setting was left as it is.")
+            return
+        if not changed:
+            self.write("Yes. There is no GPU change from this session to undo.")
+            self.write("Nothing was changed.")
+            return
+        if default is None:
+            self.write("The default power limit is unknown, so Saint will not guess a restore value.")
+            self.write("Nothing was changed.")
+            return
+        apply_fn = self.deps.gpu_apply
+        if apply_fn is None and self.deps.gpu_run is not None:
+            ok, detail = False, "no apply step was provided"
+        else:
+            ok, detail = gpu_unlock.try_power_limit(default, apply_fn=apply_fn)
+        if ok:
+            self.write("Yes. The power limit was restored to %.0f W." % default)
+        else:
+            self.write("Yes. Saint could not restore the power limit without administrator permission.")
+            self.write("The GPU setting was left as it is.")
 
     def show_idle_hardware(self):
         from . import idle_hardware
