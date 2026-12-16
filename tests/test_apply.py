@@ -2167,6 +2167,9 @@ ALLOWED = {
     ("observer.py", "LogTail._save_state", "call replace"): 1,
     ("observer.py", "LogTail._save_state", "open write mode w"): 1,
     ("report.py", "write_reports", "open write mode x"): 2,
+    # weight_tune.py writes a fresh output and a fresh audit file, each opened exclusively.
+    ("weight_tune.py", "tune_weights", "open write mode x"): 1,
+    ("weight_tune.py", "tune_weights", "open write mode xb"): 1,
     ("basalt_tune.py", "write_proposal", "fdopen write mode w"): 1,
     ("basalt_tune.py", "RealRunner.__init__", "attr popen"): 1,
     ("basalt_tune.py", "RealRunner.__call__", "attr popen"): 1,

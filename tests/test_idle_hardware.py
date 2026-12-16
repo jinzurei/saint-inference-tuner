@@ -231,10 +231,11 @@ class WebParityTests(unittest.TestCase):
     def test_web_gpu_unlock_has_suggested_commands_and_exact_rollback(self):
         d = self._provider(LINUX, GpuUnlockGateTests.INFO)
         self.assertTrue(d["requires_opt_in"])
-        self.assertTrue(d["prints_only"])
+        self.assertTrue(d["details_only"])
+        self.assertTrue(d["never_uses_sudo"])
         self.assertEqual(d["availability"]["status"], "available")
-        self.assertEqual(d["commands"]["apply"], ["sudo nvidia-smi -pl 180.0"])
-        self.assertEqual(d["commands"]["rollback"], ["sudo nvidia-smi -pl 150.0"])
+        self.assertNotIn("commands", d)
+        self.assertTrue(d["safety_net"])
         self.assertIn("WARNING", d["warning"])
         self.assertIn("not measured any speedup", d["no_measured_speedup"])
 
@@ -242,7 +243,8 @@ class WebParityTests(unittest.TestCase):
         for sensor, status in ((UNKNOWN, "unknown"), (WINDOWS, "unavailable"), (MACOS, "unavailable")):
             d = self._provider(sensor, GpuUnlockGateTests.INFO)
             self.assertEqual(d["availability"]["status"], status)
-            self.assertEqual(d["commands"], {"apply": [], "rollback": []})
+            self.assertTrue(d["details_only"])
+            self.assertNotIn("commands", d)
         d = self._provider(UNKNOWN, GpuUnlockGateTests.INFO)
         text = "\n".join(d["availability"]["lines"])
         self.assertIn(oslayer.UNKNOWN_PHRASE, text)
@@ -254,8 +256,10 @@ class WebParityTests(unittest.TestCase):
         page = web_ui.PAGE
         self.assertIn('class="danger" id="gpu-warning"', page)
         self.assertIn('id="gpu-confirm"', page)
-        self.assertIn("suggested commands", page)
-        self.assertIn("exact rollback", page)
+        self.assertNotIn("suggested commands", page)
+        self.assertNotIn("exact rollback", page)
+        self.assertIn("Safety net if a change does not work out", page)
+        self.assertIn("Saint asks yes or no for each GPU", page)
         self.assertIn('id="gpu-availability"', page)
         self.assertIn("Idle hardware (advice only)", page)
         self.assertNotIn("\u2014", page)
