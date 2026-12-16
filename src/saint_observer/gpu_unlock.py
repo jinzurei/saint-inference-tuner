@@ -7,6 +7,12 @@ This module NEVER executes any command itself and never uses sudo.
 It only prints advisory text. The user must manually run any suggested
 commands at their own risk.
 
+The listing covers every GPU detected on the machine, NVIDIA or not.
+For NVIDIA cards it reports the power limits the card answers with and
+the power-limit headroom as a percentage; it never converts that
+headroom into a speed percentage, and it prints a speed percentage only
+when a saved unlock vs locked measurement exists (none does today).
+
 Any GPL-2.0 kernel module stays a separate project and is never imported here.
 
 Delete-nothing rule (verbatim): "nothing under the project directories and
@@ -80,20 +86,62 @@ def _default_run(cmd):
         return None
 
 
-def preflight(run=None):
+def _default_cards():
+    """Read-only listing of DRM GPUs (Linux sysfs) via the silicon probe.
+
+    Returns classify_gpus() rows, or an empty list on any failure or on a
+    non-Linux host. This is how an AMD or Intel integrated GPU shows up in
+    the gpu-unlock listing next to the NVIDIA cards.
+    """
+    try:
+        from . import silicon_probe
+        return silicon_probe.classify_gpus(silicon_probe.read_drm_cards())
+    except Exception:
+        return []
+
+
+def power_limit_headroom_pct(current_w, max_w):
+    """Power-limit headroom percent: (max - current) / current * 100.
+
+    Returns None when the card does not report a maximum above the current
+    limit, or when either value is missing. This is electrical headroom
+    only; it is never a speed gain and is never shown as one.
+    """
+    try:
+        current = float(current_w)
+        maximum = float(max_w)
+    except (TypeError, ValueError):
+        return None
+    if current <= 0 or maximum <= current:
+        return None
+    return round((maximum - current) / current * 100.0, 1)
+
+
+def preflight(run=None, cards=None):
     """Query nvidia-smi for GPU info in a read-only fashion.
+
+    Every NVIDIA GPU line is parsed, and non-NVIDIA DRM cards (such as an
+    AMD integrated GPU) are added as not tunable entries, so callers can
+    list all GPUs on the machine.
 
     Args:
         run: A callable that accepts a list of strings (the command) and
              returns stdout as a string, or None on failure. Defaults to
              an internal subprocess-based implementation.
+        cards: Optional list of classify_gpus() rows for the DRM cards, or
+             None to read them from sysfs through the silicon probe.
 
     Returns:
         A dict with parsed GPU info on success, or {"ok": False, "reason": ...}
-        if the tool is missing or output is unparsable.
+        if the tool is missing or output is unparsable. On success the dict
+        has a "gpus" list with one entry per detected GPU; the flat first
+        NVIDIA GPU keys (name, power_limit_w, ...) are kept for existing
+        callers such as plan() and suggest().
     """
     if run is None:
         run = _default_run
+    if cards is None:
+        cards = _default_cards()
 
     cmd = [
         "nvidia-smi",
@@ -111,24 +159,50 @@ def preflight(run=None):
     if not lines:
         return {"ok": False, "reason": "nvidia-smi returned empty output"}
 
-    # Parse the first GPU line
-    fields = [f.strip() for f in lines[0].split(",")]
-    if len(fields) < 7:
-        return {"ok": False, "reason": f"Unexpected output format: expected 7 fields, got {len(fields)}"}
+    nvidia_gpus = []
+    for line in lines:
+        fields = [f.strip() for f in line.split(",")]
+        if len(fields) < 7:
+            continue
+        try:
+            entry = {
+                "index": len(nvidia_gpus),
+                "vendor": "nvidia",
+                "tunable": True,
+                "name": fields[0],
+                "driver_version": fields[1],
+                "power_limit_w": float(fields[2]),
+                "power_default_limit_w": float(fields[3]),
+                "power_max_limit_w": float(fields[4]),
+                "clocks_max_sm_mhz": float(fields[5]),
+                "clocks_max_mem_mhz": float(fields[6]),
+            }
+        except (ValueError, IndexError):
+            continue
+        entry["power_limit_headroom_pct"] = power_limit_headroom_pct(
+            entry["power_limit_w"], entry["power_max_limit_w"])
+        nvidia_gpus.append(entry)
 
-    try:
-        info = {
-            "ok": True,
-            "name": fields[0],
-            "driver_version": fields[1],
-            "power_limit_w": float(fields[2]),
-            "power_default_limit_w": float(fields[3]),
-            "power_max_limit_w": float(fields[4]),
-            "clocks_max_sm_mhz": float(fields[5]),
-            "clocks_max_mem_mhz": float(fields[6]),
-        }
-    except (ValueError, IndexError) as exc:
-        return {"ok": False, "reason": f"Failed to parse nvidia-smi output: {exc}"}
+    if not nvidia_gpus:
+        return {"ok": False, "reason": "Unexpected output format: no parseable GPU lines"}
+
+    others = []
+    for card in cards or []:
+        if (card.get("vendor") or "") == "nvidia":
+            continue
+        others.append({
+            "index": len(nvidia_gpus) + len(others),
+            "vendor": card.get("vendor") or "other",
+            "tunable": False,
+            "name": card.get("name") or card.get("driver") or "GPU",
+            "card": card.get("card", ""),
+            "kind": card.get("kind", "other"),
+        })
+
+    info = {"ok": True, "gpus": nvidia_gpus + others, "nvidia_count": len(nvidia_gpus)}
+    for key, value in nvidia_gpus[0].items():
+        if key not in ("index", "vendor", "tunable", "power_limit_headroom_pct"):
+            info[key] = value
 
     return info
 
@@ -236,6 +310,96 @@ NO_MEASURED_SPEEDUP = (
     "do nothing for decode speed; they do not change model output."
 )
 
+NO_SPEED_MEASUREMENT = (
+    "Saint has not measured how much unlock helps speed on this GPU, so it "
+    "will not give a speed percentage."
+)
+
+NOT_TUNABLE_REASON = (
+    "gpu-unlock does not apply to this GPU: nvidia-smi cannot tune it. "
+    "gpu-unlock only supports NVIDIA GPUs. No speed percentage is given."
+)
+
+
+def measured_speed_gain_pct(gpu_entry):
+    """Saved measurement of unlock vs locked speed for one GPU, in percent.
+
+    No benchmark in Saint records unlock vs locked speed before and after a
+    power or clock unlock, so this is always None today. Callers then print
+    NO_SPEED_MEASUREMENT instead of a number. Power-limit headroom is never
+    converted into a speed percentage.
+    """
+    return None
+
+
+def _fmt_w(value):
+    return ("%.0f W" % value) if value is not None else "not reported"
+
+
+def _render_one_gpu(gpu, number):
+    name = gpu.get("name") or "GPU"
+    label = "GPU %d: %s" % (number, name)
+    extras = []
+    if gpu.get("card"):
+        extras.append(str(gpu.get("card")))
+    if gpu.get("driver_version"):
+        extras.append("driver " + str(gpu.get("driver_version")))
+    elif not gpu.get("tunable") and gpu.get("kind"):
+        extras.append(str(gpu.get("kind")))
+    if extras:
+        label += " (" + ", ".join(extras) + ")"
+
+    if not gpu.get("tunable"):
+        return [label, "  " + NOT_TUNABLE_REASON]
+
+    lines = [label]
+    current = gpu.get("power_limit_w")
+    default = gpu.get("power_default_limit_w")
+    maximum = gpu.get("power_max_limit_w")
+    if current is not None or default is not None or maximum is not None:
+        lines.append("  power limit: current %s, default %s, maximum %s"
+                     % (_fmt_w(current), _fmt_w(default), _fmt_w(maximum)))
+    headroom = gpu.get("power_limit_headroom_pct")
+    if headroom is not None and current is not None and maximum is not None:
+        lines.append(
+            "  power-limit headroom: %.1f%% (from %.0f W up to %.0f W). This "
+            "is electrical headroom, not a measured speed gain."
+            % (headroom, current, maximum))
+    else:
+        lines.append("  power-limit headroom: none reported above the current limit.")
+    measured = measured_speed_gain_pct(gpu)
+    if measured is not None:
+        lines.append("  measured unlock speed gain: %.1f%% (saved measurement)." % measured)
+    else:
+        lines.append("  speed: " + NO_SPEED_MEASUREMENT)
+    return lines
+
+
+def render_gpu_lines(info):
+    """Read-only listing lines: every detected GPU, its power facts when the
+    card reports them, and an honest speed statement. No numbers are invented:
+    power-limit headroom is labeled as headroom, and a speed percentage is
+    only printed when a saved measurement exists (none does today)."""
+    gpus = (info or {}).get("gpus") or []
+    if not gpus and (info or {}).get("ok"):
+        # Older flat preflight dict without a "gpus" list: list the one GPU.
+        gpus = [{
+            "index": 0, "vendor": "nvidia", "tunable": True,
+            "name": info.get("name") or "NVIDIA GPU",
+            "driver_version": info.get("driver_version"),
+            "power_limit_w": info.get("power_limit_w"),
+            "power_default_limit_w": info.get("power_default_limit_w"),
+            "power_max_limit_w": info.get("power_max_limit_w"),
+            "power_limit_headroom_pct": power_limit_headroom_pct(
+                info.get("power_limit_w"), info.get("power_max_limit_w")),
+        }]
+    if not gpus:
+        return []
+    lines = ["GPUs detected on this machine: %d" % len(gpus)]
+    for number, gpu in enumerate(gpus, 1):
+        lines.extend(_render_one_gpu(gpu, number))
+    return lines
+
 
 def main_flow(argv_accept, info, sensor=None, **kw):
     """Produce the final advisory text based on user acceptance.
@@ -281,6 +445,18 @@ def main_flow(argv_accept, info, sensor=None, **kw):
         )
 
     lines = [WARNING_BANNER, ""]
+
+    lines.extend(render_gpu_lines(info))
+    if info.get("gpus"):
+        lines.append("")
+        tunable_nvidia = [g for g in info.get("gpus", [])
+                          if g.get("tunable") and g.get("vendor") == "nvidia"]
+        if len(tunable_nvidia) > 1:
+            lines.append(
+                "Note: the printed nvidia-smi commands apply to every NVIDIA "
+                "GPU at once; the limits were validated against the first card."
+            )
+            lines.append("")
 
     if result["apply"]:
         lines.append("To apply changes, run:")

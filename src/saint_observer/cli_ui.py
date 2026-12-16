@@ -100,7 +100,7 @@ class CliUiDeps:
 
     def __init__(self, dirs=None, model=None, state_dir=None, hardware=None,
                  scan_fn=None, plan_fn=None, os_sensor=None, gpu_run=None,
-                 export_fn=None):
+                 gpu_cards=None, export_fn=None):
         self.dirs = dirs
         self.model = model
         self.state_dir = state_dir
@@ -109,6 +109,7 @@ class CliUiDeps:
         self.plan_fn = plan_fn
         self.os_sensor = os_sensor
         self.gpu_run = gpu_run
+        self.gpu_cards = gpu_cards
         self.export_fn = export_fn
         self._sensor = None
 
@@ -536,6 +537,15 @@ class CliUi:
             return
         self.write("\n".join(gate["lines"]))
         self.write(GPU_WARNING_PLAIN)
+        # Read-only listing of every GPU, shown before the confirmation so
+        # the decision is informed. Only the preflight query ever runs.
+        info = gpu_unlock.preflight(run=self.deps.gpu_run,
+                                    cards=self.deps.gpu_cards)
+        if info.get("ok"):
+            self.write("\n".join(gpu_unlock.render_gpu_lines(info)))
+        else:
+            self.write("GPU listing unavailable: %s"
+                       % info.get("reason", "unknown error"))
         self.write(gpu_unlock.NO_MEASURED_SPEEDUP)
         answer = self.ask("Type y to confirm you accept the risk and view "
                           "the commands (Saint only prints them and never "
@@ -544,7 +554,6 @@ class CliUi:
             self.write("Not confirmed. No commands were shown. Nothing was "
                        "changed.")
             return
-        info = gpu_unlock.preflight(run=self.deps.gpu_run)
         if not info.get("ok"):
             self.write(_plain(gpu_unlock.main_flow(True, info, sensor=sensor)))
             return

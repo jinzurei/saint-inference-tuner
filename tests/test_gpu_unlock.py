@@ -61,7 +61,7 @@ class TestPreflight(unittest.TestCase):
         def fake_run(cmd):
             return None
 
-        result = gpu_unlock.preflight(run=fake_run)
+        result = gpu_unlock.preflight(run=fake_run, cards=[])
         self.assertFalse(result["ok"])
         self.assertIn("reason", result)
 
@@ -70,7 +70,7 @@ class TestPreflight(unittest.TestCase):
         def fake_run(cmd):
             return "SomeGPU, 1.0, 100"
 
-        result = gpu_unlock.preflight(run=fake_run)
+        result = gpu_unlock.preflight(run=fake_run, cards=[])
         self.assertFalse(result["ok"])
         self.assertIn("reason", result)
 
@@ -79,7 +79,7 @@ class TestPreflight(unittest.TestCase):
         def fake_run(cmd):
             return ""
 
-        result = gpu_unlock.preflight(run=fake_run)
+        result = gpu_unlock.preflight(run=fake_run, cards=[])
         self.assertFalse(result["ok"])
         self.assertIn("reason", result)
 
@@ -88,7 +88,7 @@ class TestPreflight(unittest.TestCase):
         def fake_run(cmd):
             return "NVIDIA GeForce RTX 3090, 535.129.03, 280, 280, 350, 1860, 9751"
 
-        result = gpu_unlock.preflight(run=fake_run)
+        result = gpu_unlock.preflight(run=fake_run, cards=[])
         self.assertTrue(result["ok"])
         self.assertEqual(result["name"], "NVIDIA GeForce RTX 3090")
         self.assertEqual(result["driver_version"], "535.129.03")
@@ -97,6 +97,125 @@ class TestPreflight(unittest.TestCase):
         self.assertAlmostEqual(result["power_max_limit_w"], 350.0)
         self.assertAlmostEqual(result["clocks_max_sm_mhz"], 1860.0)
         self.assertAlmostEqual(result["clocks_max_mem_mhz"], 9751.0)
+
+    def test_preflight_parses_every_nvidia_line(self):
+        """Every nvidia-smi GPU line becomes a gpus entry, not only the first."""
+        def fake_run(cmd):
+            return ("NVIDIA GeForce RTX 5060 Ti, 570.00, 180, 180, 216, 3120, 14001\n"
+                    "NVIDIA GeForce RTX 3090, 535.129.03, 280, 280, 350, 1860, 9751")
+
+        result = gpu_unlock.preflight(run=fake_run, cards=[])
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["nvidia_count"], 2)
+        self.assertEqual(len(result["gpus"]), 2)
+        self.assertEqual(result["gpus"][0]["name"], "NVIDIA GeForce RTX 5060 Ti")
+        self.assertEqual(result["gpus"][1]["name"], "NVIDIA GeForce RTX 3090")
+        self.assertTrue(all(g["tunable"] for g in result["gpus"]))
+        # Flat first-GPU keys stay for existing callers like plan().
+        self.assertEqual(result["name"], "NVIDIA GeForce RTX 5060 Ti")
+        self.assertAlmostEqual(result["power_max_limit_w"], 216.0)
+
+    def test_preflight_includes_non_nvidia_card_as_not_tunable(self):
+        """A DRM card that is not NVIDIA is listed and marked not tunable."""
+        def fake_run(cmd):
+            return "NVIDIA GeForce RTX 5060 Ti, 570.00, 180, 180, 216, 3120, 14001"
+
+        cards = [{"card": "card1", "driver": "amdgpu", "vendor": "amd",
+                  "kind": "integrated",
+                  "name": "AMD Radeon 610M (Granite Ridge iGPU)",
+                  "device_id": "13c0"}]
+        result = gpu_unlock.preflight(run=fake_run, cards=cards)
+        self.assertTrue(result["ok"])
+        self.assertEqual(len(result["gpus"]), 2)
+        amd = result["gpus"][1]
+        self.assertFalse(amd["tunable"])
+        self.assertEqual(amd["vendor"], "amd")
+        self.assertEqual(amd["kind"], "integrated")
+        self.assertIn("AMD Radeon 610M", amd["name"])
+        # NVIDIA cards from DRM are not duplicated in the extra list.
+        self.assertEqual(result["nvidia_count"], 1)
+
+
+class TestHeadroom(unittest.TestCase):
+    """Tests for the power-limit headroom percentage."""
+
+    def test_headroom_percent(self):
+        self.assertEqual(gpu_unlock.power_limit_headroom_pct(180.0, 216.0), 20.0)
+        self.assertEqual(gpu_unlock.power_limit_headroom_pct(280.0, 350.0), 25.0)
+
+    def test_no_headroom_when_max_not_above_current(self):
+        self.assertIsNone(gpu_unlock.power_limit_headroom_pct(180.0, 180.0))
+        self.assertIsNone(gpu_unlock.power_limit_headroom_pct(180.0, 150.0))
+
+    def test_headroom_missing_or_bad_values(self):
+        self.assertIsNone(gpu_unlock.power_limit_headroom_pct(None, 216.0))
+        self.assertIsNone(gpu_unlock.power_limit_headroom_pct("n/a", 216.0))
+        self.assertIsNone(gpu_unlock.power_limit_headroom_pct(0.0, 216.0))
+
+
+class TestGpuListing(unittest.TestCase):
+    """Tests for the all-GPU listing renderer."""
+
+    def _info(self):
+        def fake_run(cmd):
+            return "NVIDIA GeForce RTX 5060 Ti, 570.00, 180, 180, 216, 3120, 14001"
+
+        cards = [{"card": "card1", "driver": "amdgpu", "vendor": "amd",
+                  "kind": "integrated",
+                  "name": "AMD Radeon 610M (Granite Ridge iGPU)",
+                  "device_id": "13c0"}]
+        return gpu_unlock.preflight(run=fake_run, cards=cards)
+
+    def test_lists_every_gpu(self):
+        lines = gpu_unlock.render_gpu_lines(self._info())
+        text = "\n".join(lines)
+        self.assertIn("GPUs detected on this machine: 2", text)
+        self.assertIn("NVIDIA GeForce RTX 5060 Ti", text)
+        self.assertIn("AMD Radeon 610M", text)
+
+    def test_nvidia_entry_shows_limits_and_headroom(self):
+        lines = gpu_unlock.render_gpu_lines(self._info())
+        text = "\n".join(lines)
+        self.assertIn("power limit: current 180 W, default 180 W, maximum 216 W", text)
+        self.assertIn("power-limit headroom: 20.0%", text)
+        self.assertIn("not a measured speed gain", text)
+
+    def test_no_invented_speed_percentage(self):
+        lines = gpu_unlock.render_gpu_lines(self._info())
+        text = "\n".join(lines)
+        self.assertIsNone(gpu_unlock.measured_speed_gain_pct({}))
+        self.assertIn(gpu_unlock.NO_SPEED_MEASUREMENT, text)
+        # The only percentage allowed in the listing is the power-limit
+        # headroom figure; no speed percentage is printed.
+        for line in lines:
+            if "%" in line:
+                self.assertIn("power-limit headroom", line,
+                              "percentage outside headroom leaked: " + line)
+
+    def test_non_nvidia_gpu_says_unlock_does_not_apply(self):
+        text = "\n".join(gpu_unlock.render_gpu_lines(self._info()))
+        self.assertIn("gpu-unlock does not apply to this GPU", text)
+        self.assertIn("nvidia-smi cannot tune it", text)
+        self.assertIn("No speed percentage is given.", text)
+
+    def test_no_headroom_reported_as_none(self):
+        def fake_run(cmd):
+            return "NVIDIA GeForce RTX 3090, 535.129.03, 350, 280, 350, 1860, 9751"
+
+        info = gpu_unlock.preflight(run=fake_run, cards=[])
+        self.assertIsNone(info["gpus"][0]["power_limit_headroom_pct"])
+        text = "\n".join(gpu_unlock.render_gpu_lines(info))
+        self.assertIn("none reported above the current limit", text)
+        self.assertNotIn("power-limit headroom: 0.0%", text)
+
+    def test_flat_dict_without_gpus_list_still_renders(self):
+        info = {"ok": True, "name": "NVIDIA GeForce RTX 3090",
+                "driver_version": "535.129.03", "power_limit_w": 280.0,
+                "power_default_limit_w": 280.0, "power_max_limit_w": 350.0,
+                "clocks_max_sm_mhz": 1860.0, "clocks_max_mem_mhz": 9751.0}
+        text = "\n".join(gpu_unlock.render_gpu_lines(info))
+        self.assertIn("GPUs detected on this machine: 1", text)
+        self.assertIn("power-limit headroom: 25.0%", text)
 
 
 class TestPlan(unittest.TestCase):
@@ -209,6 +328,24 @@ class TestMainFlow(unittest.TestCase):
         result = gpu_unlock.main_flow(True, info, power_limit_w=999.0)
         self.assertIn(gpu_unlock.WARNING_BANNER, result)
         self.assertIn("exceeds the maximum", result)
+
+    def test_main_flow_lists_all_detected_gpus(self):
+        """Accepted output lists every GPU with headroom and no speed percentage."""
+        def fake_run(cmd):
+            return "NVIDIA GeForce RTX 5060 Ti, 570.00, 180, 180, 216, 3120, 14001"
+
+        cards = [{"card": "card1", "driver": "amdgpu", "vendor": "amd",
+                  "kind": "integrated",
+                  "name": "AMD Radeon 610M (Granite Ridge iGPU)",
+                  "device_id": "13c0"}]
+        info = gpu_unlock.preflight(run=fake_run, cards=cards)
+        result = gpu_unlock.main_flow(True, info, power_limit_w=200.0)
+        self.assertIn("GPUs detected on this machine: 2", result)
+        self.assertIn("power-limit headroom: 20.0%", result)
+        self.assertIn(gpu_unlock.NO_SPEED_MEASUREMENT, result)
+        self.assertIn("gpu-unlock does not apply to this GPU", result)
+        self.assertIn("sudo nvidia-smi -pl 200.0", result)
+        self.assertNotIn("nvidia-smi -i", result)
 
 
 if __name__ == "__main__":
