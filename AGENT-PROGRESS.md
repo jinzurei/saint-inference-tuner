@@ -269,3 +269,9 @@ TMPDIR: `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-ladder-restore-202
 - All created test fixtures and logs remain under the requested TMPDIR; exact fixture paths are listed in `LADDER-RESTORE-20261216-1040.md`. No cleanup was performed.
 
 Wrote `LADDER-RESTORE-20261216-1040.md`. Next: review the final diff and commit locally on this branch only.
+
+### Step 3: Local checkpoint
+
+- Commit `d5b5013` (`Restore recorded ngram-MTP ladder upgrade`) was created on `copilot-ladder-restore-20261216-1040` with the requested identity and co-author trailer.
+- The commit contains the restored row and text, focused tests, report, and this progress log. No push or merge was performed.
+- Pre-existing untracked `BRIEF.md` and `copilot.log` remain untouched. The external progress file is `/home/jin/saint-update2-20261210-1905/progress-multi-20261216-0711/copilot-ladder-restore-20261216-1040.md`.
