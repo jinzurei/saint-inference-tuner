@@ -138,7 +138,10 @@ ENGINE_CATALOG_EXAMPLES = """examples:
 
 BUCKWELL_EXAMPLES = """examples:
   saint-tuner buckwell
-  saint-tuner buckwell --model PATH --tokens 1,2,3
+  saint-tuner buckwell --model PATH --tokens 1,2,3 --max-new 32
+  saint-tuner buckwell --model PATH --tokens 1,2,3 --max-new 32 --kv int8 --seed 7
+  saint-tuner buckwell --model PATH --tokens 1,2,3 --max-new 32 --run
+  saint-tuner buckwell --model PATH --tokens 1,2,3 --json
 """
 
 SPEC_POLICY_EXAMPLES = """examples:
@@ -1810,22 +1813,65 @@ def build_parser(prog=None):
     ec.add_argument("--json", action="store_true", help="print the catalog as JSON")
 
     from . import buckwell_cli
+    from .engines import buckwell
     bw = sp.add_parser(
         "buckwell",
-        help="advice only: print a copy-only Buckwell launch plan",
+        help="advice-only Buckwell launch plan, or explicit one-shot generation with --run",
         description=("Print an advice-only launch plan for the Buckwell patch on Basalt. "
-                     "Saint does not build, start or execute Buckwell. The plan requires an "
+                     "Without --run, Saint never starts Buckwell. The plan requires an "
                      "existing binary named by SAINT_BUCKWELL_BIN, an existing explicit "
-                     "--model path and explicit --tokens. It prints an explanation if any "
-                     "input or OS support is missing; Saint never invents paths or token IDs. "
-                     "Buckwell changes output. Its live smoke test generated tokens but did "
-                     "not establish speed or output identity."),
+                     "--model .basalt path and explicit --tokens. With --run, Saint executes "
+                     "that exact one-shot command once under a bounded timeout and parses the "
+                     "returned token IDs and engine-reported timings. Buckwell changes output; "
+                     "Saint claims no speedup or output identity."),
         epilog=_ex(BUCKWELL_EXAMPLES, prog), formatter_class=_Fmt)
     bw.add_argument("--model", default=None, metavar="PATH",
-                    help="explicit existing model file; Saint does not guess a model path")
+                    help="explicit existing .basalt model pack; Saint does not guess a model path")
     bw.add_argument("--tokens", default=None, type=buckwell_cli.parse_token_ids,
                     metavar="ID,ID,...",
                     help="explicit comma-separated non-negative token IDs; no IDs are invented")
+    bw.add_argument("--max-new", default=None,
+                    type=buckwell_cli.parse_int_in_range(1, buckwell.MAX_NEW_LIMIT, "--max-new"),
+                    metavar="N", help="tokens to generate (1..65536; engine default 16)")
+    bw.add_argument("--max-context", default=None,
+                    type=buckwell_cli.parse_int_in_range(1, buckwell.MAX_CONTEXT_LIMIT, "--max-context"),
+                    metavar="N", help="KV/state context capacity that must fit prompt plus --max-new")
+    bw.add_argument("--kv", default=None, choices=buckwell.KV_TYPES,
+                    help="KV cache storage format (engine default fp16)")
+    bw.add_argument("--spec", default=None,
+                    type=buckwell_cli.parse_int_in_range(0, buckwell.MAX_SPEC, "--spec"),
+                    metavar="N", help="speculative verify window (0 or 1 disables drafting)")
+    bw.add_argument("--seed", default=None,
+                    type=buckwell_cli.parse_int_in_range(0, buckwell.MAX_SEED, "--seed"),
+                    metavar="S", help="unsigned 64-bit sampling seed (enables sampling)")
+    bw.add_argument("--temperature", default=None,
+                    type=buckwell_cli.parse_float_in_range(0.0, 100.0, "--temperature"),
+                    metavar="F", help="sampling temperature >= 0 (0 is greedy)")
+    bw.add_argument("--top-k", default=None,
+                    type=buckwell_cli.parse_int_in_range(0, 1000000, "--top-k"),
+                    metavar="N", help="top-k sampling limit (0 keeps the whole vocabulary)")
+    bw.add_argument("--top-p", default=None,
+                    type=buckwell_cli.parse_float_in_range(0.0, 1.0, "--top-p", lo_open=True),
+                    metavar="F", help="nucleus sampling probability in (0, 1]")
+    bw.add_argument("--stop-eos", action="store_true",
+                    help="stop generation when the model emits an end-of-turn token")
+    bw.add_argument("--reproducible", action="store_true",
+                    help="use fixed costs for repeatable greedy replay")
+    bw.add_argument("--route-tail-skip", default=None,
+                    type=buckwell_cli.parse_int_in_range(1, buckwell.MAX_ROUTE_TAIL_SKIP, "--route-tail-skip"),
+                    metavar="R", help="opt-in lossy expert tail skip rank (changes output)")
+    bw.add_argument("--relaxed-drafting", default=None,
+                    type=buckwell_cli.parse_float_in_range(0.0, 1.0, "--relaxed-drafting", lo_open=True),
+                    metavar="P", help="opt-in lossy draft acceptance probability in (0, 1] (changes output)")
+    bw.add_argument("--run", action="store_true",
+                    help="explicitly execute the one-shot generation command once instead of printing advice only")
+    bw.add_argument("--timeout", default=buckwell.DEFAULT_TIMEOUT_S,
+                    type=buckwell_cli.parse_float_in_range(0.0, 86400.0, "--timeout", lo_open=True),
+                    metavar="SECONDS", help="bounded timeout for --run (default 180 seconds)")
+    bw.add_argument("--memory-cap-gib", default=None,
+                    type=buckwell_cli.parse_float_in_range(0.5, 4096.0, "--memory-cap-gib"),
+                    metavar="GIB", help="wrap --run in a systemd user scope with this MemoryMax cap")
+    bw.add_argument("--json", action="store_true", help="print the launch plan or --run result as JSON")
 
     sp.add_parser(
         "ternary-kernel",
@@ -2453,8 +2499,13 @@ def main(argv=None):
         return _engine_catalog_main(a, ap)
     if cmd == "buckwell":
         from . import buckwell_cli, oslayer
-        print(buckwell_cli.render_text(a, sensor=oslayer.detect()))
-        return 0
+        sensor = oslayer.detect()
+        if getattr(a, "json", False):
+            text, rc = buckwell_cli.render_json_with_status(a, sensor=sensor)
+        else:
+            text, rc = buckwell_cli.render_with_status(a, sensor=sensor)
+        print(text)
+        return rc
     if cmd == "ternary-kernel":
         from . import ternary_kernel
         return ternary_kernel.cmd_ternary_kernel()

@@ -105,3 +105,22 @@ Next step:
 - Did not edit `src/saint_observer/engines/buckwell.py`, `src/saint_observer/hints.py`, or README.md.
 - Focused validation: `tests/test_buckwell_cli.py tests/test_buckwell_adapter.py tests/test_cli.py tests/test_engine_catalog.py`: 56 passed, 88 subtests passed. CLI help and missing-input smoke output also checked; `git diff --check` passed.
 - Test scratch retained under `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-buckwell-cli-20261216-0758`: persistent `saint-cli-test-*` directories and `pytest-buckwell-cli-20261216-0805-01`. The final pytest invocation used fresh `--basetemp=/home/jin/saint-update2-20261210-1905/tmpdir-copilot-buckwell-cli-20261216-0758/pytest-buckwell-cli-20261216-0805-04`.
+
+## Buckwell engine path (2026-12-16, kimi-buckwell-path-20261216-0826)
+
+Branch: `kimi-buckwell-path-20261216-0826` (base `38c5b6a`)
+TMPDIR: `/home/jin/saint-update2-20261210-1905/tmpdir-kimi-buckwell-path-20261216-0826`
+
+- Extended `src/saint_observer/engines/buckwell.py` from a 3-token smoke-test argv builder into a full engine path:
+  - Model path expansion (`~`), `.gguf` refusal, model readability and binary executability checks.
+  - Validated generation flags: `--max-new`, `--max-context` (with prompt/context fit check), `--kv`, `--spec`, `--stop-eos`, `--eos-ids`, `--seed`, `--temperature`, `--top-k`, `--top-p`, `--reproducible`, opt-in lossy `--route-tail-skip` / `--relaxed-drafting` (tracked in `lossy_flags`), and conflict-checked `extra_args`.
+  - `serve_command`, `scoped_argv` (reuses Basalt's systemd user memory-cap scope and forwards `TMPDIR`).
+  - Response parsing for both Qwen4 `output  :` blocks and generic `T <id>` lines plus engine-reported decode/prefill rates; native `--serve` line protocol (`build_gen_request`, `parse_serve_line`).
+  - Explicit `run_generation` (bounded timeout, error paths via `BuckwellError`) and resident `BuckwellSession` (`READY`/`GEN`/`T`/`DONE`/`ERR`/`QUIT`). Default `launch_plan` and CLI remain advice-only and never start the engine.
+- Wired new flags plus explicit `--run` and `--json` into `saint-tuner buckwell` (`buckwell_cli.py`, `cli.py`, `describe.py`).
+- Tests: updated `test_buckwell_adapter.py` and `test_buckwell_cli.py`; added `test_buckwell_engine_path.py` (28 tests). Focused run: 147 passed, 126 subtests passed (1 deselected dash-scan test that trips on the untracked harness `kimi.log`). Pre-existing `test_cli_ui_menu_coverage.py` failure for `buckwell` at `38c5b6a` left untouched.
+- Live bounded verification on Laplace (stock-base NVFP4 pack, 13 GiB systemd scope, 180 s timeout):
+  - One-shot `--run --json` with `--tokens 1,2,3,4,5,6,7,8 --max-new 24`: exit 0, 24 tokens generated, engine-reported decode 22.92 tok/s (not a speedup claim).
+  - Resident `BuckwellSession` `--serve` `GEN 8 1,2,3,4,5,6,7,8`: 8 tokens, `finish=length`, clean `QUIT`. `llm-swap-proxy` stayed active and GPU power limit stayed 180 W.
+- Report: `BUCKWELL-PATH-20261216-0826.md`. Evidence: `/home/jin/saint-update2-20261210-1905/buckwell-path-evidence-20261216-0826-01/`.
+- Kept scratch: `pytest-buckwell-20261216-01`..`06` and `pytest-0*.out`/`.err` under the named TMPDIR. Nothing deleted.

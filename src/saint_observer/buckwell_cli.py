@@ -1,9 +1,12 @@
-"""Advice-only Saint CLI output for a local Buckwell launch plan."""
+"""Advice-only Saint CLI output and explicit --run path for local Buckwell."""
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shlex
+
+from .engines import buckwell
 
 
 def parse_token_ids(value):
@@ -18,23 +21,180 @@ def parse_token_ids(value):
         raise argparse.ArgumentTypeError(
             "token IDs must be a comma-separated list of non-negative integers"
         ) from exc
-    if any(token < 0 for token in tokens):
-        raise argparse.ArgumentTypeError("token IDs must be non-negative integers")
+    if any(token < 0 or token > buckwell.MAX_TOKEN_ID for token in tokens):
+        raise argparse.ArgumentTypeError(
+            "token IDs must be non-negative 32-bit integers"
+        )
     return tokens
 
 
-def render_text(args, sensor=None):
+def parse_int_in_range(lo, hi, label):
+    def _parse(value):
+        try:
+            number = int(value)
+        except ValueError as exc:
+            raise argparse.ArgumentTypeError("%s must be an integer" % label) from exc
+        if not (lo <= number <= hi):
+            raise argparse.ArgumentTypeError(
+                "%s must be between %d and %d" % (label, lo, hi)
+            )
+        return number
+
+    return _parse
+
+
+def parse_float_in_range(lo, hi, label, *, lo_open=False):
+    def _parse(value):
+        try:
+            number = float(value)
+        except ValueError as exc:
+            raise argparse.ArgumentTypeError("%s must be a number" % label) from exc
+        below = number <= lo if lo_open else number < lo
+        if below or number > hi:
+            raise argparse.ArgumentTypeError("%s is outside the supported range" % label)
+        return number
+
+    return _parse
+
+
+def _plan_kwargs(args):
+    return {
+        "max_new": getattr(args, "max_new", None),
+        "max_context": getattr(args, "max_context", None),
+        "kv": getattr(args, "kv", None),
+        "spec": getattr(args, "spec", None),
+        "stop_eos": bool(getattr(args, "stop_eos", False)),
+        "seed": getattr(args, "seed", None),
+        "temperature": getattr(args, "temperature", None),
+        "top_k": getattr(args, "top_k", None),
+        "top_p": getattr(args, "top_p", None),
+        "reproducible": bool(getattr(args, "reproducible", False)),
+        "route_tail_skip": getattr(args, "route_tail_skip", None),
+        "relaxed_drafting": getattr(args, "relaxed_drafting", None),
+        "memory_cap_gib": getattr(args, "memory_cap_gib", None),
+    }
+
+
+def _sensor_dict(sensor):
     from . import oslayer
-    from .engines import buckwell
 
     if sensor is None:
         sensor = oslayer.detect()
     if not isinstance(sensor, dict):
         sensor = {"os": "unknown", "features": {}}
+    return sensor
 
+
+def build_plan(args, sensor=None):
+    sensor = _sensor_dict(sensor)
+    available, reason = buckwell.availability(sensor)
+    if not available:
+        raise RuntimeError(reason)
+    binary = os.environ.get(buckwell.BUCKWELL_LAUNCH_ENV, "")
+    model_path = getattr(args, "model", None)
+    tokens = getattr(args, "tokens", None)
+    if not binary or not os.path.isfile(binary):
+        raise RuntimeError("Buckwell binary is not configured or does not exist.")
+    if not model_path or not os.path.isfile(model_path):
+        raise RuntimeError("An existing --model path is required.")
+    if tokens is None:
+        raise RuntimeError("Explicit --tokens are required.")
+    return buckwell.launch_plan(
+        sensor, model_path=model_path, tokens=tokens, **_plan_kwargs(args)
+    )
+
+
+def render_json_with_status(args, sensor=None, runner=None):
+    sensor = _sensor_dict(sensor)
+    available, reason = buckwell.availability(sensor)
+    payload = {
+        "engine": buckwell.BUCKWELL_ENGINE_ID,
+        "os": sensor.get("os", "unknown"),
+        "available": available,
+        "reason": reason,
+        "label": buckwell.OUTPUT_LABEL,
+        "trust_tier": buckwell.TRUST_TIER,
+    }
+    if not available:
+        payload["error"] = reason
+        return json.dumps(payload, indent=2), (1 if getattr(args, "run", False) else 0)
+    try:
+        plan = build_plan(args, sensor=sensor)
+    except RuntimeError as exc:
+        payload["error"] = str(exc)
+        return json.dumps(payload, indent=2), (1 if getattr(args, "run", False) else 0)
+    if getattr(args, "run", False):
+        try:
+            result = buckwell.run_generation(
+                plan,
+                timeout=getattr(args, "timeout", buckwell.DEFAULT_TIMEOUT_S),
+                environ=dict(os.environ),
+                runner=runner,
+            )
+        except buckwell.BuckwellError as exc:
+            payload["plan"] = plan
+            payload["error"] = str(exc)
+            payload["exit_code"] = exc.exit_code
+            return json.dumps(payload, indent=2), 1
+        result.pop("executed_argv", None)
+        payload["plan"] = plan
+        payload["result"] = result
+    else:
+        payload["plan"] = plan
+    return json.dumps(payload, indent=2), 0
+
+
+def render_json(args, sensor=None, runner=None):
+    return render_json_with_status(args, sensor=sensor, runner=runner)[0]
+
+
+def _render_run_lines(args, plan, runner):
+    lines = [
+        "",
+        "Explicit --run requested: executing the planned one-shot command once.",
+    ]
+    try:
+        result = buckwell.run_generation(
+            plan,
+            timeout=getattr(args, "timeout", buckwell.DEFAULT_TIMEOUT_S),
+            environ=dict(os.environ),
+            runner=runner,
+        )
+    except buckwell.BuckwellError as exc:
+        lines.append("Buckwell generation failed: %s" % exc)
+        return lines, 1
+    lines.extend((
+        "Generated token IDs: %s" % " ".join(str(t) for t in result["tokens"]),
+        "Generated tokens: %d" % result["n_generated"],
+        "Tokens MD5: %s" % result["tokens_md5"],
+        "Decode tok/s: %s (%s)"
+        % (result["decode_tps"], result["speed_source"] or "not reported"),
+        "Prefill tok/s: %s (%s)"
+        % (result["prefill_tps"], result["speed_source"] or "not reported"),
+        "Wall seconds (including model load): %.3f" % result["wall_s"],
+        "Output label: %s" % result["label"],
+        "Saint ran this once at your explicit --run request; these are "
+        "engine-reported rates, not a Saint speedup or output-identity result.",
+    ))
+    return lines, 0
+
+
+def render_text(args, sensor=None, runner=None):
+    return render_with_status(args, sensor=sensor, runner=runner)[0]
+
+
+def render_with_status(args, sensor=None, runner=None):
+    from . import oslayer
+
+    sensor = _sensor_dict(sensor)
+    is_run = bool(getattr(args, "run", False))
     available, reason = buckwell.availability(sensor)
     lines = [
-        "Buckwell launch plan (advice only; Saint never starts or executes it).",
+        (
+            "Buckwell explicit generation run (--run requested by the caller)."
+            if is_run
+            else "Buckwell launch plan (advice only; Saint never starts or executes it)."
+        ),
         "OS detected: " + oslayer.detected_os_phrase(sensor),
         "",
         "OS support details:",
@@ -90,33 +250,45 @@ def render_text(args, sensor=None):
             "not invent token IDs."
         )
 
+    plan = None
     if not available:
         lines.append("Buckwell is not recommended here: " + reason)
     elif binary_present and model_present and tokens is not None:
         try:
-            plan = buckwell.launch_plan(
-                sensor, model_path=model_path, tokens=tokens
-            )
+            plan = build_plan(args, sensor=sensor)
         except RuntimeError as exc:
             lines.append("Launch plan unavailable: " + str(exc))
         else:
             lines.extend((
                 "",
-                "Copy-only command plan:",
+                "Explicit run command:" if is_run else "Copy-only command plan:",
                 shlex.join(plan["argv"]),
                 "Output label: " + plan["label"],
                 "Trust: " + plan["trust_tier"],
             ))
+            if plan["lossy_flags"]:
+                lines.append(
+                    "Lossy routing flags active (changes output): "
+                    + ", ".join(plan["lossy_flags"])
+                )
     else:
         lines.append(
             "Launch plan unavailable until the required OS support, binary, "
             "model file and token IDs are confirmed."
         )
 
+    if is_run:
+        if plan is None:
+            lines.extend(("", "Buckwell generation not run: no valid launch plan."))
+            return "\n".join(lines), 1
+        run_lines, rc = _render_run_lines(args, plan, runner)
+        lines.extend(run_lines)
+        return "\n".join(lines), rc
+
     lines.extend((
         "",
         "Approval wording: Do you explicitly approve running this exact "
         "command yourself? Answer yes or no. Saint does not collect that "
-        "answer and will never execute the command.",
+        "answer and will never execute the command unless you pass --run.",
     ))
-    return "\n".join(lines)
+    return "\n".join(lines), 0

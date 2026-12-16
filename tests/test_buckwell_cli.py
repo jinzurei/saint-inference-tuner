@@ -42,6 +42,7 @@ class BuckwellCliTests(unittest.TestCase):
                                 {"SAINT_BUCKWELL_BIN": "/local/buckwell"}), \
                 mock.patch.object(buckwell_cli.os.path, "isfile",
                                   return_value=True), \
+                mock.patch.object(buckwell.os, "access", return_value=True), \
                 mock.patch.object(buckwell, "launch_plan",
                                   wraps=buckwell.launch_plan) as plan, \
                 contextlib.redirect_stdout(output):
