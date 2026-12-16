@@ -85,6 +85,7 @@ COMMAND_TO_FEATURE = {
     "time-to-answer": ("time-to-answer",),
     "speed-levers": ("speed-levers",),
     "turboquant": ("turboquant",),
+    "upgrade-stacker": ("upgrade-stacker",),
     "prompt-cache": ("prompt-cache",),
     "batch-tuning": ("batch-tuning",),
     "engine-catalog": ("engine-catalog",),

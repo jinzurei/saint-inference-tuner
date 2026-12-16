@@ -252,3 +252,68 @@ unknown OS (and does not recommend the feature there).
 - Focused validation passed: 156 tests passed and 201 subtests passed across tests/test_cli.py, tests/test_cli_ui.py, tests/test_cli_ui_menu_coverage.py, tests/test_cli_os_notes.py, tests/test_profile_store.py, and tests/test_profile_store_identity.py. `git diff --check` passed. Verified listings and winner output on Linux, Windows, macOS, and unknown OS; missing-store/parser errors include OS notes; borrowed metadata is retained; source store bytes remain unchanged. Files changed: profile_store_cli.py, cli.py, cli_ui.py, describe.py, test_cli.py, test_cli_os_notes.py, test_cli_ui.py, test_cli_ui_menu_coverage.py, PROGRESS.md. Next: create the requested local checkpoint commit, then verify commit and clean worktree.
 
 - Checkpoint commit verified: 9e477719101db6578b433e8112794d81c84a1d26 on copilot-profile-store-20261216-0711; based on 7aa43af and not pushed. Commit includes the CLI, UI, describe metadata, tests, and progress notes. Working tree is clean. Validation remains 156 passed and 201 subtests passed; no further implementation step is pending.
+
+# PROGRESS: read-only upgrade-stacker CLI (2026-12-16)
+
+## Task
+
+Expose the existing upgrade stacker as a read-only CLI command on branch
+kimi-stacker-20261216-0711 (base 7aa43af). TMPDIR on disk at
+/home/jin/saint-update2-20261210-1905/tmpdir-kimi-stacker-20261216-0711.
+
+## What is done
+
+- New module `src/saint_observer/upgrade_stacker_cli.py`: entry point
+  `show_upgrade_stacker(args, sensor=None, out=None, err=None)`. Reuses
+  `upgrade_stacker` only; takes no measurements, so nothing it prints is ever
+  labeled verified. Modes: `--engine NAME` only -> applicability matrix plus
+  stackable combinations; `--methods id,id` -> stack result via
+  `upgrade_stacker.stack` with no factors and no combo measurement;
+  `--json` for both. Output-changing methods are marked. Missing `--engine`
+  prints what the command needs plus the per-feature OS explanation to stderr
+  and exits 2; unknown method id exits 2 the same way; unknown engine fails
+  safe to unknown verdicts. Any OS name other than linux/windows/macos prints
+  exactly "Saint could not confirm support on this machine, so it will not
+  recommend this." Per-feature OS notes name the detected OS and give
+  Linux/Windows/macOS differences for llama_cpp_cuda, llama_cpp_metal, basalt
+  and cuda_server_engines, including when support is unknown.
+- `src/saint_observer/cli.py`: top docstring list, UPGRADE_STACKER_EXAMPLES,
+  parser registration (after turboquant), dispatch, usage_error_os_notes
+  branch, and the cli-ui description phrase "the read-only upgrade stacker".
+- `src/saint_observer/describe.py`: upgrade-stacker added to exit code 0 and
+  code 2 subcommand lists.
+- `src/saint_observer/cli_ui.py`: EXPERT_FEATURES entry
+  ("upgrade-stacker", ...) after turboquant, and CliUi.show_upgrade_stacker
+  (prompts for engine and optional methods, then calls the module handler).
+- Tests: `tests/test_cli.py` SUBCOMMANDS, `tests/test_cli_ui.py` expert OS
+  inputs map, `tests/test_cli_ui_menu_coverage.py` COMMAND_TO_FEATURE all
+  gained upgrade-stacker. New `tests/test_upgrade_stacker_cli.py` with 18
+  tests covering matrix/stack/json/conflict/missing-engine/unknown
+  method/unknown engine/unknown OS/cli-ui/guardrails.
+
+## Test results so far
+
+- tests/test_upgrade_stacker_cli.py: 18 passed, 20 subtests passed.
+- tests/test_cli.py, test_cli_ui_menu_coverage.py, test_upgrade_stacker.py,
+  test_turboquant.py: 62 passed, 209 subtests passed.
+- tests/test_cli_ui.py: 85 passed.
+- Full suite: running in background (SIGHUP ignored by the runner, as before).
+
+## Next steps
+
+- Wait for full suite, then checkpoint commit locally (git -c user.name=Jin
+  -c user.email=103797680+jinzurei@users.noreply.github.com commit), no push,
+  no merge into update-2-dev.
+
+
+## Full suite result (2026-12-16)
+
+- Full suite: 2701 passed, 5 skipped, 937 subtests passed (51 s), with this
+  worktree's src on PYTHONPATH and TMPDIR on disk at
+  /home/jin/saint-update2-20261210-1905/tmpdir-kimi-stacker-20261216-0711.
+  Runner ignored SIGHUP, as before. No failures.
+- Checkpoint commit: 6a5f7d5 "Add read-only upgrade-stacker CLI" on branch
+  kimi-stacker-20261216-0711 only (9 files, 613 insertions, 5 deletions).
+  No push, no merge into update-2-dev.
+- Windows and macOS behavior covered by simulated platforms only, no real
+  machines. Nothing deleted; scratch left in place.

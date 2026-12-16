@@ -115,6 +115,7 @@ EXPERT_FEATURES = (
     ("engine-recommender", "Engine recommender and speed ladder (advice only)"),
     ("speed-levers", "Speed levers past 350 tok/s (stock weights, advice only)"),
     ("turboquant", "TurboQuant KV support per engine (read-only, changes output, opt-in)"),
+    ("upgrade-stacker", "Upgrade stacker (caller-supplied engine, read-only, stock weights)"),
     ("prompt-cache", "Prompt cache reuse advice (read-only, output-neutral)"),
     ("batch-tuning", "Batch, threads and flash attention (read-only, output-neutral)"),
     ("time-to-answer", "Time to a finished answer (saved responses only)"),
@@ -1308,6 +1309,25 @@ class CliUi:
         from . import turboquant
         report = turboquant.build_report(sensor=self.deps.sensor())
         self.write(turboquant.render_text(report))
+
+    def show_upgrade_stacker(self):
+        from . import upgrade_stacker_cli
+        sensor = self.deps.sensor()
+        engine = self.ask("Engine adapter name (for example llama.cpp; blank "
+                          "to explain what is needed): ")
+        if engine is None:
+            self.write(upgrade_stacker_cli.os_explanation(sensor))
+            return
+        methods = self.ask("Optional comma-separated method ids to stack "
+                           "(blank for the applicability matrix): ")
+        if methods is None:
+            self.write(upgrade_stacker_cli.os_explanation(sensor))
+            return
+        args = types.SimpleNamespace(
+            engine=engine.strip() or None,
+            methods=methods.strip() or None, json=False)
+        upgrade_stacker_cli.show_upgrade_stacker(
+            args, sensor=sensor, out=self.out, err=self.out)
 
     def show_prompt_cache(self):
         from . import prompt_cache
