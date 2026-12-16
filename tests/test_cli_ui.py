@@ -787,6 +787,7 @@ class TestNewExpertFeatures:
             "bench-engines": ["2", str(results), ""],
             "gguf-audit": [""],
             "weight-audit": [model],
+            "weight-tune": [""],
             "snapshot-describe": [str(snap)],
             "check": [""],
             "report": [""],
