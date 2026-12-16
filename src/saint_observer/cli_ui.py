@@ -1155,7 +1155,16 @@ class CliUi:
         if not path.strip():
             self.write(ab33_cli.NEEDS_INPUTS)
             return
-        args = types.SimpleNamespace(inputs=path.strip())
+        paths = [path.strip()]
+        while True:
+            path = self.ask("Additional saved ab_result.json path "
+                            "(blank to replay): ")
+            if path is None:
+                return
+            if not path.strip():
+                break
+            paths.append(path.strip())
+        args = types.SimpleNamespace(inputs=paths)
         ab33_cli.cmd_ab33_replay(
             args, out=self.out, err=self.out)
 

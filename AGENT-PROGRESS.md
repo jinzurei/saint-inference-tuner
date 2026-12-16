@@ -395,3 +395,39 @@ Done:
 Committed locally as `ba235a2` (`Aggregate compatible item 33 replay pairs`).
 The worktree retains only the pre-existing untracked `BRIEF.md` and
 `copilot.log`; neither was staged. No push or merge was performed.
+
+# AGENT-PROGRESS: Update 2 item 33 expert-menu multi-input (2026-12-16)
+
+Branch: copilot-ab33-menu-20261216-0940
+TMPDIR: /home/jin/saint-update2-20261210-1905/tmpdir-copilot-ab33-menu-20261216-0940
+
+## Step 1: Investigate the existing replay and menu
+
+Done:
+- Confirmed the requested branch is checked out. The only pre-existing
+  untracked project files are `BRIEF.md` and `copilot.log`; they are preserved.
+- The `ab33-replay` parser and replay implementation already accept multiple
+  paths, pool only compatible records, and preserve inconclusive verdicts.
+- `CliUi.show_ab33_replay` currently prompts once and passes `inputs` as a
+  string, so the gap is confined to the expert-menu prompt/forwarding path.
+- No benchmark, model, engine, service, or measurement file was touched.
+
+## Step 2: Collect multiple paths in the expert menu
+
+Done:
+- The menu now asks for an initial saved result and then accepts one path per
+  prompt until a blank line. It forwards the full list to the existing replay;
+  paths containing spaces remain intact.
+- Added an end-to-end menu regression using two complete synthetic records with
+  incompatible launch configurations and intervals that cross zero. The test
+  verifies the records stay separate and both storage/speed verdicts remain
+  inconclusive.
+- Updated the menu coverage fixture to terminate the added prompt explicitly.
+- Focused validation passed: 99 tests and 141 subtests across `test_cli_ui.py`,
+  `test_ab33_cli.py`, and `test_cli_ui_menu_coverage.py`.
+- Retained test artifacts:
+  - pytest temp: `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-ab33-menu-20261216-0940/pytest-ab33-menu-20261216-0940`
+  - log: `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-ab33-menu-20261216-0940/test-ab33-menu-20261216-0940.log`
+
+Next: write the task report, review the final diff, and commit only the requested
+changes locally.
