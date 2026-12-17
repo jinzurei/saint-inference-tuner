@@ -1038,3 +1038,98 @@ class TestIdentityComparatorPairing(unittest.TestCase):
         winner = proposal["winner"]
         self.assertEqual(winner["identity"], lap.CHANGES_OUTPUT)
         self.assertIn("cand", winner.get("output_md5s") or [])
+
+
+class TestTailScanWidened(unittest.TestCase):
+    def test_oom_line_above_last_20_lines_is_seen(self):
+        sdir = tempfile.mkdtemp(prefix="lap-tail-", dir=os.environ["TMPDIR"])
+        path = os.path.join(sdir, "trial.log")
+        lines = ["0.13.077.317 E CUDA error: out of memory"] + [
+            "filler line %d" % i for i in range(60)] + [
+            "ggml_abort: CUDA error", "abort stack trace follows"]
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("\n".join(lines) + "\n")
+        tail = lap._read_log_tail(path)
+        self.assertIn("out of memory", tail)
+        reason = lap._crash_reason(-6, tail)
+        self.assertEqual(reason, "server crashed: CUDA out of memory (exit -6 / SIGABRT)")
+
+    def test_small_log_read_whole(self):
+        sdir = tempfile.mkdtemp(prefix="lap-tail-", dir=os.environ["TMPDIR"])
+        path = os.path.join(sdir, "trial.log")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("CUDA error: out of memory\nggml_abort: CUDA error\n")
+        tail = lap._read_log_tail(path)
+        self.assertIn("out of memory", tail)
+
+    def test_abort_still_matched_when_no_oom(self):
+        self.assertEqual(
+            lap._crash_reason(-6, "ggml_abort: CUDA error\nstack"),
+            "server crashed: abort (exit -6 / SIGABRT)")
+
+
+class TestTriedMd5AndDivergence(unittest.TestCase):
+    def test_tried_entries_store_md5s_and_divergence(self):
+        class FakeRunner:
+            def __call__(self, overrides, rep):
+                if not overrides:
+                    return {"tta_seconds": 2.0, "tok_per_s": 30.0,
+                            "output_md5": "base"}
+                return {"tta_seconds": 1.0, "tok_per_s": 40.0,
+                        "output_md5": "cand"}
+        proposal = lap.coordinate_descent(
+            FakeRunner(), knobs=["batch-size"], reps=2)
+        tried = [t for t in proposal["tried"] if t.get("knob") == "batch-size"]
+        self.assertTrue(tried)
+        for t in tried:
+            self.assertEqual(t.get("output_md5s"), ["cand", "cand"])
+            self.assertEqual(t.get("divergence"),
+                             "candidate differs from the baseline")
+
+    def test_baseline_rep_divergence_recorded(self):
+        class FakeRunner:
+            def __init__(self):
+                self.calls = 0
+
+            def __call__(self, overrides, rep):
+                if not overrides:
+                    self.calls += 1
+                    return {"tta_seconds": 2.0, "tok_per_s": 30.0,
+                            "output_md5": "a" if rep == 0 else "b"}
+                return {"tta_seconds": 1.0, "tok_per_s": 40.0,
+                        "output_md5": "a"}
+        proposal = lap.coordinate_descent(
+            FakeRunner(), knobs=["batch-size"], reps=2)
+        tried = [t for t in proposal["tried"] if t.get("knob") == "batch-size"]
+        self.assertTrue(tried)
+        for t in tried:
+            self.assertEqual(t.get("divergence"),
+                             "baseline differs between its own reps")
+
+    def test_report_shows_baseline_and_tried_md5s_with_technical(self):
+        class FakeRunner:
+            def __call__(self, overrides, rep):
+                md5 = "base" if not overrides else "cand"
+                tta = 2.0 if not overrides else 1.0
+                return {"tta_seconds": tta, "tok_per_s": 100.0,
+                        "output_md5": md5}
+        proposal = lap.coordinate_descent(
+            FakeRunner(), knobs=["batch-size"], reps=1)
+        text = lap.render_proposal(proposal, technical=True)
+        self.assertIn("baseline output md5s", text)
+        self.assertIn("output md5s", text)
+        self.assertIn("base", text)
+        self.assertIn("cand", text)
+
+    def test_report_without_technical_omits_tried_md5s_but_keeps_identity(self):
+        class FakeRunner:
+            def __call__(self, overrides, rep):
+                md5 = "base" if not overrides else "cand"
+                tta = 2.0 if not overrides else 1.0
+                return {"tta_seconds": tta, "tok_per_s": 100.0,
+                        "output_md5": md5}
+        proposal = lap.coordinate_descent(
+            FakeRunner(), knobs=["batch-size"], reps=1)
+        text = lap.render_proposal(proposal)
+        self.assertNotIn("baseline output md5s", text)
+        self.assertIn("identity:", text)

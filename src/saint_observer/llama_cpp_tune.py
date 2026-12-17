@@ -41,7 +41,12 @@ def _llama_spec():
     return llama_engine.SPEC
 
 
-def _read_log_tail(path, lines=20):
+def _read_log_tail(path, lines=200):
+    """Read the trial log tail for crash-reason matching.
+
+    The scan window is the last 200 lines, or the whole log when it is
+    smaller, so an out of memory line above the final abort stack is still
+    seen."""
     tail = ""
     try:
         with open(path, "rb") as f:
@@ -52,6 +57,8 @@ def _read_log_tail(path, lines=20):
     all_lines = text.splitlines()
     if not all_lines:
         return ""
+    if len(all_lines) <= lines:
+        return "\n".join(all_lines)
     return "\n".join(all_lines[-lines:])
 
 
@@ -543,10 +550,21 @@ def coordinate_descent(runner, knobs=None, reps=DEFAULT_REPS,
                 continue
             gain = _gain_frac(res, best, use_tta)
             ident_label = "not measured"
-            if baseline_md5s is not None and res.get("output_md5s") is not None:
+            candidate_md5s = res.get("output_md5s") or []
+            divergence = None
+            if baseline_md5s is not None and candidate_md5s:
                 try:
                     ident_label = label_from_paired(
-                        baseline_md5s, res["output_md5s"])[0]
+                        baseline_md5s, candidate_md5s)[0]
+                    if ident_label == CHANGES_OUTPUT:
+                        base = [m for m in baseline_md5s if m]
+                        cand = [m for m in candidate_md5s if m]
+                        if len(set(base)) > 1:
+                            divergence = "baseline differs between its own reps"
+                        elif len(set(cand)) > 1:
+                            divergence = "candidate differs between its own reps"
+                        else:
+                            divergence = "candidate differs from the baseline"
                 except Exception:
                     ident_label = "not measured"
             tried.append({"knob": name, "value": cand,
@@ -555,6 +573,8 @@ def coordinate_descent(runner, knobs=None, reps=DEFAULT_REPS,
                           "gain_frac": (round(gain, 4)
                                         if gain is not None else None),
                           "identity": ident_label,
+                          "output_md5s": candidate_md5s,
+                          "divergence": divergence,
                           "tta_spread": res.get("tta_spread"),
                           "tps_spread": res.get("tps_spread")})
             if _better(res, best, use_tta, noise_frac) and \
@@ -694,6 +714,9 @@ def render_proposal(proposal, path=None, technical=False):
     base_identity = base.get("identity")
     if base_identity:
         lines.append("baseline identity: %s" % base_identity)
+    base_md5s = base.get("output_md5s") or []
+    if base_md5s and technical:
+        lines.append("baseline output md5s: %s" % ", ".join(str(m) for m in base_md5s))
     if after:
         win_identity = after.get("identity")
         if win_identity:
@@ -747,6 +770,12 @@ def render_proposal(proposal, path=None, technical=False):
                                           fmt(t) if use_tta else
                                           ("%.2f tok/s" % t.get("tok_per_s") if t.get("tok_per_s") is not None else "not measured"),
                                           identity))
+            t_md5s = t.get("output_md5s") or []
+            if technical and t_md5s:
+                lines.append("    output md5s: %s" % ", ".join(str(m) for m in t_md5s))
+            div = t.get("divergence")
+            if div:
+                lines.append("    divergence: %s" % div)
     after = proposal.get("baseline_after_failed")
     if after:
         lines.append("")
