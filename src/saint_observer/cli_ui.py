@@ -1496,11 +1496,69 @@ class CliUi:
         if not path:
             self.write("Cancelled.")
             return
+        recorded_path = self.ask(
+            "Optional recorded ladder results JSON path (blank to skip): ")
+        recorded = {}
+        if recorded_path:
+            try:
+                with open(recorded_path, "r", encoding="utf-8") as source:
+                    recorded = json.load(source)
+            except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+                self.write("Cannot read recorded results file %r: %s"
+                           % (recorded_path, exc))
+                return
+            if not isinstance(recorded, dict):
+                self.write("Invalid recorded results: expected a JSON object.")
+                return
+            unknown = set(recorded) - {
+                "measured_current", "upgrades", "priors"}
+            if unknown:
+                self.write("Invalid recorded results: unknown field(s): %s"
+                           % ", ".join(sorted(unknown)))
+                return
+            if not recorded:
+                self.write("Invalid recorded results: expected at least one "
+                           "of measured_current, upgrades, or priors.")
+                return
+            measured = recorded.get("measured_current")
+            if "measured_current" in recorded and (
+                    not isinstance(measured, dict) or
+                    not {"prompt_tps", "decode_tps"}.issubset(measured)):
+                self.write("Invalid recorded results: measured_current must "
+                           "contain prompt_tps and decode_tps.")
+                return
+            upgrades = recorded.get("upgrades")
+            if "upgrades" in recorded and (
+                    not isinstance(upgrades, list) or
+                    not upgrades or
+                    any(not isinstance(upgrade, dict) for upgrade in upgrades)):
+                self.write("Invalid recorded results: upgrades must be a "
+                           "non-empty list of objects.")
+                return
+            priors = recorded.get("priors")
+            if "priors" in recorded and (
+                    not isinstance(priors, dict) or
+                    not priors or
+                    any(not isinstance(prior, dict)
+                        for prior in priors.values())):
+                self.write("Invalid recorded results: priors must map engine "
+                           "names to a non-empty set of objects.")
+                return
         files = [chosen["label"]] if chosen.get("label") else []
-        result = engine_recommender.recommend(
-            guided_start._machine_from_hardware(hw), {"path": path},
-            available_files=files, os_sensor=self.deps.sensor())
-        self.write(result["text"])
+        try:
+            result = engine_recommender.recommend(
+                guided_start._machine_from_hardware(hw), {"path": path},
+                measured_current=recorded.get("measured_current"),
+                upgrades=recorded.get("upgrades", ()),
+                priors=recorded.get("priors"),
+                available_files=files, os_sensor=self.deps.sensor())
+        except (KeyError, TypeError, ValueError) as exc:
+            self.write("Invalid recorded results: %s" % exc)
+            return
+        self.write(engine_recommender.render_lay_text(result))
+        if _apply.approved(self.ask("Show technical detail? [y/N]: ")):
+            self.write("\nTechnical detail:")
+            self.write(engine_recommender.render_text(result))
 
     def show_speed_levers(self):
         from . import speed_levers

@@ -327,9 +327,14 @@ class TestQwengineChangesOutput(unittest.TestCase):
         self.assertEqual(row["memory_fit"]["verdict"], "unknown")
         self.assertIn("NVFP4", row["memory_fit"]["detail"])
         self.assertTrue(row["no_estimate"])  # not measured, no prior supplied
-        lrow = next(r for r in result["ladder"]["rows"]
+        self.assertFalse(any(r.get("engine") == "qwengine"
+                             for r in result["ladder"]["rows"]))
+        included = _recommend(machine=big, include_output_changing=True)
+        lrow = next(r for r in included["ladder"]["rows"]
                     if r.get("engine") == "qwengine")
         self.assertTrue(lrow["changes_output"])
+        self.assertIn("changes output",
+                      engine_recommender.render_text(included))
 
 
 class TestUnknownSupportStaysARow(unittest.TestCase):

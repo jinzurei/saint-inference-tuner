@@ -721,3 +721,39 @@ TMPDIR: `/home/jin/saint-update2-20261210-1905/tmpdir-kimi-buckwell-menu-2026121
   Kept dir: TMPDIR/saint-policy-manual-ubEH (nothing deleted).
 - Next: build engine in a fresh TMPDIR dir and run the bounded live GPU
   recheck (fixed-k0/fixed-k3/adaptive x code/prose, >=3 runs each).
+
+# AGENT-PROGRESS: Engine recommender menu (2026-12-16)
+
+Branch: `copilot-recommender-menu-20261216-1024`
+TMPDIR: `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-recommender-menu-20261216-1024`
+
+## Implementation and verification complete
+
+- Confirmed `saint-tuner` has no `engine-recommender` subcommand on this branch; kept the change in the expert menu only.
+- Added a lay renderer with why/pros/cons and OS notes, keeping the existing full technical renderer behind a yes/no prompt. Retained OS notes before the first prompt for existing cancellation-path behavior.
+- Added optional recorded-results JSON loading with schema checks and clear read/parse/data errors; values pass into `recommend()` as measured current speed, ladder upgrades, and engine priors.
+- Corrected the speed ladder's output-change gate so output-changing engine rows as well as upgrade rows stay hidden by default. Explicitly included rows carry the `changes output` label.
+- Added menu coverage for technical yes/no, recorded results, missing/invalid data, and simulated Linux/Windows/macOS/unknown OS notes.
+- Nothing has been run, installed, switched, or changed on hardware by this advice-only flow.
+
+Validation:
+- Focused recommender menu tests: 11 passed.
+- `tests/test_speed_ladder.py`: 48 passed.
+- `tests/test_engine_recommender.py`: 32 passed.
+- `tests/test_cli_ui.py tests/test_cli_ui_menu_coverage.py`: 104 passed, 139 subtests passed.
+- `py_compile` and `git diff --check` passed.
+- Report: `RECOMMENDER-MENU-20261216-1024.md`.
+
+Retained test temporary paths under the requested TMPDIR:
+- `pytest-recommender-focused-20261216-1026`
+- `pytest-recommender-focused-20261216-1028`
+- `pytest-recommender-focused-20261216-1031`
+- `pytest-recommender-ui-20261216-1027` (first UI run exposed an OS-note-before-prompt compatibility test; fixed before final run)
+- `pytest-recommender-ui-20261216-1029`
+- `pytest-recommender-ui-20261216-1033`
+- Additional currently present roots: `saint-tests-3effatjj`,
+  `saint-tests-m6mhc83l`, `saint-tests-_g6qyyn5`.
+
+Each test run used a fresh `--basetemp`; the listed paths are the ones
+currently present. No test log was written; output was captured in the
+terminal. Implementation is committed locally on this branch.

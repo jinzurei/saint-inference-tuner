@@ -674,12 +674,101 @@ class TestNewExpertFeatures:
         plan = make_oversized_plan()
         deps = cli_ui.CliUiDeps(plan_fn=lambda: plan, os_sensor=unknown_sensor())
         rc, out, _ = run_ui(
-            ["1", menu_number("engine-recommender"), model, BACK, "4"], deps)
+            ["1", menu_number("engine-recommender"), model, "", "y",
+             BACK, "4"], deps)
         assert rc == 0
         assert "speed ladder" in out.lower()
+        assert "Technical detail:" in out
         assert "llama.cpp" in out
         assert "basalt" in out
         assert "Saint could not confirm support on this machine, so it will not recommend this." in out
+
+    def test_engine_recommender_technical_detail_is_opt_in(self, tmp_path):
+        model = write_tiny_moe_gguf(tmp_path / "technical.gguf")
+        deps = cli_ui.CliUiDeps(
+            plan_fn=make_oversized_plan, os_sensor=unknown_sensor())
+        rc, out, _ = run_ui(
+            ["1", menu_number("engine-recommender"), model, "", "n",
+             BACK, "4"], deps)
+        assert rc == 0
+        assert "Why it may help, with pros and cons:" in out
+        assert "Technical detail:" not in out
+        assert "prompt tok/s" not in out
+
+    def test_engine_recommender_uses_recorded_ladder_results(self, tmp_path):
+        model = write_tiny_moe_gguf(tmp_path / "recorded.gguf")
+        recorded = tmp_path / "recorded.json"
+        recorded.write_text(json.dumps({
+            "measured_current": {"prompt_tps": 12, "decode_tps": 34},
+            "upgrades": [{
+                "id": "recorded-upgrade",
+                "title": "Recorded upgrade",
+                "factor_decode": [1.0, 1.5, 2.0],
+                "basis": "cost model",
+            }],
+            "priors": {
+                "llama.cpp-crossover": {
+                    "prompt_tps": 56,
+                    "decode_tps": 78,
+                    "basis": "prior from similar hardware",
+                },
+            },
+        }), encoding="utf-8")
+        deps = cli_ui.CliUiDeps(
+            plan_fn=make_oversized_plan, os_sensor=unknown_sensor())
+        rc, out, _ = run_ui([
+            "1", menu_number("engine-recommender"), model, str(recorded),
+            "y", BACK, "4"], deps)
+        assert rc == 0
+        assert "Recorded upgrade" in out
+        assert "12.0" in out and "34.0" in out
+        assert "56.0" in out and "78.0" in out
+
+    @pytest.mark.parametrize("recorded_contents,error", [
+        (None, "Cannot read recorded results file"),
+        ("{bad json", "Cannot read recorded results file"),
+        ("[]", "expected a JSON object"),
+        ('{"measured_current":{"prompt_tps":12}}',
+         "measured_current must contain prompt_tps and decode_tps"),
+    ])
+    def test_engine_recommender_rejects_missing_or_invalid_recorded_results(
+            self, tmp_path, recorded_contents, error):
+        model = write_tiny_moe_gguf(tmp_path / "invalid-recorded.gguf")
+        recorded = tmp_path / "bad-recorded.json"
+        if recorded_contents is not None:
+            recorded.write_text(recorded_contents, encoding="utf-8")
+        deps = cli_ui.CliUiDeps(
+            plan_fn=make_oversized_plan, os_sensor=unknown_sensor())
+        rc, out, _ = run_ui([
+            "1", menu_number("engine-recommender"), model, str(recorded),
+            BACK, "4"], deps)
+        assert rc == 0
+        assert error in out
+        assert "Technical detail:" not in out
+
+    @pytest.mark.parametrize("system,machine,expected,os_name", [
+        ("Linux", "x86_64", "Saint detected: Linux", "Linux:"),
+        ("Windows", "AMD64", "Saint detected: Windows", "Windows:"),
+        ("Darwin", "arm64", "Saint detected: macOS", "macOS:"),
+        ("Plan9", "x86_64",
+         "Saint could not confirm support on this machine, so it will not recommend this.",
+         "Linux:"),
+    ])
+    def test_engine_recommender_plain_os_notes(
+            self, tmp_path, system, machine, expected, os_name):
+        model = write_tiny_moe_gguf(tmp_path / ("os-%s.gguf" % system))
+        sensor = oslayer.detect(
+            platform_system=system, machine=machine, env={},
+            which=lambda name: None, read_text=lambda path: None)
+        deps = cli_ui.CliUiDeps(
+            plan_fn=make_oversized_plan, os_sensor=sensor)
+        rc, out, _ = run_ui([
+            "1", menu_number("engine-recommender"), model, "", "n",
+            BACK, "4"], deps)
+        assert rc == 0
+        assert expected in out
+        assert os_name in out
+        assert "Windows:" in out and "macOS:" in out
 
     @pytest.mark.parametrize("system,machine,expected", [
         ("Linux", "x86_64", "Saint detected Linux."),
