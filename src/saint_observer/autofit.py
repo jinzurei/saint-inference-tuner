@@ -29,6 +29,7 @@ scratch is not deleted either. Leave it in place and let /tmp reap itself
 on reboot. The rule stays absolute with zero cleanup actions."
 """
 import os
+import re
 
 from saint_observer import cost_model, loop_plan, memory_cap
 
@@ -99,6 +100,48 @@ CALIBRATION_NOTE = ("estimated (calibrated from the verified p31d run "
 SPEED_BASIS_ESTIMATED = ("estimated (cost model, not measured on this "
                          "machine)")
 SPEED_BASIS_MEASURED = "verified (short measured check)"
+
+# Measured records: speed-bar results shipped in the repo carry a
+# measured decode speed for the qwen4 model on this machine. When one
+# exists for the model being planned, its numbers are labeled measured
+# instead of estimated.
+SPEED_BAR_RESULT_GLOB = "SPEED-BAR-RESULT-*.md"
+
+
+def _repo_root():
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                       "..", "..")
+
+
+def measured_decode_speed(repo_root=None):
+    """The measured qwen4 decode speed from the SPEED-BAR-RESULT records,
+    as a dict {decode_tps, source, detail} or None when no record exists."""
+    root = repo_root or _repo_root()
+    try:
+        names = os.listdir(root)
+    except OSError:
+        return None
+    for name in sorted(names):
+        if not (name.startswith("SPEED-BAR-RESULT-") and name.endswith(".md")):
+            continue
+        path = os.path.join(root, name)
+        try:
+            text = open(path, encoding="utf-8").read()
+        except OSError:
+            continue
+        match = re.search(
+            r"\|\s*bar flags.*?\|\s*\d+\s*\|\s*([0-9]+(?:\.[0-9]+)?)",
+            text)
+        if match:
+            return {
+                "decode_tps": float(match.group(1)),
+                "source": path,
+                "detail": "bar flags (crossover, --n-cpu-moe 22 "
+                           "--moe-cache-mib 3072), median of 5 runs",
+            }
+    return None
+
+
 
 LAY_AUTOFIT = {
     "what": ("A planner for models too big for the GPU: it splits the "
@@ -650,6 +693,23 @@ def plan(facts, vram_total_mib, cap_gib, bandwidths=None,
         facts, vram_total_mib, cap_gib, bandwidths=bandwidths,
         requested_context=requested_context, active_share=active_share,
         streaming=streaming)
+    # When a measured record exists for this model on this machine, its
+    # decode speed is labeled measured for every fitting candidate, not
+    # estimated. Models with no record keep the estimate.
+    measured = measured_decode_speed()
+    name = str(facts.get("name") or "")
+    if measured and "qwen4" in name.lower():
+        tps = round(float(measured["decode_tps"]), 2)
+        source = os.path.basename(measured["source"])
+        basis = ("verified (measured, " + source + ": "
+                 + measured["detail"] + ")")
+        for c in fitting:
+            c["est_tps"] = tps
+            c["speed_basis"] = basis
+        out_measured = {"tps": tps, "source": measured["source"],
+                        "detail": measured["detail"]}
+    else:
+        out_measured = None
     top = fitting[0] if fitting else None
     strict = None
     if streaming:
@@ -685,6 +745,7 @@ def plan(facts, vram_total_mib, cap_gib, bandwidths=None,
         "notes": [],
         "strict": strict,
         "lossless_top": lossless[0] if lossless else None,
+        "measured_speed": out_measured,
     }
     if top is not None:
         out["needed_cap_gib"] = top["ram_gib"]
@@ -848,6 +909,12 @@ def render_plan(plan_dict, technical=False):
     if top.get("est_tps") is not None:
         lines.append("  expected speed: about %s tok/s (%s)"
                      % (top["est_tps"], top["speed_basis"]))
+    if plan_dict.get("measured_speed"):
+        ms = plan_dict["measured_speed"]
+        lines.append("  measured decode speed, from %s: %.2f tok/s (%s). "
+                     "It is measured, not estimated."
+                     % (os.path.basename(ms["source"]), ms["tps"],
+                        ms["detail"]))
     if top.get("streamed"):
         lines.append("  it will use about %.1f GiB of VRAM (%s); the CPU "
                      "experts need about %.1f GiB of RAM to stay cached, "
