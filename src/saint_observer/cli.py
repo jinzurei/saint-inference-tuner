@@ -1188,7 +1188,10 @@ def build_parser(prog=None):
                                    "gain. Exit code: 0 ok, 2 bad input or refused. "
                                    "The llama.cpp target sweeps the launch flags (-ngl, --n-cpu-moe, -t, "
                                    "-b, -ub, -ctk, -ctv, -fa); knobs that change output are swept only "
-                                   "with --include-output-changing.",
+                                   "with --include-output-changing. The real llama.cpp sweep launches "
+                                   "llama-server: --engine-bin PATH picks the binary "
+                                   "(default: llama-server on PATH, recorded with its --version in "
+                                   "the proposal) and --log-dir holds each trial's stdout/stderr log.",
                        epilog=_ex(TUNE_EXAMPLES, prog), formatter_class=_Fmt)
     tu.add_argument("target", choices=("basalt", "llamacpp", "llama.cpp"),
                     help="what to tune (basalt or llamacpp; llama.cpp is the same target)")
@@ -1210,6 +1213,9 @@ def build_parser(prog=None):
                          "(always labeled changes output)")
     tu.add_argument("--model", default=None, metavar="PATH",
                     help="the .gguf model to serve in the llama.cpp sweep (needed for a real run)")
+    tu.add_argument("--engine-bin", default=None, metavar="PATH",
+                    help="the llama-server binary for the llama.cpp sweep (default: llama-server on PATH); "
+                         "its path and --version are recorded in the proposal")
     tu.add_argument("--ctx-size", default=8192, type=int, metavar="N",
                     help="the context size for the llama.cpp sweep's temporary server (default: %(default)s)")
     tu.add_argument("--dry-run", dest="dry_run", action="store_true",

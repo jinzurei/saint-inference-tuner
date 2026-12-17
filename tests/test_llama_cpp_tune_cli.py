@@ -169,3 +169,118 @@ class TestCliTune(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestRealRunnerCli(unittest.TestCase):
+    """The real sweep path against fakes: engine-bin, trial logs,
+    early exit with readable error, no traceback. No engine, no GPU."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="lap-cli-real-", dir=os.environ["TMPDIR"])
+        self.io = types.SimpleNamespace(state_dir=self.dir)
+
+    def _popen(self, exit_code, argv_capture=None, stdout_content=None):
+        class FakeProc:
+            def __init__(self, returncode):
+                self.returncode = returncode
+
+            def poll(self):
+                return self.returncode
+
+            def terminate(self):
+                self.returncode = 0
+
+            def wait(self, timeout=None):
+                if self.returncode is None:
+                    self.returncode = 0
+                return self.returncode
+
+            def kill(self):
+                self.returncode = 0
+
+        def popen(argv, stdout=None, stderr=None):
+            if argv_capture is not None:
+                argv_capture.append(list(argv))
+            if stdout is not None and stdout_content:
+                stdout.write(stdout_content.encode("utf-8", "replace"))
+            return FakeProc(exit_code)
+        return popen
+
+    def _runner(self, engine_bin, exit_code=None, healthy=True, log_dir=None,
+               argv_capture=None):
+        popen = self._popen(exit_code, argv_capture,
+                           stdout_content="fake log line\n")
+        return lap.RealRunner(
+            "model.gguf", port=18080, ctx_size=8192,
+            engine_bin=engine_bin, log_dir=log_dir or self.dir,
+            popen=popen, sleep=lambda s: None,
+            version_fn=lambda b: "fake-v1",
+            health_probe=(lambda port: True) if healthy else None,
+            post_json=(lambda req: ({"choices": [{"message": {"content": "answer"}}],
+                                      "usage": {"completion_tokens": 5}}, 1.0))
+        )
+
+    def test_engine_bin_recorded_and_used_in_argv(self):
+        argv_capture = []
+        runner = self._runner(
+            "/home/jin/llama.cpp/opt/llama-b12977/llama-server",
+            healthy=True, argv_capture=argv_capture)
+        out = io.StringIO()
+        rc = lap.cmd_tune(
+            args(target="llamacpp", model="model.gguf",
+                 engine_bin="/home/jin/llama.cpp/opt/llama-b12977/llama-server",
+                 log_dir=self.dir, reps=1),
+            out=out, err=io.StringIO(), io=self.io,
+            runner=runner, os_sensor=sensor("linux"))
+        self.assertEqual(rc, 0)
+        self.assertEqual(argv_capture[0][0],
+                         "/home/jin/llama.cpp/opt/llama-b12977/llama-server")
+        text = out.getvalue()
+        self.assertIn("engine binary:", text)
+        self.assertIn("fake-v1", text)
+
+    def test_real_run_writes_trial_logs(self):
+        runner = self._runner("/bin/fake-server", healthy=True)
+        out = io.StringIO()
+        rc = lap.cmd_tune(
+            args(target="llamacpp", model="model.gguf",
+                 engine_bin="/bin/fake-server", log_dir=self.dir, reps=1),
+            out=out, err=io.StringIO(), io=self.io,
+            runner=runner, os_sensor=sensor("linux"))
+        self.assertEqual(rc, 0)
+        files = [n for n in os.listdir(self.dir) if n.startswith("llamacpp-trial-")]
+        self.assertTrue(files)
+
+    def test_early_exit_fail_readable_no_traceback(self):
+        runner = self._runner("/bin/fake-server", exit_code=1, healthy=False)
+        out = io.StringIO()
+        err = io.StringIO()
+        rc = lap.cmd_tune(
+            args(target="llamacpp", model="model.gguf",
+                 engine_bin="/bin/fake-server", log_dir=self.dir, reps=1),
+            out=out, err=err, io=self.io,
+            runner=runner, os_sensor=sensor("linux"))
+        self.assertEqual(rc, 2)
+        err_text = err.getvalue()
+        self.assertIn("exit code 1", err_text)
+        self.assertIn("fake log line", err_text)
+        self.assertNotIn("Traceback", err_text)
+
+    def test_log_dir_required_for_real_run(self):
+        err = io.StringIO()
+        rc = lap.cmd_tune(
+            args(target="llamacpp", model="model.gguf",
+                 engine_bin="/bin/fake-server", log_dir=None, reps=1),
+            out=io.StringIO(), err=err, io=self.io,
+            runner=None, os_sensor=sensor("linux"))
+        self.assertEqual(rc, 2)
+        self.assertIn("--log-dir", err.getvalue())
+
+    def test_dry_run_records_engine_bin_text(self):
+        out = io.StringIO()
+        rc = lap.cmd_tune(
+            args(dry_run=True, engine_bin="/bin/fake-server"),
+            out=out, err=io.StringIO(), io=self.io,
+            runner=None, os_sensor=sensor("linux"))
+        self.assertEqual(rc, 0)
+        self.assertIn("engine binary: /bin/fake-server", out.getvalue())

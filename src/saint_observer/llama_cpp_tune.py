@@ -26,6 +26,7 @@ and nothing derived from measurements is ever deleted, and self-created
 scratch is not deleted either. Leave it in place and let /tmp reap itself
 on reboot. The rule stays absolute with zero cleanup actions."
 """
+import datetime
 import hashlib
 import json
 import os
@@ -33,6 +34,25 @@ import statistics
 
 from saint_observer import hints
 from saint_observer import basalt_tune as bt
+
+def _llama_spec():
+    from saint_observer.engines import llama_cpp as llama_engine
+    return llama_engine.SPEC
+
+
+def _read_log_tail(path, lines=20):
+    tail = ""
+    try:
+        with open(path, "rb") as f:
+            raw = f.read()
+    except Exception:
+        return ""
+    text = raw.decode("utf-8", "replace")
+    all_lines = text.splitlines()
+    if not all_lines:
+        return ""
+    return "\n".join(all_lines[-lines:])
+
 
 ADVICE_ONLY = hints.ADVICE_ONLY
 CHANGES_OUTPUT = "changes output"
@@ -460,6 +480,11 @@ def render_proposal(proposal, path=None, technical=False):
             lines.append("  %s = %s" % (name, format_value(overrides[name])))
     lines.append("label: %s (%s)" % (proposal.get("label"),
                                      proposal.get("label_basis")))
+    eng = proposal.get("engine_bin")
+    if eng:
+        ver = proposal.get("engine_version")
+        lines.append("engine binary: %s%s" % (eng,
+                                              (" (%s)" % ver) if ver else ""))
     if technical:
         lines.append("")
         for knob in KNOBS:
@@ -496,7 +521,9 @@ class RealRunner:
 
     def __init__(self, model_path, port=None, spec=None,
                  ctx_size=8192, prompts=None, max_new=64, popen=None,
-                 post_json=None, sleep=None, environ=None):
+                 post_json=None, sleep=None, environ=None,
+                 engine_bin=None, log_dir=None, version_fn=None,
+                 health_probe=None):
         self.model_path = model_path
         self.port = port
         self.spec = spec
@@ -509,25 +536,76 @@ class RealRunner:
         self.post_json = post_json
         self.sleep = sleep
         self.environ = environ
+        self.engine_bin = engine_bin
+        self.log_dir = log_dir
+        self.version_fn = version_fn
+        self.health_probe = health_probe
+        self._trial_count = 0
+        self._version = None
+
+    def engine_binary(self):
+        """The llama-server binary used for these launches. With no
+        explicit --engine-bin it is the PATH lookup the default uses,
+        unchanged."""
+        spec = self.spec or _llama_spec()
+        if self.engine_bin:
+            return str(self.engine_bin)
+        return spec.binaries[0]
+
+    def engine_version(self):
+        if self._version is not None:
+            return self._version
+        binary = self.engine_binary()
+        fn = self.version_fn
+        if fn is not None:
+            version = fn(binary)
+            self._version = version if isinstance(version, str) else None
+            return self._version
+        import subprocess
+        import shutil
+        resolved = binary if os.path.sep in binary else shutil.which(binary)
+        try:
+            out = subprocess.check_output(
+                [resolved or binary, "--version"],
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                timeout=30)
+            text = out.decode("utf-8", "replace").strip()
+            self._version = text.splitlines()[0].strip() if text else None
+        except Exception:
+            self._version = None
+        return self._version
 
     def __call__(self, overrides, rep):
         import subprocess
         import time
+        import uuid
         from saint_observer.engines import llama_cpp as llama_engine
         from saint_observer import time_to_answer
         popen = self.popen or subprocess.Popen
         sleep = self.sleep or time.sleep
         spec = self.spec or llama_engine.SPEC
+        binary = self.engine_binary()
         argv = llama_engine.build_argv(
             self.model_path, port=self.port, spec=spec,
             ctx_size=self.ctx_size)
+        argv[0] = binary
         argv = _apply_knobs_to_argv(argv, overrides)
         port = self.port or spec.default_port
-        logpath = None
-        proc = popen(argv, stdout=subprocess.DEVNULL,
-                     stderr=subprocess.STDOUT)
+        if not self.log_dir:
+            raise RuntimeError(
+                "a log directory is required for the real sweep; give "
+                "--log-dir (trial server stdout/stderr go there)")
+        os.makedirs(self.log_dir, exist_ok=True)
+        stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+        unique = "%s-%d-%s-%s" % (
+            stamp, self._trial_count, uuid.uuid4().hex[:8], rep)
+        logpath = os.path.join(self.log_dir, "llamacpp-trial-%s.log" % unique)
+        self._trial_count += 1
+        logf = open(logpath, "ab")
+        proc = popen(argv, stdout=logf, stderr=subprocess.STDOUT)
+        logf.close()                        # the child keeps its handle
         try:
-            self._wait_health(port, sleep)
+            self._wait_health(port, sleep, proc)
             recs = []
             md5 = hashlib.md5()
             for prompt in self.prompts:
@@ -544,7 +622,26 @@ class RealRunner:
             med = time_to_answer.median_records(recs)
             return {"tta_seconds": med.get("total_s"),
                     "tok_per_s": med.get("decode_tps"),
-                    "output_md5": md5.hexdigest()}
+                    "output_md5": md5.hexdigest(),
+                    "engine_bin": binary,
+                    "engine_log": logpath}
+        except Exception as e:
+            tail = _read_log_tail(logpath)
+            if isinstance(e, RuntimeError):
+                message = str(e)
+                code = proc.returncode
+                if code is None:
+                    try:
+                        proc.wait(timeout=15)
+                        code = proc.returncode
+                    except Exception:
+                        code = None
+                raise RuntimeError(
+                    "%s (exit code %s; log %s)\n%s" % (
+                        message, code, logpath,
+                        ("last lines of the trial log:\n" + tail)
+                        if tail else "trial log was empty"))
+            raise
         finally:
             proc.terminate()
             try:
@@ -552,18 +649,33 @@ class RealRunner:
             except Exception:
                 proc.kill()
 
-    def _wait_health(self, port, sleep, tries=240):
+    def _wait_health(self, port, sleep, proc, tries=240):
         import urllib.request
         url = "http://127.0.0.1:%d/health" % port
         for _ in range(tries):
-            try:
-                with urllib.request.urlopen(url, timeout=2) as r:
-                    data = json.loads(r.read().decode("utf-8", "replace"))
-                if data.get("loaded"):
-                    return
-            except Exception:
-                pass
+            code = proc.poll()
+            if code is not None:
+                raise RuntimeError(
+                    "llama-server exited with code %s during health wait" % code)
+            if self.health_probe is not None:
+                try:
+                    if self.health_probe(port):
+                        return
+                except Exception:
+                    pass
+            else:
+                try:
+                    with urllib.request.urlopen(url, timeout=2) as r:
+                        data = json.loads(r.read().decode("utf-8", "replace"))
+                    if data.get("loaded"):
+                        return
+                except Exception:
+                    pass
             sleep(0.5)
+        code = proc.poll()
+        if code is not None:
+            raise RuntimeError(
+                "llama-server exited with code %s during health wait" % code)
         raise RuntimeError("llama-server did not become healthy")
 
     def _one_prompt(self, port, prompt):
@@ -723,6 +835,11 @@ def cmd_tune(args, out=None, err=None, io=None, runner=None,
     if dry_run:
         text = render_plan(knobs=knobs, include_output_changing=include_oc,
                            technical=technical)
+        engine_bin = getattr(args, "engine_bin", None)
+        if engine_bin:
+            text += "\n\nengine binary: %s" % engine_bin
+        else:
+            text += "\n\nengine binary: default (llama-server on PATH)"
         if os_notes is not None:
             text += "\n\n" + "\n".join(os_notes)
         print(text, file=out)
@@ -736,8 +853,18 @@ def cmd_tune(args, out=None, err=None, io=None, runner=None,
                   "use --dry-run to print the sweep plan", file=err)
             _llama_error_os_notes(err, os_sensor)
             return 2
+        log_dir = getattr(args, "log_dir", None)
+        if not log_dir:
+            print("error: a real sweep needs --log-dir DIR for the trial "
+                  "server logs (never a RAM-backed folder); the trial logs "
+                  "are written there; use --dry-run to print the sweep plan",
+                  file=err)
+            _llama_error_os_notes(err, os_sensor)
+            return 2
         runner = RealRunner(model, port=getattr(args, "port", None),
-                            ctx_size=getattr(args, "ctx_size", 8192))
+                            ctx_size=getattr(args, "ctx_size", 8192),
+                            engine_bin=getattr(args, "engine_bin", None),
+                            log_dir=log_dir)
     try:
         proposal = coordinate_descent(
             runner, knobs=knobs, reps=reps, noise_frac=noise,
@@ -746,6 +873,13 @@ def cmd_tune(args, out=None, err=None, io=None, runner=None,
         print("error: %s" % e, file=err)
         _llama_error_os_notes(err, os_sensor)
         return 2
+    except RuntimeError as e:
+        print("error: %s" % e, file=err)
+        _llama_error_os_notes(err, os_sensor)
+        return 2
+    if isinstance(runner, RealRunner):
+        proposal["engine_bin"] = runner.engine_binary()
+        proposal["engine_version"] = runner.engine_version()
     path = write_proposal(proposal, state_dir=io.state_dir if io is not None else None)
     if getattr(args, "json", False):
         result = dict(proposal)

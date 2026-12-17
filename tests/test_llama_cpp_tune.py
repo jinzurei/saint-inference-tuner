@@ -201,3 +201,104 @@ class TestProposal(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestRealRunnerFakes(unittest.TestCase):
+    """The real sweep runner against fakes (no engine, no GPU)."""
+
+    def _fake_popen(self, outcome, argv_capture=None, stdout_content=None):
+        import subprocess
+
+        class FakeProc:
+            def __init__(self, returncode):
+                self.returncode = returncode
+
+            def poll(self):
+                return self.returncode
+
+            def terminate(self):
+                self.returncode = 0
+
+            def wait(self, timeout=None):
+                if self.returncode is None:
+                    self.returncode = 0
+                return self.returncode
+
+            def kill(self):
+                self.returncode = 0
+
+        def popen(argv, stdout=None, stderr=None):
+            if argv_capture is not None:
+                argv_capture.append(list(argv))
+            if stdout is not None:
+                try:
+                    if stdout_content:
+                        stdout.write(stdout_content.encode("utf-8", "replace"))
+                except Exception:
+                    pass
+            return FakeProc(outcome)
+        return popen
+
+    def _fake_runner(self, engine_bin=None, healthy=True, log_dir=None,
+                     exit_code=None, stdout_content=None):
+        argv_capture = []
+        sdir = tempfile.mkdtemp(prefix="lap-real-", dir=os.environ["TMPDIR"])
+        popen = self._fake_popen(None, argv_capture, stdout_content) \
+            if healthy else self._fake_popen(exit_code if exit_code is not None else 1,
+                                             argv_capture, stdout_content)
+        runner = lap.RealRunner(
+            "model.gguf", port=18080, ctx_size=8192,
+            engine_bin=engine_bin, log_dir=sdir,
+            popen=popen, sleep=lambda s: None,
+            version_fn=lambda b: "fake-v1",
+            health_probe=(lambda port: True) if healthy else None,
+            post_json=(lambda req: ({"choices": [{"message": {"content": "answer"}}],
+                                      "usage": {"completion_tokens": 5}}, 1.0)))
+        return runner, sdir, argv_capture
+
+    def test_engine_bin_used_in_argv(self):
+        runner, sdir, argv = self._fake_runner(
+            engine_bin="/home/jin/llama.cpp/opt/llama-b12977/llama-server")
+        runner.__call__({}, 0)
+        self.assertEqual(argv[0][0],
+                         "/home/jin/llama.cpp/opt/llama-b12977/llama-server")
+
+    def test_default_binary_is_path_lookup_name(self):
+        runner, sdir, argv = self._fake_runner(engine_bin=None)
+        runner.__call__({}, 0)
+        self.assertEqual(argv[0][0], "llama-server")
+
+    def test_trial_logs_written_and_kept(self):
+        runner, sdir, argv = self._fake_runner(healthy=True,
+                                               stdout_content="fake log line\n")
+        rec = runner.__call__({}, 0)
+        files = os.listdir(sdir)
+        self.assertEqual(len(files), 1)
+        self.assertTrue(files[0].startswith("llamacpp-trial-"))
+        path = os.path.join(sdir, files[0])
+        self.assertTrue(os.path.exists(path))
+        with open(path, "rb") as f:
+            self.assertIn(b"fake log line", f.read())
+        self.assertTrue(rec["engine_log"].endswith(files[0]))
+
+    def test_engine_version_recorded(self):
+        runner, sdir, argv = self._fake_runner(healthy=True)
+        runner.__call__({}, 0)
+        self.assertEqual(runner.engine_version(), "fake-v1")
+
+    def test_early_exit_detected_and_reported_with_log_tail(self):
+        runner, sdir, argv = self._fake_runner(healthy=False, exit_code=1,
+                                               stdout_content="boom\n")
+        with self.assertRaises(RuntimeError) as ctx:
+            runner.__call__({}, 0)
+        message = str(ctx.exception)
+        self.assertIn("exit code 1", message)
+        self.assertIn("boom", message)
+        self.assertIn("llamacpp-trial-", message)
+        files = os.listdir(sdir)
+        self.assertEqual(len(files), 1)
+
+    def test_log_dir_required_for_real_run(self):
+        runner = lap.RealRunner("model.gguf", engine_bin="/bin/fake")
+        with self.assertRaises(RuntimeError):
+            runner.__call__({}, 0)
