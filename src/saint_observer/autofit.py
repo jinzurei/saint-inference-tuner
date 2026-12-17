@@ -101,11 +101,16 @@ SPEED_BASIS_ESTIMATED = ("estimated (cost model, not measured on this "
                          "machine)")
 SPEED_BASIS_MEASURED = "verified (short measured check)"
 
-# Measured records: speed-bar results shipped in the repo carry a
-# measured decode speed for the qwen4 model on this machine. When one
-# exists for the model being planned, its numbers are labeled measured
-# instead of estimated.
+# Measured records: speed-bar results carry a measured decode speed for
+# the qwen4 model. A record is used only when the model being planned
+# matches the recorded model file and the machine is the recorded machine
+# (or cannot be told apart, in which case the machine is named). The
+# lookup reads a robust place (a package data directory, an explicit path
+# via SAINT_SPEED_BAR_RESULT, and the repo root). No record means no
+# measured figure is printed; a cost-model estimate is never shown for a
+# MoE offload plan with no record.
 SPEED_BAR_RESULT_GLOB = "SPEED-BAR-RESULT-*.md"
+NO_MEASURED_SPEED = "no measured speed for this machine yet"
 
 
 def _repo_root():
@@ -113,32 +118,91 @@ def _repo_root():
                        "..", "..")
 
 
-def measured_decode_speed(repo_root=None):
-    """The measured qwen4 decode speed from the SPEED-BAR-RESULT records,
-    as a dict {decode_tps, source, detail} or None when no record exists."""
-    root = repo_root or _repo_root()
+def _record_dirs(repo_root=None):
+    dirs = []
+    explicit = os.environ.get("SAINT_SPEED_BAR_RESULT")
+    if explicit:
+        explicit = os.path.expanduser(explicit)
+        if os.path.isfile(explicit):
+            dirs.append(os.path.dirname(explicit))
+        elif os.path.isdir(explicit):
+            dirs.append(explicit)
+    package_data = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                "data")
+    dirs.append(package_data)
+    dirs.append(repo_root or _repo_root())
+    return dirs
+
+
+def _parse_record(path):
+    """The measured record at path, as a dict or None. Reads the record
+    for a bar flags row; the machine is not named in speed-bar records,
+    so machine is None (cannot be told apart)."""
     try:
-        names = os.listdir(root)
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
     except OSError:
         return None
-    for name in sorted(names):
-        if not (name.startswith("SPEED-BAR-RESULT-") and name.endswith(".md")):
-            continue
-        path = os.path.join(root, name)
+    match = re.search(
+        r"\|\s*bar flags.*?\|\s*\d+\s*\|\s*([0-9]+(?:\.[0-9]+)?)",
+        text)
+    if not match:
+        return None
+    setup = re.search(r"\|\s*bar flags[^|]*\|", text)
+    setup_detail = None
+    if setup:
+        m = re.search(r"bar flags\s*([^|]+)", setup.group(0))
+        setup_detail = m.group(1).strip() if m else None
+    model_match = re.search(r"(Qwen4[\w.-]*\s*Q4_K_M)", text, re.IGNORECASE)
+    return {
+        "decode_tps": float(match.group(1)),
+        "source": path,
+        "model": (model_match.group(1).strip().lower() if model_match
+                  else None),
+        "setup": setup_detail,
+        "detail": ("bar flags (%s), median of 5 runs" % (setup_detail or "bar flags")),
+        "machine": None,
+    }
+
+
+def measured_decode_speed(repo_root=None, model=None, machine=None):
+    """The measured decode speed from the SPEED-BAR-RESULT records, as a
+    dict {decode_tps, source, detail, model, setup, machine} or None when
+    no record exists.
+
+    The record is only used when the model being planned matches the
+    recorded model file, and the machine is the recorded machine (or
+    cannot be told apart, in which case the record's machine is named).
+    """
+    name = str((model.get("name") if isinstance(model, dict) else model) or "")
+    base = os.path.basename(name).lower()
+    dirs = _record_dirs(repo_root)
+    for d in dirs:
         try:
-            text = open(path, encoding="utf-8").read()
+            names = os.listdir(d)
         except OSError:
             continue
-        match = re.search(
-            r"\|\s*bar flags.*?\|\s*\d+\s*\|\s*([0-9]+(?:\.[0-9]+)?)",
-            text)
-        if match:
-            return {
-                "decode_tps": float(match.group(1)),
-                "source": path,
-                "detail": "bar flags (crossover, --n-cpu-moe 22 "
-                           "--moe-cache-mib 3072), median of 5 runs",
-            }
+        for name_f in sorted(names):
+            if not (name_f.startswith("SPEED-BAR-RESULT-")
+                    and name_f.endswith(".md")):
+                continue
+            path = os.path.join(d, name_f)
+            parsed = _parse_record(path)
+            if not parsed:
+                continue
+            recorded = parsed["model"]
+            if recorded:
+                if "qwen4" not in recorded.lower() or "q4_k_m" not in recorded.lower():
+                    continue
+                if "qwen4" not in base or "q4_k_m" not in base:
+                    continue
+            else:
+                if "qwen4" not in base:
+                    continue
+            if machine is not None and parsed["machine"] is not None:
+                if machine.lower() not in parsed["machine"].lower():
+                    continue
+            return parsed
     return None
 
 
@@ -693,21 +757,21 @@ def plan(facts, vram_total_mib, cap_gib, bandwidths=None,
         facts, vram_total_mib, cap_gib, bandwidths=bandwidths,
         requested_context=requested_context, active_share=active_share,
         streaming=streaming)
-    # When a measured record exists for this model on this machine, its
-    # decode speed is labeled measured for every fitting candidate, not
-    # estimated. Models with no record keep the estimate.
-    measured = measured_decode_speed()
+    # When a measured record exists for this model on this machine, it is
+    # printed on its own line; it is not overwritten into the plan's own
+    # speed, because the record was measured for a different setup. The
+    # machine is not named in speed-bar records, so the record's machine
+    # is named as the machine that produced that record. Models with no
+    # record keep the estimate.
+    measured = measured_decode_speed(model=facts)
     name = str(facts.get("name") or "")
-    if measured and "qwen4" in name.lower():
+    if measured:
         tps = round(float(measured["decode_tps"]), 2)
         source = os.path.basename(measured["source"])
-        basis = ("verified (measured, " + source + ": "
-                 + measured["detail"] + ")")
-        for c in fitting:
-            c["est_tps"] = tps
-            c["speed_basis"] = basis
         out_measured = {"tps": tps, "source": measured["source"],
-                        "detail": measured["detail"]}
+                        "detail": measured["detail"],
+                        "setup": measured.get("setup") or "bar flags",
+                        "machine": "the machine that produced " + source}
     else:
         out_measured = None
     top = fitting[0] if fitting else None
@@ -906,15 +970,25 @@ def render_plan(plan_dict, technical=False):
     lines.append("  context: %d tokens, load mode: %s%s"
                  % (top["context"], top["load_mode"],
                     ", batch 2048" if top.get("batch") == 2048 else ""))
-    if top.get("est_tps") is not None:
+    # CPU-offload MoE plans: the plan's own speed is not measured, and a
+    # cost-model estimate is never printed when no record exists. A record
+    # for a different setup (measured on this machine for the bar layout)
+    # is printed on its own line, never used as the plan's own speed.
+    offload = bool(top.get("cpu_layers")) or bool(top.get("streamed"))
+    measured = plan_dict.get("measured_speed")
+    if offload:
+        lines.append("  expected speed: %s" % NO_MEASURED_SPEED)
+    elif top.get("est_tps") is not None:
         lines.append("  expected speed: about %s tok/s (%s)"
                      % (top["est_tps"], top["speed_basis"]))
-    if plan_dict.get("measured_speed"):
-        ms = plan_dict["measured_speed"]
-        lines.append("  measured decode speed, from %s: %.2f tok/s (%s). "
-                     "It is measured, not estimated."
-                     % (os.path.basename(ms["source"]), ms["tps"],
-                        ms["detail"]))
+    if measured:
+        ms = measured
+        lines.append("  measured decode speed on this machine for a "
+                     "different setup (%s): %.2f tok/s decode, from %s. "
+                     "The record came from %s; it is measured, not "
+                     "estimated, and is not the plan's own speed."
+                     % (ms["setup"], ms["tps"], os.path.basename(ms["source"]),
+                        ms["machine"]))
     if top.get("streamed"):
         lines.append("  it will use about %.1f GiB of VRAM (%s); the CPU "
                      "experts need about %.1f GiB of RAM to stay cached, "
@@ -935,20 +1009,36 @@ def render_plan(plan_dict, technical=False):
     lines.append("  launch line (you run it, Saint never does): %s"
                  % " ".join(top["argv"]))
     if opt_in is not None:
-        lines.append("  opt-in, %s: %s, about %s tok/s (%s)"
-                    % (opt_in["kv_label"], " ".join(opt_in["argv"]),
-                        opt_in["est_tps"], opt_in["speed_basis"]))
+        opt_offload = bool(opt_in.get("cpu_layers")) or bool(opt_in.get("streamed"))
+        if opt_offload:
+            lines.append("  opt-in, %s: %s, %s"
+                         % (opt_in["kv_label"], " ".join(opt_in["argv"]),
+                            NO_MEASURED_SPEED))
+        else:
+            lines.append("  opt-in, %s: %s, about %s tok/s (%s)"
+                         % (opt_in["kv_label"], " ".join(opt_in["argv"]),
+                             opt_in["est_tps"], opt_in["speed_basis"]))
     others = plan_dict.get("candidates") or []
     if len(others) > 1:
         lines.append("  also fits:")
         for c in others[1:]:
-            lines.append("  - %s, %s, %s, about %s tok/s (%s)%s%s"
-                         % (" ".join(c["argv"]), c["load_mode"],
-                            _split_text(c), c["est_tps"],
-                            c["speed_basis"],
-                            ", " + c["kv_label"] if c.get("kv_label")
-                            else "",
-                            ", streamed fit" if c.get("streamed") else ""))
+            c_offload = bool(c.get("cpu_layers")) or bool(c.get("streamed"))
+            if c_offload:
+                lines.append("  - %s, %s, %s, %s%s%s"
+                             % (" ".join(c["argv"]), c["load_mode"],
+                                _split_text(c), NO_MEASURED_SPEED,
+                                ", " + c["kv_label"] if c.get("kv_label")
+                                else "",
+                                ", streamed fit" if c.get("streamed")
+                                else ""))
+            else:
+                lines.append("  - %s, %s, %s, about %s tok/s (%s)%s%s"
+                             % (" ".join(c["argv"]), c["load_mode"],
+                                _split_text(c), c["est_tps"],
+                                c["speed_basis"],
+                                ", " + c["kv_label"] if c.get("kv_label")
+                                else "",
+                                ", streamed fit" if c.get("streamed") else ""))
     if technical:
         lines.extend(_strict_lines(plan_dict))
     return lines

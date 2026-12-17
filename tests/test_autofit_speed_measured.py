@@ -34,6 +34,28 @@ class TestQwen4MeasuredSpeed(unittest.TestCase):
         self.assertLessEqual(ms["tps"], MEASURED_RANGE)
         self.assertIn("SPEED-BAR-RESULT", ms["source"])
 
+    def test_no_record_fallback_offload_plan_never_estimates(self):
+        # with no record for the model, an offload MoE plan prints no
+        # cost-model estimate at all
+        if not os.path.isfile(GGUF):
+            self.skipTest("qwen4 GGUF not present")
+        facts = autofit.model_facts_from_gguf(GGUF)
+        orig = autofit.measured_decode_speed
+        autofit.measured_decode_speed = lambda *a, **k: None
+        try:
+            plan = autofit.plan(facts, 16384.0, 14.0)
+        finally:
+            autofit.measured_decode_speed = orig
+        self.assertIsNone(plan.get("measured_speed"))
+        lines = autofit.render_plan(plan, technical=False)
+        for line in lines:
+            low = line.lower()
+            if "tok/s" in low and "measured" not in low:
+                self.assertNotIn("estimated", low, line)
+                self.assertNotRegex(line, r"about [0-9]", line)
+        self.assertTrue(any("no measured speed" in l.lower() for l in lines),
+                        "offload plan must print the no-record phrase")
+
     def test_non_qwen_models_keep_estimates(self):
         # a model without a measured record keeps its estimate,
         # not a fake number
