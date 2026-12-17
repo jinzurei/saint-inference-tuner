@@ -28,6 +28,7 @@ on reboot. The rule stays absolute with zero cleanup actions."
 """
 import datetime
 import hashlib
+import re
 import json
 import os
 import statistics
@@ -333,11 +334,41 @@ def _gain_frac(candidate, best, use_tta):
     return (a - b) / b
 
 
+def _derive_n_cpu_moe(candidate, plan=None):
+    """The --n-cpu-moe value from a lossless --n-cpu-moe autofit candidate.
+
+    Reads the spec sub-dict, cpu_layers, then the split text, and the
+    plan-level split, so a realistic candidate dict (no n_cpu_moe key)
+    still resolves."""
+    if not isinstance(candidate, dict):
+        return None
+    spec = candidate.get("spec") or {}
+    n = spec.get("n_cpu_moe")
+    if isinstance(n, (int, float)) and not isinstance(n, bool):
+        return int(n)
+    n = candidate.get("n_cpu_moe")
+    if isinstance(n, (int, float)) and not isinstance(n, bool):
+        return int(n)
+    cpu = spec.get("cpu_layers") or candidate.get("cpu_layers")
+    if isinstance(cpu, list):
+        return len(cpu)
+    split = candidate.get("split") or ""
+    if split:
+        m = re.search(r"(\d+)(?: expert layers)? on the CPU", split)
+        if m:
+            return int(m.group(1))
+    if plan and plan.get("split"):
+        m = re.search(r"(\d+)(?: expert layers)? on the CPU", plan["split"])
+        if m:
+            return int(m.group(1))
+    return None
+
+
 def plan_baseline_placement(model_path, vram_mib, cap_gib):
     """Read-only lossless --n-cpu-moe placement for a model that does not
     fit the GPU: the same read-only planning autofit uses. Returns a dict
-    {"n_cpu_moe": int, "why": str} or None when no lossless fitting plan
-    exists (or the facts could not be read)."""
+    {"n_cpu_moe": int, "why": str, "total_layers": int} or None when no
+    lossless fitting plan exists (or the facts could not be read)."""
     from saint_observer import autofit
     try:
         facts = autofit.model_facts_from_gguf(str(model_path))
@@ -347,10 +378,21 @@ def plan_baseline_placement(model_path, vram_mib, cap_gib):
         plan = autofit.plan(facts, float(vram_mib), float(cap_gib))
     except Exception:
         return None
+    if not isinstance(plan, dict):
+        return None
+    total_layers = len(facts.get("layers") or [])
+    candidates = []
+    lossless_top = plan.get("lossless_top")
+    if isinstance(lossless_top, dict) and lossless_top.get("style") == "--n-cpu-moe"             and lossless_top.get("kv") == "f16" and lossless_top.get("fits"):
+        candidates.append(lossless_top)
     for cand in (plan.get("candidates") or []):
-        if cand.get("style") == "--n-cpu-moe" and cand.get("kv") == "f16"                 and cand.get("n_cpu_moe") is not None:
-            return {"n_cpu_moe": int(cand["n_cpu_moe"]),
-                    "why": "auto-fit plan (%s)" % (cand.get("split") or "n-cpu-moe placement")}
+        if cand.get("style") == "--n-cpu-moe" and cand.get("kv") == "f16"                 and cand.get("fits") and cand not in candidates:
+            candidates.append(cand)
+    for cand in candidates:
+        n = _derive_n_cpu_moe(cand, plan)
+        if n is not None and isinstance(n, int) and n >= 0:
+            why = "auto-fit plan (%s)" % (cand.get("split") or plan.get("split") or "n-cpu-moe placement")
+            return {"n_cpu_moe": n, "why": why, "total_layers": total_layers or None}
     return None
 
 
@@ -734,9 +776,17 @@ class RealRunner:
             else:
                 try:
                     with urllib.request.urlopen(url, timeout=2) as r:
-                        data = json.loads(r.read().decode("utf-8", "replace"))
-                    if data.get("loaded"):
-                        return
+                        status = getattr(r, "status", None)
+                        body = r.read().decode("utf-8", "replace")
+                    if status is not None and status != 200:
+                        pass
+                    else:
+                        try:
+                            data = json.loads(body)
+                        except Exception:
+                            data = {}
+                        if data.get("loaded") or data.get("status") == "ok":
+                            return
                 except Exception:
                     pass
             sleep(0.5)
@@ -974,15 +1024,68 @@ def cmd_tune(args, out=None, err=None, io=None, runner=None,
                   file=err)
             _llama_error_os_notes(err, os_sensor)
             return 2
+        n_start = int(placement["n_cpu_moe"])
+        total = placement.get("total_layers")
+        try:
+            total = int(total) if total else None
+        except Exception:
+            total = None
+        max_n = total if total else 64
+        failed_tries = []
+        probed = False
+        probed_n = n_start
+        n = n_start
+        while n <= max_n:
+            try:
+                runner({"n-cpu-moe": n}, 0)
+                probed = True
+                probed_n = n
+                break
+            except Exception as e2:
+                msg = _oom_hint(e2) or str(e2)
+                failed_tries.append({"n_cpu_moe": n, "error": msg})
+                if _oom_hint(e2) is None:
+                    print("error: the fallback placement --n-cpu-moe %d failed "
+                          "to load (%s). The fallback is a load-and-identity "
+                          "check, not a retry loop, so Saint stops here "
+                          "instead of sweeping. Give --baseline-n-cpu-moe N "
+                          "or a smaller model."
+                          % (n, msg),
+                          file=err)
+                    _llama_error_os_notes(err, os_sensor)
+                    return 2
+                n += 1
+        if not probed:
+            tried_txt = ", ".join("--n-cpu-moe %d (%s)" % (t["n_cpu_moe"], t["error"])
+                                  for t in failed_tries)
+            print("error: the fallback placement could not load after "
+                  "trying --n-cpu-moe %d through %d (%s): all of those "
+                  "tried values failed with GPU out of memory. Saint could "
+                  "not find a fitting placement. Give --baseline-n-cpu-moe N "
+                  "or serve a smaller model."
+                  % (n_start, max_n, tried_txt),
+                  file=err)
+            _llama_error_os_notes(err, os_sensor)
+            return 2
+        for t in failed_tries:
+            print("note: tried --n-cpu-moe %d (%s); trying --n-cpu-moe %d "
+                  "instead."
+                  % (t["n_cpu_moe"], t["error"], t["n_cpu_moe"] + 1),
+                  file=err)
+        placement = {"n_cpu_moe": probed_n,
+                     "why": placement.get("why") or "placement",
+                     "total_layers": total}
+        if failed_tries:
+            placement["failed_tries"] = failed_tries
         baseline_placement = placement
-        baseline_start = {"n-cpu-moe": int(placement["n_cpu_moe"])}
+        baseline_start = {"n-cpu-moe": probed_n}
         print("note: baseline fallback used: the stock (empty-override) "
               "placement failed to load (%s), so the sweep starts from "
               "--n-cpu-moe %d (%s); expert placement on the CPU does not "
               "change output, and identity checks stay against that "
               "baseline output."
               % (_oom_hint(e) or str(e),
-                 placement["n_cpu_moe"],
+                 probed_n,
                  placement.get("why") or "placement"),
               file=err)
     try:

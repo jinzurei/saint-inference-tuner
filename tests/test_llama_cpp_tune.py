@@ -375,12 +375,21 @@ class TestOOMBaselineFallback(unittest.TestCase):
         from saint_observer import llama_cpp_tune as lap
         import types
         import os
-        facts = {"name": "model.gguf", "path": "model.gguf"}
-        fake_plan_dict = {"candidates": [
-            {"style": "--n-cpu-moe", "n_cpu_moe": 9, "kv": "f16", "split": "10 expert layers on the GPU, 9 on the CPU"}],
-            "fits": True, "top": {"style": "--n-cpu-moe", "n_cpu_moe": 9, "kv": "f16"},
-            "n_fitting": 1, "cap_gib": 14.0, "vram_total_mib": 16384,
-        }
+        facts = {"name": "model.gguf", "path": "model.gguf",
+                 "layers": [dict(index=i) for i in range(40)]}
+        lossless = {"style": "--n-cpu-moe", "kv": "f16", "kv_label": None,
+                    "cpu_layers": list(range(9)), "gpu_layers": list(range(9, 40)),
+                    "context": 4096, "load_mode": "mmap", "fits": True,
+                    "split": "31 expert layers on the GPU, 9 on the CPU",
+                    "spec": {"style": "--n-cpu-moe",
+                             "cpu_layers": list(range(9)), "n_cpu_moe": 9,
+                             "kv": "f16", "context": 4096, "load_mode": "mmap"}}
+        fake_plan_dict = {"candidates": [lossless],
+                          "lossless_top": lossless,
+                          "fits": True, "top": lossless,
+                          "n_fitting": 1, "cap_gib": 14.0,
+                          "vram_total_mib": 16384,
+                          "split": "31 expert layers on the GPU, 9 on the CPU"}
 
         # no cache line; autofit is monkeypatched below
         def fake_facts(path):
@@ -422,6 +431,300 @@ class TestOOMBaselineFallback(unittest.TestCase):
                                                                     "llama_cpp_metal": False}})
             self.assertEqual(rc2, 2)
             self.assertIn("baseline", err2.getvalue())
+        finally:
+            autofit.model_facts_from_gguf = orig_facts
+            autofit.plan = orig_plan
+
+
+class TestHealthCheck(unittest.TestCase):
+    """llama.cpp's /health reply and the early-exit detection, fakes."""
+
+    def _fake_proc(self):
+        class P:
+            def poll(self):
+                return None
+            def terminate(self):
+                pass
+            def wait(self, timeout=None):
+                return 0
+            def kill(self):
+                pass
+        return P()
+
+    def test_llama_cpp_status_ok_accepted(self):
+        import urllib.request
+        import io as _io
+
+        class FakeResp(_io.BytesIO):
+            status = 200
+            def __enter__(self):
+                return self
+            def __exit__(self, *a):
+                return False
+
+        orig_urlopen = urllib.request.urlopen
+        def fake_urlopen(url, timeout=None):
+            return FakeResp(json.dumps({"status": "ok"}).encode("utf-8"))
+        urllib.request.urlopen = fake_urlopen
+        try:
+            runner = lap.RealRunner(
+                "model.gguf", port=18080, ctx_size=8192,
+                engine_bin="/bin/fake", log_dir=None,
+                sleep=lambda s: None)
+            runner._wait_health(18080, lambda s: None, self._fake_proc())
+        finally:
+            urllib.request.urlopen = orig_urlopen
+
+    def test_basalt_loaded_reply_still_accepted(self):
+        import urllib.request
+        import io as _io
+
+        class FakeResp(_io.BytesIO):
+            status = 200
+            def __enter__(self):
+                return self
+            def __exit__(self, *a):
+                return False
+
+        orig_urlopen = urllib.request.urlopen
+        def fake_urlopen(url, timeout=None):
+            return FakeResp(json.dumps({"loaded": True}).encode("utf-8"))
+        urllib.request.urlopen = fake_urlopen
+        try:
+            runner = lap.RealRunner(
+                "model.gguf", port=18080, ctx_size=8192,
+                engine_bin="/bin/fake", log_dir=None,
+                sleep=lambda s: None)
+            runner._wait_health(18080, lambda s: None, self._fake_proc())
+        finally:
+            urllib.request.urlopen = orig_urlopen
+
+    def test_loading_reply_is_not_healthy_and_exit_is_detected(self):
+        import urllib.request
+        import io as _io
+        orig_urlopen = urllib.request.urlopen
+
+        class FakeResp(_io.BytesIO):
+            status = 503
+            def __enter__(self):
+                return self
+            def __exit__(self, *a):
+                return False
+
+        def fake_urlopen(url, timeout=None):
+            return FakeResp(json.dumps({"status": "loading model"}).encode("utf-8"))
+        urllib.request.urlopen = fake_urlopen
+        try:
+            runner = lap.RealRunner(
+                "model.gguf", port=18080, ctx_size=8192,
+                engine_bin="/bin/fake", log_dir=None,
+                sleep=lambda s: None)
+            with self.assertRaises(RuntimeError) as ctx:
+                runner._wait_health(18080, lambda s: None, self._fake_proc(),
+                                   tries=3)
+            self.assertIn("did not become healthy", str(ctx.exception))
+        finally:
+            urllib.request.urlopen = orig_urlopen
+
+    def test_early_child_exit_detected_during_health_wait(self):
+        class ExitProc:
+            def poll(self):
+                return 1
+            def terminate(self):
+                pass
+            def wait(self, timeout=None):
+                return 1
+            def kill(self):
+                pass
+        runner = lap.RealRunner(
+            "model.gguf", port=18080, ctx_size=8192,
+            engine_bin="/bin/fake", log_dir=None,
+            sleep=lambda s: None)
+        with self.assertRaises(RuntimeError) as ctx:
+            runner._wait_health(18080, lambda s: None, ExitProc())
+        self.assertIn("exited with code 1", str(ctx.exception))
+
+
+class TestAutoPlanDerivation(unittest.TestCase):
+    """plan_baseline_placement with a realistic autofit plan dict (the
+    candidate dicts have no n_cpu_moe key): derive from cpu_layers and the
+    split text."""
+
+    def _facts(self):
+        return {
+            "name": "Qwen4-35B-A3B-Q4_K_M.gguf",
+            "path": "model.gguf",
+            "layers": [{"index": i, "expert_bytes": 522190848, "passes": 1}
+                        for i in range(40)],
+        }
+
+    def _realistic_plan(self):
+        return {
+            "model": "Qwen4-35B-A3B-Q4_K_M.gguf",
+            "fits": True,
+            "top": {"style": "--n-cpu-moe", "kv": "q8_0", "context": 8192,
+                    "cpu_expert_gib": 4.18, "gpu_expert_gib": 13.98,
+                    "cpu_layers": [0, 1, 2, 3, 4, 5, 6, 7, 8],
+                    "gpu_layers": list(range(9, 40)), "fits": True},
+            "candidates": [
+                {"style": "--n-cpu-moe", "kv": "q8_0", "context": 8192,
+                 "cpu_expert_gib": 4.18, "gpu_expert_gib": 13.98,
+                 "cpu_layers": [0, 1, 2, 3, 4, 5, 6, 7, 8],
+                 "fits": True, "kv_label": "changes output"},
+            ],
+            "split": "31 expert layers on the GPU, 9 on the CPU",
+            "lossless_top": {"style": "--n-cpu-moe", "kv": "f16",
+                             "context": 4096, "cpu_expert_gib": 4.18,
+                             "gpu_expert_gib": 13.98,
+                             "cpu_layers": [0, 1, 2, 3, 4, 5, 6, 7, 8],
+                             "gpu_layers": list(range(9, 40)),
+                             "kv_label": None, "fits": True,
+                             "est_tps": 278.89},
+            "n_fitting": 801, "cap_gib": 14.0, "vram_total_mib": 16384,
+        }
+
+    def test_derives_n_cpu_moe_from_lossless_top_cpu_layers(self):
+        import saint_observer.autofit as autofit
+        orig_facts = autofit.model_facts_from_gguf
+        orig_plan = autofit.plan
+        autofit.model_facts_from_gguf = lambda path: self._facts()
+        autofit.plan = lambda facts, vram, cap: self._realistic_plan()
+        try:
+            out = lap.plan_baseline_placement("model.gguf", 16384.0, 14.0)
+            self.assertEqual(out["n_cpu_moe"], 9)
+            self.assertEqual(out["total_layers"], 40)
+            self.assertIn("auto-fit plan", out["why"])
+        finally:
+            autofit.model_facts_from_gguf = orig_facts
+            autofit.plan = orig_plan
+
+    def test_derives_n_cpu_moe_from_split_text(self):
+        import saint_observer.autofit as autofit
+        orig_facts = autofit.model_facts_from_gguf
+        orig_plan = autofit.plan
+        plan = {
+            "model": "model.gguf",
+            "fits": True,
+            "split": "31 expert layers on the GPU, 9 on the CPU",
+            "candidates": [],
+            "lossless_top": {"style": "--n-cpu-moe", "kv": "f16",
+                             "fits": True},
+        }
+        autofit.model_facts_from_gguf = lambda path: self._facts()
+        autofit.plan = lambda facts, vram, cap: plan
+        try:
+            out = lap.plan_baseline_placement("model.gguf", 16384.0, 14.0)
+            self.assertEqual(out["n_cpu_moe"], 9)
+        finally:
+            autofit.model_facts_from_gguf = orig_facts
+            autofit.plan = orig_plan
+
+    def test_no_lossless_plan_refused(self):
+        import saint_observer.autofit as autofit
+        orig_facts = autofit.model_facts_from_gguf
+        orig_plan = autofit.plan
+        plan = {"fits": False, "candidates": [], "lossless_top": None,
+                "split": None}
+        autofit.model_facts_from_gguf = lambda path: self._facts()
+        autofit.plan = lambda facts, vram, cap: plan
+        try:
+            out = lap.plan_baseline_placement("model.gguf", 16384.0, 14.0)
+            self.assertIsNone(out)
+        finally:
+            autofit.model_facts_from_gguf = orig_facts
+            autofit.plan = orig_plan
+
+
+class TestFallbackStepping(unittest.TestCase):
+    """The fallback placement is probed and, when it fails with GPU OOM,
+    larger --n-cpu-moe values are tried step by step and recorded."""
+
+    def _fake_facts(self):
+        return {"name": "model.gguf", "path": "model.gguf",
+                "layers": [{"index": i, "expert_bytes": 522190848, "passes": 1}
+                            for i in range(40)]}
+
+    def _realistic_plan(self):
+        return {
+            "fits": True,
+            "split": "31 expert layers on the GPU, 9 on the CPU",
+            "candidates": [],
+            "lossless_top": {"style": "--n-cpu-moe", "kv": "f16",
+                             "fits": True,
+                             "cpu_layers": [0, 1, 2, 3, 4, 5, 6, 7, 8]},
+        }
+
+    def test_step_up_past_oom_and_record_failed_tries(self):
+        import saint_observer.autofit as autofit
+        orig_facts = autofit.model_facts_from_gguf
+        orig_plan = autofit.plan
+        autofit.model_facts_from_gguf = lambda path: self._fake_facts()
+        autofit.plan = lambda facts, vram, cap: self._realistic_plan()
+        try:
+            calls = []
+            def run(overrides, rep):
+                calls.append(dict(overrides))
+                if not overrides:
+                    raise RuntimeError(
+                        "llama-server exited with code 1 during health "
+                        "wait (allocating 20628.48 MiB on device 0: cudaMalloc "
+                        "failed: out of memory)")
+                n = overrides.get("n-cpu-moe", 0)
+                if n == 9:
+                    raise RuntimeError(
+                        "llama-server exited with code 1 during health wait "
+                        "(GPU out of memory)")
+                return {"tta_seconds": 2.0, "tok_per_s": 100.0,
+                        "output_md5": "same"}
+            import types
+            args = types.SimpleNamespace(
+                target="llamacpp", model="model.gguf", log_dir="logs",
+                port=None, ctx_size=8192, reps=1, noise=0.02,
+                knobs=None, include_output_changing=False, technical=False,
+                json=False, dry_run=False, engine_bin=None,
+                baseline_n_cpu_moe=None, vram_mib=16384, cap_gib=14.0)
+            err = io.StringIO()
+            out = io.StringIO()
+            rc = lap.cmd_tune(args, out=out, err=err, runner=run,
+                              os_sensor={"os": "linux",
+                                          "features": {"llama_cpp_cuda": True,
+                                                       "llama_cpp_metal": False}})
+            self.assertEqual(rc, 0)
+            text = out.getvalue()
+            self.assertIn("--n-cpu-moe 10", text)
+            self.assertIn("baseline fallback used", err.getvalue())
+            self.assertIn("tried", err.getvalue())
+        finally:
+            autofit.model_facts_from_gguf = orig_facts
+            autofit.plan = orig_plan
+
+    def test_all_oom_fallback_refused(self):
+        import saint_observer.autofit as autofit
+        orig_facts = autofit.model_facts_from_gguf
+        orig_plan = autofit.plan
+        autofit.model_facts_from_gguf = lambda path: self._fake_facts()
+        autofit.plan = lambda facts, vram, cap: self._realistic_plan()
+        try:
+            # every n-cpu-moe fails with OOM
+            def run(overrides, rep):
+                if not overrides:
+                    raise RuntimeError("GPU out of memory")
+                raise RuntimeError("GPU out of memory")
+            import types
+            args = types.SimpleNamespace(
+                target="llamacpp", model="model.gguf", log_dir="logs",
+                port=None, ctx_size=8192, reps=1, noise=0.02,
+                knobs=None, include_output_changing=False, technical=False,
+                json=False, dry_run=False, engine_bin=None,
+                baseline_n_cpu_moe=None, vram_mib=16384, cap_gib=14.0)
+            err = io.StringIO()
+            rc = lap.cmd_tune(args, out=io.StringIO(), err=err, runner=run,
+                              os_sensor={"os": "linux",
+                                          "features": {"llama_cpp_cuda": True,
+                                                       "llama_cpp_metal": False}})
+            self.assertEqual(rc, 2)
+            self.assertIn("could not load", err.getvalue())
+            self.assertIn("--n-cpu-moe", err.getvalue())
         finally:
             autofit.model_facts_from_gguf = orig_facts
             autofit.plan = orig_plan
