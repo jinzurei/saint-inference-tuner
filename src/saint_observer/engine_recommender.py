@@ -660,6 +660,7 @@ def semi_trusted_catalog(os_sensor=None, machine=None, model=None,
             measured_current=measured_current, priors=priors,
             current_engine=current_engine, upgrades=upgrades,
             include_timing_plan=False, os_sensor=os_sensor)
+        out["recommendation"] = recommendation
         out["machine"] = recommendation["machine"]
         out["model"] = recommendation["model"]
         out["choice"] = recommendation["choice"]

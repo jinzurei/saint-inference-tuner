@@ -1997,6 +1997,11 @@ def build_parser(prog=None):
                      "speculative-decoding support, winning regime and source for each entry. "
                      "Optionally provide a local GGUF to include a machine/model-aware, "
                      "advice-only engine choice. "
+                     "It helps by naming which engines are plausible for this hardware and "
+                     "model in plain words, with pros and cons shown by default; optional "
+                     "technical detail is available with --technical. OS notes explain how "
+                     "Linux, Windows and macOS differ for the engines the catalog names; an "
+                     "unknown OS withholds the recommendation. "
                      "This is advice only: Saint never launches, downloads, installs or switches "
                      "an engine."),
         epilog=_ex(ENGINE_CATALOG_EXAMPLES, prog), formatter_class=_Fmt)
@@ -2582,6 +2587,10 @@ def _engine_catalog_main(a, ap):
         print(json.dumps(output, indent=2))
     else:
         print(result["text"])
+        if a.technical and result.get("recommendation") is not None:
+            print("Technical detail for the advice-only choice:")
+            print(engine_recommender.render_technical_text(
+                result["recommendation"]))
     return 0
 
 
