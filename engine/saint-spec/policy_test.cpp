@@ -75,6 +75,45 @@ int main() {
       CHECK(s.events.size() == 8);
       for (size_t i = 0; i < 8; ++i) { CHECK(s.events[i] == want[i]); } }
     { SpecStepAccount a; a.begin(2); CHECK(throws_invalid([&] { a.finish_tokens(1); })); }
+    { // K=0 windows where drafting measurably loses now turn the switch off: the policy parks at K=0
+      // after one losing K=7 step (the live k-set 0,7 regime), and switch_t_k scores those windows
+      // against the best draft option instead of always 1.0
+      KPolicy p({0, 7}, 0.6, 0.1, 0.15, 8, 32);
+      SessionSwitch sw(16, 3, 0.05, 64, 4096);
+      for (int i = 0; i < 8; ++i) p.observe(0, 0, 0.02);        // calibration: T(0) measured
+      p.observe(7, 1, 0.5);                                     // one real losing K=7 step (~25x T(0))
+      CHECK(p.best() == 0);
+      CHECK(p.probe_k() == 7);
+      CHECK(p.best_draft_utility() > 0.0 && p.best_draft_utility() < 1.0);
+      for (int i = 0; i < 3 * 16; ++i) sw.observe(1.0, 0, p.switch_t_k(0), p.step_time(0));
+      CHECK(!sw.drafting());
+      CHECK(sw.events.size() == 1 && sw.events[0] == "off"); }
+    { // without evidence that drafting loses, K=0 windows stay neutral and never fire the switch
+      KPolicy p;
+      CHECK(p.best_draft_utility() == -1.0);
+      CHECK(p.switch_t_k(0) == p.step_time(0));
+      for (int i = 0; i < 8; ++i) p.observe(0, 0, 0.02);        // only K=0 measured: prior says drafting wins
+      CHECK(p.best_draft_utility() > 1.0);
+      SessionSwitch sw(1, 1, 0.05, 1);
+      for (int i = 0; i < 64; ++i) sw.observe(1.0, 0, p.switch_t_k(0), p.step_time(0));
+      CHECK(sw.drafting());
+      CHECK(sw.events.empty()); }
+    { // a probe drafts at the best measured K>0, not at the parked 0, and a winning probe turns drafting on
+      KPolicy p({0, 1, 2, 3, 4, 5, 7}, 0.6, 0.1, 0.15, 0, 0);
+      p.t[0] = 0.02; p.t[7] = 0.5;
+      CHECK(p.probe_k() > 0 && p.probe_k() <= 7);
+      SessionSwitch sw(1, 1, 0.05, 2, 8);
+      sw.observe(1.0, 0, p.switch_t_k(0), p.step_time(0));      // losing K=0 window -> off
+      CHECK(!sw.drafting());
+      sw.observe(1.0, 0, p.switch_t_k(0), p.step_time(0));
+      sw.observe(1.0, 0, p.switch_t_k(0), p.step_time(0));      // backoff over -> probe
+      CHECK(sw.probing);
+      p.t[2] = 0.021;                                           // fresh probe measurement: drafting wins now
+      CHECK(p.probe_k() == 2);
+      sw.observe(2.0, p.probe_k(), p.switch_t_k(2), p.step_time(0));
+      CHECK(sw.drafting() && !sw.probing);
+      CHECK(sw.events.size() == 3);
+      CHECK(sw.events[0] == "off" && sw.events[1] == "probe" && sw.events[2] == "on"); }
     { // a second replay request on the same step is collapsed (the engine never replays twice)
       SpecStepAccount a; a.begin(3);
       CHECK(a.record_verify(3, 1, true));

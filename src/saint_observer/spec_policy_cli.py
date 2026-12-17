@@ -23,7 +23,7 @@ NEEDS_INPUTS = (
     "policy and switch config objects). Each observation needs integer k, "
     "integer n_accepted (0 to k), and numeric seconds (0 or null when not "
     "measured); optional tokens, t_k and t_0 override the session-switch "
-    "defaults (n_accepted + 1, policy.step_time(k), policy.step_time(0)). "
+    "defaults (n_accepted + 1, policy.switch_t_k(k), policy.step_time(0)). "
     "Saint does not start an engine, measure, or invent observations."
 )
 
@@ -186,7 +186,7 @@ def replay(data):
 
         pol.observe(k, n_accepted, seconds)
         raw_t_k, raw_t_0 = obs.get("t_k"), obs.get("t_0")
-        t_k = (pol.step_time(k) if raw_t_k is None else
+        t_k = (pol.switch_t_k(k) if raw_t_k is None else
                _number(raw_t_k, "observations[%d].t_k" % index, 0.0))
         t_0 = (pol.step_time(0) if raw_t_0 is None else
                _number(raw_t_0, "observations[%d].t_0" % index, 0.0))

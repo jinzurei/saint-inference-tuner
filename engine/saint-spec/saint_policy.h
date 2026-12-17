@@ -84,6 +84,45 @@ struct KPolicy {
         return k;
     }
 
+    // Utility of the best K>0 draft option relative to K=0 (1.0 = break-even), from the policy's own
+    // acceptance and step-time tables. Returns -1 when T(0) is not measured yet (no reliable scale).
+    double best_draft_utility() const {
+        auto it0 = t.find(0);
+        if (it0 == t.end()) return -1.0;
+        double bu = -1.0;
+        for (int k : k_set) {
+            if (k == 0) continue;
+            const double u = expected_tokens(k) * it0->second / step_time(k);
+            if (u > bu) bu = u;
+        }
+        return bu;
+    }
+
+    // The K>0 the session switch drafts at while probing after a backoff: the best draft length by
+    // current measurements, so a probe re-tests drafting even when the policy has parked K at 0.
+    // Returns 0 when the set has no K>0.
+    int probe_k() const {
+        int pk = 0; double pv = -1.0;
+        for (int k : k_set) {
+            if (k == 0) continue;
+            const double v = expected_tokens(k) / step_time(k);
+            if (v > pv + 1e-12) { pk = k; pv = v; }
+        }
+        return pk;
+    }
+
+    // The t_k the loop feeds the SessionSwitch for a step with draft length k. A K=0 step is scored
+    // against the policy's best drafting alternative (t_0 / best_draft_utility) instead of always 1.0,
+    // so windows where the policy parks at K=0 because drafting loses count against the switch instead
+    // of resetting the bad-window counter.
+    double switch_t_k(int k) const {
+        if (k == 0) {
+            const double bu = best_draft_utility();
+            if (bu > 0.0) return step_time(0) / bu;
+        }
+        return step_time(k);
+    }
+
     void observe(int k, int n_accepted, double seconds) {
         if (k < 0 || n_accepted < 0 || n_accepted > k || k > k_max || !std::isfinite(seconds)) {
             throw std::invalid_argument("bad observation");

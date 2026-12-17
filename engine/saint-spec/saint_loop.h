@@ -218,6 +218,9 @@ public:
 
         const double t_enc_start = loop_now_s();
         int32_t prompt_last_row = 0;
+        // fixed mode always feeds the draft model; adaptive mode feeds it only while the
+        // session switch keeps drafting on (early stop off = plain no-draft decode path)
+        const bool dft_feed = spec != nullptr && (lp.mode == "fixed" || sw.drafting());
         {
             // decode the prompt in the same chunks as stock llama-server so the recurrent-layer
             // hidden states match (server-context.cpp lines ~4490-4515; see prompt_split.h)
@@ -232,7 +235,7 @@ public:
                     res.error = "failed to decode prompt chunk (ret " + std::to_string(rc) + ")";
                     return res;
                 }
-                if (spec != nullptr && !common_speculative_process(spec, batch_prompt)) {
+                if (dft_feed && !common_speculative_process(spec, batch_prompt)) {
                     res.error = "failed to process speculative prompt";
                     return res;
                 }
@@ -257,19 +260,42 @@ public:
         const double t_enc_end = loop_now_s();
         const double t_dec_start = loop_now_s();
 
+        // while the session switch has drafting off, the draft model is not fed at all (plain
+        // no-draft decode speed); its KV goes stale and is replayed from prompt_tgt on the next probe
+        bool dft_synced = dft_feed;
+
         SpecStepAccount acct;
         double t_step0 = 0;
 
         while (n_predict < n_predict_max && !has_eos) {
+            const bool dft_on = spec != nullptr && (lp.mode == "fixed" || sw.drafting());
             if (draft.empty()) {
                 t_step0 = loop_now_s();
-                if (spec != nullptr) {
+                if (dft_on) {
+                    if (!dft_synced) {
+                        llama_memory_seq_rm(llama_get_memory(ctx_dft), seq_id, -1, -1);
+                        const auto rsync = saint::prompt_chunks(prompt_tgt.size(), llama_n_batch(ctx_dft), llama_n_ubatch(ctx_dft));
+                        for (const auto & chunk : rsync) {
+                            common_batch rb(ctx_dft);
+                            for (size_t i = chunk.first; i < chunk.second; ++i) rb.add(prompt_tgt[i], (llama_pos) i, seq_id, i + 1 == prompt_tgt.size());
+                            if (!common_speculative_process(spec, rb)) {
+                                res.error = "failed to resync draft model after early stop";
+                                return res;
+                            }
+                        }
+                        common_speculative_begin(spec, seq_id, prompt_tgt);
+                        dft_synced = true;
+                    }
                     ckpt.update_pos(prompt_tgt.size(), llama_memory_seq_pos_min(llama_get_memory(ctx_tgt), seq_id),
                                     llama_memory_seq_pos_max(llama_get_memory(ctx_tgt), seq_id));
                     if (use_ckpt_dft) ckpt.update_dft(ctx_dft, seq_id, LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY);
                     int n_draft_max = (int) llama_n_ctx(ctx_tgt) - n_past - 2;
                     n_draft_max = std::min(n_draft_max, n_predict_max - n_predict - 1);
-                    const int k_step = lp.mode == "fixed" || lp.no_draft ? fixed_k_ : (sw.drafting() ? pol.choose() : 0);
+                    // a probe window drafts at the policy's best K>0 even when the policy has parked K at 0,
+                    // so the switch re-tests drafting with fresh measurements instead of probing nothing
+                    const int k_step = lp.mode == "fixed" || lp.no_draft ? fixed_k_
+                                     : sw.probing ? pol.probe_k()
+                                     : sw.drafting() ? pol.choose() : 0;
                     n_draft_max = std::max(0, std::min(n_draft_max, k_step));
                     common_speculative_get_draft_params(spec, seq_id) = {
                         /* .drafting = */ n_draft_max > 0,
@@ -319,10 +345,18 @@ public:
                 res.error = "failed to process speculative batch";
                 break;
             }
+            if (dft_on) {
+                if (!common_speculative_process(spec, batch_tgt)) {
+                    res.error = "failed to process speculative batch";
+                    break;
+                }
+            } else if (spec != nullptr) {
+                dft_synced = false;
+            }
 
-            common_sampler_ptr smpl_save;
-            if (spec != nullptr && use_ckpt_tgt) smpl_save.reset(common_sampler_clone(smpl.get()));
             const size_t n_draft = draft.size();
+            common_sampler_ptr smpl_save;
+            if (n_draft > 0 && use_ckpt_tgt) smpl_save.reset(common_sampler_clone(smpl.get()));
             // batch output row i holds the logits that produce the token at generated position
             // generated.size() + i (row 0 follows id_last, rows 1..n_draft follow the draft tokens)
             if (lp.dump_pos > 0) {
@@ -352,7 +386,7 @@ public:
             }
             acct.record_verify((int) n_draft, (int) ids.size() - 1, false);
 
-            if (spec != nullptr) {
+            if (dft_on) {
                 common_speculative_accept(spec, seq_id, ids.size() - 1);
             }
             const double dt = loop_now_s() - t_step0;
@@ -378,11 +412,11 @@ public:
             }
             acct.finish_tokens(committed);
             if (lp.mode == "adaptive" && !lp.no_draft) {
-                sw.observe((double) acct.tokens, acct.k, pol.step_time(acct.k), pol.step_time(0));
+                sw.observe((double) acct.tokens, acct.k, pol.switch_t_k(acct.k), pol.step_time(0));
             }
             draft.clear();
             llama_memory_seq_rm(llama_get_memory(ctx_tgt), seq_id, n_past, -1);
-            if (ctx_dft) llama_memory_seq_rm(llama_get_memory(ctx_dft), seq_id, n_past, -1);
+            if (ctx_dft && dft_on) llama_memory_seq_rm(llama_get_memory(ctx_dft), seq_id, n_past, -1);
             if (n_predict >= n_predict_max || has_eos) break;
         }
         const double t_dec_end = loop_now_s();

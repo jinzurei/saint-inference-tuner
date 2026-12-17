@@ -46,10 +46,24 @@ class EngineSourceInvariants(unittest.TestCase):
         src = read_engine("saint_loop.h")
         self.assertIn("SpecStepAccount acct;", src)
         self.assertIn("acct.record_verify((int) n_draft, (int) ids.size() - 1, true);", src)
-        self.assertIn("sw.observe((double) acct.tokens, acct.k, pol.step_time(acct.k), pol.step_time(0));", src)
+        self.assertIn("sw.observe((double) acct.tokens, acct.k, pol.switch_t_k(acct.k), pol.step_time(0));", src)
         self.assertNotIn("!replay", src)
         self.assertIn("const int rc = llama_process(ctx_tgt, LLAMA_PROCESS_TYPE_DECODE, batch_tgt.get());", src)
         self.assertIn("res.context_full = true;", src)
+
+    def test_early_stop_trigger_and_off_state_fast_path(self):
+        # The switch must fire when the policy parks at K=0 because drafting loses (switch_t_k),
+        # probe windows must re-test drafting at the best K>0 (probe_k), and while the switch is
+        # off the loop skips all drafter bookkeeping (dft_on / dft_synced resync on probe).
+        src = read_engine("saint_loop.h")
+        self.assertIn("sw.probing ? pol.probe_k()", src)
+        self.assertIn("const bool dft_on = spec != nullptr && (lp.mode == \"fixed\" || sw.drafting());", src)
+        self.assertIn("bool dft_synced = dft_feed;", src)
+        self.assertIn("failed to resync draft model after early stop", src)
+        policy = read_engine("saint_policy.h")
+        self.assertIn("double best_draft_utility() const", policy)
+        self.assertIn("int probe_k() const", policy)
+        self.assertIn("double switch_t_k(int k) const", policy)
 
     def test_server_defaults_to_lossless_and_accepts_no_draft(self):
         src = read_engine("saint-spec-server.cpp")

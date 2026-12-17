@@ -94,6 +94,45 @@ class KPolicy:
                 k = self.k_set[i + 1]     # try one step longer now and then; output-neutral
         return k
 
+    def best_draft_utility(self):
+        """Utility of the best K>0 draft option relative to K=0 (1.0 = break-even), from the
+        policy's own acceptance and step-time tables. Returns -1 when T(0) is not measured
+        yet (no reliable scale)."""
+        if 0 not in self.t:
+            return -1.0
+        t_0 = self.t[0]
+        best_u = -1.0
+        for k in self.k_set:
+            if k == 0:
+                continue
+            best_u = max(best_u, self.expected_tokens(k) * t_0 / self.step_time(k))
+        return best_u
+
+    def probe_k(self):
+        """The K>0 the session switch drafts at while probing after a backoff: the best draft
+        length by current measurements, so a probe re-tests drafting even when the policy has
+        parked K at 0. Returns 0 when the set has no K>0."""
+        probe, probe_v = 0, -1.0
+        for k in self.k_set:
+            if k == 0:
+                continue
+            v = self.expected_tokens(k) / self.step_time(k)
+            if v > probe_v + 1e-12:
+                probe, probe_v = k, v
+        return probe
+
+    def switch_t_k(self, k):
+        """The t_k the engine loop feeds the SessionSwitch for a step with draft length k.
+        A K=0 step is scored against the policy's best drafting alternative
+        (t_0 / best_draft_utility) instead of always 1.0, so windows where the policy parks
+        at K=0 because drafting loses count against the switch instead of resetting the
+        bad-window counter."""
+        if k == 0:
+            best_u = self.best_draft_utility()
+            if best_u > 0.0:
+                return self.step_time(0) / best_u
+        return self.step_time(k)
+
     def observe(self, k, n_accepted, seconds):
         if k < 0 or n_accepted < 0 or n_accepted > k or k > self.k_max:
             raise ValueError("bad observation")
