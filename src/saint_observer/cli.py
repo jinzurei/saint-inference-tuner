@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, graph-bar, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, autofit, speedcheck, ab33-replay, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, loop-plan, loop-drafting, memtruth, output-labels, identity, optane-snapshot, optane-experts, cliff-replay, profile-slow, profile-store, specdecode, restart-manager, metrics-source, dio-check, headroom, draft-policy, spec-candidates, cost-model, spec-policy, spec-run, time-to-answer, speed-levers, turboquant, upgrade-stacker, prompt-cache, reuse-hints, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, buckwell, cli-ui. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, graph-bar, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, autofit, speedcheck, ab33-replay, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, loop-plan, loop-drafting, memtruth, output-labels, identity, optane-snapshot, optane-experts, cliff-replay, profile-slow, profile-store, specdecode, restart-manager, metrics-source, dio-check, headroom, draft-policy, spec-candidates, cost-model, spec-policy, spec-run, time-to-answer, speed-levers, turboquant, upgrade-stacker, prompt-cache, reuse-hints, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, buckwell, cli-ui, cuda-runtime-check. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -357,7 +357,7 @@ def usage_error_os_notes(argv):
     try:
         from . import oslayer
         if command in ("npu-check", "igpu-check", "cpu-topology", "nvfp4-hints",
-                       "loop-plan", "loop-drafting", "output-labels", "identity", "headroom", "draft-policy", "cost-model", "autofit", "spec-candidates", "speedcheck", "ab33-replay", "spec-policy", "reuse-hints", "graph-bar"):
+                       "loop-plan", "loop-drafting", "output-labels", "identity", "headroom", "draft-policy", "cost-model", "autofit", "spec-candidates", "speedcheck", "ab33-replay", "spec-policy", "reuse-hints", "graph-bar", "cuda-runtime-check"):
             sensor = oslayer.detect(which=lambda _name: None,
                                     read_text=lambda _path: None,
                                     run=lambda _argv: None)
@@ -985,6 +985,33 @@ def build_parser(prog=None):
                     help="optional total system RAM in MiB, supplied by you")
     af.add_argument("--context", type=int, default=None, metavar="TOKENS",
                     help="optional requested context size in tokens")
+    af.add_argument("--technical", action="store_true", default=False,
+                    help="show optional technical detail inline (the strict no-streaming answer)")
+
+    cr = sp.add_parser(
+        "cuda-runtime-check",
+        help="check whether an engine binary can see the GPU (CUDA runtime mismatch)",
+        description=("Check a llama.cpp engine binary for a CUDA runtime mismatch: "
+                     "the libcudart it resolves through ldd, any bundled libcudart "
+                     "next to the engine, and whether the engine lists CUDA devices via "
+                     "--list-devices. Advice only. Requires --engine PATH; optional "
+                     "--bundled PATH for a bundled CUDA runtime directory and --technical "
+                     "for technical detail. It does not install a runtime, change an "
+                     "engine setting, start an engine or run a benchmark. If OS support "
+                     "cannot be confirmed, prints exactly: Saint could not confirm support "
+                     "on this machine, so it will not recommend this. Exit code: 0 advice, "
+                     "2 bad or missing input."),
+        epilog=_ex(
+            "examples:\n"
+            "  saint-tuner cuda-runtime-check --engine /home/jin/llama.cpp/opt/llama-b12977/llama-server\n"
+            "  saint-tuner cuda-runtime-check --engine /path/to/llama-server --bundled /path/to/cuda-libs\n", prog),
+        formatter_class=_Fmt)
+    cr.add_argument("--engine", default=None, metavar="PATH",
+                    help="llama.cpp engine binary to inspect read-only")
+    cr.add_argument("--bundled", default=None, metavar="PATH",
+                    help="optional bundled CUDA runtime directory, e.g. libcudart.so.12 files")
+    cr.add_argument("--technical", action="store_true", default=False,
+                    help="show optional technical detail inline")
 
     sc = sp.add_parser(
         "speedcheck",
@@ -2586,6 +2613,9 @@ def _main(argv=None):
     if cmd == "autofit":
         from . import autofit_cli, oslayer
         return autofit_cli.cmd_autofit(a, sensor=oslayer.detect())
+    if cmd == "cuda-runtime-check":
+        from . import cuda_runtime_cli, oslayer
+        return cuda_runtime_cli.cmd_cuda_runtime_check(a, sensor=oslayer.detect())
     if cmd == "speedcheck":
         from . import speedcheck_cli
         return speedcheck_cli.cmd_speedcheck(a)
