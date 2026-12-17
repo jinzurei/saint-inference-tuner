@@ -74,6 +74,32 @@ class Parsing(unittest.TestCase):
     def test_bundled_cudart_nonexistent_dir(self):
         self.assertEqual(cuda_runtime.bundled_cudart("/tmp/no-such-dir"), [])
 
+    def test_find_bundled_dirs_auto_detection(self):
+        import tempfile
+        root = tempfile.mkdtemp(prefix="cuda-bundled-dirs-",
+                                dir=os.environ.get("TMPDIR"))
+        opt = os.path.join(root, "opt")
+        engine_dir = os.path.join(opt, "cuda-stub")
+        os.makedirs(engine_dir)
+        with open(os.path.join(engine_dir, "libcudart.so.12"), "x",
+                  encoding="utf-8") as f:
+            f.write("fake libcudart stub\n")
+        other_dir = os.path.join(opt, "cuda-other")
+        os.makedirs(other_dir)
+        with open(os.path.join(other_dir, "libcudart.so.12"), "x",
+                  encoding="utf-8") as f:
+            f.write("fake libcudart stub\n")
+        engine = os.path.join(engine_dir, "llama-server")
+        with open(engine, "x", encoding="utf-8") as f:
+            f.write("fake engine stub\n")
+        dirs = cuda_runtime.find_bundled_dirs(engine)
+        self.assertIn(engine_dir, dirs)
+        self.assertIn(other_dir, dirs)
+        self.assertEqual(dirs.count(engine_dir), 1)
+        dirs_explicit = cuda_runtime.find_bundled_dirs(engine, engine_dir)
+        self.assertEqual(dirs_explicit[0], engine_dir)
+        self.assertEqual(dirs_explicit.count(engine_dir), 1)
+
 
 class CheckStatus(unittest.TestCase):
     def test_ok_when_engine_lists_devices(self):

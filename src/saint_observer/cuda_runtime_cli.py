@@ -41,11 +41,9 @@ def os_explanation(sensor):
     return "\n".join(lines)
 
 
-def _alt_dirs(args):
+def _alt_dirs(args, engine=None):
     bundled = getattr(args, "bundled", None)
-    dirs = []
-    if bundled:
-        dirs.append(os.path.abspath(bundled))
+    dirs = cuda_runtime.find_bundled_dirs(engine, bundled) if engine else []
     return dirs
 
 
@@ -141,10 +139,7 @@ def cmd_cuda_runtime_check(args, sensor=None, out=None, err=None):
         return 0
 
     bundled = getattr(args, "bundled", None)
-    dirs = _alt_dirs(args)
-    engine_dir = os.path.dirname(os.path.abspath(engine))
-    if engine_dir not in dirs:
-        dirs.append(engine_dir)
+    dirs = _alt_dirs(args, engine)
     try:
         result = cuda_runtime.check(engine, alt_lib_dirs=dirs, env=None)
     except (OSError, ValueError) as exc:

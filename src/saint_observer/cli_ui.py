@@ -114,6 +114,7 @@ EXPERT_FEATURES = (
     ("cpu-topology", "CPU topology and NUMA placement (read-only, stock weights)"),
     ("nvfp4-hints", "NVFP4 file hint (caller-supplied names, read-only, changes output)"),
     ("autofit", "Auto-fit plan (caller-supplied GGUF and hardware, advice only)"),
+    ("cuda-runtime-check", "CUDA runtime mismatch check (caller-supplied engine binary, advice only)"),
     ("speedcheck", "Paired speed check replay (caller-supplied recorded pairs, read-only)"),
     ("ab33-replay", "Looped-model storage comparison (saved A/B replay, read-only)"),
     ("loop-plan", "Shared-expert dedup loop plan (caller-supplied GGUF header, read-only)"),
@@ -1327,6 +1328,26 @@ class CliUi:
             model=model, vram_mib=vram, cap_gib=cap,
             total_ram_mib=total_ram or None, context=context or None)
         autofit_cli.cmd_autofit(
+            args, sensor=sensor, out=self.out, err=self.out)
+
+    def show_cuda_runtime_check(self):
+        from . import cuda_runtime_cli
+        sensor = self.deps.sensor()
+
+        def cancelled():
+            self.write(cuda_runtime_cli.os_explanation(sensor))
+
+        engine = self.ask("Caller-supplied engine binary path (required): ")
+        if engine is None:
+            cancelled()
+            return
+        bundled = self.ask("Bundled CUDA runtime directory (blank to auto-detect next to the engine or in the parent opt directory): ")
+        if bundled is None:
+            cancelled()
+            return
+        args = types.SimpleNamespace(
+            engine=engine, bundled=bundled or None, technical=False)
+        cuda_runtime_cli.cmd_cuda_runtime_check(
             args, sensor=sensor, out=self.out, err=self.out)
 
     def show_speedcheck(self):

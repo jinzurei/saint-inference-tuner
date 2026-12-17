@@ -1173,6 +1173,8 @@ class TestNewExpertFeatures:
         spec_inputs.write_text(json.dumps({
             "observations": [{"k": 0, "n_accepted": 0, "seconds": 0.03}],
         }), encoding="utf-8")
+        engine = tmp_path / "every-engine-llama-server"
+        engine.write_text("", encoding="utf-8")
         plan = make_oversized_plan()
         deps = cli_ui.CliUiDeps(plan_fn=lambda: plan, os_sensor=sensor)
         inputs = {
@@ -1246,6 +1248,7 @@ class TestNewExpertFeatures:
             "report": [""],
             "find-models": [],
             "autofit": [model, "16384", "14", "", ""],
+            "cuda-runtime-check": [str(engine), ""],
             "speedcheck": [str(speedcheck_pairs), "decode_tps"],
             "ab33-replay": [str(ab33_result), ""],
             "rotate-logs": [],
@@ -1289,6 +1292,22 @@ class TestNewExpertFeatures:
                                       [{"name": "nvme1n1", "model": "Optane"}],
                                       sensor, directory))
                     getattr(ui, "show_" + fid.replace("-", "_"))()
+            elif fid == "cuda-runtime-check":
+                from saint_observer import cuda_runtime
+                with monkeypatch.context() as patch:
+                    patch.setattr(cuda_runtime, "check",
+                              lambda engine, alt_lib_dirs=(),
+                              runner=None, env=None: {
+                                "status": "ok", "engine": engine,
+                                "devices": [{"id": "CUDA0",
+                                "name": "Fake GPU",
+                                "total_mib": 24576, "free_mib": 8192}],
+                                "system_cudart": None,
+                                "system_runtime_version": None,
+                                "driver_version": "550.54.15",
+                                "bundled": [], "fallback": None,
+                                "list_devices_output": ""})
+                    getattr(ui, "show_cuda_runtime_check")()
             elif fid == "npu-check":
                 from saint_observer import npu_check
                 with monkeypatch.context() as patch:
