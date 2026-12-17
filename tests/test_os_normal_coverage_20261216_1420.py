@@ -79,6 +79,15 @@ def command_paths():
     raise AssertionError("saint-tuner parser has no subcommands")
 
 
+def cmw_log(root):
+    path = os.path.join(root, "cache-miss-log.jsonl")
+    if not os.path.exists(path):
+        with open(path, "x", encoding="utf-8") as f:
+            f.write('{"label": "s", "prompt_n": 500, "cache_n": 0}\n')
+            f.write('{"label": "s", "prompt_n": 9000, "cache_n": 0}\n')
+    return path
+
+
 class NormalOutputCoverageTests(unittest.TestCase):
     """Every command path x every simulated OS must explain the OS."""
 
@@ -410,14 +419,6 @@ class NormalOutputCoverageTests(unittest.TestCase):
 
     # -- the normal-path runner table ----------------------------------------
 
-    def _cmw_log(self):
-        path = os.path.join(self.root, "cache-miss-log.jsonl")
-        if not os.path.exists(path):
-            with open(path, "x", encoding="utf-8") as f:
-                f.write('{"label": "s", "prompt_n": 500, "cache_n": 0}\n')
-                f.write('{"label": "s", "prompt_n": 9000, "cache_n": 0}\n')
-        return path
-
     def runners(self):
         g, r = self.g, self.root
         return {
@@ -545,7 +546,7 @@ class NormalOutputCoverageTests(unittest.TestCase):
             ("reuse-hints",): lambda n: self.run_cli(["reuse-hints"], n),
             ("graph-bar",): lambda n: self.run_cli(["graph-bar"], n),
             ("cache-miss-warning",): lambda n: self.run_cli(
-                ["cache-miss-warning", self._cmw_log()], n),
+                ["cache-miss-warning", cmw_log(self.root)], n),
             ("cliff-sampler",): lambda n: self.run_cli(["cliff-sampler"], n),
             ("spec-run",): lambda n: self.run_cli(
                 ["spec-run", "--engine", "/bin/true", "--model", g, "--prompt", "hi"], n),
@@ -673,6 +674,8 @@ class ExpertMenuNormalOutputCoverageTests(unittest.TestCase):
             "os": [], "memory": ["3"], "basalt": ["3"], "benchmarks": [],
             "graph-bar": [], "findings": [], "profile-slow": [],
             "spec-run": ["/bin/true", self.model, "hi", "", "no", "", "no"],
+            "cache-miss-warning": [cmw_log(self.root)],
+            "cliff-sampler": [""],
             "buckwell": ["no", "", "", "", "", ""],
             "profile-store": [self.profile_store_path, ""],
             "specdecode": ["", ""], "draft-policy": [""], "cost-model": [""],

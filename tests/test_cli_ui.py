@@ -946,6 +946,8 @@ class TestNewExpertFeatures:
             "ternary-kernel": [],
             "roofline": ["1.0", "400", "", "", ""],
             "cliff-replay": ["/nonexistent/cliff.jsonl"],
+            "cache-miss-warning": ["/nonexistent/cache-miss.jsonl"],
+            "cliff-sampler": [""],
             "gpu-unlock": ["n"],
             "idle-hardware": [],
             "igpu-check": [],

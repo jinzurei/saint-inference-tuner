@@ -101,6 +101,8 @@ EXPERT_FEATURES = (
     ("buckwell", "Buckwell launch plan (advice only; explicit --run stays on the CLI)"),
     ("roofline", "Roofline and drafting break-even (advice only)"),
     ("cliff-replay", "Cliff log replay (report only)"),
+    ("cache-miss-warning", "Cache-miss warning replay (report only, experimental)"),
+    ("cliff-sampler", "Cliff sampler: record or replay memory signals (report only)"),
     ("gpu-unlock", "GPU unlock (opt-in, at your own risk, yes or no)"),
     ("idle-hardware", "Idle hardware (advice only)"),
     ("igpu-check", "Integrated GPU check (read-only, no drafter run)"),
@@ -889,6 +891,39 @@ class CliUi:
             acceptance=acc, draft_cost=cost, os_sensor=sensor)
         text = roofline_cmd.render_text(res)
         self.write(text)
+
+    def show_cache_miss_warning(self):
+        from . import cliff_cli
+        self.write(cliff_cli.os_explanation(
+            self.deps.os_sensor if self.deps.os_sensor is not None else None))
+        path = self.ask("Path to a server log (JSON Lines) to replay "
+                        "(blank to cancel): ")
+        if not path:
+            self.write("Cancelled.")
+            return
+        args = types.SimpleNamespace(logfile=path.strip(), cache_ram=None,
+                                     long_tokens=cliff_cli.cmw.LONG_PROMPT_TOKENS,
+                                     json=False, technical=False)
+        cliff_cli.cmd_cache_miss_warning(args, out=self.out, err=self.out)
+
+    def show_cliff_sampler(self):
+        from . import cliff_cli
+        self.write(cliff_cli.os_explanation(
+            self.deps.os_sensor if self.deps.os_sensor is not None else None))
+        path = self.ask("Path to a cliff sampler log to replay "
+                        "(blank to cancel): ")
+        if not path:
+            self.write("Cancelled.")
+            return
+        episodes = self.ask("Episode times, seconds since epoch, comma-separated: ")
+        if not episodes:
+            self.write("Cancelled.")
+            return
+        args = types.SimpleNamespace(logfile=path.strip(), episodes=episodes.strip(),
+                                     lookback=30.0, change_pct=5.0, min_abs=1.0,
+                                     interval=0.2, duration=None, out=None,
+                                     json=False, technical=False)
+        cliff_cli.cmd_cliff_sampler(args, out=self.out, err=self.out)
 
     def show_cliff_replay(self):
         from . import cliff_warning

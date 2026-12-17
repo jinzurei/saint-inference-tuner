@@ -73,6 +73,8 @@ COMMAND_TO_FEATURE = {
     "optane-experts": ("optane-experts",),
     "idle-drafter": ("idle-drafter",),
     "cliff-replay": ("cliff-replay",),
+    "cache-miss-warning": ("cache-miss-warning",),
+    "cliff-sampler": ("cliff-sampler",),
     "profile-slow": ("profile-slow",),
     "profile-store": ("profile-store",),
     "specdecode": ("specdecode",),
