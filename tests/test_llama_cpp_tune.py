@@ -200,10 +200,6 @@ class TestProposal(unittest.TestCase):
         self.assertIn("already near optimal", text)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TestRealRunnerFakes(unittest.TestCase):
     """The real sweep runner against fakes (no engine, no GPU)."""
 
@@ -728,3 +724,180 @@ class TestFallbackStepping(unittest.TestCase):
         finally:
             autofit.model_facts_from_gguf = orig_facts
             autofit.plan = orig_plan
+
+
+class TestWarmupAndMeasurement(unittest.TestCase):
+    """Warmup, spread, identity, engine version, failure reason: fakes."""
+
+    def _fake_popen(self):
+        import subprocess
+
+        class FakeProc:
+            def __init__(self):
+                self.returncode = None
+
+            def poll(self):
+                return self.returncode
+
+            def terminate(self):
+                self.returncode = 0
+
+            def wait(self, timeout=None):
+                if self.returncode is None:
+                    self.returncode = 0
+                return self.returncode
+
+            def kill(self):
+                self.returncode = 0
+
+        def popen(argv, stdout=None, stderr=None):
+            return FakeProc()
+        return popen
+
+    def test_warmup_request_precedes_measurement(self):
+        posts = []
+
+        def post_json(req):
+            posts.append(req)
+            return ({"choices": [{"message": {"content": "answer"}}],
+                      "usage": {"completion_tokens": 5}}, 1.0)
+
+        sdir = tempfile.mkdtemp(prefix="lap-warmup-", dir=os.environ["TMPDIR"])
+        runner = lap.RealRunner(
+            "model.gguf", port=18080, ctx_size=8192, log_dir=sdir,
+            popen=self._fake_popen(), sleep=lambda s: None,
+            health_probe=(lambda port: True),
+            post_json=post_json,
+            engine_bin="/nonexistent/llama-b12977/llama-server",
+            version_fn=lambda b: "fake-v1")
+        runner({}, 0)
+        self.assertEqual(len(posts), 2)
+
+    def test_warmup_failure_is_best_effort_and_recorded(self):
+        calls = []
+
+        def post_json(req):
+            calls.append(req)
+            if len(calls) <= 3:
+                raise RuntimeError("warmup failed")
+            return ({"choices": [{"message": {"content": "answer"}}],
+                      "usage": {"completion_tokens": 5}}, 1.0)
+
+        sdir = tempfile.mkdtemp(prefix="lap-warmup-fail-", dir=os.environ["TMPDIR"])
+        runner = lap.RealRunner(
+            "model.gguf", port=18080, ctx_size=8192, log_dir=sdir,
+            popen=self._fake_popen(), sleep=lambda s: None,
+            health_probe=(lambda port: True),
+            post_json=post_json,
+            engine_bin="/nonexistent/llama-b12977/llama-server",
+            version_fn=lambda b: "fake-v1")
+        rec = runner({}, 0)
+        self.assertTrue(rec["warmup_failed"])
+
+    def test_summarize_reps_spread_present(self):
+        recs = [
+            {"tta_seconds": 1.0, "tok_per_s": 10.0, "output_md5": "a"},
+            {"tta_seconds": 2.0, "tok_per_s": 20.0, "output_md5": "b"},
+            {"tta_seconds": 3.0, "tok_per_s": 30.0, "output_md5": "c"},
+        ]
+        out = lap.summarize_reps(recs)
+        self.assertEqual(out["tta_spread"]["min"], 1.0)
+        self.assertEqual(out["tta_spread"]["max"], 3.0)
+        self.assertEqual(out["tps_spread"]["min"], 10.0)
+        self.assertEqual(out["tps_spread"]["max"], 30.0)
+        self.assertEqual(out["tta_spread"]["median_abs_deviation"], 1.0)
+        self.assertEqual(out["tps_spread"]["median_abs_deviation"], 10.0)
+
+    def test_engine_version_fallback_from_binary_path(self):
+        runner = lap.RealRunner(
+            "model.gguf", engine_bin="/nonexistent/llama-b12977/llama-server",
+            version_fn=None)
+        self.assertEqual(runner.engine_version(), "b12977")
+
+    def test_one_prompt_failure_reports_clear_reason(self):
+        def post_json(req):
+            raise RuntimeError("remote end closed connection without response")
+
+        runner = lap.RealRunner(
+            "model.gguf", port=18080, log_dir="logs",
+            popen=self._fake_popen(), sleep=lambda s: None,
+            health_probe=(lambda port: True),
+            post_json=post_json,
+            engine_bin="/nonexistent/llama-b12977/llama-server",
+            version_fn=lambda b: "fake-v1")
+        with self.assertRaises(RuntimeError) as ctx:
+            runner._one_prompt(18080, "prompt")
+        message = str(ctx.exception)
+        self.assertIn("after", message)
+        self.assertIn("connection closed", message)
+
+    def test_identity_recorded_per_tried_trial(self):
+        class FakeRunnerWithPrompts:
+            prompts = ["hello prompt"]
+
+            def __init__(self):
+                self.calls = []
+
+            def __call__(self, overrides, rep):
+                self.calls.append(dict(overrides))
+                if overrides.get("gpu-layers") == 48:
+                    return {"tta_seconds": 1.0, "tok_per_s": 40.0,
+                            "output_md5": "cand", "engine_bin": "/bin/fake",
+                            "engine_log": "log", "warmup_failed": False}
+                return {"tta_seconds": 2.0, "tok_per_s": 30.0,
+                        "output_md5": "same", "engine_bin": "/bin/fake",
+                        "engine_log": "log", "warmup_failed": False}
+
+        fake = FakeRunnerWithPrompts()
+        proposal = lap.coordinate_descent(fake, knobs=["gpu-layers"], reps=1)
+        self.assertTrue(proposal["tried"])
+        cand = [t for t in proposal["tried"]
+                if t.get("knob") == "gpu-layers"]
+        self.assertTrue(cand)
+        labels = [t.get("identity") for t in cand]
+        self.assertTrue(any(l == lap.CHANGES_OUTPUT for l in labels))
+        self.assertTrue(any(l != "not measured" for l in labels))
+
+    def test_cmd_tune_passes_max_new_and_prompt(self):
+        import types
+        import io
+
+        class FakeRunner2:
+            prompts = ["hello"]
+
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def __call__(self, overrides, rep):
+                return {"tta_seconds": 2.0, "tok_per_s": 300.0,
+                        "output_md5": "same", "engine_bin": "/bin/fake",
+                        "engine_log": "log", "warmup_failed": False}
+
+            def engine_binary(self):
+                return "/bin/fake"
+
+            def engine_version(self):
+                return "fake-v1"
+
+        args = types.SimpleNamespace(
+            target="llamacpp", model="model.gguf", log_dir="logs",
+            port=None, ctx_size=8192, reps=2, noise=0.02,
+            knobs=None, include_output_changing=False, technical=False,
+            json=False, dry_run=False, engine_bin=None,
+            baseline_n_cpu_moe=None, vram_mib=None, cap_gib=None,
+            max_new=128, prompt="hello")
+        io_obj = types.SimpleNamespace(
+            state_dir=tempfile.mkdtemp(prefix="lap-cli-maxnew-",
+                                       dir=os.environ["TMPDIR"]))
+        out = io.StringIO()
+        rc = lap.cmd_tune(args, out=out, err=io.StringIO(),
+                          runner=FakeRunner2(), io=io_obj,
+                          os_sensor={"os": "linux",
+                                     "features": {"llama_cpp_cuda": True,
+                                                    "llama_cpp_metal": False}})
+        self.assertEqual(rc, 0)
+        self.assertIn("max_new 128", out.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -291,6 +291,17 @@ def with_labels(measurements):
 
 DEFAULT_REPS = 3
 DEFAULT_NOISE_FRAC = 0.02
+DEFAULT_MAX_NEW = 256
+# The same kind of code prompt the speed-bar harness uses (one prompt,
+# greedy, 256 tokens), so the baseline measurement is comparable to it.
+DEFAULT_PROMPT = (
+    "Write a Python function that parses an ISO 8601 date string and "
+    "returns a datetime object, with error handling and three unit "
+    "tests.\n\n```python\n"
+)
+WARMUP_REPS = 1
+CLIENT_TIMEOUT_S = 1200
+RETRY_ATTEMPTS = 2
 RANK_TTA = "time to answer (measured)"
 RANK_TPS = "tok/s; time to answer not measured"
 
@@ -303,11 +314,21 @@ def summarize_reps(recs):
     tps = [r.get("tok_per_s") for r in recs]
     tta_vals = [v for v in tta if isinstance(v, (int, float)) and not isinstance(v, bool)]
     tps_vals = [v for v in tps if isinstance(v, (int, float)) and not isinstance(v, bool)]
+    def spread(vals):
+        if not vals:
+            return {"min": None, "max": None, "median_abs_deviation": None}
+        med = statistics.median(vals)
+        mad = statistics.median([abs(v - med) for v in vals])
+        return {"min": min(vals), "max": max(vals),
+                "median_abs_deviation": mad}
+
     return {"reps": len(recs),
             "tta_seconds": statistics.median(tta_vals) if tta_vals else None,
             "tok_per_s": statistics.median(tps_vals) if tps_vals else None,
             "output_md5s": md5s,
-            "identical_across_reps": (len(set(known)) <= 1 if known else None)}
+            "identical_across_reps": (len(set(known)) <= 1 if known else None),
+            "tta_spread": spread(tta_vals),
+            "tps_spread": spread(tps_vals)}
 
 
 def _better(candidate, best, use_tta, noise_frac):
@@ -405,7 +426,8 @@ def _oom_hint(err):
 
 def coordinate_descent(runner, knobs=None, reps=DEFAULT_REPS,
                        noise_frac=DEFAULT_NOISE_FRAC, start=None,
-                       include_output_changing=False, engine="llama.cpp"):
+                       include_output_changing=False, engine="llama.cpp",
+                       max_new=DEFAULT_MAX_NEW):
     """The bounded sweep: one knob at a time from the current best.
 
     runner(overrides, rep_index) -> one measurement dict with
@@ -443,6 +465,7 @@ def coordinate_descent(runner, knobs=None, reps=DEFAULT_REPS,
         return summarize_reps(recs), None
 
     baseline, baseline_err = measure(current if start else {})
+    baseline_md5s = baseline.get("output_md5s") if baseline else None
     if baseline is None:
         raise RuntimeError(
             "the baseline (%s) failed to load: %s"
@@ -474,11 +497,21 @@ def coordinate_descent(runner, knobs=None, reps=DEFAULT_REPS,
                               "gain_frac": None})
                 continue
             gain = _gain_frac(res, best, use_tta)
+            ident_label = "not measured"
+            if baseline_md5s is not None and res.get("output_md5s") is not None:
+                try:
+                    ident_label = label_from_paired(
+                        baseline_md5s, res["output_md5s"])[0]
+                except Exception:
+                    ident_label = "not measured"
             tried.append({"knob": name, "value": cand,
                           "tta_seconds": res.get("tta_seconds"),
                           "tok_per_s": res.get("tok_per_s"),
                           "gain_frac": (round(gain, 4)
-                                        if gain is not None else None)})
+                                        if gain is not None else None),
+                          "identity": ident_label,
+                          "tta_spread": res.get("tta_spread"),
+                          "tps_spread": res.get("tps_spread")})
             if _better(res, best, use_tta, noise_frac) and \
                     (adopted is None or
                      _better(res, adopted[1], use_tta, 0.0)):
@@ -492,6 +525,36 @@ def coordinate_descent(runner, knobs=None, reps=DEFAULT_REPS,
         baseline.get("output_md5s"), best.get("output_md5s"))
     winner = dict(best)
     winner["overrides"] = dict(current)
+    winner["identity"] = label
+    winner["tta_spread"] = winner.get("tta_spread")
+    winner["tps_spread"] = winner.get("tps_spread")
+    baseline["identity"] = "identical" if baseline_md5s is not None else "not measured"
+    baseline["tta_spread"] = baseline.get("tta_spread")
+    baseline["tps_spread"] = baseline.get("tps_spread")
+    if baseline_after is not None:
+        try:
+            baseline_after["identity"] = label_from_paired(
+                baseline_md5s, baseline_after.get("output_md5s"))[0]
+        except Exception:
+            baseline_after["identity"] = "not measured"
+        baseline_after["tta_spread"] = baseline_after.get("tta_spread")
+        baseline_after["tps_spread"] = baseline_after.get("tps_spread")
+    prompt_text = None
+    try:
+        prompt_text = getattr(runner, "prompts", None)
+        if isinstance(prompt_text, list) and prompt_text:
+            prompt_text = prompt_text[0]
+    except Exception:
+        prompt_text = None
+    measurement = {
+        "prompt": prompt_text or "the speed-bar code prompt (ISO 8601 date parser, greedy, top_k=1)",
+        "max_new": int(max_new),
+        "reps": reps,
+        "warmup": "one discarded warmup request before measuring (best effort)",
+        "decode_tps": "median of server timings decode tok/s over reps",
+        "identity": "output md5 vs baseline, identical or changes output",
+        "spread": "min/max and median absolute deviation over reps",
+    }
     return {"schema": 1, "kind": "saint-llama-cpp-tune-proposal",
             "engine": "llama.cpp",
             "overrides": dict(current),
@@ -500,6 +563,8 @@ def coordinate_descent(runner, knobs=None, reps=DEFAULT_REPS,
             "baseline_drift_frac": (round(drift, 4)
                                     if drift is not None else None),
             "winner": winner,
+            "baseline_after_identity": (baseline_after.get("identity") if baseline_after is not None else None),
+            "measurement": measurement,
             "tried": tried,
             "ranked_by": RANK_TTA if use_tta else RANK_TPS,
             "reps": reps, "noise_frac": noise_frac,
@@ -555,6 +620,13 @@ def render_proposal(proposal, path=None, technical=False):
                         placement.get("why") or "placement"))
     else:
         lines.append("baseline placement: stock (no MoE offload)")
+    meas = proposal.get("measurement") or {}
+    if meas:
+        lines.append("measurement: %s (max_new %d, reps %d, greedy temp 0)"
+                     % (meas.get("prompt"), meas.get("max_new", 0),
+                        meas.get("reps", 0)))
+        lines.append("measurement: %s; decode tps from server timings, median over reps"
+                     % meas.get("warmup"))
     lines.append("ranked by: %s (median over %d reps, noise band %.0f%%)"
                  % (proposal.get("ranked_by"), proposal.get("reps", 0),
                     proposal.get("noise_frac", 0) * 100.0))
@@ -565,6 +637,27 @@ def render_proposal(proposal, path=None, technical=False):
                  % (fmt(after),
                     (" (drift %+.1f%%)" % (drift * 100.0))
                     if drift is not None else ""))
+    base_spread = base.get("tta_spread") or {}
+    base_tps_spread = base.get("tps_spread") or {}
+    if base_spread.get("min") is not None:
+        lines.append("baseline spread: %s s (min %s, max %s, MAD %s); %s tok/s (min %s, max %s, MAD %s)"
+                     % (fmt(base), base_spread.get("min"), base_spread.get("max"),
+                        base_spread.get("median_abs_deviation"),
+                        fmt(base), base_tps_spread.get("min"),
+                        base_tps_spread.get("max"),
+                        base_tps_spread.get("median_abs_deviation")))
+    base_identity = base.get("identity")
+    if base_identity:
+        lines.append("baseline identity: %s" % base_identity)
+    if after:
+        win_identity = after.get("identity")
+        if win_identity:
+            lines.append("baseline re-measurement identity: %s" % win_identity)
+        win_spread = after.get("tta_spread") or {}
+        if win_spread.get("min") is not None:
+            lines.append("baseline re-measurement spread: min %s, max %s, MAD %s (tta)"
+                         % (win_spread.get("min"), win_spread.get("max"),
+                            win_spread.get("median_abs_deviation")))
     overrides = proposal.get("overrides") or {}
     if not overrides:
         lines.append("")
@@ -576,14 +669,39 @@ def render_proposal(proposal, path=None, technical=False):
         lines.append("proposed settings (best: %s):" % fmt(win))
         for name in sorted(overrides):
             lines.append("  %s = %s" % (name, format_value(overrides[name])))
+        win_identity = win.get("identity")
+        if win_identity:
+            lines.append("  winner identity: %s" % win_identity)
+        win_spread = win.get("tta_spread") or {}
+        win_tps_spread = win.get("tps_spread") or {}
+        if win_spread.get("min") is not None:
+            lines.append("  winner spread: min %s, max %s, MAD %s (tta)"
+                         % (win_spread.get("min"), win_spread.get("max"),
+                            win_spread.get("median_abs_deviation")))
+        if win_tps_spread.get("min") is not None:
+            lines.append("  winner spread: min %s, max %s, MAD %s (tok/s)"
+                         % (win_tps_spread.get("min"), win_tps_spread.get("max"),
+                            win_tps_spread.get("median_abs_deviation")))
     failed = [t for t in (proposal.get("tried") or []) if t.get("failed")]
     if failed:
         lines.append("")
         lines.append("failed trials (skipped, recorded):")
         for t in failed:
-            lines.append("  %s = %s: %s" % (t.get("knob"),
+            lines.append("  %s = %s: %s (identity: %s)" % (t.get("knob"),
                                            format_value(t.get("value")),
-                                           t.get("error") or "load failed"))
+                                           t.get("error") or "load failed",
+                                           t.get("identity") or "not measured"))
+    tried = proposal.get("tried") or []
+    passed = [t for t in tried if not t.get("failed")]
+    if passed:
+        lines.append("tried trials:")
+        for t in passed:
+            identity = t.get("identity") or "not measured"
+            lines.append("  %s = %s: %s (identity: %s)" % (t.get("knob"),
+                                          format_value(t.get("value")),
+                                          fmt(t) if use_tta else
+                                          ("%.2f tok/s" % t.get("tok_per_s") if t.get("tok_per_s") is not None else "not measured"),
+                                          identity))
     after = proposal.get("baseline_after_failed")
     if after:
         lines.append("")
@@ -630,18 +748,19 @@ class RealRunner:
     """
 
     def __init__(self, model_path, port=None, spec=None,
-                 ctx_size=8192, prompts=None, max_new=64, popen=None,
+                 ctx_size=8192, prompts=None, max_new=DEFAULT_MAX_NEW, popen=None,
                  post_json=None, sleep=None, environ=None,
                  engine_bin=None, log_dir=None, version_fn=None,
-                 health_probe=None):
+                 health_probe=None, client_timeout=CLIENT_TIMEOUT_S,
+                 retry_attempts=RETRY_ATTEMPTS):
         self.model_path = model_path
         self.port = port
         self.spec = spec
         self.ctx_size = int(ctx_size)
-        self.prompts = list(prompts or
-                            ["Write a small SVG of a circle, then the "
-                             "same as JavaScript canvas code."])
+        self.prompts = list(prompts or [DEFAULT_PROMPT])
         self.max_new = int(max_new)
+        self.client_timeout = int(client_timeout)
+        self.retry_attempts = int(retry_attempts)
         self.popen = popen
         self.post_json = post_json
         self.sleep = sleep
@@ -652,6 +771,7 @@ class RealRunner:
         self.health_probe = health_probe
         self._trial_count = 0
         self._version = None
+        self._warmup_failed = False
 
     def engine_binary(self):
         """The llama-server binary used for these launches. With no
@@ -683,6 +803,10 @@ class RealRunner:
             self._version = text.splitlines()[0].strip() if text else None
         except Exception:
             self._version = None
+        if not self._version:
+            m = re.search(r"b(\d+)", binary)
+            if m:
+                self._version = "b" + m.group(1)
         return self._version
 
     def __call__(self, overrides, rep):
@@ -716,6 +840,13 @@ class RealRunner:
         logf.close()                        # the child keeps its handle
         try:
             self._wait_health(port, sleep, proc)
+            warmup_ok = True
+            try:
+                for prompt in self.prompts:
+                    self._one_prompt(port, prompt)
+            except Exception:
+                warmup_ok = False
+            self._warmup_failed = not warmup_ok
             recs = []
             md5 = hashlib.md5()
             for prompt in self.prompts:
@@ -734,7 +865,8 @@ class RealRunner:
                     "tok_per_s": med.get("decode_tps"),
                     "output_md5": md5.hexdigest(),
                     "engine_bin": binary,
-                    "engine_log": logpath}
+                    "engine_log": logpath,
+                    "warmup_failed": self._warmup_failed}
         except Exception as e:
             tail = _read_log_tail(logpath)
             if isinstance(e, RuntimeError):
@@ -804,12 +936,25 @@ class RealRunner:
         req = urllib.request.Request(
             "http://127.0.0.1:%d/v1/completions" % port, data=body,
             headers={"Content-Type": "application/json"}, method="POST")
-        if self.post_json is not None:
-            return self.post_json(req)
-        start = time.monotonic()
-        with urllib.request.urlopen(req, timeout=600) as r:
-            resp = json.loads(r.read().decode("utf-8", "replace"))
-        return resp, time.monotonic() - start
+        attempts = 1 + self.retry_attempts
+        last_err = None
+        for attempt in range(attempts):
+            try:
+                if self.post_json is not None:
+                    return self.post_json(req)
+                start = time.monotonic()
+                with urllib.request.urlopen(req, timeout=self.client_timeout) as r:
+                    resp = json.loads(r.read().decode("utf-8", "replace"))
+                return resp, time.monotonic() - start
+            except Exception as e:
+                last_err = e
+                continue
+        reason = str(last_err) if last_err else "unknown request failure"
+        raise RuntimeError(
+            "generation request failed after %d attempts: %s "
+            "(the server finished but the connection closed, or the client "
+            "timed out; the trial log still shows the server completed)"
+            % (attempts, reason))
 
 
 def knob_flags(saved):
@@ -963,6 +1108,13 @@ def cmd_tune(args, out=None, err=None, io=None, runner=None,
         print(text, file=out)
         return 0
 
+    max_new = int(getattr(args, "max_new", DEFAULT_MAX_NEW) or DEFAULT_MAX_NEW)
+    prompt_arg = getattr(args, "prompt", None)
+    if prompt_arg:
+        prompts = [prompt_arg.strip()] if prompt_arg.strip() else [DEFAULT_PROMPT]
+    else:
+        prompts = [DEFAULT_PROMPT]
+
     model = getattr(args, "model", None)
     if runner is None:
         if not model:
@@ -981,6 +1133,7 @@ def cmd_tune(args, out=None, err=None, io=None, runner=None,
             return 2
         runner = RealRunner(model, port=getattr(args, "port", None),
                             ctx_size=getattr(args, "ctx_size", 8192),
+                            prompts=prompts, max_new=max_new,
                             engine_bin=getattr(args, "engine_bin", None),
                             log_dir=log_dir)
     baseline_placement = None
@@ -1092,7 +1245,7 @@ def cmd_tune(args, out=None, err=None, io=None, runner=None,
         proposal = coordinate_descent(
             runner, knobs=knobs, reps=reps, noise_frac=noise,
             start=baseline_start,
-            include_output_changing=include_oc)
+            include_output_changing=include_oc, max_new=max_new)
     except ValueError as e:
         print("error: %s" % e, file=err)
         _llama_error_os_notes(err, os_sensor)

@@ -167,10 +167,6 @@ class TestCliTune(unittest.TestCase):
         self.assertIn("cache-type-k = q8_0", out.getvalue())
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TestRealRunnerCli(unittest.TestCase):
     """The real sweep path against fakes: engine-bin, trial logs,
     early exit with readable error, no traceback. No engine, no GPU."""
@@ -284,3 +280,38 @@ class TestRealRunnerCli(unittest.TestCase):
             runner=None, os_sensor=sensor("linux"))
         self.assertEqual(rc, 0)
         self.assertIn("engine binary: /bin/fake-server", out.getvalue())
+
+class TestMeasurementDefaults(unittest.TestCase):
+    """The speed-bar-comparable defaults: max_new and code prompt."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="lap-cli-meas-", dir=os.environ["TMPDIR"])
+        self.io = types.SimpleNamespace(state_dir=self.dir)
+
+    def test_max_new_and_prompt_in_measurement_block(self):
+        out = io.StringIO()
+        rc = lap.cmd_tune(
+            args(knobs="batch-size", reps=2, max_new=128, prompt="hello",
+                 json=False),
+            out=out, err=io.StringIO(), io=self.io,
+            runner=fake_runner(), os_sensor=sensor("linux"))
+        self.assertEqual(rc, 0)
+        self.assertIn("max_new 128", out.getvalue())
+
+    def test_json_measurement_block_carries_max_new_and_prompt(self):
+        out = io.StringIO()
+        rc = lap.cmd_tune(
+            args(knobs="batch-size", reps=2, max_new=256, prompt="hello",
+                 json=True),
+            out=out, err=io.StringIO(), io=self.io,
+            runner=fake_runner(), os_sensor=sensor("linux"))
+        self.assertEqual(rc, 0)
+        data = json.loads(out.getvalue())
+        meas = data.get("measurement") or {}
+        self.assertEqual(meas.get("max_new"), 256)
+        self.assertEqual(meas.get("reps"), 2)
+
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -224,6 +224,7 @@ TUNE_EXAMPLES = """examples:
   saint-tuner tune basalt --apply
   saint-tuner tune llamacpp --dry-run
   saint-tuner tune llamacpp --model ~/models/qwen4/model.gguf --technical
+  saint-tuner tune llamacpp --model ~/models/qwen4/model.gguf --reps 3 --max-new 256
 """
 
 BASALT_EXAMPLES = """examples:
@@ -1205,6 +1206,10 @@ def build_parser(prog=None):
                     help="comma-separated knob names to sweep (default: every auto-tunable knob)")
     tu.add_argument("--reps", type=int, default=3, metavar="N",
                     help="measurement reps per setting; the median counts (default: %(default)s)")
+    tu.add_argument("--max-new", type=int, default=256, metavar="N",
+                    help="tokens generated per prompt, matching the speed-bar harness (default: %(default)s)")
+    tu.add_argument("--prompt", default=None, metavar="TEXT",
+                    help="the prompt to measure (default: the speed-bar code prompt); greedy temperature 0")
     tu.add_argument("--noise", type=float, default=0.02, metavar="FRAC",
                     help="the noise band; smaller gains are ignored (default: %(default)s)")
     tu.add_argument("--include-output-changing", dest="include_output_changing",
