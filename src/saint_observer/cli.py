@@ -222,6 +222,8 @@ TUNE_EXAMPLES = """examples:
   saint-tuner tune basalt --pack ~/models/Qwen4-35B-A3B-NVFP4.basalt
   saint-tuner tune basalt --knobs adapt-swaps,adapt-decay --reps 5
   saint-tuner tune basalt --apply
+  saint-tuner tune llamacpp --dry-run
+  saint-tuner tune llamacpp --model ~/models/qwen4/model.gguf --technical
 """
 
 BASALT_EXAMPLES = """examples:
@@ -1171,7 +1173,7 @@ def build_parser(prog=None):
                     help="apply one finding's fix after your explicit y (logged, reversible, re-measured)")
     dg.add_argument("--json", action="store_true", help="print the findings as JSON")
 
-    tu = sp.add_parser("tune", help="auto-tune Basalt's knobs on your machine (bounded sweep, advice only unless --apply)",
+    tu = sp.add_parser("tune", help="auto-tune Basalt's or llama.cpp's knobs on your machine (bounded sweep, advice only unless --apply)",
                        description="Runs a bounded sweep of the tunable Basalt knobs on this machine: "
                                    "coordinate descent, one knob at a time from the current best, a paired "
                                    "same-window baseline before and after, the median over reps, and gains "
@@ -1183,9 +1185,13 @@ def build_parser(prog=None):
                                    "--apply shows the exact change, asks for your explicit y every time "
                                    "(or --yes), writes through the append-only setting file plus change "
                                    "log, re-measures, and reverts by itself (logged) when there is no "
-                                   "gain. Exit code: 0 ok, 2 bad input or refused.",
+                                   "gain. Exit code: 0 ok, 2 bad input or refused. "
+                                   "The llama.cpp target sweeps the launch flags (-ngl, --n-cpu-moe, -t, "
+                                   "-b, -ub, -ctk, -ctv, -fa); knobs that change output are swept only "
+                                   "with --include-output-changing.",
                        epilog=_ex(TUNE_EXAMPLES, prog), formatter_class=_Fmt)
-    tu.add_argument("target", choices=("basalt",), help="what to tune (only basalt so far)")
+    tu.add_argument("target", choices=("basalt", "llamacpp", "llama.cpp"),
+                    help="what to tune (basalt or llamacpp; llama.cpp is the same target)")
     tu.add_argument("--pack", default=None, metavar="PATH",
                     help="the .basalt pack to serve during the sweep (needed for a real run)")
     tu.add_argument("--port", type=int, default=None, metavar="N",
@@ -1202,6 +1208,14 @@ def build_parser(prog=None):
                     action="store_true",
                     help="also sweep the routing flags --route-prior and --route-tail-skip "
                          "(always labeled changes output)")
+    tu.add_argument("--model", default=None, metavar="PATH",
+                    help="the .gguf model to serve in the llama.cpp sweep (needed for a real run)")
+    tu.add_argument("--ctx-size", default=8192, type=int, metavar="N",
+                    help="the context size for the llama.cpp sweep's temporary server (default: %(default)s)")
+    tu.add_argument("--dry-run", dest="dry_run", action="store_true",
+                    help="print the llama.cpp sweep plan without launching anything")
+    tu.add_argument("--technical", action="store_true",
+                    help="add the technical mechanism for each knob in the llama.cpp output")
     tu.add_argument("--apply", action="store_true",
                     help="apply the winning settings after your explicit y (logged, reversible, re-measured)")
     tu.add_argument("--yes", action="store_true",
@@ -2795,8 +2809,12 @@ def _main(argv=None):
         from . import diagnose
         return diagnose.cmd_diagnose(a)
     if cmd == "tune":
-        from . import basalt_tune, oslayer
-        return basalt_tune.cmd_tune(a, os_sensor=oslayer.detect())
+        from . import oslayer
+        if a.target == "basalt":
+            from . import basalt_tune
+            return basalt_tune.cmd_tune(a, os_sensor=oslayer.detect())
+        from . import llama_cpp_tune
+        return llama_cpp_tune.cmd_tune(a, os_sensor=oslayer.detect())
     if cmd == "basalt":
         from . import basalt_tune
         return basalt_tune.cmd_basalt(a)
