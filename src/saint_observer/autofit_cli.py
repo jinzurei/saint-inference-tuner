@@ -132,5 +132,7 @@ def cmd_autofit(args, sensor=None, out=None, err=None):
     print("Advice only: no engine launched, no measured run, no settings "
           "changed, and no measured speedup claimed. Stock weights only.",
           file=out)
-    print("\n".join(autofit.render_plan(plan)), file=out)
+    print("\n".join(autofit.render_plan(
+        plan, technical=bool(getattr(args, "technical", False)))),
+        file=out)
     return 0

@@ -62,6 +62,28 @@ RAM_BASE_MMAP_GIB = 8.0
 RAM_BASE_DIO_GIB = 4.5
 DIO_CPU_FACTOR = 0.5
 
+# mmap streaming: qwen4-class MoE models keep CPU expert weights in host
+# RAM and read them through mmap (--n-cpu-moe / expert offload). llama.cpp
+# maps the file, so CPU experts that do not fit the page cache are read
+# back from disk when a token needs them; the layout still runs, only
+# slower. Saint counts such a layout as a streamed fit when the memory
+# setting still covers the calibrated mmap base. Input embedding tables
+# (token_embd only when it is not the output head, and per_layer_token_embd)
+# stay in host memory in llama.cpp and only the rows of the current tokens
+# are read, so the streamed check keeps them out of the VRAM and per-token
+# estimates.
+STREAM_MIN_CAP_GIB = RAM_BASE_MMAP_GIB
+# The smallest page-cache share of the CPU experts a streamed fit may have:
+# the measured qwen4 layout ran with about 2 of its 10 GiB of CPU experts
+# cached (10 GiB cap minus the 8 GiB base), so 0.2 is backed by a real run;
+# smaller shares are not claimed.
+STREAM_MIN_CACHE_SHARE = 0.2
+HOST_TABLE_NAMES = ("per_layer_token_embd.weight", "token_embd.weight")
+STREAM_NOTE = ("streamed fit: the CPU experts are read from disk through "
+               "mmap and the page cache, so speed depends on the disk and "
+               "drops while the cache is cold or memory is tight; same "
+               "weights, same output (lossless)")
+
 # Fallback bandwidths in bytes per second when the caller has none
 # (spec-sheet class figures, labeled as such). Callers should pass
 # measured values when they have them.
@@ -136,6 +158,27 @@ def _kv_facts(metadata):
             "guessed": layers is None}
 
 
+def _active_share(meta):
+    """The routed-expert share read per token, expert_used_count /
+    expert_count from the GGUF header (qwen4: 8 of 256), or None when the
+    header does not say."""
+    used = count = None
+    for key, value in (meta or {}).items():
+        if not isinstance(key, str):
+            continue
+        if key.endswith(".expert_used_count"):
+            used = value
+        elif key.endswith(".expert_count"):
+            count = value
+    try:
+        used, count = int(used), int(count)
+    except (TypeError, ValueError):
+        return None
+    if used <= 0 or count <= 0 or used > count:
+        return None
+    return float(used) / float(count)
+
+
 def model_facts_from_gguf(path, parse=None):
     """The facts the planner needs from a GGUF file, read-only.
 
@@ -154,12 +197,22 @@ def model_facts_from_gguf(path, parse=None):
     ranges = gguf_bytes.tensor_ranges(info)
     per_layer = {}
     other_ranges = []
+    host_tables = []
+    names = set(r[0] for r in ranges)
     for name, kind, start, end in ranges:
         idx = loop_plan.layer_index(name)
         if kind == "expert" and idx is not None:
             per_layer.setdefault(idx, []).append((start, end))
-        else:
-            other_ranges.append((start, end))
+            continue
+        if name in HOST_TABLE_NAMES:
+            # token_embd doubles as the output head when there is no
+            # output.weight, and then it sits on the GPU.
+            if name == "token_embd.weight" and "output.weight" not in names:
+                other_ranges.append((start, end))
+                continue
+            host_tables.append((start, end))
+            continue
+        other_ranges.append((start, end))
     if not per_layer:
         # Dense model: no expert tensors. The marker lets plan() select
         # dense-specific advice rather than applying MoE placements.
@@ -168,6 +221,8 @@ def model_facts_from_gguf(path, parse=None):
             "path": str(path),
             "file_bytes": info["file_size"],
             "other_bytes": gguf_bytes._merge_ranges(other_ranges),
+            "host_table_bytes": gguf_bytes._merge_ranges(host_tables),
+            "active_share": _active_share(meta),
             "layers": [{"index": 0, "expert_bytes": 0, "passes": 1}],
             "looped": bool(loop["looped"]),
             "loop": {"start": loop["start"], "end": loop["end"],
@@ -190,6 +245,8 @@ def model_facts_from_gguf(path, parse=None):
         "path": str(path),
         "file_bytes": info["file_size"],
         "other_bytes": gguf_bytes._merge_ranges(other_ranges),
+        "host_table_bytes": gguf_bytes._merge_ranges(host_tables),
+        "active_share": _active_share(meta),
         "layers": layers,
         "looped": bool(loop["looped"]),
         "loop": {"start": loop["start"], "end": loop["end"],
@@ -226,6 +283,18 @@ def _check_facts(facts):
             or other < 0:
         raise ValueError("facts need other_bytes as a non-negative "
                          "number, got %r" % (other,))
+    host = facts.get("host_table_bytes")
+    if host is not None:
+        if not isinstance(host, (int, float)) or isinstance(host, bool) \
+            or host < 0:
+            raise ValueError("facts need host_table_bytes as a "
+                             "non-negative number, got %r" % (host,))
+    share = facts.get("active_share")
+    if share is not None:
+        if not isinstance(share, (int, float)) or isinstance(share, bool) \
+            or not 0.0 < float(share) <= 1.0:
+            raise ValueError("facts need active_share in (0, 1], got %r"
+                             % (share,))
 
 
 # ---------------------------------------------------------------------------
@@ -362,7 +431,8 @@ def candidate_argv(spec):
 
 
 def evaluate(facts, spec, vram_total_mib, cap_gib, bandwidths=None,
-             active_share=1.0, vram_slack_mib=VRAM_SLACK_MIB):
+             active_share=1.0, vram_slack_mib=VRAM_SLACK_MIB,
+             streaming=False):
     """Score one candidate: the VRAM and RAM estimates, whether it fits,
     and the cost-model tok/s estimate.
 
@@ -372,11 +442,22 @@ def evaluate(facts, spec, vram_total_mib, cap_gib, bandwidths=None,
     memory cap. The tok/s estimate comes from
     cost_model.decode_seconds_per_token with the loop pass counts
     weighting the CPU expert reads (looped layers run again per token, so
-    their bytes are read again)."""
+    their bytes are read again).
+
+    streaming=True is the mmap-aware check: input embedding tables
+    (facts["host_table_bytes"]) stay in host memory and out of the VRAM
+    and per-token estimates, and an mmap candidate whose RAM estimate is
+    over the memory setting still fits as a streamed fit when the
+    setting covers STREAM_MIN_CAP_GIB; the page cache then holds only
+    part of the CPU experts and the estimate reads the rest from disk.
+    streaming=False is the strict check, unchanged."""
     _check_facts(facts)
     if _is_dense_facts(facts):
         raise ValueError(
             "dense model facts do not use MoE candidate evaluation")
+    host_tables = (float(facts.get("host_table_bytes") or 0)
+                   if streaming else 0.0)
+    gpu_other = max(0.0, float(facts["other_bytes"]) - host_tables)
     by_bytes = _layer_bytes(facts)
     passes = _passes(facts)
     for key in ("kv", "context", "load_mode"):
@@ -398,11 +479,22 @@ def evaluate(facts, spec, vram_total_mib, cap_gib, bandwidths=None,
     ram_bw = float(bw.get("ram_bw", DEFAULT_RAM_BW))
     disk_bw = float(bw.get("disk_bw", DEFAULT_DISK_BW))
 
-    vram_mib = vram_need_mib(facts, gpu_expert, spec["kv"],
+    vram_mib = vram_need_mib(dict(facts, other_bytes=gpu_other),
+                             gpu_expert, spec["kv"],
                              spec["context"], batch=spec.get("batch"))
     ram_gib = ram_need_gib(facts, cpu_expert, spec["load_mode"])
     fits_vram = vram_mib <= float(vram_total_mib) - float(vram_slack_mib)
     fits_ram = ram_gib <= float(cap_gib)
+    streamed = False
+    cached_share = 1.0
+    if (streaming and not fits_ram and spec["load_mode"] == "mmap"
+            and float(cap_gib) >= STREAM_MIN_CAP_GIB and cpu_expert > 0):
+        room = (float(cap_gib) - STREAM_MIN_CAP_GIB) * GIB
+        share = max(0.0, min(1.0, room / cpu_expert))
+        if share >= STREAM_MIN_CACHE_SHARE - 1e-9:
+            streamed = True
+            fits_ram = True
+            cached_share = share
 
     active_cpu = sum(by_bytes[i] * passes[i] for i in cpu_layers)
     active_gpu = sum(by_bytes[i] * passes[i] for i in gpu_layers)
@@ -411,9 +503,9 @@ def evaluate(facts, spec, vram_total_mib, cap_gib, bandwidths=None,
         if (active_cpu + active_gpu) else 1.0
     # mmap pages come from the page cache while it can hold them; dio
     # reads from disk by design.
-    ram_hit = 0.0 if spec["load_mode"] == "dio" else 1.0
+    ram_hit = 0.0 if spec["load_mode"] == "dio" else cached_share
     seconds = cost_model.decode_seconds_per_token(
-        float(facts["other_bytes"]), active, gpu_share, ram_hit,
+        gpu_other, active, gpu_share, ram_hit,
         gpu_bw, ram_bw, disk_bw)
     tps = (1.0 / seconds) if seconds > 0 else None
 
@@ -422,7 +514,7 @@ def evaluate(facts, spec, vram_total_mib, cap_gib, bandwidths=None,
         reasons.append("over the VRAM limit (needs about %.1f GiB, the "
                        "card has %.1f GiB)"
                        % (vram_mib / 1024.0, float(vram_total_mib) / 1024.0))
-    if not fits_ram:
+    if not fits_ram and not streamed:
         reasons.append("over the memory setting (needs about %.1f GiB, "
                        "the setting is %.1f GiB)" % (ram_gib,
                                                      float(cap_gib)))
@@ -442,6 +534,9 @@ def evaluate(facts, spec, vram_total_mib, cap_gib, bandwidths=None,
         "vram_mib": round(vram_mib, 1),
         "ram_gib": round(ram_gib, 2),
         "fits": fits_vram and fits_ram,
+        "streamed": streamed,
+        "page_cache_share": round(cached_share, 2) if streamed else None,
+        "stream_note": STREAM_NOTE if streamed else None,
         "reasons": reasons,
         "est_tps": (round(tps, 2) if tps else None),
         "speed_basis": SPEED_BASIS_ESTIMATED,
@@ -451,7 +546,7 @@ def evaluate(facts, spec, vram_total_mib, cap_gib, bandwidths=None,
 
 def candidates(facts, vram_total_mib, cap_gib, bandwidths=None,
                requested_context=None, active_share=1.0,
-               vram_slack_mib=VRAM_SLACK_MIB):
+               vram_slack_mib=VRAM_SLACK_MIB, streaming=False):
     """Every candidate, evaluated: --n-cpu-moe placements plus the
     loop-aware -ot placements, across the KV types, contexts, load modes
     and batch sizes. Returns (fitting, rejected)."""
@@ -470,8 +565,10 @@ def candidates(facts, vram_total_mib, cap_gib, bandwidths=None,
     total_expert = sum(_layer_bytes(facts).values())
     for ctx in contexts:
         for kv in KV_TYPES:
+            host = (float(facts.get("host_table_bytes") or 0)
+                    if streaming else 0.0)
             left_mib = (float(vram_total_mib) - float(vram_slack_mib)
-                        - float(facts["other_bytes"]) / MIB
+                        - (float(facts["other_bytes"]) - host) / MIB
                         - kv_mib(facts, kv, ctx) - COMPUTE_BUFFER_MIB)
             budget_bytes.add(int(max(0.0,
                                      min(left_mib * MIB, total_expert))))
@@ -487,7 +584,8 @@ def candidates(facts, vram_total_mib, cap_gib, bandwidths=None,
                         ev = evaluate(facts, spec, vram_total_mib,
                                       cap_gib, bandwidths=bandwidths,
                                       active_share=active_share,
-                                      vram_slack_mib=vram_slack_mib)
+                                      vram_slack_mib=vram_slack_mib,
+                                      streaming=streaming)
                         (fitting if ev["fits"] else rejected).append(ev)
     kv_rank = dict((k, i) for i, k in enumerate(KV_TYPES))
     lm_rank = dict((m, i) for i, m in enumerate(LOAD_MODES))
@@ -514,15 +612,23 @@ def _split_text(candidate, facts=None):
 
 
 def plan(facts, vram_total_mib, cap_gib, bandwidths=None,
-         requested_context=None, active_share=1.0, total_ram_mib=None,
-         keep=3):
+         requested_context=None, active_share=None, total_ram_mib=None,
+         keep=3, streaming=True):
     """The auto-fit plan: the ranked fitting candidates, the plain
     over-the-limit warning when nothing fits, and the fixes for that case.
 
     Returns a dict with fits, top, candidates (up to keep), rejected
     count, the split text, notes and lay text. Advice only: nothing is
-    launched and nothing is written."""
+    launched and nothing is written.
+
+    streaming=True (the default) adds mmap-streamed fits (see evaluate);
+    the strict answer without streaming is kept under "strict" so it
+    stays visible as a technical detail. active_share None takes the
+    header's expert_used_count / expert_count when the facts carry it,
+    else 1.0 (every expert byte read per token, the old default)."""
     _check_facts(facts)
+    if active_share is None:
+        active_share = facts.get("active_share") or 1.0
     if _is_dense_facts(facts):
         return {
             "model": facts.get("name"),
@@ -542,8 +648,26 @@ def plan(facts, vram_total_mib, cap_gib, bandwidths=None,
         }
     fitting, rejected = candidates(
         facts, vram_total_mib, cap_gib, bandwidths=bandwidths,
-        requested_context=requested_context, active_share=active_share)
+        requested_context=requested_context, active_share=active_share,
+        streaming=streaming)
     top = fitting[0] if fitting else None
+    strict = None
+    if streaming:
+        s_fit, s_rej = candidates(
+            facts, vram_total_mib, cap_gib, bandwidths=bandwidths,
+            requested_context=requested_context,
+            active_share=active_share, streaming=False)
+        s_min = min((c["vram_mib"] for c in s_rej), default=None)
+        strict = {
+            "fits": bool(s_fit),
+            "n_fitting": len(s_fit),
+            "closest_vram_mib": (round(s_min, 1) if s_min is not None
+                                 else None),
+            "basis": ("strict check: every non-expert tensor counted in "
+                      "VRAM and every CPU expert byte counted as resident "
+                      "RAM under the memory setting"),
+        }
+    lossless = [c for c in fitting if not c.get("kv_label")]
     out = {
         "model": facts.get("name"),
         "fits": bool(fitting),
@@ -559,6 +683,8 @@ def plan(facts, vram_total_mib, cap_gib, bandwidths=None,
                      "any launch happen only after your explicit y each "
                      "time, and Saint never starts anything by itself"),
         "notes": [],
+        "strict": strict,
+        "lossless_top": lossless[0] if lossless else None,
     }
     if top is not None:
         out["needed_cap_gib"] = top["ram_gib"]
@@ -660,9 +786,23 @@ def launch_argv(candidate, model_path, total_ram_mib, override=None,
 # Plain-words rendering
 # ---------------------------------------------------------------------------
 
-def render_plan(plan_dict):
+def _strict_lines(plan_dict):
+    strict = plan_dict.get("strict")
+    if not strict:
+        return []
+    out = ["  technical detail, strict answer (%s): %s"
+           % (strict["basis"], "fits" if strict["fits"] else
+              "does not fit in any layout Saint tried")]
+    if not strict["fits"] and strict.get("closest_vram_mib") is not None:
+        out.append("    the strict closest layout would need about %.1f "
+                   "GiB of VRAM" % (strict["closest_vram_mib"] / 1024.0))
+    return out
+
+
+def render_plan(plan_dict, technical=False):
     """The plan as plain text: what it did, the split, the expected
-    speed (labeled), and the RAM and VRAM it will use."""
+    speed (labeled), and the RAM and VRAM it will use. technical=True
+    adds the strict (no streaming) answer."""
     lines = []
     name = plan_dict.get("model") or "this model"
     if plan_dict.get("dense_advice") is not None:
@@ -683,12 +823,21 @@ def render_plan(plan_dict):
         lines.append("  ways to make it fit:")
         for fix in over.get("fixes") or ():
             lines.append("  - " + fix)
+        if technical:
+            lines.extend(_strict_lines(plan_dict))
         return lines
     top = plan_dict["top"]
+    # Lossless by default: when the fastest fit changes output, the
+    # plan leads with the best lossless fit and lists the other as opt-in.
+    lossless = plan_dict.get("lossless_top")
+    opt_in = None
+    if top.get("kv_label") and lossless is not None:
+        opt_in, top = top, lossless
     lines.append("auto-fit plan for %s" % name)
     lines.append("  what it does: splits the expert work so the model "
                  "runs anyway, instead of giving up with 'too big'")
-    lines.append("  the split: %s" % plan_dict["split"])
+    lines.append("  the split: %s" % (plan_dict["split"] if opt_in is None
+                                      else _split_text(top)))
     if top.get("kv_label"):
         lines.append("  KV cache: %s (%s)" % (top["kv"], top["kv_label"]))
     else:
@@ -699,20 +848,40 @@ def render_plan(plan_dict):
     if top.get("est_tps") is not None:
         lines.append("  expected speed: about %s tok/s (%s)"
                      % (top["est_tps"], top["speed_basis"]))
-    lines.append("  it will use about %.1f GiB of VRAM and %.1f GiB of "
-                 "RAM (%s)"
-                 % (top["vram_mib"] / 1024.0, top["ram_gib"],
-                    top["estimates_basis"]))
+    if top.get("streamed"):
+        lines.append("  it will use about %.1f GiB of VRAM (%s); the CPU "
+                     "experts need about %.1f GiB of RAM to stay cached, "
+                     "more than the %.1f GiB memory setting, so about %d%% "
+                     "of them stay in the page cache and the rest is read "
+                     "from disk"
+                     % (top["vram_mib"] / 1024.0, top["estimates_basis"],
+                        top["ram_gib"], plan_dict["cap_gib"],
+                        int(round(100 * (top["page_cache_share"] or 0)))))
+        lines.append("  " + top["stream_note"])
+    else:
+        lines.append("  it will use about %.1f GiB of VRAM and %.1f GiB of "
+                     "RAM (%s)"
+                     % (top["vram_mib"] / 1024.0, top["ram_gib"],
+                        top["estimates_basis"]))
     if plan_dict.get("measured_check"):
         lines.append("  " + plan_dict["measured_check"])
     lines.append("  launch line (you run it, Saint never does): %s"
                  % " ".join(top["argv"]))
+    if opt_in is not None:
+        lines.append("  opt-in, %s: %s, about %s tok/s (%s)"
+                    % (opt_in["kv_label"], " ".join(opt_in["argv"]),
+                        opt_in["est_tps"], opt_in["speed_basis"]))
     others = plan_dict.get("candidates") or []
     if len(others) > 1:
         lines.append("  also fits:")
         for c in others[1:]:
-            lines.append("  - %s, %s, %s, about %s tok/s (%s)"
+            lines.append("  - %s, %s, %s, about %s tok/s (%s)%s%s"
                          % (" ".join(c["argv"]), c["load_mode"],
                             _split_text(c), c["est_tps"],
-                            c["speed_basis"]))
+                            c["speed_basis"],
+                            ", " + c["kv_label"] if c.get("kv_label")
+                            else "",
+                            ", streamed fit" if c.get("streamed") else ""))
+    if technical:
+        lines.extend(_strict_lines(plan_dict))
     return lines

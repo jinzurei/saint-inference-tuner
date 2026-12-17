@@ -66,10 +66,16 @@ WHY_COVERAGE = {
         "Calculates a bandwidth ceiling from supplied active-size and bandwidth inputs, then evaluates the draft-cost guard.",
     ),
     "autofit": (
-        "It checks a supplied model and hardware budget before you try a placement that may not fit.",
-        "It produces a plan without changing offload, memory, or engine settings.",
-        "The plan depends on accurate model metadata and free-memory values; runtime overhead can differ.",
-        "Reads model metadata and caller-supplied memory budgets to estimate fit and whole-layer residency.",
+        "It checks a supplied model and hardware budget before you try a placement that may not fit, and it counts layouts that run by reading CPU experts from disk through mmap.",
+        "It produces a plan without changing offload, memory, or engine settings, and it leads with a lossless layout.",
+        "The plan depends on accurate model metadata and free-memory values; runtime overhead can differ, and a streamed fit is slower while the page cache is cold or memory is tight.",
+        "Reads model metadata and caller-supplied memory budgets to estimate fit and whole-layer residency; input embedding tables are counted in host memory, and with --technical the strict answer (no streaming) is shown too.",
+    ),
+    "cuda-runtime-check": (
+        "It checks whether an engine binary can see the GPU, so you can spot a CUDA runtime mismatch before you launch.",
+        "It turns one engine inspection into a readable verdict with a fallback suggestion, without touching a runtime.",
+        "The check only confirms a runtime mismatch when the check is exercised; it does not fix anything or claim a speed gain.",
+        "Reads the engine's libggml-cuda.so via ldd and parses the engine's --list-devices output; a bundled libcudart is detected next to the binary.",
     ),
     "cold-experts": (
         "It estimates cache and placement needs for cold MoE experts before you configure their storage.",
@@ -348,6 +354,7 @@ CLI_FEATURES = {
     "cost-model": "cost-model",
     "roofline": "roofline",
     "autofit": "autofit",
+    "cuda-runtime-check": "cuda-runtime-check",
     "cold-experts": "cold-experts",
     "cold-stream": "cold-stream",
     "bandwidth-pool": "bandwidth-pool",
