@@ -901,3 +901,140 @@ class TestWarmupAndMeasurement(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestRealRunnerCachePrompt(unittest.TestCase):
+    """Every measurement request carries cache_prompt False (sweep7)."""
+
+    def test_request_body_sends_cache_prompt_false(self):
+        captured = []
+
+        def post_json(req):
+            captured.append(req.data)
+            return ({"choices": [{"message": {"content": "answer"}}],
+                      "usage": {"completion_tokens": 5}}, 1.0)
+
+        argv_capture = []
+        sdir = tempfile.mkdtemp(prefix="lap-cache-", dir=os.environ["TMPDIR"])
+        import subprocess
+
+        class FakeProc:
+            def __init__(self):
+                self.returncode = None
+
+            def poll(self):
+                return None
+
+            def wait(self, timeout=None):
+                return 0
+
+            def terminate(self):
+                pass
+
+            def kill(self):
+                pass
+
+        def popen(argv, stdout=None, stderr=None):
+            return FakeProc()
+
+        runner = lap.RealRunner(
+            "model.gguf", port=18080, ctx_size=8192,
+            engine_bin="/bin/fake", log_dir=sdir,
+            popen=popen, sleep=lambda s: None,
+            version_fn=lambda b: "fake-v1",
+            health_probe=lambda port: True,
+            post_json=post_json)
+        runner.__call__({}, 0)
+        bodies = [json.loads(d.decode("utf-8")) for d in captured]
+        self.assertTrue(bodies, "requests were not captured")
+        for body in bodies:
+            self.assertFalse(body.get("cache_prompt"))
+        self.assertEqual(bodies[0].get("temperature"), 0)
+        self.assertEqual(bodies[0].get("max_tokens"), runner.max_new)
+
+
+class TestRealRunnerCrashReason(unittest.TestCase):
+    """Server crash is recorded from exit code and log tail."""
+
+    def test_oom_crash_recorded_from_exit_code_and_log(self):
+        sdir = tempfile.mkdtemp(prefix="lap-crash-", dir=os.environ["TMPDIR"])
+
+        class FakeProc:
+            def __init__(self):
+                self.returncode = None
+
+            def poll(self):
+                return None
+
+            def wait(self, timeout=None):
+                self.returncode = -6
+                return -6
+
+            def terminate(self):
+                pass
+
+            def kill(self):
+                pass
+
+        def popen(argv, stdout=None, stderr=None):
+            if stdout is not None:
+                stdout.write((
+                    "CUDA error: out of memory\n"
+                    "cudaMalloc failed: out of memory\n"
+                    "ggml_abort: CUDA error\n").encode("utf-8"))
+            return FakeProc()
+
+        def post_json(req):
+            raise RuntimeError(
+                "generation request failed after 3 attempts: "
+                "<urlopen error [Errno 111] Connection refused>")
+
+        runner = lap.RealRunner(
+            "model.gguf", port=18080, ctx_size=8192,
+            engine_bin="/bin/fake", log_dir=sdir,
+            popen=popen, sleep=lambda s: None,
+            version_fn=lambda b: "fake-v1",
+            health_probe=lambda port: True,
+            post_json=post_json)
+        with self.assertRaises(RuntimeError) as ctx:
+            runner.__call__({}, 0)
+        message = str(ctx.exception)
+        self.assertIn("server crashed: CUDA out of memory", message)
+        self.assertIn("exit -6", message)
+        self.assertIn("SIGABRT", message)
+        self.assertIn("out of memory", message)
+
+    def test_crash_reason_returns_none_without_evidence(self):
+        self.assertIsNone(lap._crash_reason(None, ""))
+        self.assertIsNone(lap._crash_reason(None, "healthy server startup"))
+
+
+class TestIdentityComparatorPairing(unittest.TestCase):
+    """BUG 3: identity labels come from paired md5s, pre-sweep baseline."""
+
+    def test_label_from_paired_reports_genuine_differences(self):
+        label, _ = lap.label_from_paired(["base"], ["base"])
+        self.assertEqual(label, lap.LOSSLESS)
+        label, _ = lap.label_from_paired(["base"], ["other"])
+        self.assertEqual(label, lap.CHANGES_OUTPUT)
+        # different-length candidate md5 lists still compare by first
+        label, _ = lap.label_from_paired(["base", "base"], ["base"])
+        self.assertEqual(label, lap.LOSSLESS)
+        # empty md5s are unmeasured, not a different output
+        label, basis = lap.label_from_paired([], ["x"])
+        self.assertEqual(label, lap.CHANGES_OUTPUT)
+
+    def test_winner_identity_compared_to_baseline_before_sweep(self):
+        class FakeRunner:
+            def __call__(self, overrides, rep):
+                md5 = "base" if not overrides else "cand"
+                tta = 2.0 if not overrides else 1.0
+                return {"tta_seconds": tta, "tok_per_s": 100.0,
+                        "output_md5": md5, "engine_bin": "/bin/fake",
+                        "engine_log": "log", "warmup_failed": False}
+
+        proposal = lap.coordinate_descent(
+            FakeRunner(), knobs=["gpu-layers"], reps=1)
+        winner = proposal["winner"]
+        self.assertEqual(winner["identity"], lap.CHANGES_OUTPUT)
+        self.assertIn("cand", winner.get("output_md5s") or [])

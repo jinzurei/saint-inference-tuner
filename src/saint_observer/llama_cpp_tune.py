@@ -417,6 +417,51 @@ def plan_baseline_placement(model_path, vram_mib, cap_gib):
     return None
 
 
+_SIGNAL_NAMES = {}
+
+
+def _signal_name(code):
+    try:
+        import signal
+        for signum in range(1, 65):
+            try:
+                _SIGNAL_NAMES[signum] = signal.Signals(signum).name
+            except Exception:
+                pass
+    except Exception:
+        pass
+    if isinstance(code, int) and code < 0:
+        return _SIGNAL_NAMES.get(-code, "signal %d" % (-code))
+    return None
+
+
+def _crash_reason(code, tail):
+    """Identify the likely server crash from the exit code and the log tail."""
+    tail_l = str(tail or "").lower()
+    sig = _signal_name(code)
+    code_txt = ("exit %d / %s" % (code, sig) if isinstance(code, int) else None)
+    if code is None:
+        code_txt = None
+    if "out of memory" in tail_l or "cudaerror" in tail_l or "oom" in tail_l:
+        reason = "CUDA out of memory"
+    elif "abort" in tail_l:
+        reason = "abort"
+    elif "terminate" in tail_l or "terminated" in tail_l:
+        reason = "terminated"
+    elif "failed to load model" in tail_l:
+        reason = "model load failure"
+    elif "cuda" in tail_l:
+        reason = "CUDA error"
+    else:
+        reason = None
+    if reason:
+        return "server crashed: %s" % reason + (
+            (" (%s)" % code_txt) if code_txt else "")
+    if code_txt:
+        return "server crashed (%s)" % code_txt
+    return None
+
+
 def _oom_hint(err):
     text = str(err or "")
     if "out of memory" in text or "cudaMalloc" in text or "OOM" in text:
@@ -878,6 +923,9 @@ class RealRunner:
                         code = proc.returncode
                     except Exception:
                         code = None
+                crash = _crash_reason(code, tail)
+                if crash:
+                    message = "%s (%s)" % (message, crash)
                 raise RuntimeError(
                     "%s (exit code %s; log %s)\n%s" % (
                         message, code, logpath,
@@ -932,7 +980,7 @@ class RealRunner:
         import time
         import urllib.request
         body = json.dumps({"prompt": prompt, "max_tokens": self.max_new,
-                           "temperature": 0}).encode("utf-8")
+                           "temperature": 0, "cache_prompt": False}).encode("utf-8")
         req = urllib.request.Request(
             "http://127.0.0.1:%d/v1/completions" % port, data=body,
             headers={"Content-Type": "application/json"}, method="POST")
