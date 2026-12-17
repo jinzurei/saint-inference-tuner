@@ -843,6 +843,7 @@ class TestNewExpertFeatures:
             "cost-model": [""],
             "spec-candidates": [""],
             "spec-policy": [str(spec_inputs)],
+            "spec-run": ["", "", "", "", "", "no"],
             "restart-manager": [""],
             "metrics-source": ["", ""],
             "dio-check": [""],

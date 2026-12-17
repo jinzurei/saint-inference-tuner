@@ -475,3 +475,117 @@ TMPDIR: /home/jin/saint-update2-20261210-1905/tmpdir-kimi-gpu-live-20261216-1515
   .../pytest-basetemp-full-20261216-1624, logs in
   .../pytest-logs-20261216-1624/ (outside the basetemps).
 - Next: local commit with the required Jin identity; no push, no merge.
+
+# AGENT-PROGRESS: saint-spec identity and feature hardening (2026-12-16)
+
+Branch: kimi-spec-identity-20261216-0742 (base update-2-dev 88ed17b)
+TMPDIR: /home/jin/saint-update2-20261210-1905/tmpdir-kimi-spec-identity-20261216-0742
+
+## Step 1: Inspection and feature-gap analysis for items 22, 23, 24
+
+Done:
+- Verified branch `kimi-spec-identity-20261216-0742` at `88ed17b`. Untracked `BRIEF.md` and `kimi.log` left in place. README.md untouched.
+- Read `engine/saint-spec/` (`saint-spec.cpp`, `saint_loop.h`, `saint_policy.h`, `saint-spec-server.cpp`, `prompt_split.h`, build scripts, IDENTITY/ROLLBACK/K3 notes), `src/saint_observer/spec_policy.py`, `src/saint_observer/spec_policy_cli.py`, `bench/saint_spec_check/run_check.py`, `bench/saint_spec_server_smoke/run_smoke.py`, and `EQWIDTH-20261215-2110.md` / `KIDENT-20261215-2033.md`.
+- Confirmed bounded identity evidence: K=0 with `--ignore-eos` matches stock no-draft for 256/256 tokens on code, prose, and long; fixed K=3 and K=7 match stock speculative at equal draft width (`min=max=K`) for 256/256 tokens; K>0 differs from no-draft in stock llama.cpp as well (upstream batch-shape numeric drift). Items 22, 23, 24 remain `[~]`; no checklist markers changed, no speedup claimed.
+
+Feature gaps found (correctness, clarity, safety; independent of speed):
+1. Default mode in `saint-spec` and `saint-spec-server` is `adaptive` (drafts K>0), not lossless K=0, and K>0 output-changing behavior is not labeled `"changes output"` in engine JSON or `/metrics`. `saint-spec-server` also lacks `--saint-no-draft`.
+2. Checkpoint-replay accounting bug in `saint-spec.cpp` and `saint_loop.h`: on contexts with `COMMON_CONTEXT_SEQ_RM_TYPE_FULL` (standard transformers), partial draft acceptance restores a checkpoint and replays accepted tokens, but `SessionSwitch.observe` is never called for that logical step (skipped by `continue` on the partial pass and by `!replay` on the replay pass), `k_hist` misses it, and `KPolicy.observe` records only the pre-replay duration. Live early stop (item 24) therefore never turns off drafting on those models even under zero acceptance.
+3. `saint-spec.cpp` duplicates `saint_loop.h`'s generation loop instead of using `SpecLoop`, despite `saint_loop.h`'s comment claiming they share the exact loop.
+4. Generation loops ignore `llama_process` return codes; if prompt + generation exceeds `n_ctx`, llama.cpp returns `-2` and the loop proceeds to sample invalid logits instead of stopping cleanly.
+5. Input validation gaps: C++ `std::atoi` silently maps invalid `--saint-k` / `--saint-k-set` values to 0; Python and C++ `KPolicy` accept out-of-range `prior_accept` / `ema` (e.g. > 1), corrupting the acceptance EMA.
+6. `saint-spec-server` `greedy_check` silently ignores non-default `repeat_penalty`, `presence_penalty`, `frequency_penalty`, and `logit_bias`.
+
+No GPU run started. Files changed so far: `AGENT-PROGRESS.md` and the progress note under `progress-multi-20261216-0711/`. Tests run: none yet.
+Next step: implement the correctness, safety, and clarity fixes in C++ and Python with focused tests.
+
+
+## Step 2: Engine correctness, opt-in output-change labeling, and policy hardening
+
+Done:
+- `engine/saint-spec/saint_policy.h` + `src/saint_observer/spec_policy.py` (mirrored): validate `prior_accept` in `[0, 1]`, `ema` in `(0, 1]`, finite non-negative `prior_cost_per_k`, non-negative `calib_steps`/`explore_every`, `SessionSwitch` bounds (`window >= 1`, `n_bad >= 1`, `backoff0 >= 1`, `backoff_max >= backoff0`, finite `hysteresis >= 0`), and finite non-negative observations. Added `SessionSwitch.last_u` and `SpecStepAccount` (C++ and Python) to account for one logical step across a checkpoint-restore replay.
+- `engine/saint-spec/saint_loop.h`: default to lossless `fixed K=0` (`no_draft` supported); skip the drafter when adaptive `k_set` is only `{0}`; fix the checkpoint-replay accounting bug so partial-acceptance steps record `KPolicy.observe` with the full step duration and call `SessionSwitch.observe` once per logical step (previously never called on `use_ckpt_tgt` models); count `k_hist`, `n_drafted`, and `n_accept` once per logical step; check `llama_process` return codes and stop cleanly on context exhaustion (`context_full`); share `dump_top_logits`; expose `best_k`, `last_k`, `step_times`, `last_utility`, and `changes_output_vs_no_draft`.
+- `engine/saint-spec/saint-spec.cpp`: replaced the duplicated loop with `saint::SpecLoop`; default to `fixed K=0`; strict integer/k-set parsing (no silent `atoi` fallback); startup log and `--saint-out` JSON label `changes_output` and bounded `identity` notes plus `context_full`, `chosen_k`, `best_k`, `last_utility`.
+- `engine/saint-spec/saint-spec-server.cpp`: default to `fixed K=0`; support `--saint-no-draft`; strict flag parsing; reject non-default `repeat_penalty`, `presence_penalty`, `frequency_penalty`, and `logit_bias` in `greedy_check`; expose `changes_output` and policy diagnostics in `/metrics` and response `usage`.
+- `src/saint_observer/spec_policy_cli.py`: enforce `prior_accept <= 1` and `0 < ema <= 1`; report `last_utility` and the `"Changes output"` opt-in notice; `bench/saint_spec_server_smoke/run_smoke.py` parses the new metrics fields.
+- Tests: extended `engine/saint-spec/policy_test.cpp`, `tests/test_spec_policy.py`, `tests/test_spec_policy_cli.py`, `tests/test_saint_spec_server_smoke.py`, and added `tests/test_saint_spec_engine.py` (compiles/runs `policy_test.cpp`, checks engine source invariants, builds both binaries and verifies CLI flag rejection without a model or GPU).
+
+Test results (CPU only, no GPU run, no speedup claimed):
+- Built `saint-spec` and `saint-spec-server` with `build.sh` / `build-server.sh` (`policy_test: all passed`).
+- Focused suite: 278 passed, 242 subtests passed.
+- Full suite (`PYTHONPATH=src:.`, `-k "not test_no_em_or_en_dashes_in_any_text_file"`): 2831 passed, 5 skipped, 1000 subtests passed in 61.36s. The deselected dash check scans all `.log` files and trips on the pre-existing untracked harness log `kimi.log`; all 18 changed/new files were verified free of em/en dashes.
+- README line 7 md5 unchanged (`8a06796ca325bdee3c76ed18866efabb`); `UPDATE-2-NOTES.md` untouched; items 22, 23, 24 remain `[~]`.
+- Kept test/scratch paths (nothing deleted):
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-kimi-spec-identity-20261216-0742/build-20261216-0742` (first build attempt, compile error kept)
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-kimi-spec-identity-20261216-0742/build-20261216-0742-r2`
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-kimi-spec-identity-20261216-0742/build-server-20261216-0742-r2`
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-kimi-spec-identity-20261216-0742/runner-20261216-0742`
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-kimi-spec-identity-20261216-0742/kept-aside-20261216-0742`
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-kimi-spec-identity-20261216-0742/basetemp-20261216-0742-r1`
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-kimi-spec-identity-20261216-0742/basetemp-20261216-0742-r2`
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-kimi-spec-identity-20261216-0742/basetemp-20261216-0742-full`
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-kimi-spec-identity-20261216-0742/basetemp-20261216-0742-full2`
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-kimi-spec-identity-20261216-0742/basetemp-20261216-0742-full3`
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-kimi-spec-identity-20261216-0742/saint-tests-*` (4gw3sfch, 5pduxhdz, ibvkzisg, mm2yyn1e, qva7xii_)
+  - Test-created untracked files in the worktree (`.kept-test-fixtures.log`, `.weight-audit-scratch.log`, `.weight-tune-scratch.log`, `crossos-temp-dirs-20261215-1349.log`, `scratch-tmp-dirs.log`, `p31-e2e-*`, and appended `.scratch-temp-paths.log`) are left in place and uncommitted.
+
+Next step: write `SPEC-IDENTITY-20261216-0742.md` documenting what works, what still fails, the exact deferred GPU run needed, and the changes made; then final checkpoint commit.
+
+
+## Step 3: Final report and verification
+
+Done:
+- Wrote `SPEC-IDENTITY-20261216-0742.md` covering what works (bounded K=0 no-draft identity and K=3/K=7 equal-width stock speculative parity, plus the CPU-verified fixes), what still fails (upstream K>0 no-draft drift, no schedule-matched stock reference for adaptive mode, live GPU early-stop check still needed, no speedup on this GPU), what changed, and the exact deferred GPU run needed.
+- Verified `SPEC-IDENTITY-20261216-0742.md` has no em/en dashes, README.md line 7 is untouched, and items 22, 23, 24 remain `[~]` in `UPDATE-2-NOTES.md`.
+- Final full CPU test run: 2831 passed, 5 skipped, 1000 subtests passed. No GPU run started, no push, no merge into `update-2-dev`.
+
+## Step 4: Review interrupted saint-spec changes (2026-12-16)
+
+Done:
+- Preserved and reviewed the five interrupted changes in `engine/saint-spec/policy_test.cpp`, `engine/saint-spec/saint-spec-server.cpp`, `engine/saint-spec/saint_loop.h`, `tests/test_saint_spec_engine.py`, and `tests/test_spec_policy.py`.
+- Confirmed fixed-K clamping is surfaced, drafter sampling receives target temp/seed, and checkpoint partial-acceptance replay is logged. Existing policy-cycle/replay tests cover backoff, state transitions, and one-accounting-per-step behavior.
+- Fixed a strict-input edge case in both HTTP endpoints: `max_tokens: null` no longer falls back to startup default; JSON signed/unsigned values are range-checked without narrowing overflow. Reused one parser helper for both routes.
+- Focused unittest run passed: 27 tests, including fresh builds of both engine binaries and the C++ policy test. The pytest executable/module is unavailable in this environment, so ran the repository's unittest modules directly.
+- Small CPU-only Qwen3-0.6B HTTP check passed: both endpoints rejected strings, floats, null, zero, negative values, and oversized signed/unsigned integers with HTTP 400 (14 cases total). No 35B model, GPU run, or production service was used.
+- `git diff --check` passes. No changes to README, README line 7, or the Update 2 checklist. K>0 identity remains explicitly bounded; no general output-identity claim is made.
+
+Kept test and build artifacts under the requested TMPDIR:
+- `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-spec-finish-20261216-0920/pytest-20261216-0918-r1` (pytest unavailable)
+- `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-spec-finish-20261216-0920/unittest-20261216-0919-r1` (initial unittest import-path failure)
+- `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-spec-finish-20261216-0920/unittest-20261216-0919-r2` (passing tests, build outputs, and logs)
+- `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-spec-finish-20261216-0920/cpu-http-20261216-0919-r1` (unsupported startup flag; retained)
+- `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-spec-finish-20261216-0920/cpu-http-20261216-0919-r2` (passing HTTP check and server log)
+
+The finish report is `SPEC-FINISH-20261216-0920.md`. Changes are prepared for a local-only commit on `kimi-spec-review-20261216-0801`; no push or merge is planned.
+
+Step 1 (spec-run reach branch): confirmed branch `copilot-spec-reach-20261216-0940` at `096a999`, with only the provided untracked `BRIEF.md` and `copilot.log` present initially. Inspected the reviewed `saint-spec` argument contract, CLI dispatch/parser, expert menu mechanism, and test conventions. Implementation will run only an explicitly caller-supplied executable; preview is the default, with K=0/no-draft defaults and a separately gated, output-changing K>0 mode. No source changes or tests yet.
+
+Step 2: Added `spec-run` with an explicit `--engine PATH`, target model/prompt, K=0/no-draft default, preview-only behavior unless `--yes`, and strict K>0 gating (`--enable-drafting`, draft model, spec type, positive max K, and K <= max K). K>0 preview/run is marked output-changing and explicitly does not guarantee general identity. Added the expert-menu prompt flow and focused tests, including no-run preview, both K modes, validation failures, and explicit launch. Focused validation passes: 101 tests across `tests/test_spec_run_cli.py` and `tests/test_cli_ui.py`. Test logs and persistent test directories are under `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-spec-reach-20261216-0940/`; the successful run log is `spec-run-tests-20261216-0940-r3/pytest.log`. Next: build saint-spec only in a fresh directory under the requested TMPDIR, attempt the permitted 0.6B CPU smoke test, write the reach report, then run final checks and commit locally.
+
+Step 3: Built saint-spec successfully in `.../saint-spec-build-20261216-0940-r1` and ran the permitted Qwen3-0.6B model with `--n-gpu-layers 0`, `--threads 2`, K=0 and explicit `--yes`; generation completed. The smoke check exposed that the existing executable reported metrics but did not display generated text. Added stdout token-to-text rendering to the CLI engine and a source invariant, and made the runner flush its preview before launching. Rebuilt in fresh `.../saint-spec-build-20261216-0940-r2`, repeated the CPU run, and verified four generated tokens were printed.
+
+Step 4: Refined the expert-menu behavior so declining the K>0 opt-in cancels rather than silently falling back to K=0; added UI execution/decline coverage and made exit text accurate after an approved engine run. Runner/menu/engine selection passed: 110 passed, 9 subtests passed; after final runner/menu edits, runner/menu tests passed again: 102 passed. Runner tests independently passed: 11 passed. Logs with persistent paths: `spec-run-tests-20261216-0940-r6/pytest.log`, `r7/pytest.log`, and `r8/pytest.log`; CPU run log: `spec-run-cpu-smoke-20261216-0940-r2/run.log`. Added `SPEC-REACH-20261216-0940.md`. Final diff checks and local commit remain.
+
+Step 1 (adaptive spec-run): Confirmed this reviewed engine accepts `--saint-mode adaptive`, `--saint-k-set`, and writes JSON via `--saint-out`; the JSON fields are `k_hist` and `switch_events`. The current runner always forces fixed mode, and its expert menu only prompts for fixed K. Existing worktree changes are limited to the provided untracked `BRIEF.md` and `copilot.log`; neither will be altered. Implementing explicit adaptive selection, result reporting, and focused tests next. No engine/model run is planned.
+
+Step 2: Implemented `--mode adaptive` with a K set containing 0 and positive widths, required draft model/spec type/positive max K, and retained fixed K=0/no-draft as the default. Adaptive mode is explicitly opted into in the expert menu; preview and exact `yes` execution confirmation remain. Each execution receives a unique `--saint-out` path under `TMPDIR` unless `--result` is supplied; on success, available `k_hist` and `switch_events` fields are reported, with missing/invalid result data surfaced. Added focused CLI, validation, menu, result-summary, and menu-coverage tests. Final focused check: 115 passed, 141 subtests passed. Log: `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-spec-adaptive-20261216-0956/spec-adaptive-tests-20261216-0956-r4/pytest.log`; basetemp: `.../spec-adaptive-pytest-20261216-0956-r4`; all test artifacts are retained under the task TMPDIR. No engine/model was run. Added `SPEC-ADAPTIVE-20261216-0956.md`; local commit remains.
+
+Retained test artifacts under `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-spec-adaptive-20261216-0956/`: pytest logs and basetemp directories `spec-adaptive-tests-20261216-0956-r1` through `r4` and `spec-adaptive-pytest-20261216-0956-r1` through `r4`; persistent test directories `saint-tests-9o0no8io`, `saint-tests-g36ij7wz`, `saint-tests-q3ypubwr`, and `saint-tests-tyzvchhe`.
+
+## copilot-spec-identity-report-20261216-1038
+
+Step 1: Confirmed branch `copilot-spec-identity-report-20261216-1038`, with only the provided untracked `BRIEF.md` and `copilot.log`. The engine JSON includes the exact three identity labels; `spec_run_cli.py` currently reports only draft-width counts and switch events. No engine or model will be run; tests will use written JSON fixtures under the requested TMPDIR.
+
+Step 2: Implementing bounded identity display after successful runs, with missing/malformed data reported as unavailable and no exit-code change. Also recording the user-facing explanation, OS note, tests, validation paths, and eventual local commit here and in the requested external progress file.
+
+Step 3: Added the bounded/not-accepted heading, verbatim display for all three required string labels, unavailable output when the identity object is missing or malformed, the no-general-identity/no-speedup statement, plain-language why/pros/cons, a technical detail line, and detected-OS/cross-platform notes. Added fixture-backed tests for present, missing, and malformed identity, plus exit-code and unknown-OS checks. The requested test files passed: 123 passed. The log and retained temp directory listing are under `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-spec-identity-report-20261216-1038/spec-identity-tests-20261216-1045-r1/`. `git diff --check` passed. No engine/model was run. Added `SPEC-IDENTITY-REPORT-20261216-1038.md`. Implementation/report commit: `916cc084d5aa006505048ee5a37e83c2d0b77151`, local only; no push or merge.
+
+Step 3: Committed the implementation and report locally as `cdd9bd4` (`Add adaptive spec-run mode`) on `copilot-spec-adaptive-20261216-0956`. No push or merge. The only remaining untracked files are the provided `BRIEF.md` and `copilot.log`.
+
+## copilot-spec-result-path-20261216-1024
+
+Step 1: Confirmed the requested branch is checked out, with only the provided untracked `BRIEF.md` and `copilot.log` before edits. In `spec_run_cli.py`, the default result path used `tempfile.gettempdir()`, and preview built the command before approval. The existing test fixture logs persistent temp paths. No engine or model was started.
+
+Step 2: Changed default result selection to use an existing `TMPDIR` directory when set, or a fresh UUID-named path under `./saint-spec-results` when unset. Path selection does not create files or directories; the cwd fallback directory is created only after explicit approval and before invoking the caller-supplied runner. Existing `--result PATH` refusal is unchanged. Added focused path/preview/refusal tests; requested test suite is pending.
+
+Step 3: The requested test run passed: 118 tests and 141 subtests across `test_spec_run_cli.py`, `test_cli_ui.py`, and `test_cli_ui_menu_coverage.py`. No real engine or model was run. `git diff --check` passes. Persistent test temp paths are recorded in `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-spec-result-path-20261216-1024/spec-result-tests-20261216-1025-r1/test-temp-paths.txt`; pytest log is in the same run directory. Added `SPEC-RESULT-PATH-20261216-1024.md`. Next: commit locally on this branch and verify the resulting status.

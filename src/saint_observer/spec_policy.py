@@ -1,9 +1,9 @@
 """Saint's per-step draft length choice (build step 23) and live early stop with session off-switch (step 24, R5).
 
 Python mirror of engine/saint-spec/saint_policy.h, kept line-for-line equivalent so the logic is unit-tested here.
-Both are output-neutral: they only choose how many draft tokens the target verifies; every kept token is the
-target's own greedy token, so the output does not depend on these choices beyond engine numerics, which the
-identity check measures.
+The policy only chooses how many draft tokens the target verifies; every kept token is the target's own greedy
+token. K>0 drafting is opt-in, off by default in the engine, and labeled "changes output" relative to no-draft
+greedy decoding because multi-token verification can flip near-tie argmaxes (upstream llama.cpp batch numerics).
 
 K choice: K = argmax over the allowed set of E(K) / T(K), where E(K) = 1 + sum_{k=1..K} prod_{i<=k} a_i is the
 expected tokens per step from per-position conditional acceptance a_i (running averages), and T(K) is the
@@ -15,8 +15,19 @@ Session switch: utility U = (tokens per step over a window) / (T(K) / T(0)). U <
 drafting off (K = 0); while off, Saint probes again after a back-off that doubles each failed probe; a probe turns
 drafting back on only when U >= 1 + hysteresis.
 """
+import math
 
 K_SET_DEFAULT = (0, 1, 2, 3, 4, 5, 7)
+
+
+def _finite_float(value, name):
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("%s must be a finite number" % name) from exc
+    if isinstance(value, bool) or not math.isfinite(number):
+        raise ValueError("%s must be a finite number" % name)
+    return number
 
 
 class KPolicy:
@@ -25,13 +36,22 @@ class KPolicy:
         self.k_set = tuple(sorted(set(int(k) for k in k_set)))
         if not self.k_set or self.k_set[0] != 0:
             raise ValueError("k_set must contain 0")
-        self.k_max = self.k_set[-1]
-        self.acc = [float(prior_accept)] * self.k_max
-        self.ema = float(ema)
-        self.prior_cost_per_k = float(prior_cost_per_k)
-        self.t = {}                       # k -> measured step seconds (moving average)
+        self.prior_accept = _finite_float(prior_accept, "prior_accept")
+        if not 0.0 <= self.prior_accept <= 1.0:
+            raise ValueError("prior_accept must be in [0, 1]")
+        self.ema = _finite_float(ema, "ema")
+        if not 0.0 < self.ema <= 1.0:
+            raise ValueError("ema must be in (0, 1]")
+        self.prior_cost_per_k = _finite_float(prior_cost_per_k, "prior_cost_per_k")
+        if self.prior_cost_per_k < 0.0:
+            raise ValueError("prior_cost_per_k must be >= 0")
         self.calib_steps = int(calib_steps)
         self.explore_every = int(explore_every)
+        if self.calib_steps < 0 or self.explore_every < 0:
+            raise ValueError("calib_steps and explore_every must be >= 0")
+        self.k_max = self.k_set[-1]
+        self.acc = [self.prior_accept] * self.k_max
+        self.t = {}                       # k -> measured step seconds (moving average)
         self.steps = 0
 
     def expected_tokens(self, k):
@@ -75,8 +95,10 @@ class KPolicy:
         return k
 
     def observe(self, k, n_accepted, seconds):
-        if k < 0 or n_accepted < 0 or n_accepted > k:
+        if k < 0 or n_accepted < 0 or n_accepted > k or k > self.k_max:
             raise ValueError("bad observation")
+        if seconds is not None:
+            seconds = _finite_float(seconds, "seconds")
         self.steps += 1
         if seconds and seconds > 0:
             self.t[k] = seconds if k not in self.t else (1 - self.ema) * self.t[k] + self.ema * seconds
@@ -88,10 +110,15 @@ class KPolicy:
 
 class SessionSwitch:
     def __init__(self, window=16, n_bad=3, hysteresis=0.05, backoff0=64, backoff_max=4096):
-        self.window, self.n_bad, self.h = int(window), int(n_bad), float(hysteresis)
+        self.window, self.n_bad, self.h = int(window), int(n_bad), _finite_float(hysteresis, "hysteresis")
         self.backoff0, self.backoff_max = int(backoff0), int(backoff_max)
+        if self.window < 1 or self.n_bad < 1 or self.backoff0 < 1 or self.backoff_max < self.backoff0:
+            raise ValueError("invalid session switch bounds")
+        if self.h < 0.0:
+            raise ValueError("hysteresis must be >= 0")
         self.on, self.bad, self.backoff, self.off_left, self.probing = True, 0, self.backoff0, 0, False
         self._tok, self._steps, self._cost = 0, 0, 0.0
+        self.last_u = None
         self.events = []
 
     def drafting(self):
@@ -99,6 +126,11 @@ class SessionSwitch:
 
     def observe(self, tokens, k, t_k, t_0):
         """Feed one step: tokens produced, K used, and the step time ratio inputs. Returns drafting state."""
+        tokens = _finite_float(tokens, "tokens")
+        t_k = _finite_float(t_k, "t_k")
+        t_0 = _finite_float(t_0, "t_0")
+        if tokens < 0.0 or t_k < 0.0 or t_0 < 0.0:
+            raise ValueError("bad switch observation")
         if not self.drafting():
             self.off_left -= 1
             if self.off_left <= 0:
@@ -111,6 +143,7 @@ class SessionSwitch:
         if self._steps < self.window:
             return True
         u = (self._tok / float(self._steps)) / (self._cost / self._steps)
+        self.last_u = u
         self._tok, self._steps, self._cost = 0, 0, 0.0
         if self.probing:
             self.probing = False
@@ -131,3 +164,44 @@ class SessionSwitch:
         else:
             self.bad = 0
         return self.drafting()
+
+
+class SpecStepAccount:
+    """One logical speculative step, including a checkpoint-restore replay on contexts
+    without partial sequence removal (use_ckpt_tgt). The first verify pass keeps the
+    original draft/accept counts; the final pass records the committed token count."""
+
+    def __init__(self):
+        self.k = 0
+        self.drafted = 0
+        self.accepted = 0
+        self.tokens = 0
+        self.pending = False
+        self.replay = False
+
+    def begin(self, k_chosen):
+        if k_chosen < 0:
+            raise ValueError("k_chosen must be >= 0")
+        self.k = k_chosen
+        self.drafted = 0
+        self.accepted = 0
+        self.tokens = 0
+        self.pending = True
+        self.replay = False
+
+    def record_verify(self, n_draft, n_accepted_pass, needs_replay):
+        if not self.pending or n_draft < 0 or n_accepted_pass < 0 or n_accepted_pass > n_draft:
+            raise ValueError("bad verify pass")
+        if not self.replay:
+            self.drafted = n_draft
+            self.accepted = n_accepted_pass
+            if needs_replay:
+                self.replay = True
+                return True
+        self.pending = False
+        return False
+
+    def finish_tokens(self, n_committed):
+        if self.pending or n_committed < 0:
+            raise ValueError("step not complete")
+        self.tokens = n_committed

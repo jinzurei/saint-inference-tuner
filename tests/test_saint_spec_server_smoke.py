@@ -149,6 +149,22 @@ class ParseMetricsTests(unittest.TestCase):
         self.assertIsNone(m["requests"])
         self.assertEqual(m["k_hist"], {})
         self.assertEqual(m["switch_events"], [])
+        self.assertIsNone(m["changes_output"])
+        self.assertEqual(m["step_time_seconds"], {})
+
+    def test_parses_identity_and_policy_diagnostics(self):
+        m = run_smoke.parse_metrics(json.dumps({
+            "drafted": 0, "accepted": 0, "requests": 1,
+            "mode": "fixed", "fixed_k": 0, "changes_output": False,
+            "chosen_k": 0, "best_k": 0, "last_utility": None,
+            "step_time_seconds": {"0": 0.031},
+        }))
+        self.assertEqual(m["mode"], "fixed")
+        self.assertEqual(m["fixed_k"], 0)
+        self.assertIs(m["changes_output"], False)
+        self.assertEqual(m["chosen_k"], 0)
+        self.assertIsNone(m["last_utility"])
+        self.assertEqual(m["step_time_seconds"], {"0": 0.031})
 
     def test_invalid_json_raises(self):
         with self.assertRaises(ValueError):

@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, graph-bar, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, autofit, speedcheck, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, loop-plan, loop-drafting, memtruth, output-labels, identity, optane-snapshot, optane-experts, cliff-replay, profile-slow, profile-store, specdecode, restart-manager, metrics-source, dio-check, headroom, draft-policy, spec-candidates, cost-model, spec-policy, time-to-answer, speed-levers, turboquant, upgrade-stacker, prompt-cache, reuse-hints, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, graph-bar, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, autofit, speedcheck, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, loop-plan, loop-drafting, memtruth, output-labels, identity, optane-snapshot, optane-experts, cliff-replay, profile-slow, profile-store, specdecode, restart-manager, metrics-source, dio-check, headroom, draft-policy, spec-candidates, cost-model, spec-policy, spec-run, time-to-answer, speed-levers, turboquant, upgrade-stacker, prompt-cache, reuse-hints, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -1585,6 +1585,60 @@ def build_parser(prog=None):
                      help="caller-supplied JSON file with policy observations")
     spp.add_argument("--json", action="store_true", help="print the replay report as JSON")
 
+    sr = sp.add_parser(
+        "spec-run",
+        help="preview or explicitly run a caller-supplied saint-spec executable",
+        description=("Run a caller-supplied saint-spec executable only after explicit "
+                     "approval with --yes; without it, preview only. K defaults to 0 "
+                     "with drafting disabled. Fixed K>0 requires --enable-drafting; "
+                     "adaptive mode is explicit opt-in, requires a draft model, spec "
+                     "type, positive --max-k, and a K set containing 0. Drafting "
+                     "changes output."),
+        epilog=_ex("examples:\n"
+                   "  saint-tuner spec-run --engine ./saint-spec --model model.gguf "
+                   "--prompt 'Hello' --n-predict 64\n"
+                   "  saint-tuner spec-run --engine ./saint-spec --model model.gguf "
+                   "--prompt 'Hello' --yes\n"
+                   "  saint-tuner spec-run --engine ./saint-spec --model model.gguf "
+                   "--prompt 'Hello' --k 3 --enable-drafting --draft-model draft.gguf "
+                   "--spec-type draft-mtp --max-k 4 --yes\n"
+                   "  saint-tuner spec-run --engine ./saint-spec --model model.gguf "
+                   "--prompt 'Hello' --mode adaptive --draft-model draft.gguf "
+                   "--spec-type draft-mtp --max-k 7 --yes\n", prog),
+        formatter_class=_Fmt)
+    sr.add_argument("--engine", required=True, metavar="PATH",
+                    help="caller-supplied saint-spec executable")
+    sr.add_argument("--model", required=True, metavar="PATH",
+                    help="caller-supplied target model file")
+    sr.add_argument("--prompt", required=True,
+                    help="prompt text to send to saint-spec")
+    sr.add_argument("--n-predict", type=int, default=128, metavar="N",
+                    help="maximum generated tokens (default: 128)")
+    sr.add_argument("--k", type=int, default=0,
+                    help="fixed draft length; default 0 disables drafting")
+    sr.add_argument("--mode", choices=("fixed", "adaptive"), default="fixed",
+                    help="fixed K (default) or explicit adaptive per-step K selection")
+    sr.add_argument("--k-set", metavar="WIDTHS",
+                    help="adaptive comma-separated K widths; must include 0 and positive K")
+    sr.add_argument("--enable-drafting", action="store_true",
+                    help="explicitly opt in to K>0 drafting (changes output)")
+    sr.add_argument("--draft-model", metavar="PATH",
+                    help="caller-supplied draft model required for K>0")
+    sr.add_argument("--spec-type", metavar="TYPE",
+                    help="llama.cpp speculative type required for K>0")
+    sr.add_argument("--max-k", type=int, metavar="N",
+                    help="positive llama.cpp --spec-draft-n-max required for K>0")
+    sr.add_argument("--ctx-size", type=int, metavar="N",
+                    help="optional context size passed through to saint-spec")
+    sr.add_argument("--threads", type=int, metavar="N",
+                    help="optional CPU thread count passed through to saint-spec")
+    sr.add_argument("--n-gpu-layers", type=int, metavar="N",
+                    help="optional llama.cpp GPU layer count (0 keeps model layers on CPU)")
+    sr.add_argument("--result", metavar="PATH",
+                    help="engine JSON result path (default: unique file under TMPDIR)")
+    sr.add_argument("--yes", action="store_true",
+                    help="run the caller-supplied executable (default: preview only)")
+
     rm = sp.add_parser(
         "restart-manager",
         help="read-only restart manager rules; does not start, stop, or restart a server",
@@ -2388,6 +2442,9 @@ def _main(argv=None):
     if cmd == "spec-policy":
         from . import spec_policy_cli
         return spec_policy_cli.show_spec_policy(a)
+    if cmd == "spec-run":
+        from . import spec_run_cli
+        return spec_run_cli.cmd_spec_run(a)
     if cmd == "metrics-source":
         from . import metrics_source_cli, oslayer
         return metrics_source_cli.cmd_metrics_source(a, os_sensor=oslayer.detect())
