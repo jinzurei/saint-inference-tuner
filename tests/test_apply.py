@@ -2142,6 +2142,9 @@ def scan(source):
 #   basalt_tune.py: write_proposal (same reviewed pattern as apply.py write_new: a fresh proposal name created
 #     with O_EXCL, then written), and RealRunner's popen (the real sweep runner launches basalt serve under the
 #     memory cap scope, one trial at a time, and stops it again; injectable, like restart_manager's popen).
+#   llama_cpp_tune.py: write_proposal (same reviewed pattern as apply.py write_new), and RealRunner's popen (the real
+#     sweep runner launches llama-server under the memory cap scope, one trial at a time, and stops it again;
+#     injectable, like restart_manager's popen).
 # Every file Saint writes is a fresh name, an exclusive create, or an append, with one reviewed exception: the log
 # tailer's own per-process temporary state file (observer.py _save_state), which holds only the tailer's offset
 # and is renamed onto the tailer's state file by that same save. No log, report, record or measurement file is ever
@@ -2174,6 +2177,9 @@ ALLOWED = {
     ("basalt_tune.py", "write_proposal", "fdopen write mode w"): 1,
     ("basalt_tune.py", "RealRunner.__init__", "attr popen"): 1,
     ("basalt_tune.py", "RealRunner.__call__", "attr popen"): 1,
+    ("llama_cpp_tune.py", "write_proposal", "fdopen write mode w"): 1,
+    ("llama_cpp_tune.py", "RealRunner.__init__", "attr popen"): 1,
+    ("llama_cpp_tune.py", "RealRunner.__call__", "attr popen"): 1,
 }
 
 
