@@ -23,6 +23,9 @@ saint-observer = "saint_observer.cli:main"  # alias, same entry point
 [tool.hatch.build.targets.wheel]
 packages = ["src/saint_observer"]
 
+[tool.hatch.build.targets.wheel.force-include]
+"bench/ab_step33/run_ab.py" = "saint_observer/_bench/ab_step33/run_ab.py"
+
 [tool.ruff]
 # Checked with ruff 0.17.6 and its default rule set; 82 known findings at this release (CI does not run ruff)
 # evidence/ holds archived measurement code and records, shipped as the project machine wrote them; it is not linted

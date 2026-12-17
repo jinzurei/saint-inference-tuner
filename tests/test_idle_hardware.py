@@ -17,7 +17,7 @@ from saint_observer import cli, gpu_unlock, idle_hardware, oslayer, web_ui
 
 LINUX = {"os": "linux", "wsl": False, "arch": "x86_64", "chip": "x86_64", "gpu_backend": "cuda",
          "unified_memory": False,
-         "features": {"gpu_unlock": True}}
+         "features": {"gpu_unlock": True, "idle_hardware_probe": True}}
 LINUX_NO_GPU = dict(LINUX, gpu_backend="none", features={"gpu_unlock": False})
 WINDOWS = {"os": "windows", "wsl": False, "arch": "x86_64", "chip": "x86_64", "gpu_backend": "cuda",
            "unified_memory": False, "features": {"gpu_unlock": False}}
@@ -130,6 +130,20 @@ class IdleHardwareTests(unittest.TestCase):
                                side_effect=AssertionError("must not probe")):
             rep = idle_hardware.report(probe_result=probe([DISCRETE], [NVME]), sensor=LINUX, accel=[])
         self.assertEqual(rep["os"], "linux")
+
+    def test_unknown_linux_probe_support_blocks_injected_data_and_live_probe(self):
+        sensor = {"os": "linux", "features": {"idle_hardware_probe": "unknown"}}
+        with mock.patch.object(idle_hardware.silicon_probe, "probe",
+                               side_effect=AssertionError("must not probe")):
+            rep = idle_hardware.report(sensor=sensor)
+        self.assertTrue(all(item["status"] == "unknown" for item in rep["items"]))
+        self.assertTrue(all(not item["recommended"] for item in rep["items"]))
+        self.assertIn(oslayer.UNKNOWN_PHRASE, "\n".join(rep["lines"]))
+
+        rep = idle_hardware.build_report(probe([DISCRETE, INTEGRATED], [OPTANE]),
+                                         sensor, [])
+        self.assertTrue(all(item["status"] == "unknown" for item in rep["items"]))
+        self.assertTrue(all(not item["recommended"] for item in rep["items"]))
 
     def test_read_accel_with_fake_filesystem(self):
         self.assertIsNone(idle_hardware.read_accel("/nope", exists=lambda p: False))

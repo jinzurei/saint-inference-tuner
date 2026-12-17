@@ -10,22 +10,60 @@ from saint_observer.speed_ladder import (build_ladder, render_text, render_json,
                                          estimate, as_estimate, from_profile_entry,
                                          memory_fit, MIB, NO_ESTIMATE, LABEL_CHANGES,
                                          BASIS_MEASURED_HERE, MEASURED_BASES,
-                                         roofline_ceiling)
+                                         roofline_ceiling,
+                                         render_technical_text)
 from saint_observer.ladder_defaults import laplace_current, laplace_upgrades, DEFAULT_SPEC
+from saint_observer import hints
 
 
 class TestSpeedLadder(unittest.TestCase):
-    def test_build_ladder_returns_one_row_per_upgrade_plus_current_and_stacked(self):
+    def test_build_ladder_returns_separate_current_and_upgrade_rows(self):
         current = laplace_current()
         upgrades = laplace_upgrades()
         ladder = build_ladder(current, upgrades, include_output_changing=True)
         rows = ladder["rows"]
-        # 1 current + 5 upgrades + 1 stacked
+        # 1 current + 5 upgrade rows + the separate no-estimate stack row.
         self.assertEqual(len(rows), 7)
         self.assertEqual(rows[0]["kind"], "current")
         for i in range(1, 6):
             self.assertEqual(rows[i]["kind"], "upgrade")
-        self.assertEqual(rows[6]["kind"], "stacked")
+        self.assertEqual(rows[-1]["kind"], "stacked")
+        self.assertEqual(rows[-1]["shown_as"], NO_ESTIMATE)
+
+    def test_recorded_ngram_mtp_upgrade_is_opt_in_and_has_plain_language(self):
+        upgrades = laplace_upgrades()
+        upgrade = next((row for row in upgrades
+                        if row["id"] == "ngram-mod-mtp-stack"), None)
+        self.assertIsNotNone(upgrade)
+        self.assertEqual(upgrade["title"],
+                         "ngram-mod + greedy MTP (measured stack)")
+        self.assertTrue(upgrade["changes_output"])
+        self.assertIn(LABEL_CHANGES, upgrade["note"])
+
+        hidden = build_ladder(laplace_current(), upgrades)
+        self.assertNotIn(
+            "ngram-mod-mtp-stack",
+            [row.get("upgrade_id") for row in hidden["rows"]])
+
+        shown = build_ladder(laplace_current(), upgrades,
+                             include_output_changing=True)
+        row = next(row for row in shown["rows"]
+                   if row.get("upgrade_id") == "ngram-mod-mtp-stack")
+        self.assertTrue(row["changes_output"])
+        self.assertIn(LABEL_CHANGES, row["note"])
+        self.assertEqual(row["shown_as"], "estimate")
+        self.assertAlmostEqual(row["decode_tps"]["value"],
+                               33.7 * 36.3 / 29.4)
+        stacked = next(row for row in shown["rows"]
+                       if row["kind"] == "stacked")
+        self.assertEqual(stacked["shown_as"], NO_ESTIMATE)
+
+        lay = hints.lay("upgrade:ngram-mod-mtp-stack")
+        self.assertIsNotNone(lay)
+        self.assertIn("both propose", lay["what"])
+        self.assertIn("36.3 over 29.4", lay["pros"])
+        self.assertIn("stays opt-in", lay["cons"])
+        self.assertIn("cost-model estimate", lay["technical"])
 
     def test_every_row_has_estimate_or_no_estimate_with_reason(self):
         current = laplace_current()
@@ -44,8 +82,7 @@ class TestSpeedLadder(unittest.TestCase):
         ladder = build_ladder(current, upgrades, include_output_changing=False)
         rows = ladder["rows"]
         # Find the ngram-mod row (the "extra" dict is flattened onto the
-        # row by _row, so the real key is row["upgrade_id"]; use .get so the
-        # current/stacked rows do not raise KeyError)
+        # row by _row, so the real key is row["upgrade_id"]).
         ngram_row = next((r for r in rows if r.get("upgrade_id") == "ngram-mod"), None)
         self.assertIsNotNone(ngram_row)
         self.assertIsNotNone(ngram_row["decode_tps"])
@@ -78,6 +115,24 @@ class TestSpeedLadder(unittest.TestCase):
         # Their notes mention the wording
         self.assertIn(LABEL_CHANGES, mtp_row["note"])
         self.assertIn(LABEL_CHANGES, dflash_row["note"])
+
+    def test_output_changing_engine_rows_are_opt_in_and_labeled(self):
+        engine = {
+            "engine": "experimental-engine",
+            "changes_output": True,
+            "prompt_tps": 12,
+            "decode_tps": 34,
+            "basis": "published number",
+        }
+        hidden = build_ladder(engine_rows=[engine])
+        self.assertFalse(any(row.get("engine") == "experimental-engine"
+                             for row in hidden["rows"]))
+        shown = build_ladder(engine_rows=[engine],
+                             include_output_changing=True)
+        row = next(row for row in shown["rows"]
+                   if row.get("engine") == "experimental-engine")
+        self.assertTrue(row["changes_output"])
+        self.assertIn("changes output", render_text(shown))
 
     def test_render_text_runs(self):
         current = laplace_current()
@@ -213,46 +268,71 @@ class TestUpgradeBranches(unittest.TestCase):
         self.assertEqual(row["basis"], "cost model")
 
 
-class TestStackedRow(unittest.TestCase):
-    def test_stacked_multiplies_the_factor_ranges(self):
+class TestNoSyntheticStack(unittest.TestCase):
+    def test_separate_upgrades_are_never_multiplied_into_a_stack(self):
         ups = [{"id": "a", "title": "A", "factor_decode": (1.1, 1.2, 1.3)},
                {"id": "b", "title": "B", "factor_decode": (1.0, 1.5, 2.0)}]
-        st = next(r for r in build_ladder(CURRENT, ups)["rows"]
-                  if r["kind"] == "stacked")
-        self.assertAlmostEqual(st["decode_tps"]["value"], 30.0 * 1.2 * 1.5)
-        self.assertAlmostEqual(st["decode_tps"]["low"], 30.0 * 1.1 * 1.0)
-        self.assertAlmostEqual(st["decode_tps"]["high"], 30.0 * 1.3 * 2.0)
-        self.assertEqual(st["basis"], "cost model")
-        self.assertIn("unverified", st["note"])
-        self.assertFalse(st["changes_output"])
-        self.assertTrue(st["restart"])
+        ladder = build_ladder(CURRENT, ups)
+        self.assertEqual([row["kind"] for row in ladder["rows"]],
+                         ["current", "upgrade", "upgrade", "stacked"])
+        self.assertAlmostEqual(ladder["rows"][1]["decode_tps"]["value"], 36.0)
+        self.assertAlmostEqual(ladder["rows"][2]["decode_tps"]["value"], 45.0)
+        stack = ladder["rows"][-1]
+        self.assertEqual(stack["shown_as"], NO_ESTIMATE)
+        self.assertIn("never multiplied", stack["no_estimate"])
 
-    def test_stacked_reason_when_fewer_than_two_factor_upgrades(self):
-        ups = [{"id": "a", "title": "A", "factor_decode": (1.1, 1.2, 1.3)}]
-        st = next(r for r in build_ladder(CURRENT, ups)["rows"]
-                  if r["kind"] == "stacked")
-        self.assertIn("fewer than two", st["no_estimate"])
-        self.assertEqual(st["shown_as"], NO_ESTIMATE)
+    def test_recorded_stack_uses_its_own_numbers_basis_and_upgrade_list(self):
+        upgrades = [{"id": "a", "title": "A", "factor_decode": (9, 9, 9)},
+                    {"id": "b", "title": "B", "factor_decode": (8, 8, 8)}]
+        stacked = {"upgrade_ids": ["a", "b"], "prompt_tps": 120,
+                   "decode_tps": 48, "basis": "published number"}
+        ladder = build_ladder(CURRENT, upgrades, stacked=stacked)
+        row = ladder["rows"][-1]
+        self.assertEqual(row["kind"], "stacked")
+        self.assertEqual(row["decode_tps"]["value"], 48)
+        self.assertEqual(row["prompt_tps"]["value"], 120)
+        self.assertEqual(row["basis"], "published number")
+        self.assertEqual(row["shown_as"], "estimate")
+        self.assertEqual(row["upgrade_ids"], ["a", "b"])
+        self.assertEqual(row["upgrades"], ["A", "B"])
+        self.assertEqual(row["memory_fit"]["verdict"], "unknown")
 
-    def test_stacked_skips_output_changing_upgrades_unless_opted_in(self):
-        ups = [{"id": "a", "title": "A", "factor_decode": (1.1, 1.2, 1.3)},
-               {"id": "b", "title": "B", "factor_decode": (1.0, 1.5, 2.0),
-                "changes_output": True}]
-        hidden = build_ladder(CURRENT, ups, include_output_changing=False)
-        st = next(r for r in hidden["rows"] if r["kind"] == "stacked")
-        self.assertIn("fewer than two", st["no_estimate"])
-        shown = build_ladder(CURRENT, ups, include_output_changing=True)
-        st2 = next(r for r in shown["rows"] if r["kind"] == "stacked")
-        self.assertTrue(st2["changes_output"])
-        self.assertAlmostEqual(st2["decode_tps"]["value"], 30.0 * 1.2 * 1.5)
+    def test_local_recorded_stack_is_measured_and_propagates_output_change(self):
+        upgrades = [{"id": "a", "title": "A", "changes_output": False},
+                    {"id": "b", "title": "B", "changes_output": True}]
+        stacked = {"upgrade_ids": ["a", "b"], "prompt_tps": 120,
+                   "decode_tps": 48, "basis": BASIS_MEASURED_HERE}
+        ladder = build_ladder(CURRENT, upgrades, stacked=stacked,
+                              include_output_changing=True)
+        row = ladder["rows"][-1]
+        self.assertEqual(row["shown_as"], "measured")
+        self.assertTrue(row["changes_output"])
+        self.assertEqual(row["memory_fit"]["verdict"], "yes")
+        self.assertIn("why it helps:", render_text(ladder))
+        technical = render_technical_text(ladder)
+        self.assertIn("never multiplies", technical)
 
-    def test_non_stackable_upgrades_never_join_the_stack(self):
-        ups = [{"id": "a", "title": "A", "factor_decode": (1.1, 1.2, 1.3)},
-               {"id": "b", "title": "B", "factor_decode": (1.0, 1.5, 2.0),
-                "stackable": False}]
-        st = next(r for r in build_ladder(CURRENT, ups)["rows"]
-                  if r["kind"] == "stacked")
-        self.assertIn("fewer than two", st["no_estimate"])
+    def test_output_changing_stack_is_hidden_until_opted_in(self):
+        upgrades = [{"id": "a", "title": "A"},
+                    {"id": "b", "title": "B", "changes_output": True}]
+        stacked = {"upgrade_ids": ["a", "b"], "prompt_tps": 120,
+                   "decode_tps": 48, "basis": "measured"}
+        ladder = build_ladder(CURRENT, upgrades, stacked=stacked)
+        self.assertEqual(ladder["rows"][-1]["shown_as"], NO_ESTIMATE)
+        shown = build_ladder(CURRENT, upgrades, stacked=stacked,
+                             include_output_changing=True)
+        row = shown["rows"][-1]
+        self.assertTrue(row["changes_output"])
+        self.assertEqual(row["shown_as"], "estimate")
+        self.assertIn("changes output", render_text(shown))
+
+    def test_cost_model_is_not_accepted_as_a_recorded_stack_basis(self):
+        upgrades = [{"id": "a", "title": "A"},
+                    {"id": "b", "title": "B"}]
+        stacked = {"upgrade_ids": ["a", "b"], "prompt_tps": 120,
+                   "decode_tps": 48, "basis": "cost model"}
+        with self.assertRaisesRegex(ValueError, "recorded run"):
+            build_ladder(CURRENT, upgrades, stacked=stacked)
 
 
 class TestEngineRowBranches(unittest.TestCase):
@@ -292,6 +372,7 @@ class TestEveryLevelShowsAnEstimate(unittest.TestCase):
                               include_output_changing=True)
         kinds = [r["kind"] for r in ladder["rows"]]
         self.assertEqual(kinds, ["current"] + ["upgrade"] * 5 + ["stacked"])
+        self.assertIsNotNone(ladder["rows"][-1]["no_estimate"])
         for row in ladder["rows"]:
             has_number = isinstance(row["decode_tps"], dict) and \
                 "value" in row["decode_tps"] and isinstance(row["prompt_tps"], dict)
@@ -524,6 +605,30 @@ class TestLayTerms(unittest.TestCase):
         row_count = len(ladder["rows"])
         self.assertGreaterEqual(text.count("pros:"), row_count)
         self.assertGreaterEqual(text.count("cons:"), row_count)
+        self.assertIn("what:", text)
+
+    def test_technical_detail_is_optional_and_not_in_default_render(self):
+        ladder = build_ladder(
+            laplace_current(), laplace_upgrades(), include_output_changing=True
+        )
+        ladder["rows"][0]["lay"]["technical"] = "Example technical mechanism."
+
+        default = render_text(ladder)
+        self.assertNotIn("Example technical mechanism.", default)
+        self.assertIn("pros:", default)
+        self.assertIn("cons:", default)
+
+        details = render_technical_text(ladder)
+        self.assertIn("Example technical mechanism.", details)
+        self.assertIn("why it helps:", default)
+        missing = build_ladder(
+            laplace_current(), laplace_upgrades(), include_output_changing=True
+        )
+        missing["rows"][0]["lay"].pop("technical", None)
+        self.assertIn("technical detail is not written yet",
+                      render_technical_text(missing))
+        self.assertIn("Example technical mechanism.",
+                      render_text(ladder, technical=True))
 
     def test_render_json_rows_have_lay(self):
         import json

@@ -1,0 +1,22 @@
+== train ==
+  z15 d10 L120 (exp) {"episodes": 32, "fa": 0, "fires": 88, "fresh": 13, "nofire": 19, "stale": 0} cr0firings=-
+  z15 d10 L180       {"episodes": 32, "fa": 0, "fires": 88, "fresh": 13, "nofire": 19, "stale": 0} cr0firings=-
+  z10 d10 L120       {"episodes": 32, "fa": 0, "fires": 91, "fresh": 13, "nofire": 19, "stale": 0} cr0firings=-
+  z10 d10 L180       {"episodes": 32, "fa": 0, "fires": 91, "fresh": 13, "nofire": 19, "stale": 0} cr0firings=-
+  z10 d5  L120       {"episodes": 32, "fa": 0, "fires": 95, "fresh": 14, "nofire": 18, "stale": 0} cr0firings=-
+  z10 d5  L180       {"episodes": 32, "fa": 0, "fires": 95, "fresh": 14, "nofire": 18, "stale": 0} cr0firings=-
+  z5  d5  L120       {"episodes": 32, "fa": 0, "fires": 102, "fresh": 16, "nofire": 15, "stale": 1} cr0firings=prefix_7_cr0:1
+  z5  d5  L180       {"episodes": 32, "fa": 0, "fires": 102, "fresh": 16, "nofire": 15, "stale": 1} cr0firings=prefix_7_cr0:1
+  z15 d5  L120       {"episodes": 32, "fa": 0, "fires": 88, "fresh": 13, "nofire": 19, "stale": 0} cr0firings=-
+
+== heldout ==
+  z15 d10 L120 (exp) {"episodes": 48, "fa": 0, "fires": 81, "fresh": 16, "nofire": 25, "stale": 7} cr0firings=-
+  z15 d10 L180       {"episodes": 48, "fa": 0, "fires": 81, "fresh": 16, "nofire": 22, "stale": 10} cr0firings=-
+  z10 d10 L120       {"episodes": 48, "fa": 0, "fires": 92, "fresh": 17, "nofire": 24, "stale": 7} cr0firings=-
+  z10 d10 L180       {"episodes": 48, "fa": 0, "fires": 92, "fresh": 17, "nofire": 22, "stale": 9} cr0firings=-
+  z10 d5  L120       {"episodes": 48, "fa": 0, "fires": 107, "fresh": 19, "nofire": 24, "stale": 5} cr0firings=-
+  z10 d5  L180       {"episodes": 48, "fa": 0, "fires": 107, "fresh": 19, "nofire": 22, "stale": 7} cr0firings=-
+  z5  d5  L120       {"episodes": 48, "fa": 0, "fires": 145, "fresh": 25, "nofire": 12, "stale": 11} cr0firings=heavy_7_cr0:1,heavy_8_cr0:2
+  z5  d5  L180       {"episodes": 48, "fa": 0, "fires": 145, "fresh": 25, "nofire": 8, "stale": 15} cr0firings=heavy_7_cr0:1,heavy_8_cr0:2
+  z15 d5  L120       {"episodes": 48, "fa": 0, "fires": 88, "fresh": 16, "nofire": 25, "stale": 7} cr0firings=-
+

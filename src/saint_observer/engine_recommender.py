@@ -30,7 +30,7 @@ ADVICE_ONLY = ("advice only: Saint never installs, starts, or switches an "
 # Engines whose rows are labeled "changes output": qwengine runs the stock
 # NVFP4 file and Basalt serves its own .basalt packs, whose numerics both
 # differ from the GGUF the user runs today.
-CHANGES_OUTPUT_ENGINES = ("qwengine", "basalt")
+CHANGES_OUTPUT_ENGINES = ("qwengine", "basalt", "buckwell")
 
 # Engines that can spill weights to host RAM llama.cpp-style.
 OFFLOAD_ENGINES = ("llama.cpp", "llama.cpp-crossover")
@@ -403,15 +403,20 @@ def _timing_plan(rows, model):
     steps = []
     for r in cands:
         argv = None
+        launch_note = None
+        launch_error = None
         try:
             argv = engines.build_argv(r["engine"], model.get("file_name") or "MODEL.gguf")
-        except ValueError:
-            pass
+        except (ValueError, RuntimeError) as exc:
+            launch_error = str(exc)
         if isinstance(argv, dict):  # a config sketch with a note (qwengine)
+            launch_note = argv.get("note")
             argv = argv.get("argv")
         steps.append({
             "engine": r["engine"],
             "launch_config": argv,
+            "launch_note": launch_note,
+            "launch_error": launch_error,
             "steps": [
                 "you start the engine yourself with the launch config above "
                 "(Saint never starts it)",
@@ -457,7 +462,7 @@ def recommend(machine, model, detected=None, measured_current=None,
               memory=None, include_output_changing=False,
               include_timing_plan=True, bytes_per_token=None,
               measured_bandwidth_bytes_per_s=None, draft_guard=None,
-              available_files=None, os_sensor=None):
+              available_files=None, os_sensor=None, stacked=None):
     """The engine estimate table plus the speed ladder, as data and text.
 
     machine: {"gpu_name", "vram_mb", "ram_mb"} (a flat dict or a
@@ -473,6 +478,9 @@ def recommend(machine, model, detected=None, measured_current=None,
       {engine name: detect() dict}, or None to detect now (PATH / package
       lookups only).
     priors: {engine name: {"prompt_tps", "decode_tps", "basis", "source"?}}.
+    stacked: None or a recorded complete run of two or more upgrade IDs,
+      with absolute prompt/decode numbers and a recorded-run basis. Saint
+      never constructs stacked numbers from separate upgrade rows.
     memory: {"free_vram_bytes", "free_ram_bytes"} for the ladder's upgrade
       fit rows, or None. "total_vram_bytes" or "server_vram_bytes" (VRAM the
       running model server holds) give the fit check a fairer basis than a
@@ -550,9 +558,13 @@ def recommend(machine, model, detected=None, measured_current=None,
     ladder = speed_ladder.build_ladder(
         current=current, upgrades=upgrades, engine_rows=rows, memory=memory,
         include_output_changing=include_output_changing, roofline=roofline,
-        draft_guard=draft_guard)
+        draft_guard=draft_guard, stacked=stacked)
 
     plan = _timing_plan(rows, model) if include_timing_plan else None
+    choice = engine_catalog.advice_choice(
+        machine, model, rows, os_sensor=os_sensor,
+        current_engine=current_engine,
+        include_output_changing=include_output_changing)
 
     advice = ADVICE_ONLY
     if _is_laplace_defaults(upgrades, measured_current):
@@ -586,6 +598,7 @@ def recommend(machine, model, detected=None, measured_current=None,
         "model": {k: model.get(k) for k in ("file_name", "architecture",
                                             "quant", "file_size", "looped")},
         "engine_rows": rows,
+        "choice": choice,
         "ranked": ranked,
         "not_supported": not_supported,
         "not_installed": not_installed,
@@ -602,7 +615,9 @@ def recommend(machine, model, detected=None, measured_current=None,
     return out
 
 
-def semi_trusted_catalog(os_sensor=None):
+def semi_trusted_catalog(os_sensor=None, machine=None, model=None,
+                         detected=None, measured_current=None, priors=None,
+                         current_engine="llama.cpp", upgrades=()):
     """The semi-trusted engine catalog (engines/catalog.py) as advice data.
 
     ADVICE ONLY: it never installs, downloads, or switches anything. Every
@@ -614,7 +629,12 @@ def semi_trusted_catalog(os_sensor=None):
     os_sensor: an oslayer.detect() dict, or None. When given the text ends
     with the OS notes (which OS was detected and how Linux, Windows and macOS
     differ for the hardware and engines the catalog names).
+    machine and model: optional pair of local hardware/model facts. When
+    supplied, the catalog also returns the recommender's advice-only engine
+    choice; an unknown OS withholds that choice.
     """
+    if (machine is None) != (model is None):
+        raise ValueError("machine and model must be supplied together")
     from saint_observer.engines import buckwell
     available, buckwell_note = buckwell.availability(os_sensor)
     catalog_rows = [
@@ -634,11 +654,27 @@ def semi_trusted_catalog(os_sensor=None):
         notes = oslayer.engine_notes(os_sensor)
         out["os_notes"] = notes
         text = text + "\n\n" + "\n".join(notes)
+    if machine is not None:
+        recommendation = recommend(
+            machine, model, detected=detected,
+            measured_current=measured_current, priors=priors,
+            current_engine=current_engine, upgrades=upgrades,
+            include_timing_plan=False, os_sensor=os_sensor)
+        out["machine"] = recommendation["machine"]
+        out["model"] = recommendation["model"]
+        out["choice"] = recommendation["choice"]
+        choice = recommendation["choice"]
+        text += "\n\nadvice-only engine choice: "
+        if choice["engine"]:
+            text += "%s (%s)" % (choice["engine"], choice["status"])
+        else:
+            text += "withheld (%s)" % choice["reason"]
+        text += "\n  reason: " + choice["reason"]
     out["text"] = text
     return out
 
 
-def render_text(result):
+def render_text(result, technical=False):
     """The recommendation as plain text (ASCII only)."""
     lines = [result["advice"], ""]
     m = result["machine"]
@@ -651,8 +687,18 @@ def render_text(result):
                     mo.get("architecture") or "arch unknown",
                     mo.get("quant") or "quant unknown",
                     ", looped" if mo.get("looped") else ""))
+    choice = result.get("choice")
+    if choice is not None:
+        if choice.get("engine"):
+            lines.append("advice-only engine choice: %s (%s)"
+                         % (choice["engine"], choice["status"]))
+        else:
+            lines.append("advice-only engine choice withheld: %s"
+                         % choice["reason"])
+        lines.append("  reason: %s" % choice["reason"])
     lines.append("")
-    lines.append(speed_ladder.render_text(result["ladder"]))
+    lines.append(speed_ladder.render_text(result["ladder"],
+                                          technical=technical))
     ranked = result.get("ranked") or []
     if ranked:
         lines.append("")
@@ -722,6 +768,68 @@ def render_text(result):
             lines.append("  %s:" % c["engine"])
             if c.get("launch_config"):
                 lines.append("    launch: %s" % " ".join(map(str, c["launch_config"])))
+            if c.get("launch_note"):
+                lines.append("    launch note: %s" % c["launch_note"])
+            if c.get("launch_error"):
+                lines.append("    launch config unavailable: %s"
+                             % c["launch_error"])
             for s in c["steps"]:
                 lines.append("    - " + s)
     return "\n".join(lines)
+
+
+def render_lay_text(result):
+    """The recommendation's plain-language explanation, without ladder data."""
+    lines = [result["advice"], ""]
+    machine = result["machine"]
+    model = result["model"]
+    lines.append("For %s on %s (VRAM %s MiB, RAM %s MiB):"
+                 % (model.get("file_name") or model.get("name") or "this model",
+                    machine.get("gpu_name") or "this machine",
+                    machine.get("vram_mb"), machine.get("ram_mb")))
+    lines.append("Why it may help, with pros and cons:")
+    for row in result["ladder"]["rows"]:
+        if row["changes_output"]:
+            label = "changes output"
+        elif row.get("output_identity") == "unproven":
+            label = "output identity unproven"
+        else:
+            label = "output unchanged"
+        lines.append("  %s [%s]" % (row["name"], label))
+        lay = row.get("lay") or {}
+        for field in ("what", "pros", "cons", "who"):
+            if lay.get(field):
+                lines.append("    %s: %s" % (
+                    "who it suits" if field == "who" else field, lay[field]))
+    return "\n".join(lines)
+
+
+def render_catalog_lay_text(result):
+    """The catalog's plain-language why, pros and cons without technical data."""
+    lines = [result["advice"], ""]
+    general = result.get("general", ())
+    specialized = result.get("specialized", ())
+    catalog = list(general) + list(specialized)
+    lines.append("Semi-trusted engine catalog: %d general-purpose + %d "
+                 "specialized/per-model engines." %
+                 (len(general), len(specialized)))
+    lines.append("Why it may help, with pros and cons:")
+    for row in catalog:
+        lines.append("")
+        lines.append("%s [%s, %s] [%s]" %
+                    (row["name"], row.get("scope", ""),
+                     row.get("tier", ""),
+                     row.get("label", "changes output")))
+        lay = row.get("lay") or engine_catalog.lay_for(row["name"])
+        lines.append("  why: %s" % lay["what"])
+        lines.append("  pros: %s" % lay["pros"])
+        lines.append("  cons: %s" % lay["cons"])
+        lines.append("  who it suits: %s" % lay["who"])
+    if result.get("buckwell_note"):
+        lines.extend(("", "Buckwell not recommended: " +
+                     result["buckwell_note"]))
+    return "\n".join(lines)
+
+def render_technical_text(result):
+    """Render only the optional technical detail for the speed ladder."""
+    return speed_ladder.render_technical_text(result["ladder"])

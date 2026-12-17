@@ -115,6 +115,26 @@ class TestPreflight(unittest.TestCase):
         self.assertEqual(result["name"], "NVIDIA GeForce RTX 5060 Ti")
         self.assertAlmostEqual(result["power_max_limit_w"], 216.0)
 
+    def test_partial_telemetry_keeps_gpu_but_withholds_affected_changes(self):
+        result = gpu_unlock.preflight(
+            run=lambda cmd: "NVIDIA GPU, 570.00, N/A, 180, 216, N/A, 14001",
+            cards=[])
+
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["nvidia_count"], 1)
+        gpu = result["gpus"][0]
+        self.assertTrue(gpu["tunable"])
+        self.assertIsNone(gpu["power_limit_w"])
+        self.assertEqual(gpu["power_default_limit_w"], 180.0)
+        self.assertIsNone(gpu["clocks_max_sm_mhz"])
+        self.assertEqual(gpu["clocks_max_mem_mhz"], 14001.0)
+        self.assertFalse(gpu_unlock.plan(result, power_limit_w=216)["ok"])
+        self.assertFalse(gpu_unlock.plan(result, lock_sm_mhz=3000)["ok"])
+        text = "\n".join(gpu_unlock.render_per_gpu_components(result))
+        self.assertIn("will not recommend a power-limit change", text)
+        self.assertIn("will not recommend a core-clock lock", text)
+        self.assertIn("Saint does not change the memory clock", text)
+
     def test_preflight_includes_non_nvidia_card_as_not_tunable(self):
         """A DRM card that is not NVIDIA is listed and marked not tunable."""
         def fake_run(cmd):
@@ -430,6 +450,15 @@ class TestPlan(unittest.TestCase):
         self.assertTrue(result["ok"])
         self.assertIn("sudo nvidia-smi -pl 320.0", result["apply"])
         self.assertIn("sudo nvidia-smi -pl 280.0", result["rollback"])
+
+    def test_plan_rejects_non_finite_requests(self):
+        info = self._valid_info()
+        power = gpu_unlock.plan(info, power_limit_w=float("nan"))
+        clock = gpu_unlock.plan(info, lock_sm_mhz=float("inf"))
+        self.assertFalse(power["ok"])
+        self.assertFalse(clock["ok"])
+        self.assertIn("finite number", power["reason"])
+        self.assertIn("finite number", clock["reason"])
 
     def test_plan_clock_lock_too_high(self):
         """Clock lock above max SM is rejected."""

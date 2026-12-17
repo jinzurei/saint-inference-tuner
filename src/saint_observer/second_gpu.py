@@ -10,6 +10,15 @@ OS_NOTES = (
     "macOS: this check does not query macOS GPU APIs, so it cannot confirm support.",
 )
 
+SECOND_GPU_LAY = dict(silicon_probe.TIER_LAY["second_gpu_draft_kv"])
+
+SECOND_GPU_TECHNICAL = (
+    "Technical: a second discrete GPU adds dedicated VRAM and memory bandwidth that can "
+    "host a draft model for speculative decoding or hold KV-cache shards. Tensor or logit "
+    "exchanges each step cross the PCIe link between cards, so PCIe generation and lane "
+    "width limit the net benefit."
+)
+
 
 def os_notes(sensor=None):
     if sensor is None:
@@ -69,6 +78,10 @@ def build_report(probe_result, sensor):
             lines.append("A second discrete GPU was not detected.")
             status = "not_detected"
     lines.extend((
+        "what: " + SECOND_GPU_LAY["what"],
+        SECOND_GPU_TECHNICAL,
+        "pros: " + SECOND_GPU_LAY["pros"],
+        "cons: " + SECOND_GPU_LAY["cons"],
         "No speedup is claimed. Stock weights only.",
         "No engine was started, and no GPU power or clocks were changed.",
     ))
@@ -79,6 +92,8 @@ def build_report(probe_result, sensor):
         "main_gpu": _gpu_name(gpus[0]) if gpus else None,
         "secondary_gpus": [_gpu_name(gpu) for gpu in gpus[1:]],
         "os_notes": notes,
+        "lay": dict(SECOND_GPU_LAY),
+        "technical": SECOND_GPU_TECHNICAL,
         "lines": lines,
         "advice_only": True,
         "read_only": True,

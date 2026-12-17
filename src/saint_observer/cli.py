@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, graph-bar, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, autofit, speedcheck, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, loop-plan, loop-drafting, memtruth, output-labels, identity, optane-snapshot, optane-experts, cliff-replay, profile-slow, profile-store, specdecode, restart-manager, metrics-source, dio-check, headroom, draft-policy, spec-candidates, cost-model, spec-policy, spec-run, time-to-answer, speed-levers, turboquant, upgrade-stacker, prompt-cache, reuse-hints, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, buckwell, cli-ui. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, graph-bar, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, autofit, speedcheck, ab33-replay, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, loop-plan, loop-drafting, memtruth, output-labels, identity, optane-snapshot, optane-experts, cliff-replay, profile-slow, profile-store, specdecode, restart-manager, metrics-source, dio-check, headroom, draft-policy, spec-candidates, cost-model, spec-policy, spec-run, time-to-answer, speed-levers, turboquant, upgrade-stacker, prompt-cache, reuse-hints, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, buckwell, cli-ui. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -12,6 +12,7 @@ import sys
 
 from . import __version__, adapters
 from .branding import PRODUCT_NAME
+from .knobs import SPEC_TYPES
 
 
 class _SaintParser(argparse.ArgumentParser):
@@ -135,6 +136,7 @@ BATCH_TUNING_EXAMPLES = """examples:
 
 ENGINE_CATALOG_EXAMPLES = """examples:
   saint-tuner engine-catalog
+  saint-tuner engine-catalog ~/models/model.gguf
   saint-tuner engine-catalog --json
 """
 
@@ -145,6 +147,13 @@ BUCKWELL_EXAMPLES = """examples:
   saint-tuner buckwell --model PATH --tokens 1,2,3 --max-new 32 --run
   saint-tuner buckwell --model PATH --tokens 1,2,3 --max-new 32 --matched-plan --reproducible
   saint-tuner buckwell --model PATH --tokens 1,2,3 --json
+"""
+
+ENGINE_RECOMMENDER_EXAMPLES = """examples:
+  saint-tuner engine-recommender ~/models/model.gguf
+  saint-tuner engine-recommender ~/models/model.gguf --technical
+  saint-tuner engine-recommender ~/models/model.gguf --json
+  saint-tuner engine-recommender ~/models/model.gguf --recorded-results results.json
 """
 
 SPEC_POLICY_EXAMPLES = """examples:
@@ -348,7 +357,7 @@ def usage_error_os_notes(argv):
     try:
         from . import oslayer
         if command in ("npu-check", "igpu-check", "cpu-topology", "nvfp4-hints",
-                       "loop-plan", "loop-drafting", "output-labels", "identity", "headroom", "draft-policy", "cost-model", "autofit", "spec-candidates", "speedcheck", "spec-policy", "reuse-hints", "graph-bar"):
+                       "loop-plan", "loop-drafting", "output-labels", "identity", "headroom", "draft-policy", "cost-model", "autofit", "spec-candidates", "speedcheck", "ab33-replay", "spec-policy", "reuse-hints", "graph-bar"):
             sensor = oslayer.detect(which=lambda _name: None,
                                     read_text=lambda _path: None,
                                     run=lambda _argv: None)
@@ -467,6 +476,8 @@ def usage_error_os_notes(argv):
             return joined(oslayer.engine_notes(sensor))
         if command == "buckwell":
             return joined(oslayer.engine_notes(sensor, ("basalt",)))
+        if command == "engine-recommender":
+            return joined(oslayer.engine_notes(sensor))
         if command in ("gguf-audit",):
             from . import gguf_audit, osport
             return joined(gguf_audit.os_notes(sensor.get("os", "unknown") if isinstance(sensor, dict) else "unknown"))
@@ -540,6 +551,9 @@ def usage_error_os_notes(argv):
         if command == "speedcheck":
             from . import speedcheck_cli
             return speedcheck_cli.os_explanation(sensor)
+        if command == "ab33-replay":
+            from . import ab33_cli
+            return ab33_cli.os_explanation(sensor)
         if command == "memtruth":
             from . import memtruth_cli
             return memtruth_cli.os_explanation(sensor)
@@ -993,6 +1007,24 @@ def build_parser(prog=None):
                     help="caller-supplied JSON list or object of recorded pairs with A and B prompt_tps and decode_tps")
     sc.add_argument("--metric", choices=("decode_tps", "prompt_tps"), default="decode_tps",
                     help="metric for the verdict (default: %(default)s)")
+
+    ar = sp.add_parser(
+        "ab33-replay",
+        help="read-only replay of a saved looped-model storage A/B result",
+        description=("Replay one or more caller-supplied saved item 33 "
+                     "ab_result.json files by "
+                     "reusing the existing offline analysis. Reports output "
+                     "identity, speed intervals, abort reasons, and a storage "
+        "decision separate from the speed verdict. It pools only "
+        "complete pairs with matching launch configuration and "
+        "per-prompt output identity. Intervals crossing zero stay "
+        "inconclusive. No engine, service, or benchmark is started."),
+        epilog=_ex("examples:\n"
+                   "  saint-tuner ab33-replay /path/to/ab_result.json\n"
+                   "  saint-tuner ab33-replay /path/to/one.json /path/to/two.json\n", prog),
+        formatter_class=_Fmt)
+    ar.add_argument("inputs", metavar="AB_RESULT_JSON", nargs="+",
+                    help="one or more saved result JSON files from bench/ab_step33")
 
     st = sp.add_parser("start", help="guided walkthrough: hardware, your models, then a numbered tuning plan",
                        description="A guided walkthrough for a first tuned run: your hardware, the models on "
@@ -1657,18 +1689,44 @@ def build_parser(prog=None):
 
     rm = sp.add_parser(
         "restart-manager",
-        help="read-only restart manager rules; does not start, stop, or restart a server",
+        help="report restart rules (default) or manage an explicitly approved local server",
         description=("Explain the restart manager rules. Saint starts and stops only "
                      "llama-server processes that Saint started itself in this session, "
                      "and every start or restart needs explicit approval. This command "
-                     "does not start, stop, or restart a server and does not create a "
-                     "run directory. Optional --journal PATH reads a caller-supplied "
-                     "restarts journal and summarizes events. If OS support cannot be "
+                     "is report-only by default and does not create a run directory. "
+                     "Optional --manage starts one loopback llama-server process owned "
+                     "by this command; --approve-start is required, each restart and "
+                     "stop is confirmed interactively, 'restart auto' selects a draft "
+                     "length from this server's measured acceptance, and --run-dir "
+                     "must be fresh. "
+                     "It never uses systemd or port 8080. Optional --journal PATH reads "
+                     "a caller-supplied restarts journal and summarizes events. If OS support cannot be "
                      "confirmed, prints exactly: Saint could not confirm support on "
                      "this machine, so it will not recommend this."),
         epilog=_ex("examples:\n  saint-tuner restart-manager\n"
-                   "  saint-tuner restart-manager --journal restarts.jsonl\n", prog),
+                   "  saint-tuner restart-manager --journal restarts.jsonl\n"
+                   "  saint-tuner restart-manager --manage --approve-start --model model.gguf "
+                   "--port 18190 --draft-length 4 --run-dir restarts-run\n"
+                   "  managed prompt: restart auto\n", prog),
         formatter_class=_Fmt)
+    rm.add_argument("--manage", action="store_true",
+                    help="start an owned loopback server and accept manual or measured draft-length restarts")
+    rm.add_argument("--approve-start", action="store_true",
+                    help="explicitly approve starting the server when --manage is selected")
+    rm.add_argument("--model", metavar="PATH", help="existing GGUF model for managed mode")
+    rm.add_argument("--port", type=int, metavar="N", help="managed server loopback port (never 8080)")
+    rm.add_argument("--draft-length", type=int, metavar="N",
+                    help="initial non-negative --spec-draft-n-max value")
+    rm.add_argument("--gpu-layers", type=int, metavar="N",
+                    help="optional non-negative llama-server GPU layer count")
+    rm.add_argument("--gpu-layers-draft", type=int, metavar="N",
+                    help="optional non-negative llama-server draft-model GPU layer count")
+    rm.add_argument("--spec-type", choices=SPEC_TYPES, default="none",
+                    help="speculative decoding type (default: none)")
+    rm.add_argument("--draft-model", metavar="PATH",
+                    help="existing draft GGUF required for draft-* speculative types")
+    rm.add_argument("--run-dir", metavar="PATH",
+                    help="fresh directory for managed server logs and append-only journal")
     rm.add_argument("--journal", default=None, metavar="PATH",
                     help="caller-supplied restart journal to summarize read-only")
     rm.add_argument("--json", action="store_true", help="print the report as JSON")
@@ -1876,9 +1934,13 @@ def build_parser(prog=None):
         help="advice only: list semi-trusted inference engines and their trust/output labels",
         description=("Print the semi-trusted engine catalog with trust tier, hardware, formats, "
                      "speculative-decoding support, winning regime and source for each entry. "
+                     "Optionally provide a local GGUF to include a machine/model-aware, "
+                     "advice-only engine choice. "
                      "This is advice only: Saint never launches, downloads, installs or switches "
                      "an engine."),
         epilog=_ex(ENGINE_CATALOG_EXAMPLES, prog), formatter_class=_Fmt)
+    ec.add_argument("model", nargs="?", metavar="GGUF",
+                    help="optional local GGUF for a hardware-aware advice-only choice")
     ec.add_argument("--json", action="store_true", help="print the catalog as JSON")
 
     from . import buckwell_cli
@@ -1944,6 +2006,20 @@ def build_parser(prog=None):
                     type=buckwell_cli.parse_float_in_range(0.5, 4096.0, "--memory-cap-gib"),
                     metavar="GIB", help="wrap --run in a systemd user scope with this MemoryMax cap")
     bw.add_argument("--json", action="store_true", help="print the launch plan or --run result as JSON")
+    from . import engine_recommender_cli
+    er = sp.add_parser(
+        "engine-recommender",
+        help="recommend compatible engines and show the speed ladder (advice only)",
+        description=("Read a local GGUF header and detect installed engine adapters, "
+                     "optionally read recorded ladder results, then print compatibility "
+                     "advice and the speed ladder. Saint "
+                     "does not start or install an engine. Plain-language reasons, "
+                     "pros and cons are shown by default; optional technical detail "
+                     "is available with --technical. OS notes explain Linux, Windows "
+                     "and macOS differences and unknown support."),
+        epilog=_ex(ENGINE_RECOMMENDER_EXAMPLES, prog),
+        formatter_class=_Fmt)
+    engine_recommender_cli.add_arguments(er)
 
     sp.add_parser(
         "ternary-kernel",
@@ -1978,7 +2054,7 @@ def build_parser(prog=None):
                                     "break-even, cliff log replay, the opt-in GPU unlock yes-or-no flow, idle "
                                     "hardware advice, the idle-drafter CPU self-check, the read-only second-GPU inventory, CPU topology and NUMA placement advice, tensor-split advice, read-only NVFP4 file hints, the read-only shared-expert dedup loop plan, the read-only looped-model drafting planner (pass-p agreement probe and shorter-draft defaults), the opt-in output-labels list, Optane snapshot placement, a sanitize-and-preview export, bottleneck diagnosis, the "
                                     "Update 2 findings and bounded open evidence view, the engine recommender "
-                                    "and speed ladder, paired speed check replay from caller-supplied recorded pairs, speed levers, the read-only upgrade stacker, prompt cache reuse, batch/threads/flash-attention advice, time to answer, output identity from two caller-supplied token files, warm-pair "
+                                    "and speed ladder, paired speed check replay from caller-supplied recorded pairs, read-only looped-model storage A/B replay from a saved item 33 result, speed levers, the read-only upgrade stacker, prompt cache reuse, batch/threads/flash-attention advice, time to answer, output identity from two caller-supplied token files, warm-pair "
                                     "routing advice, the reasoning context guard, cold-expert and bandwidth-pool "
                                     "advice, the cold-stream cold-expert streaming self-check, the bandwidth-runtime two-scheme self-check, the opt-in thinking-budget hint, head-to-head engine results, GGUF integrity and weight audits, "
                                     "the read-only specdecode counter comparison, local metrics-path fallback parsing, direct-I/O recorded-pair keep-or-revert check, caller-supplied speculation memory headroom check, read-only per-workload draft policy from caller-supplied sweep records, read-only speculative decoding candidates from caller-supplied build inputs, read-only per-step draft length policy and live early stop replay from caller-supplied observations, snapshot contents, restore-proof, verify and speedup helpers, caller-supplied n-gram RAM residency and prefix reuse hints, the read-only "
@@ -1988,7 +2064,9 @@ def build_parser(prog=None):
                                     "observer sample printed once. "
                                     "Advice only by default: "
                                     "nothing is started, stopped or changed, and every save asks for your "
-                                    "explicit approval. When stdin is not a terminal, prints the simple plan or "
+                                    "explicit approval. Engine-recommender rows show the lay explanation, pros "
+                                    "and cons by default; a numbered technical detail dropdown reveals optional "
+                                    "technical text. Pass --technical to show it inline when available. When stdin is not a terminal, prints the simple plan or "
                                     "a clear message and exits. Works on Linux, Windows and macOS terminals. "
                                     "Exit code: 0 ok, 2 bad input.",
                         epilog=_ex(CLI_UI_EXAMPLES, prog), formatter_class=_Fmt)
@@ -1999,6 +2077,8 @@ def build_parser(prog=None):
     cui.add_argument("--state-dir", default=None, metavar="DIR",
                      help="where approved settings and saved profiles are written "
                           "(default: $SAINT_STATE_DIR, else the platform state folder)")
+    cui.add_argument("--technical", action="store_true",
+                     help="show optional technical explanations inline in the engine recommender")
 
     sp.add_parser("describe", help="print a JSON manifest describing this tool (for agents)",
                   description="Print a JSON manifest (schema_version 1) describing the whole tool: "
@@ -2357,7 +2437,7 @@ def _bandwidth_pool_main(a, ap):
             for key in ("pcie_gbs", "ram_gbs", "vram_gbs", "nvme_gbs"):
                 if key in measured and key not in kwargs:
                     kwargs[key] = measured[key]
-        silicon = None if a.no_silicon else bp.silicon_section()
+        silicon = None if a.no_silicon else bp.silicon_section(sensor=sensor)
         plan = bp.plan(pcie_gen=a.pcie_gen, pcie_lanes=a.pcie_lanes,
                        nvme_gbs=kwargs.pop("nvme_gbs", a.nvme_gbs),
                        vram_budget_mib=a.vram_budget_mib,
@@ -2410,12 +2490,28 @@ def _ui_main(a, ap):
 def _engine_catalog_main(a, ap):
     """Print the semi-trusted engine catalog as advice only."""
     from . import engine_recommender, oslayer
-    result = engine_recommender.semi_trusted_catalog(oslayer.detect())
+    sensor = oslayer.detect()
+    try:
+        if a.model:
+            from . import find_models, guided_start
+            hardware = find_models.detect_hardware()
+            machine = guided_start._machine_from_hardware(hardware)
+            model = engine_recommender.model_facts_from_gguf(a.model)
+            result = engine_recommender.semi_trusted_catalog(
+                sensor, machine=machine, model=model)
+        else:
+            result = engine_recommender.semi_trusted_catalog(sensor)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        print("error: could not build the engine catalog choice: %s" % exc,
+              file=sys.stderr)
+        print("\n".join(oslayer.engine_notes(sensor)), file=sys.stderr)
+        return 2
     if a.json:
         from .engines import catalog
         rows = list(result["general"]) + list(result["specialized"])
         output = json.loads(catalog.catalog_json(rows))
-        for key in ("buckwell_note", "os_notes"):
+        for key in ("buckwell_note", "os_notes", "machine", "model",
+                    "choice"):
             if key in result:
                 output[key] = result[key]
         print(json.dumps(output, indent=2))
@@ -2489,6 +2585,9 @@ def _main(argv=None):
     if cmd == "speedcheck":
         from . import speedcheck_cli
         return speedcheck_cli.cmd_speedcheck(a)
+    if cmd == "ab33-replay":
+        from . import ab33_cli
+        return ab33_cli.cmd_ab33_replay(a)
     if cmd == "memtruth":
         from . import memtruth_cli, oslayer
         return memtruth_cli.cmd_memtruth(a, os_sensor=oslayer.detect())
@@ -2597,6 +2696,9 @@ def _main(argv=None):
             text, rc = buckwell_cli.render_with_status(a, sensor=sensor)
         print(text)
         return rc
+    if cmd == "engine-recommender":
+        from . import engine_recommender_cli
+        return engine_recommender_cli.cmd_engine_recommender(a)
     if cmd == "ternary-kernel":
         from . import ternary_kernel
         return ternary_kernel.cmd_ternary_kernel()

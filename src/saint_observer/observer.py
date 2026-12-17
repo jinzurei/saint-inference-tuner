@@ -494,18 +494,22 @@ def zram_warn(used_b, memused_b):
 ZRAM_BUF = collections.deque(maxlen=16)      # (ts, zram_used_b, page_cache_b, ttft_s) for the approach rate
 ZRAM_WARNED_AT = {}                           # per-24h ledger of warning episodes, for the false-alarm count
 
-def cliff_finding(samples=None, w=5, zram_rate_min=100 * 1024 ** 2, drain_rate_min=50 * 1024 ** 2):
+def cliff_finding(samples=None, w=None, zram_rate_min=None, drain_rate_min=None):
     """Report-only approach-rate warning for the observer. Returns a finding dict or None.
     Never changes config, never restarts anything, never edits the model."""
     from . import cliff_warning
     res = cliff_warning.warn(samples if samples is not None else
                              [dict(ts=s[0], zram_used_bytes=s[1], page_cache_bytes=s[2], ttft_s=s[3])
                               for s in ZRAM_BUF],
-                             w=w, zram_rate_min=zram_rate_min, drain_rate_min=drain_rate_min)
+                             w=cliff_warning.DEFAULT_W if w is None else w,
+                             zram_rate_min=(cliff_warning.DEFAULT_ZRAM_RATE_MIN
+                                            if zram_rate_min is None else zram_rate_min),
+                             drain_rate_min=(cliff_warning.DEFAULT_DRAIN_RATE_MIN
+                                             if drain_rate_min is None else drain_rate_min))
     if not res["warn"]:
         return None
     return {"type": "finding", "id": "zram-cliff", "msg": "zram approach rate rising: the "
-            "compressed pool is filling fast and/or the page cache is draining. Warning "
+            "compressed pool is filling and the page cache is draining. Warning "
             "only; no action taken. See docs/AGENT_INTERFACE.md for the replay command.",
             "zram_rate_bps": res["zram_rate_bps"], "drain_rate_bps": res["drain_rate_bps"]}
 

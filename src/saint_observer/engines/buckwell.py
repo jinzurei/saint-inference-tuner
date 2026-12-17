@@ -14,9 +14,23 @@ from collections.abc import Callable, Sequence
 from typing import Any
 
 from saint_observer import oslayer
+from saint_observer.engines import basalt
+from saint_observer.engines.base import EngineSpec
 
 BUCKWELL_ENGINE_ID = "buckwell"
 BUCKWELL_LAUNCH_ENV = "SAINT_BUCKWELL_BIN"
+SPEC = EngineSpec(
+    name=BUCKWELL_ENGINE_ID,
+    title="Buckwell (opt-in Basalt patch)",
+    kind="binary",
+    binaries=("buckwell",),
+    install_hint=("Buckwell is an opt-in Basalt patch; configure its locally "
+                  "built binary with SAINT_BUCKWELL_BIN"),
+    health_path="",
+    metrics_path="",
+    default_port=None,
+    notes="requires a Basalt-compatible .basalt model and explicit token IDs",
+)
 BUCKWELL_STATUS = (
     "public MIT patch on Basalt; built locally; live smoke test generated tokens, not a speed or output-identity result"
 )
@@ -104,9 +118,39 @@ def availability(os_sensor=None) -> tuple[bool, str]:
 
 
 def buckwell_build_present() -> bool:
-    """True only when the configured binary path names an existing file."""
+    """True only when the configured path names an executable file."""
     path = os.environ.get(BUCKWELL_LAUNCH_ENV, "")
-    return bool(path) and os.path.isfile(path)
+    return bool(path) and os.path.isfile(path) and os.access(path, os.X_OK)
+
+
+def detect(environ=None):
+    """Check only the configured local binary path; do not start Buckwell."""
+    env = os.environ if environ is None else environ
+    path = env.get(BUCKWELL_LAUNCH_ENV, "")
+    present = bool(path) and os.path.isfile(path) and os.access(path, os.X_OK)
+    return {
+        "name": SPEC.name,
+        "engine": SPEC.name,
+        "installed": present,
+        "source": "configured binary" if present else None,
+        "binaries": ([{"name": "buckwell", "path": path}] if present else []),
+        "packages": [],
+        "install_hint": None if present else SPEC.install_hint,
+        "note": ("found configured build; nothing was started" if present
+                 else "detection only: no configured Buckwell build"),
+    }
+
+
+def supports(model_facts, machine=None):
+    """Buckwell needs the same .basalt / Blackwell / Linux path as Basalt."""
+    return basalt.supports(model_facts, machine)
+
+
+def build_argv(model_path, port=None, binary=None, tokens=None, **_kwargs):
+    """Return a checked Buckwell command, as data; never execute it."""
+    if port is not None:
+        raise ValueError("Buckwell launch path does not accept a port")
+    return launch_command(binary=binary, model_path=model_path, tokens=tokens)
 
 
 def _resolve_binary(binary: str | None) -> str:

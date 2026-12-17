@@ -8,6 +8,7 @@ import ast
 import io
 import json
 import os
+import socket
 import struct
 import sys
 
@@ -134,14 +135,64 @@ def write_tiny_moe_gguf(path):
     return str(path)
 
 
-def run_ui(inputs, deps=None, tty=True):
+def run_ui(inputs, deps=None, tty=True, technical=False):
     out = io.StringIO()
     err = io.StringIO()
     stdin = io.StringIO("".join(line + "\n" for line in inputs))
     ui = cli_ui.CliUi(stdin=stdin, stdout=out, stderr=err, deps=deps,
-                      is_tty=(lambda: tty))
+                      is_tty=(lambda: tty), technical=technical)
     rc = ui.run()
     return rc, out.getvalue(), err.getvalue()
+
+
+class TestAb33ReplayExpertMenu:
+    def test_multiple_saved_results_keep_incompatible_runs_separate(
+            self, tmp_path):
+        results = []
+        command = (
+            "/home/jin/llama.cpp/opt/llama-b12977/llama-server "
+            "-m /models/test.gguf -n-cpu-moe 6 "
+        )
+        for folder, context in (("record one", 8192), ("record two", 4096)):
+            output = tmp_path / folder
+            output.mkdir()
+            source = output / "ab_result.json"
+            runs = []
+            for pair_index, b_decode in enumerate(
+                    (110.0, 90.0, 110.0, 90.0)):
+                for arm in ("A", "B"):
+                    decode = 100.0 if arm == "A" else b_decode
+                    runs.append({
+                        "arm": arm, "status": "complete",
+                        "run_id": "pair-%d-%s" % (pair_index + 1, arm),
+                        "result": {
+                            "decode_tps": decode, "prompt_tps": decode * 10},
+                        "prompt_token_md5": {
+                            prompt_id: "same-%s" % prompt_id
+                            for prompt_id in (
+                                "code", "math", "json", "prose", "agentic",
+                                "long")},
+                    })
+            source.write_text(json.dumps({"runs": runs}), encoding="utf-8")
+            (output / "launch.log").write_text(
+                "run-001-A: %s-c %d -lm mmap\n"
+                "run-001-B: %s-c %d -lm dio\n"
+                % (command, context, command, context),
+                encoding="utf-8")
+            results.append(str(source))
+
+        rc, out, err = run_ui(
+            ["1", menu_number("ab33-replay"), results[0], results[1], "",
+             BACK, "4"])
+
+        assert rc == 0
+        assert err == ""
+        assert "Separate record 1" in out
+        assert "Separate record 2" in out
+        assert "launch configuration differs from other inputs" in out
+        assert "Pooled complete pairs:" not in out
+        assert out.count("storage decision: inconclusive") == 2
+        assert out.count("speed measurement verdict: inconclusive") == 2
 
 
 class TestSimpleView:
@@ -251,6 +302,64 @@ class TestOsNotes:
         rc, out, _ = run_ui(["1", "1", BACK, "4"], deps)
         assert rc == 0
         assert "Linux" in out and "Windows" in out and "macOS" in out
+
+
+class TestEngineCatalogMenu:
+    def test_catalog_without_model_path_keeps_technical_detail_opt_in(self):
+        deps = cli_ui.CliUiDeps(plan_fn=make_oversized_plan,
+                                os_sensor=unknown_sensor())
+        rc, out, _ = run_ui(
+            ["1", menu_number("engine-catalog"), "", "n", BACK, "4"], deps)
+        assert rc == 0
+        assert "Semi-trusted engine catalog:" in out
+        assert "Why it may help, with pros and cons:" in out
+        assert "pros:" in out and "cons:" in out
+        assert "trust" in out.lower() or "wide" in out.lower()
+        assert "changes output" in out
+        assert "Technical detail:" not in out
+        assert "  hardware:" not in out
+        assert "Operating system: Saint could not confirm support on this machine, so it will not recommend this." in out
+        assert "Saint could not confirm support on this machine, so it will not recommend this." in out
+
+    def test_catalog_with_model_path_shows_machine_aware_advice_and_detail(self, tmp_path):
+        model = write_tiny_moe_gguf(tmp_path / "catalog-aware.gguf")
+        deps = cli_ui.CliUiDeps(plan_fn=make_oversized_plan,
+                                os_sensor=oslayer.detect(
+                                    platform_system="Linux",
+                                    machine="x86_64", env={},
+                                    which=lambda name: None,
+                                    read_text=lambda path: None))
+        rc, out, _ = run_ui(
+            ["1", menu_number("engine-catalog"), model, "y", BACK, "4"],
+            deps)
+        assert rc == 0
+        assert "For catalog-aware.gguf on" in out
+        assert "machine and model-aware" in out.lower()
+        assert "Technical detail:" in out
+        assert "  hardware:" in out
+        assert "machine:" in out and "model:" in out
+        assert "Saint never installs, starts, or switches" in out
+
+    @pytest.mark.parametrize("system,machine,detected", [
+        ("Linux", "x86_64", "Operating system: Saint detected Linux."),
+        ("Windows", "AMD64", "Operating system: Saint detected Windows."),
+        ("Darwin", "arm64", "Operating system: Saint detected macOS"),
+        ("Plan9", "x86_64",
+         "Operating system: Saint could not confirm support on this machine, so it will not recommend this."),
+    ])
+    def test_catalog_explains_os_differences(self, system, machine, detected):
+        sensor = oslayer.detect(
+            platform_system=system, machine=machine, env={},
+            which=lambda name: None, read_text=lambda path: None)
+        deps = cli_ui.CliUiDeps(plan_fn=make_oversized_plan,
+                                os_sensor=sensor)
+        rc, out, _ = run_ui(
+            ["1", menu_number("engine-catalog"), "", "n", BACK, "4"], deps)
+        assert rc == 0
+        assert detected in out
+        assert "Linux:" in out and "Windows:" in out and "macOS:" in out
+        if system == "Plan9":
+            assert "Saint could not confirm support on this machine, so it will not recommend this." in out
 
 
 class TestGpuUnlockGate:
@@ -674,12 +783,140 @@ class TestNewExpertFeatures:
         plan = make_oversized_plan()
         deps = cli_ui.CliUiDeps(plan_fn=lambda: plan, os_sensor=unknown_sensor())
         rc, out, _ = run_ui(
-            ["1", menu_number("engine-recommender"), model, BACK, "4"], deps)
+            ["1", menu_number("engine-recommender"), model, "", "1",
+             BACK, "4"], deps)
         assert rc == 0
         assert "speed ladder" in out.lower()
+        assert "technical detail dropdown:" in out
+        assert "Technical detail dropdown: 1. Show technical detail" in out
+
+    def test_engine_recommender_ladder_plain_words_before_dropdown(self, tmp_path):
+        model = write_tiny_moe_gguf(tmp_path / "tiny.gguf")
+        deps = cli_ui.CliUiDeps(plan_fn=lambda: make_oversized_plan(), os_sensor=unknown_sensor())
+        rc, out, _ = run_ui(
+            ["1", menu_number("engine-recommender"), model, "", "2", BACK, "4"], deps)
+        assert rc == 0
+        assert "speed ladder" in out.lower()
+        assert "what:" in out
+        assert "pros:" in out
+        assert "cons:" in out
+        assert "Technical detail dropdown: 1. Show technical detail" in out
         assert "llama.cpp" in out
-        assert "basalt" in out
+        assert "basalt" in out.lower()
         assert "Saint could not confirm support on this machine, so it will not recommend this." in out
+
+    def test_engine_recommender_technical_detail_is_opt_in(self, tmp_path):
+        model = write_tiny_moe_gguf(tmp_path / "technical.gguf")
+        deps = cli_ui.CliUiDeps(
+            plan_fn=make_oversized_plan, os_sensor=unknown_sensor())
+        rc, out, _ = run_ui(
+            ["1", menu_number("engine-recommender"), model, "", "2",
+             BACK, "4"], deps)
+        assert rc == 0
+        assert "Why it may help, with pros and cons:" in out
+        assert "Technical detail:" not in out
+        assert "prompt tok/s" not in out
+
+    def test_engine_recommender_uses_recorded_ladder_results(self, tmp_path):
+        model = write_tiny_moe_gguf(tmp_path / "recorded.gguf")
+        recorded = tmp_path / "recorded.json"
+        recorded.write_text(json.dumps({
+            "measured_current": {"prompt_tps": 12, "decode_tps": 34},
+            "upgrades": [{
+                "id": "recorded-upgrade",
+                "title": "Recorded upgrade",
+                "factor_decode": [1.0, 1.5, 2.0],
+                "basis": "cost model",
+            }],
+            "priors": {
+                "llama.cpp-crossover": {
+                    "prompt_tps": 56,
+                    "decode_tps": 78,
+                    "basis": "prior from similar hardware",
+                },
+            },
+        }), encoding="utf-8")
+        deps = cli_ui.CliUiDeps(
+            plan_fn=make_oversized_plan, os_sensor=unknown_sensor())
+        rc, out, _ = run_ui([
+            "1", menu_number("engine-recommender"), model, str(recorded),
+            "1", BACK, "4"], deps)
+        assert rc == 0
+        assert "Recorded upgrade" in out
+        assert "12.0" in out and "34.0" in out
+        assert "56.0" in out and "78.0" in out
+
+    @pytest.mark.parametrize("recorded_contents,error", [
+        (None, "Cannot read recorded results file"),
+        ("{bad json", "Cannot read recorded results file"),
+        ("[]", "expected a JSON object"),
+        ('{"measured_current":{"prompt_tps":12}}',
+         "measured_current must contain prompt_tps and decode_tps"),
+    ])
+    def test_engine_recommender_rejects_missing_or_invalid_recorded_results(
+            self, tmp_path, recorded_contents, error):
+        model = write_tiny_moe_gguf(tmp_path / "invalid-recorded.gguf")
+        recorded = tmp_path / "bad-recorded.json"
+        if recorded_contents is not None:
+            recorded.write_text(recorded_contents, encoding="utf-8")
+        deps = cli_ui.CliUiDeps(
+            plan_fn=make_oversized_plan, os_sensor=unknown_sensor())
+        rc, out, _ = run_ui([
+            "1", menu_number("engine-recommender"), model, str(recorded),
+            "2", BACK, "4"], deps)
+        assert rc == 0
+        assert error in out
+        assert "Technical detail:" not in out
+
+    @pytest.mark.parametrize("system,machine,expected,os_name", [
+        ("Linux", "x86_64", "Saint detected: Linux", "Linux:"),
+        ("Windows", "AMD64", "Saint detected: Windows", "Windows:"),
+        ("Darwin", "arm64", "Saint detected: macOS", "macOS:"),
+        ("Plan9", "x86_64",
+         "Saint could not confirm support on this machine, so it will not recommend this.",
+         "Linux:"),
+    ])
+    def test_engine_recommender_plain_os_notes(
+            self, tmp_path, system, machine, expected, os_name):
+        model = write_tiny_moe_gguf(tmp_path / ("os-%s.gguf" % system))
+        sensor = oslayer.detect(
+            platform_system=system, machine=machine, env={},
+            which=lambda name: None, read_text=lambda path: None)
+        deps = cli_ui.CliUiDeps(
+            plan_fn=make_oversized_plan, os_sensor=sensor)
+        rc, out, _ = run_ui([
+            "1", menu_number("engine-recommender"), model, "", "2",
+            BACK, "4"], deps)
+        assert rc == 0
+        assert expected in out
+        assert os_name in out
+        assert "Windows:" in out and "macOS:" in out
+
+    def test_engine_recommender_technical_dropdown_and_flag(self, tmp_path):
+        model = write_tiny_moe_gguf(tmp_path / "tiny.gguf")
+        deps = cli_ui.CliUiDeps(
+            plan_fn=lambda: make_oversized_plan(), os_sensor=unknown_sensor())
+
+        rc, out, _ = run_ui(
+            ["1", menu_number("engine-recommender"), model, "", "1", BACK, "4"],
+            deps)
+        assert rc == 0
+        assert "technical detail dropdown:" in out
+
+        args = cli.build_parser().parse_args(["cli-ui", "--technical"])
+        assert args.technical
+        out_stream = io.StringIO()
+        rc = cli_ui.cmd_cli_ui(
+            args,
+            stdin=io.StringIO("".join(
+                answer + "\n" for answer in
+                ["1", menu_number("engine-recommender"), model, "", BACK, "4"])),
+            stdout=out_stream, stderr=io.StringIO(), deps=deps,
+            is_tty=lambda: True)
+        out = out_stream.getvalue()
+        assert rc == 0
+        assert "  technical detail:" in out
+        assert "Technical detail dropdown:" not in out
 
     @pytest.mark.parametrize("system,machine,expected", [
         ("Linux", "x86_64", "Saint detected Linux."),
@@ -916,6 +1153,22 @@ class TestNewExpertFeatures:
             {"A": {"prompt_tps": 100.0, "decode_tps": 30.0},
              "B": {"prompt_tps": 105.0, "decode_tps": 31.5}}
         ]), encoding="utf-8")
+        ab33_result = tmp_path / "every-ab33-result.json"
+        ab33_runs = []
+        for pair_index, b_decode in enumerate((110.0, 90.0)):
+            for arm in ("A", "B"):
+                decode = 100.0 if arm == "A" else b_decode
+                ab33_runs.append({
+                    "arm": arm, "status": "complete",
+                    "run_id": "pair-%d-%s" % (pair_index + 1, arm),
+                    "result": {"decode_tps": decode, "prompt_tps": decode * 10},
+                    "prompt_token_md5": {
+                        prompt_id: "same-%s" % prompt_id
+                        for prompt_id in (
+                            "code", "math", "json", "prose", "agentic", "long")},
+                })
+        ab33_result.write_text(json.dumps({"runs": ab33_runs}),
+                               encoding="utf-8")
         spec_inputs = tmp_path / "spec-policy-inputs.json"
         spec_inputs.write_text(json.dumps({
             "observations": [{"k": 0, "n_accepted": 0, "seconds": 0.03}],
@@ -969,7 +1222,7 @@ class TestNewExpertFeatures:
             "idle-drafter": [],
             "export": [""],
             "diagnose": ["2"],
-            "engine-recommender": [model],
+            "engine-recommender": [model, "2"],
             "speed-levers": [],
             "turboquant": [],
             "upgrade-stacker": ["llama.cpp", ""],
@@ -994,6 +1247,7 @@ class TestNewExpertFeatures:
             "find-models": [],
             "autofit": [model, "16384", "14", "", ""],
             "speedcheck": [str(speedcheck_pairs), "decode_tps"],
+            "ab33-replay": [str(ab33_result), ""],
             "rotate-logs": [],
             "describe": [],
             "once": [],
@@ -1398,3 +1652,233 @@ class TestSnapshotVerifyAndSpeedupEntries:
         assert rc == 0
         assert "Snapshot name is not in the manifest: long.bin" in out
         assert "MISMATCH: file differs from the manifest" not in out
+
+
+class TestRestartManagerApprovedMenuPath:
+    def test_restart_manager_stays_report_only_without_explicit_opt_in(self):
+        deps = cli_ui.CliUiDeps(
+            plan_fn=make_oversized_plan, os_sensor={"os": "linux"})
+        rc, out, _ = run_ui(
+            ["1", menu_number("restart-manager"), "", "n", BACK, "4"], deps)
+        assert rc == 0
+        assert "Restart manager rules (read-only)" in out
+        assert "Report-only mode. No server was started." in out
+        assert "Starting only the llama-server process" not in out
+
+    def test_restart_manager_reaches_approved_start_and_draft_length_restart(
+            self, tmp_path, monkeypatch):
+        from saint_observer import restart_manager_cli
+
+        model = tmp_path / "model.gguf"
+        model.write_bytes(b"test model placeholder")
+        draft_model = tmp_path / "draft.gguf"
+        draft_model.write_bytes(b"test draft model placeholder")
+        run_dir = tmp_path / "fresh-run"
+        managers = []
+
+        class FakeHandle:
+            def __init__(self, pid, port):
+                self.pid = pid
+                self.url = "http://127.0.0.1:%d" % port
+
+        class FakeManager:
+            def __init__(self, path, approve):
+                self.approve = approve
+                self.journal = os.path.join(path, "restarts.jsonl")
+                self.starts = []
+                self.restarts = []
+                self.stops = []
+
+            def start(self, argv, env, port, label, reason):
+                assert self.approve("Saint wants to START the test server")
+                self.starts.append(argv)
+                return FakeHandle(1101, port)
+
+            def restart(self, handle, argv, env, reason):
+                if not self.approve("Saint wants to RESTART the test server"):
+                    return None
+                self.restarts.append((handle, argv))
+                return FakeHandle(1102, int(argv[argv.index("--port") + 1]))
+
+            def stop(self, handle):
+                self.stops.append(handle)
+
+        def make_manager(path, approve):
+            manager = FakeManager(path, approve)
+            managers.append(manager)
+            return manager
+
+        monkeypatch.setattr(restart_manager_cli, "RestartManager", make_manager)
+        deps = cli_ui.CliUiDeps(
+            plan_fn=make_oversized_plan, os_sensor={"os": "linux"})
+        rc, out, _ = run_ui([
+            "1", menu_number("restart-manager"), "", "y", str(model), "18193",
+            "4", str(run_dir), "draft-dflash2", str(draft_model), "y",
+            "restart 7", "n", "restart 7", "y",
+            "quit", "y", BACK, "4",
+        ], deps)
+
+        assert rc == 0
+        assert len(managers) == 1
+        manager = managers[0]
+        start_argv = manager.starts[0]
+        restart_argv = manager.restarts[0][1]
+        assert start_argv[start_argv.index("--spec-type") + 1] == "draft-dflash2"
+        assert start_argv[start_argv.index("--model-draft") + 1] == str(draft_model)
+        assert start_argv[start_argv.index("--spec-draft-n-max") + 1] == "4"
+        assert restart_argv[restart_argv.index("--spec-type") + 1] == "draft-dflash2"
+        assert restart_argv[restart_argv.index("--model-draft") + 1] == str(draft_model)
+        assert restart_argv[restart_argv.index("--spec-draft-n-max") + 1] == "7"
+        assert manager.stops[0].pid == 1102
+        assert "Approve starting this server? [y/N]" in out
+        assert out.count("Approve this restart?") == 2
+        assert "Restart was skipped; the current server remains running." in out
+        assert "Managed server stopped." in out
+
+    def test_restart_manager_final_no_does_not_create_manager(self, tmp_path,
+                                                                monkeypatch):
+        from saint_observer import restart_manager_cli
+
+        model = tmp_path / "model.gguf"
+        model.write_bytes(b"test model placeholder")
+        manager_calls = []
+        monkeypatch.setattr(
+            restart_manager_cli, "RestartManager",
+            lambda *args: manager_calls.append(args))
+        deps = cli_ui.CliUiDeps(
+            plan_fn=make_oversized_plan, os_sensor={"os": "linux"})
+        rc, out, _ = run_ui([
+            "1", menu_number("restart-manager"), "", "y", str(model), "18194",
+            "4", str(tmp_path / "fresh-run"), "", "", "n", BACK, "4",
+        ], deps)
+
+        assert rc == 0
+        assert manager_calls == []
+        assert "Start declined. No server was started." in out
+        assert "speculative type none" in out
+
+    @pytest.mark.parametrize(("port_text", "draft_text", "expected"), [
+        ("not-an-integer", "4", "Port must be an integer"),
+        ("8080", "4", "cannot be 8080"),
+        ("18195", "not-an-integer", "Draft length must be an integer"),
+        ("18195", "-1", "draft length must be a non-negative integer"),
+    ])
+    def test_restart_manager_invalid_port_or_draft_never_reaches_start_approval(
+            self, tmp_path, monkeypatch, port_text, draft_text, expected):
+        from saint_observer import restart_manager_cli
+
+        if expected.startswith("Draft length") or expected.startswith("draft length"):
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+                listener.bind(("127.0.0.1", 0))
+                port_text = str(listener.getsockname()[1])
+        model = tmp_path / "model.gguf"
+        model.write_bytes(b"test model placeholder")
+        manager_calls = []
+        monkeypatch.setattr(
+            restart_manager_cli, "RestartManager",
+            lambda *args: manager_calls.append(args))
+        deps = cli_ui.CliUiDeps(
+            plan_fn=make_oversized_plan, os_sensor={"os": "linux"})
+        rc, out, _ = run_ui([
+            "1", menu_number("restart-manager"), "", "y", str(model),
+            port_text, draft_text, BACK, "4",
+        ], deps)
+
+        assert rc == 0
+        assert expected in out
+        assert "Approve starting this server?" not in out
+        assert manager_calls == []
+
+    def test_restart_manager_refuses_occupied_port_before_start_approval(
+            self, tmp_path, monkeypatch):
+        from saint_observer import restart_manager_cli
+
+        model = tmp_path / "model.gguf"
+        model.write_bytes(b"test model placeholder")
+        manager_calls = []
+        monkeypatch.setattr(
+            restart_manager_cli, "RestartManager",
+            lambda *args: manager_calls.append(args))
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+            listener.bind(("127.0.0.1", 0))
+            occupied_port = listener.getsockname()[1]
+            assert occupied_port != 8080
+            deps = cli_ui.CliUiDeps(
+                plan_fn=make_oversized_plan, os_sensor={"os": "linux"})
+            rc, out, _ = run_ui([
+                "1", menu_number("restart-manager"), "", "y", str(model),
+                str(occupied_port), "4", BACK, "4",
+            ], deps)
+
+        assert rc == 0
+        assert "already in use" in out
+        assert "Approve starting this server?" not in out
+        assert manager_calls == []
+
+    def test_restart_manager_draft_type_requires_explicit_draft_model(
+            self, tmp_path, monkeypatch):
+        from saint_observer import restart_manager_cli
+
+        model = tmp_path / "model.gguf"
+        model.write_bytes(b"test model placeholder")
+        manager_calls = []
+        monkeypatch.setattr(
+            restart_manager_cli, "RestartManager",
+            lambda *args: manager_calls.append(args))
+        deps = cli_ui.CliUiDeps(
+            plan_fn=make_oversized_plan, os_sensor={"os": "linux"})
+        rc, out, _ = run_ui([
+            "1", menu_number("restart-manager"), "", "y", str(model), "18197",
+            "4", str(tmp_path / "fresh-run"), "draft-dflash2", "", BACK, "4",
+        ], deps)
+
+        assert rc == 0
+        assert "require an existing draft model file" in out
+        assert "Approve starting this server?" not in out
+        assert manager_calls == []
+
+    def test_restart_manager_defaults_speculation_to_off(self, tmp_path, monkeypatch):
+        from saint_observer import restart_manager_cli
+
+        model = tmp_path / "model.gguf"
+        model.write_bytes(b"test model placeholder")
+        managers = []
+
+        class FakeHandle:
+            pid = 1103
+            url = "http://127.0.0.1:18196"
+
+        class FakeManager:
+            def __init__(self, path, approve):
+                self.approve = approve
+                self.journal = os.path.join(path, "restarts.jsonl")
+                self.argv = None
+
+            def start(self, argv, env, port, label, reason):
+                assert self.approve("Saint wants to START the test server")
+                self.argv = argv
+                return FakeHandle()
+
+            def stop(self, handle):
+                assert handle.pid == 1103
+
+        def make_manager(path, approve):
+            manager = FakeManager(path, approve)
+            managers.append(manager)
+            return manager
+
+        monkeypatch.setattr(restart_manager_cli, "RestartManager", make_manager)
+        deps = cli_ui.CliUiDeps(
+            plan_fn=make_oversized_plan, os_sensor={"os": "linux"})
+        rc, out, _ = run_ui([
+            "1", menu_number("restart-manager"), "", "y", str(model), "18196",
+            "4", str(tmp_path / "fresh-run"), "", "", "y", "quit", "y",
+            BACK, "4",
+        ], deps)
+
+        assert rc == 0
+        assert len(managers) == 1
+        argv = managers[0].argv
+        assert argv[argv.index("--spec-type") + 1] == "none"
+        assert "--model-draft" not in argv
+        assert "speculative type none" in out

@@ -5,11 +5,11 @@ PATH / installed-package lookup only: nothing is installed, started, or
 contacted. Saint never switches engines; this package feeds the step 41
 recommender, which is advice only.
 """
-from saint_observer.engines import base, basalt, llama_cpp, qwengine, sglang, vllm
+from saint_observer.engines import base, basalt, buckwell, llama_cpp, qwengine, sglang, vllm
 from saint_observer.engines.base import EngineSpec, detect, endpoints, parse_speed
 
 SPECS = (llama_cpp.SPEC, llama_cpp.CROSSOVER, qwengine.SPEC, basalt.SPEC,
-         vllm.SPEC, sglang.SPEC)
+         buckwell.SPEC, vllm.SPEC, sglang.SPEC)
 
 _BY_NAME = dict((s.name, s) for s in SPECS)
 
@@ -18,6 +18,7 @@ _SUPPORTS = {
     "llama.cpp-crossover": llama_cpp.supports,
     "qwengine": qwengine.supports,
     "basalt": basalt.supports,
+    "buckwell": buckwell.supports,
     "vllm": vllm.supports,
     "sglang": sglang.supports,
 }
@@ -32,6 +33,7 @@ _BUILDERS = {
     "llama.cpp-crossover": _crossover_argv,
     "qwengine": qwengine.build_argv,
     "basalt": basalt.build_argv,
+    "buckwell": buckwell.build_argv,
     "vllm": vllm.build_argv,
     "sglang": sglang.build_argv,
 }
@@ -55,6 +57,8 @@ def detect_all(which=None, find_spec=None):
     for s in SPECS:
         if s.name == "basalt":
             out.append(basalt.detect(which=which, find_spec=find_spec))
+        elif s.name == "buckwell":
+            out.append(buckwell.detect())
         else:
             out.append(base.detect(s, which=which, find_spec=find_spec))
     return out

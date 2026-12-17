@@ -1,0 +1,113 @@
+== 1. Recorded timestamp semantics ==
+  t is the request START: 804/804 inter-request gaps equal the previous request's wall_s within 0.5 s (worst 0.0071 s).
+  => a request's own fields exist only at its own start t_i,
+     exactly when its slowdown begins; there is no earlier
+     sample at which they are knowable (requests are back-to-back).
+
+== 2. Field values at episodes vs non-episodes (all 824 records) ==
+  missed episodes whose exact (kind, cache_n, prompt_n) shape also
+    occurs on at least one other record: 31 of 34
+  per-missed-episode shapes (episode records marked (ep)):
+  heavy_7_cr0        @9   kind=P_probe        pn=13238  cn=0      same-shape records: heavy_2_cr2048@9(ep), heavy_2_cr2048@18(ep), heavy_2_cr2048@27(ep), heavy_2_cr2048@36(ep), heavy_2_cr2048@45(ep), heavy_2_cr2048@54(ep) ...
+  heavy_7_cr0        @18  kind=P_probe        pn=13238  cn=0      same-shape records: heavy_2_cr2048@9(ep), heavy_2_cr2048@18(ep), heavy_2_cr2048@27(ep), heavy_2_cr2048@36(ep), heavy_2_cr2048@45(ep), heavy_2_cr2048@54(ep) ...
+  heavy_7_cr0        @27  kind=P_probe        pn=13238  cn=0      same-shape records: heavy_2_cr2048@9(ep), heavy_2_cr2048@18(ep), heavy_2_cr2048@27(ep), heavy_2_cr2048@36(ep), heavy_2_cr2048@45(ep), heavy_2_cr2048@54(ep) ...
+  heavy_7_cr0        @36  kind=P_probe        pn=13238  cn=0      same-shape records: heavy_2_cr2048@9(ep), heavy_2_cr2048@18(ep), heavy_2_cr2048@27(ep), heavy_2_cr2048@36(ep), heavy_2_cr2048@45(ep), heavy_2_cr2048@54(ep) ...
+  heavy_7_cr0        @45  kind=P_probe        pn=13238  cn=0      same-shape records: heavy_2_cr2048@9(ep), heavy_2_cr2048@18(ep), heavy_2_cr2048@27(ep), heavy_2_cr2048@36(ep), heavy_2_cr2048@45(ep), heavy_2_cr2048@54(ep) ...
+  heavy_7_cr0        @54  kind=P_probe        pn=13238  cn=0      same-shape records: heavy_2_cr2048@9(ep), heavy_2_cr2048@18(ep), heavy_2_cr2048@27(ep), heavy_2_cr2048@36(ep), heavy_2_cr2048@45(ep), heavy_2_cr2048@54(ep) ...
+  heavy_7_cr0        @63  kind=P_probe        pn=13238  cn=0      same-shape records: heavy_2_cr2048@9(ep), heavy_2_cr2048@18(ep), heavy_2_cr2048@27(ep), heavy_2_cr2048@36(ep), heavy_2_cr2048@45(ep), heavy_2_cr2048@54(ep) ...
+  heavy_7_cr0        @72  kind=P_probe        pn=13238  cn=0      same-shape records: heavy_2_cr2048@9(ep), heavy_2_cr2048@18(ep), heavy_2_cr2048@27(ep), heavy_2_cr2048@36(ep), heavy_2_cr2048@45(ep), heavy_2_cr2048@54(ep) ...
+  heavy_8_cr0        @9   kind=P_probe        pn=13238  cn=0      same-shape records: heavy_2_cr2048@9(ep), heavy_2_cr2048@18(ep), heavy_2_cr2048@27(ep), heavy_2_cr2048@36(ep), heavy_2_cr2048@45(ep), heavy_2_cr2048@54(ep) ...
+  heavy_8_cr0        @18  kind=P_probe        pn=13238  cn=0      same-shape records: heavy_2_cr2048@9(ep), heavy_2_cr2048@18(ep), heavy_2_cr2048@27(ep), heavy_2_cr2048@36(ep), heavy_2_cr2048@45(ep), heavy_2_cr2048@54(ep) ...
+  heavy_8_cr0        @27  kind=P_probe        pn=13238  cn=0      same-shape records: heavy_2_cr2048@9(ep), heavy_2_cr2048@18(ep), heavy_2_cr2048@27(ep), heavy_2_cr2048@36(ep), heavy_2_cr2048@45(ep), heavy_2_cr2048@54(ep) ...
+  heavy_8_cr0        @36  kind=P_probe        pn=13238  cn=0      same-shape records: heavy_2_cr2048@9(ep), heavy_2_cr2048@18(ep), heavy_2_cr2048@27(ep), heavy_2_cr2048@36(ep), heavy_2_cr2048@45(ep), heavy_2_cr2048@54(ep) ...
+  heavy_8_cr0        @45  kind=P_probe        pn=13238  cn=0      same-shape records: heavy_2_cr2048@9(ep), heavy_2_cr2048@18(ep), heavy_2_cr2048@27(ep), heavy_2_cr2048@36(ep), heavy_2_cr2048@45(ep), heavy_2_cr2048@54(ep) ...
+  heavy_8_cr0        @54  kind=P_probe        pn=13238  cn=0      same-shape records: heavy_2_cr2048@9(ep), heavy_2_cr2048@18(ep), heavy_2_cr2048@27(ep), heavy_2_cr2048@36(ep), heavy_2_cr2048@45(ep), heavy_2_cr2048@54(ep) ...
+  heavy_8_cr0        @63  kind=P_probe        pn=13238  cn=0      same-shape records: heavy_2_cr2048@9(ep), heavy_2_cr2048@18(ep), heavy_2_cr2048@27(ep), heavy_2_cr2048@36(ep), heavy_2_cr2048@45(ep), heavy_2_cr2048@54(ep) ...
+  heavy_8_cr0        @72  kind=P_probe        pn=13238  cn=0      same-shape records: heavy_2_cr2048@9(ep), heavy_2_cr2048@18(ep), heavy_2_cr2048@27(ep), heavy_2_cr2048@36(ep), heavy_2_cr2048@45(ep), heavy_2_cr2048@54(ep) ...
+  prefix_10_cr0      @2   kind=U_short        pn=498    cn=0      same-shape records: prefix_3_cr2048@2(ep), prefix_5_cr1024@2(ep)
+  prefix_10_cr0      @5   kind=P2_after3      pn=13235  cn=0      same-shape records: prefix_1_cr0@5(ep), prefix_2_cr1024@5(ep), prefix_5_cr1024@5(ep), prefix_7_cr0@5(ep), prefix_12_cr1024@5(ep)
+  prefix_10_cr0      @26  kind=P3_after20     pn=13235  cn=0      same-shape records: prefix_1_cr0@26(ep), prefix_2_cr1024@26(ep), prefix_3_cr2048@26(ep), prefix_5_cr1024@26(ep), prefix_7_cr0@26(ep), prefix_8_cr2048@26(ep) ...
+  prefix_12_cr1024   @2   kind=U_short        pn=500    cn=0      same-shape records: prefix_1_cr0@2(ep), prefix_2_cr1024@2(ep), prefix_6_cr8192@2(ep)
+  prefix_1_cr0       @2   kind=U_short        pn=500    cn=0      same-shape records: prefix_2_cr1024@2(ep), prefix_6_cr8192@2(ep), prefix_12_cr1024@2(ep)
+  prefix_1_cr0       @5   kind=P2_after3      pn=13235  cn=0      same-shape records: prefix_2_cr1024@5(ep), prefix_5_cr1024@5(ep), prefix_7_cr0@5(ep), prefix_10_cr0@5(ep), prefix_12_cr1024@5(ep)
+  prefix_1_cr0       @26  kind=P3_after20     pn=13235  cn=0      same-shape records: prefix_2_cr1024@26(ep), prefix_3_cr2048@26(ep), prefix_5_cr1024@26(ep), prefix_7_cr0@26(ep), prefix_8_cr2048@26(ep), prefix_9_cr2048@26(ep) ...
+  prefix_2_cr1024    @2   kind=U_short        pn=500    cn=0      same-shape records: prefix_1_cr0@2(ep), prefix_6_cr8192@2(ep), prefix_12_cr1024@2(ep)
+  prefix_3_cr2048    @2   kind=U_short        pn=498    cn=0      same-shape records: prefix_5_cr1024@2(ep), prefix_10_cr0@2(ep)
+  prefix_4_cr8192    @2   kind=U_short        pn=504    cn=0      same-shape records: 
+  prefix_5_cr1024    @2   kind=U_short        pn=498    cn=0      same-shape records: prefix_3_cr2048@2(ep), prefix_10_cr0@2(ep)
+  prefix_5_cr1024    @5   kind=P2_after3      pn=13235  cn=0      same-shape records: prefix_1_cr0@5(ep), prefix_2_cr1024@5(ep), prefix_7_cr0@5(ep), prefix_10_cr0@5(ep), prefix_12_cr1024@5(ep)
+  prefix_6_cr8192    @2   kind=U_short        pn=500    cn=0      same-shape records: prefix_1_cr0@2(ep), prefix_2_cr1024@2(ep), prefix_12_cr1024@2(ep)
+  prefix_7_cr0       @2   kind=U_short        pn=499    cn=0      same-shape records: prefix_11_cr8192@2(ep)
+  prefix_7_cr0       @5   kind=P2_after3      pn=13235  cn=0      same-shape records: prefix_1_cr0@5(ep), prefix_2_cr1024@5(ep), prefix_5_cr1024@5(ep), prefix_10_cr0@5(ep), prefix_12_cr1024@5(ep)
+  prefix_7_cr0       @26  kind=P3_after20     pn=13235  cn=0      same-shape records: prefix_1_cr0@26(ep), prefix_2_cr1024@26(ep), prefix_3_cr2048@26(ep), prefix_5_cr1024@26(ep), prefix_8_cr2048@26(ep), prefix_9_cr2048@26(ep) ...
+  prefix_8_cr2048    @2   kind=U_short        pn=503    cn=0      same-shape records: 
+  prefix_9_cr2048    @2   kind=U_short        pn=501    cn=0      same-shape records: 
+
+  rule 'cache_n==0 and prompt_n>=4000' fired on 75 records:
+    episode records: 55 (of 80 episodes total)
+    non-episode records: 20 (incl. every session's first request, which cannot be an episode)
+    fires after the last episode of their session (false alarms by
+      the replay definition): 0
+
+== 3. What the fields could claim, scored two ways (amber 3 GiB) ==
+  default host-signal detector (unchanged): early=42 late=4 missed=34 false_alarms=0 (fresh replay, amber 3 GiB)
+  request-field rule 'cache_n==0 and prompt_n>=4000':
+    coincident scoring (warning at the episode's own start counts):
+      early=55 of 80 episodes, not covered=25 -- every such warning has
+      ZERO lead time: it fires at t_i, when the slowdown begins.
+    strict scoring (a fire strictly before the episode index):
+      early=55 -- every one of those prior fires is the session's own
+      scripted earlier uncached request (earliest prior fire by kind:
+      {'P_first': 40, 'P0_cold': 15}), not a prediction of this episode; 25 episodes have no
+      strictly-prior fire at all.
+  heavy_1_cr8192     episodes=2   coincident=0   strict-early=0  
+  heavy_2_cr2048     episodes=8   coincident=8   strict-early=8  
+  heavy_3_cr2048     episodes=8   coincident=8   strict-early=8  
+  heavy_4_cr8192     episodes=2   coincident=0   strict-early=0  
+  heavy_5_cr8192     episodes=4   coincident=0   strict-early=0  
+  heavy_6_cr2048     episodes=8   coincident=8   strict-early=8  
+  heavy_7_cr0        episodes=8   coincident=8   strict-early=8  
+  heavy_8_cr0        episodes=8   coincident=8   strict-early=8  
+  prefix_10_cr0      episodes=3   coincident=2   strict-early=2  
+  prefix_11_cr8192   episodes=2   coincident=0   strict-early=0  
+  prefix_12_cr1024   episodes=3   coincident=2   strict-early=2  
+  prefix_1_cr0       episodes=3   coincident=2   strict-early=2  
+  prefix_2_cr1024    episodes=3   coincident=2   strict-early=2  
+  prefix_3_cr2048    episodes=2   coincident=1   strict-early=1  
+  prefix_4_cr8192    episodes=2   coincident=0   strict-early=0  
+  prefix_5_cr1024    episodes=3   coincident=2   strict-early=2  
+  prefix_6_cr8192    episodes=2   coincident=0   strict-early=0  
+  prefix_7_cr0       episodes=3   coincident=2   strict-early=2  
+  prefix_8_cr2048    episodes=2   coincident=1   strict-early=1  
+  prefix_9_cr2048    episodes=4   coincident=1   strict-early=1  
+
+== 4. Strictly-early variant: anticipate the probe by its schedule ==
+  In heavy sessions a P_probe (pn=13238, cn=0) arrives every 9 requests.
+  A detector that learned that cadence could warn before @18..@72 after
+  seeing the first probes, but:
+  heavy_1_cr8192     probes=[9, 18, 27, 36] gaps=[9, 9, 9] first_probe=@9 (unpredictable from prior samples in the session)
+  heavy_2_cr2048     probes=[9, 18, 27, 36, 45, 54, 63, 72] gaps=[9, 9, 9, 9, 9, 9, 9] first_probe=@9 (unpredictable from prior samples in the session)
+  heavy_3_cr2048     probes=[9, 18, 27, 36, 45, 54, 63, 72] gaps=[9, 9, 9, 9, 9, 9, 9] first_probe=@9 (unpredictable from prior samples in the session)
+  heavy_4_cr8192     probes=[9, 18, 27, 36, 45] gaps=[9, 9, 9, 9] first_probe=@9 (unpredictable from prior samples in the session)
+  heavy_5_cr8192     probes=[9, 18, 27, 36] gaps=[9, 9, 9] first_probe=@9 (unpredictable from prior samples in the session)
+  heavy_6_cr2048     probes=[9, 18, 27, 36, 45, 54, 63, 72] gaps=[9, 9, 9, 9, 9, 9, 9] first_probe=@9 (unpredictable from prior samples in the session)
+  heavy_7_cr0        probes=[9, 18, 27, 36, 45, 54, 63, 72] gaps=[9, 9, 9, 9, 9, 9, 9] first_probe=@9 (unpredictable from prior samples in the session)
+  heavy_8_cr0        probes=[9, 18, 27, 36, 45, 54, 63, 72] gaps=[9, 9, 9, 9, 9, 9, 9] first_probe=@9 (unpredictable from prior samples in the session)
+  - the first probe of each session has no in-session precedent; the
+    rule cannot warn before it, so 2 of the 16 heavy misses stay missed
+    no matter the cadence logic;
+  - predicting probe N from probes <N is memorizing the benchmark
+    script (and 'label' is the benchmark's own session name): it fires
+    on the schedule regardless of machine state, i.e. protocol, not a
+    machine signal.
+
+== Verdict ==
+  kind/cache_n/prompt_n/label are recorded per completed request and
+  are known at the START of the episode request -- but that start IS
+  the slowdown onset (requests are back-to-back), and the same field
+  shapes occur on non-episode records. Using them can only label the
+  episode as it happens; it cannot warn before the miss without
+  counting the episode itself (or memorizing the benchmark schedule).
+  Per the task rule: the detector is NOT changed. Misses stay 34.
+  The cliff warning is not 'done' while these 34 misses remain; the
+  recorded fields provide no pre-episode signal to close them.

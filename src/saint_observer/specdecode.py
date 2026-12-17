@@ -8,11 +8,17 @@ curve and the cascade-utility ratio. This module only reads; it never changes an
 """
 _COUNTERS = {
     "draft_tokens": ("llamacpp:spec_decode_num_draft_tokens",
-                     "llamacpp_spec_decode_num_draft_tokens"),
+                     "llamacpp_spec_decode_num_draft_tokens",
+                     "llamacpp:spec_decode_num_draft_tokens_total",
+                     "llamacpp_spec_decode_num_draft_tokens_total"),
     "accepted_tokens": ("llamacpp:spec_decode_num_accepted_tokens",
-                        "llamacpp_spec_decode_num_accepted_tokens"),
+                        "llamacpp_spec_decode_num_accepted_tokens",
+                        "llamacpp:spec_decode_num_accepted_tokens_total",
+                        "llamacpp_spec_decode_num_accepted_tokens_total"),
     "drafts": ("llamacpp:spec_decode_num_drafts",
-               "llamacpp_spec_decode_num_drafts"),
+               "llamacpp_spec_decode_num_drafts",
+               "llamacpp:spec_decode_num_drafts_total",
+               "llamacpp_spec_decode_num_drafts_total"),
 }
 _PER_POS = ("llamacpp:spec_decode_num_accepted_tokens_per_pos",
             "llamacpp_spec_decode_num_accepted_tokens_per_pos")

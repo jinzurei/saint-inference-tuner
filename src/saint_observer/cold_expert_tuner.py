@@ -63,6 +63,14 @@ COLD_EXPERT_TECHNICAL = (
     "The planner reads GGUF tensor metadata and calculates expert slice "
     "sizes and 4096-byte alignment. Cache sizes use caller-supplied free "
     "memory and assume a zero hit rate for worst-case streamed bytes."
+    "Technical: MoE gate, up and down expert tensors (ffn_*_exps) are sliced "
+    "along the last dimension into n_expert pieces. If a tensor's data offset "
+    "and each slice stride are multiples of 4096 bytes, an engine can issue "
+    "O_DIRECT pread calls for only the top-k active expert slices per layer "
+    "without double caching in the OS page cache. VRAM and RAM LRU cache "
+    "capacities are sized from free memory (80% of free VRAM, 50% of free RAM) "
+    "divided by the per-layer slice sum, and the worst-case token traffic "
+    "multiplies that sum by n_expert_used across all MoE layers."
 )
 
 _LAYER_RE = re.compile(r"blk\.(\d+)\.")
@@ -231,6 +239,7 @@ class ColdExpertPlan:
     pinning_hints: list = field(default_factory=list)
     tradeoff: dict = field(default_factory=dict)
     lay: dict = field(default_factory=lambda: dict(COLD_EXPERT_LAY))
+    technical: str = COLD_EXPERT_TECHNICAL
     advice_only: bool = True
 
     def to_dict(self):
@@ -248,6 +257,7 @@ class ColdExpertPlan:
             "pinning_hints": list(self.pinning_hints),
             "tradeoff": dict(self.tradeoff),
             "lay": dict(self.lay),
+            "technical": self.technical,
             "advice_only": self.advice_only,
         }
 
@@ -392,6 +402,7 @@ def render_text(plan):
         "what: %s" % lay["what"],
         "Why it helps: it surfaces alignment and cache-size constraints "
         "before an engine or model path is changed.",
+        d["technical"],
         "pros: %s" % lay["pros"],
         "cons: %s" % lay["cons"],
         "who: %s" % lay["who"],

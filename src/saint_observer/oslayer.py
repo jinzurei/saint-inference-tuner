@@ -492,7 +492,8 @@ def render_os_report(sensor):
 # Engine name to the oslayer feature that gates it. None means the engine runs on the CPU
 # anywhere, so only its GPU acceleration is explained, never gated.
 ENGINE_FEATURE = {"llama.cpp": None, "llama.cpp-crossover": None, "basalt": "basalt",
-                  "qwengine": "cuda_server_engines", "vllm": "cuda_server_engines",
+                  "buckwell": "basalt", "qwengine": "cuda_server_engines",
+                  "vllm": "cuda_server_engines",
                   "sglang": "cuda_server_engines"}
 
 # Features that explain the GPU side of a command that mentions hardware or engines.

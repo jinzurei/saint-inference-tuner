@@ -23,7 +23,9 @@ def build_report(optane_disks, sensor, directory=None, path_on_optane=None,
                  directory_exists=None):
     """Build the report from injected probe results without performing I/O."""
     os_name = sensor.get("os", "unknown") if isinstance(sensor, dict) else "unknown"
-    if os_name != "linux" or optane_disks is None:
+    supported = (isinstance(sensor, dict) and os_name == "linux"
+                 and oslayer.available(sensor.get("features"), "optane_numa"))
+    if not supported or optane_disks is None:
         lines = [UNKNOWN_PHRASE]
         lines.extend(os_notes(sensor))
         return {"status": "unknown", "message": "\n".join(lines), "lines": lines}
@@ -56,6 +58,12 @@ def build_report(optane_disks, sensor, directory=None, path_on_optane=None,
     else:
         lines.append("Cold-expert or model directory %s is not on a detected Optane device." % directory)
         lines.append("A detected Optane drive could hold cold expert slices.")
+    lines.extend((
+        "what: " + optane_snapshot.OPTANE_LAY["what"],
+        optane_snapshot.OPTANE_TECHNICAL,
+        "pros: " + optane_snapshot.OPTANE_LAY["pros"],
+        "cons: " + optane_snapshot.OPTANE_LAY["cons"],
+    ))
     lines.extend(os_notes(sensor))
     lines.append("No speedup is claimed. No engine was started, the GPU was not touched, and no file was written, moved, or deleted.")
     return {
@@ -66,6 +74,8 @@ def build_report(optane_disks, sensor, directory=None, path_on_optane=None,
         "directory_exists": directory_exists if directory is not None else None,
         "on_optane": path_on_optane if directory is not None and not missing else None,
         "optane_disks": optane_disks,
+        "lay": dict(optane_snapshot.OPTANE_LAY),
+        "technical": optane_snapshot.OPTANE_TECHNICAL,
         "advice_only": True,
         "read_only": True,
     }
@@ -76,7 +86,8 @@ def report(directory=None, sensor=None, probe_result=None, runner=None,
     """Detect Optane and optionally check a directory's backing device, using read-only probes."""
     if sensor is None:
         sensor = oslayer.detect()
-    if not isinstance(sensor, dict) or sensor.get("os") != "linux":
+    if (not isinstance(sensor, dict) or sensor.get("os") != "linux"
+            or not oslayer.available(sensor.get("features"), "optane_numa")):
         return build_report(None, sensor, directory)
     if runner is None:
         from . import silicon_probe

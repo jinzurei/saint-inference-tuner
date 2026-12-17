@@ -59,6 +59,9 @@ FAKE_LAY = {"what": "A fake step for the tests.",
             "pros": "It is quick and harmless.",
             "cons": "It is not a real measurement.",
             "who": "Test fixtures only."}
+FAKE_PLAN_LAY = dict(FAKE_LAY,
+                     why="It avoids repeating work on each request.",
+                     technical="The cached prefix skips repeated prefill.")
 
 FAKE_DEPS = {
     "find_models": lambda: {
@@ -71,7 +74,7 @@ FAKE_DEPS = {
         "notes": [], "searched": [], "lay": dict(FAKE_LAY)},
     "plan": lambda: {
         "actions": [dict({"id": "x", "step": 1, "title": "do the thing"},
-                         **FAKE_LAY,
+                         **FAKE_PLAN_LAY,
                          expert="file size: 4.0 GiB; fit verdict: fits-gpu",
                          command="llama-server -m demo.gguf")],
         "lay": dict(FAKE_LAY), "advice_only": True},
@@ -154,6 +157,11 @@ class TestRoutes(ServerFixture):
         assert 'function setView(mode)' in body
         assert 'setView("expert")' in body
         assert 'function drawPlan(d)' in body
+        assert 'if (a.why)' in body
+        assert "<b>Why it helps:</b>" in body
+        assert '<summary>Why this step?</summary>' in body
+        assert '<summary>Technical detail</summary>' in body
+        assert 'technical detail is not written yet' in body
         assert 'if (a.expert)' in body
         assert 'Expert details</b>' in body
         assert 'Command (you run it; Saint never does)' in body
@@ -271,6 +279,29 @@ class TestRoutes(ServerFixture):
         for a in d["actions"]:
             for key in ("what", "pros", "cons", "who"):
                 assert a[key].strip()
+            assert a["why"].strip()
+            assert a["technical"].strip()
+
+    def test_action_preserves_optional_lay_explanations(self):
+        from saint_observer import guided_start
+
+        lay = {
+            "what": "A plain-language action.",
+            "why": "It avoids repeating work on each request.",
+            "technical": "The cached prefix skips repeated prefill.",
+            "pros": "It saves work.",
+            "cons": "It uses memory.",
+            "who": "People with repeated prompts.",
+        }
+        action = guided_start._action(
+            "example", "Example", guided_start._action_lay(lay))
+        assert action["why"] == "It avoids repeating work on each request."
+        assert action["technical"] == (
+            "The cached prefix skips repeated prefill.")
+        lay.pop("technical")
+        action_without_technical = guided_start._action(
+            "example", "Example", guided_start._action_lay(lay))
+        assert "technical" not in action_without_technical
 
     def test_benchmarks_are_the_measured_numbers(self):
         code, body = self.get("/api/benchmarks")
