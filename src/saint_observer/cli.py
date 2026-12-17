@@ -2086,9 +2086,13 @@ def build_parser(prog=None):
                               "and installed engine adapters.",
                   epilog=_ex(DESCRIBE_EXAMPLES, prog), formatter_class=_Fmt)
     from . import why_coverage
-    for command in why_coverage.CLI_FEATURES:
+    for command in list(why_coverage.CLI_FEATURES) + list(why_coverage.WORDING_PASS_CLI):
         feature_parser = sp.choices.get(command)
-        if feature_parser is not None:
+        if feature_parser is None:
+            continue
+        if any("--technical" in action.option_strings for action in feature_parser._actions):
+            continue
+        if True:
             feature_parser.add_argument(
                 "--technical", action="store_true",
                 help="also print the technical detail section")
@@ -2803,6 +2807,11 @@ def main(argv=None):
         return _main(argv)
     from . import why_coverage
     feature = why_coverage.CLI_FEATURES.get(argv[0])
+    wording_only = False
+    if feature is None and argv[0] in why_coverage.WORDING_PASS_CLI \
+            and argv[0] not in why_coverage.SELF_EXPLAINED:
+        feature = argv[0]
+        wording_only = True
     if feature is None:
         return _main(argv)
     technical = "--technical" in argv
@@ -2810,15 +2819,77 @@ def main(argv=None):
     # The real command always runs, on every OS; the why/pros/cons
     # explanation is appended on success and never replaces command output.
     captured = io.StringIO()
+    captured_err = io.StringIO()
     try:
-        with contextlib.redirect_stdout(captured):
+        with contextlib.redirect_stdout(captured), \
+                (contextlib.redirect_stderr(captured_err) if wording_only else contextlib.nullcontext()):
             result = _main(argv)
-    except SystemExit:
+    except SystemExit as exit_error:
         sys.stdout.write(captured.getvalue())
+        sys.stderr.write(captured_err.getvalue())
+        code = exit_error.code
+        if wording_only and code not in (0, None) and not json_output \
+                and argv[0] not in ("describe",) and not any(a in ("-h", "--help") for a in argv) \
+                and (captured.getvalue() or captured_err.getvalue()):
+            target = sys.stdout if captured.getvalue() else sys.stderr
+            if captured.getvalue() and not captured.getvalue().endswith("\n"):
+                target.write("\n")
+            target.write(why_coverage.render_text(
+                feature, sensor=why_coverage.os_sensor_no_probe(), technical=technical) + "\n")
         raise
     if result is None:
         result = 0
     output = captured.getvalue()
+    if wording_only:
+        sys.stderr.write(captured_err.getvalue())
+        sys.stdout.write(output)
+        is_json = json_output
+        if not is_json:
+            try:
+                json.loads(output)
+                is_json = True
+            except ValueError:
+                is_json = False
+        if result not in (0, None) or is_json or argv[0] == "describe":
+            # JSON output stays byte for byte the same; the explanation is text only.
+            if result not in (0, None) and not is_json and argv[0] != "describe" \
+                    and (output or captured_err.getvalue()):
+                # Unavailable or refused runs still get the plain explanation.
+                fail_target = sys.stdout if output else sys.stderr
+                if output and not output.endswith("\n"):
+                    fail_target.write("\n")
+                fail_target.write(why_coverage.render_text(
+                    feature, sensor=why_coverage.os_sensor_no_probe(), technical=technical) + "\n")
+            if result in (0, None) and argv[0] == "describe":
+                sys.stderr.write(why_coverage.render_text(feature, sensor=why_coverage.os_sensor_no_probe(),
+                                                          technical=technical) + "\n")
+            return result or 0
+        if output and not output.endswith("\n"):
+            sys.stdout.write("\n")
+        sys.stdout.write(why_coverage.render_text(
+            feature, sensor=why_coverage.os_sensor_no_probe(), technical=technical) + "\n")
+        return 0
+    if wording_only and result not in (0, None) and not json_output and argv[0] != "describe":
+        # Unavailable or refused runs still get the plain explanation.
+        sys.stderr.write(captured_err.getvalue())
+        sys.stdout.write(output)
+        try:
+            json.loads(output)
+            failed_json = True
+        except ValueError:
+            failed_json = False
+        if not output and captured_err.getvalue():
+            text = why_coverage.render_text(
+                feature, sensor=why_coverage.os_sensor_no_probe(), technical=technical) + "\n"
+            if not technical:
+                text += "Add --technical for the technical detail.\n"
+            sys.stderr.write(text)
+        elif output and not failed_json:
+            if not output.endswith("\n"):
+                sys.stdout.write("\n")
+            sys.stdout.write(why_coverage.render_text(
+                feature, sensor=why_coverage.os_sensor_no_probe(), technical=technical) + "\n")
+        return result
     if result != 0 or feature == "graph-bar":
         sys.stdout.write(output)
         return result

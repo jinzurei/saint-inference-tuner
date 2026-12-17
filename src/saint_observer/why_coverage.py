@@ -289,6 +289,53 @@ WHY_COVERAGE = {
     ),
 }
 
+
+# Wording pass 2026-12-17: commands that had no shared why/pros/cons block.
+WORDING_PASS = {
+    'run': ('It keeps a running record of memory, swap and engine state, so later reports and replays have real samples to read.', 'It runs in the background and only appends records; stop it with Ctrl-C.', 'The log grows over time, so old logs need rotating, and sampling adds a small background load.', 'Appends one JSON record per interval to data/observer-YYYY-MM-DD.jsonl or SAINT_DATA_DIR; --gpu also queries nvidia-smi while the engine unit is active.'),
+    'once': ('It shows the current state of the machine and engine in one sample, which helps check things before changing anything.', 'Quick, read-only, and prints to the screen only.', 'One sample is a snapshot and can miss short spikes.', 'Takes one poll of the same sources as run and prints the record to stdout.'),
+    'check': ('It tells you whether the engine server is up and healthy before you rely on it.', 'Fast, read-only health check.', 'A healthy server does not mean it is fast or has enough memory.', 'Queries the server health endpoint through the selected engine adapter.'),
+    'report': ('It turns the recorded samples of one day into a readable summary.', 'Reads saved samples only and writes the report to a file you can keep.', 'Only as complete as the samples that were recorded.', 'Reads observer JSONL for --date and writes a report under the reports folder.'),
+    'rotate-logs': ('It keeps logs from filling the disk while keeping old records.', 'Dry run by default, so you see the plan before anything changes.', 'Rotated files still use disk space until you decide what to keep.', 'Plans rotation of observer logs; nothing is deleted.'),
+    'apply': ('It applies a recommended engine setting for you, so you do not have to edit settings by hand.', 'Asks first and records the change so it can be rolled back.', 'It changes a setting, and a recommendation can be wrong for your workload.', 'Writes the chosen setting through the engine adapter after confirmation and logs old and new values.'),
+    'rollback': ('It puts back the setting that apply changed, if the change did not help.', 'Uses the recorded old value instead of guessing.', 'Only settings that Saint applied and recorded can be rolled back.', 'Restores the previous value from the apply journal.'),
+    'gguf-audit': ('It shows what is inside a GGUF model file, such as tensor types and quantization, before you load it.', 'Reads the file header only and never changes the file.', 'It describes the file, not how fast the model will run.', 'Parses the GGUF header and tensor table.'),
+    'weight-audit': ('It checks model weight files for problems before you use them.', 'Read-only inspection of the files.', 'It cannot judge model quality, only the stored weights.', 'Scans weight files and reports formats and findings.'),
+    'weight-tune': ('It suggests weight settings from the audit, so you can see options before trying them.', 'Advice only; it does not rewrite weights.', 'Suggestions are not measured speedups until you benchmark them.', 'Derives suggestions from the weight audit of the given file.'),
+    'snapshot': ('It saves the prompt cache of llama-server to disk and restores it later, so a long prompt does not have to be read again.', 'Bit-exact save and restore, with verify and proof actions.', 'Snapshots use disk space, and restoring helps only when the same prefix is used again.', 'Uses the llama-server slot save and restore endpoints with a manifest of hashes.'),
+    'bench-engines': ('It compares engines using recorded benchmark results, so you can choose based on measurements.', 'Reads saved results and runs no benchmark by itself.', 'Results from another machine or workload may not match yours.', 'Reads the results file and prints a comparison.'),
+    'export-results': ('It puts measurement results in a form you can share or compare.', 'Reads the measurement and writes an export.', 'The export is only as accurate as the measurement.', 'Converts a measurement file into the export format.'),
+    'ab33-replay': ('It replays the AB33 experiment records so the result can be checked without running it again.', 'Offline replay of saved records.', 'It shows what happened in that experiment, not what will happen on another setup.', 'Reads the saved AB33 records and recomputes the comparison.'),
+    'start': ('It starts the engine with the planned settings, so the launch matches the plan Saint showed.', 'Uses the plan and reports what it starts.', 'It starts a process that uses memory and the GPU.', 'Builds the launch command from the plan and starts the engine adapter.'),
+    'ui': ('It gives a menu so you can use Saint without remembering commands.', 'Guided choices, with confirmation before changes.', 'Less convenient for scripts than direct commands.', 'Interactive terminal menu over the same commands.'),
+    'tune': ('It shows tuning advice for Basalt in one place.', 'Advice only; nothing is changed.', 'Advice is not a measured speedup until you test it.', 'Prints the Basalt tuning advice.'),
+    'basalt': ('It shows information about Basalt packs, so you know what a pack contains.', 'Read-only.', 'It does not tell you how fast the pack will run.', 'Reads pack metadata and prints it.'),
+    'os': ('It tells you what Saint detected about this computer and which features work here and why.', 'Read-only detection, with Linux, Windows and macOS differences explained.', 'Detection can be incomplete when tools or files are missing; then Saint says support is unconfirmed.', 'Detects the OS, including WSL, the CPU and the GPU backend, and prints one block per feature.'),
+    'memtruth': ('It shows the real memory a model needs, so you can see whether it fits.', 'Read-only report.', 'Memory use while running can differ with context size and cache settings.', 'Reads model metadata and computes weight and cache sizes.'),
+    'identity': ('It checks whether two runs produced the same output, which matters when a speed change might alter results.', 'Compares saved outputs exactly.', 'It only compares the outputs you give it.', 'Compares baseline and candidate output token by token.'),
+    'profile-store': ('It shows the saved profiles, so you can see what Saint recorded before.', 'Read-only.', 'Old profiles may not match the current machine or model.', 'Reads the profile store file and lists entries.'),
+    'specdecode': ('It compares speculative decoding counters, so you can see whether drafts are being accepted.', 'Reads two local files and contacts no server.', 'Acceptance rate alone does not prove a speedup.', 'Computes deltas of draft, accepted and draft counts, acceptance rate and mean acceptance length.'),
+    'spec-run': ('It runs a speculative decoding test, with approval, so you can measure it on your setup.', 'Asks before running and records the result.', 'It uses the engine and GPU while it runs.', 'Runs the engine with the given draft settings after confirmation.'),
+    'restart-manager': ('It explains when Saint would restart a server, so restarts are predictable.', 'Only reports the rules; it starts and stops nothing.', 'The rules apply only to servers Saint started itself.', 'Checks pid and kernel start time for ownership and compares predicted gain with restart cost.'),
+    'metrics-source': ('It reads engine metrics from a file, so you can inspect them without contacting the server.', 'Read-only.', 'Depends on the metrics file being current.', 'Parses the metrics text file and prints the counters.'),
+    'buckwell': ('It describes the Buckwell engine option, so you can decide whether to look at it.', 'Shows a command you can review before running anything.', 'Output can change, and exact output identity and speed are not established.', 'Buckwell is a public MIT patch on Basalt; tiers trade expert skipping for speed.'),
+    'engine-recommender': ('It suggests an engine for a model and this machine, so you do not have to compare them by hand.', 'Advice only, based on the detected hardware.', 'A recommendation is not a benchmark on your machine.', 'Matches model format and hardware against the engine catalog.'),
+    'launch-snippets': ('It saves setup time when connecting an agent CLI to a local server you already started.', 'Short snippets for POSIX shells and PowerShell; it runs nothing.', 'The server and agent CLI must already exist and support the shown setting.', 'Sets OPENAI_BASE_URL to 127.0.0.1 and lists the models endpoint.'),
+    'cli-ui': ('It gives a menu for Saint on the command line.', 'Guided choices.', 'Less convenient for scripts.', 'Terminal menu over the same commands.'),
+    'describe': ('It gives other tools a machine readable list of Saint commands and options.', 'Read-only JSON output.', 'Meant for programs, not for reading.', 'Prints a JSON manifest of commands, options and environment.'),
+    'benchmarks': ('It compares engines using recorded benchmark results, so you can choose based on measurements.', 'Reads saved results and runs no benchmark by itself.', 'Results from another machine or workload may not match yours.', 'Reads the results file and prints a comparison.'),
+    'export': ('It puts measurement results in a form you can share or compare.', 'Reads the measurement and writes an export.', 'The export is only as accurate as the measurement.', 'Converts a measurement file into the export format.'),
+    'snapshot-describe': ('It saves the prompt cache of llama-server to disk and restores it later, so a long prompt does not have to be read again.', 'Bit-exact save and restore, with verify and proof actions.', 'Snapshots use disk space, and restoring helps only when the same prefix is used again.', 'Uses the llama-server slot save and restore endpoints with a manifest of hashes.'),
+    'snapshot-verify': ('It saves the prompt cache of llama-server to disk and restores it later, so a long prompt does not have to be read again.', 'Bit-exact save and restore, with verify and proof actions.', 'Snapshots use disk space, and restoring helps only when the same prefix is used again.', 'Uses the llama-server slot save and restore endpoints with a manifest of hashes.'),
+    'snapshot-speedup': ('It saves the prompt cache of llama-server to disk and restores it later, so a long prompt does not have to be read again.', 'Bit-exact save and restore, with verify and proof actions.', 'Snapshots use disk space, and restoring helps only when the same prefix is used again.', 'Uses the llama-server slot save and restore endpoints with a manifest of hashes.'),
+    'snapshot-restore-proof': ('It saves the prompt cache of llama-server to disk and restores it later, so a long prompt does not have to be read again.', 'Bit-exact save and restore, with verify and proof actions.', 'Snapshots use disk space, and restoring helps only when the same prefix is used again.', 'Uses the llama-server slot save and restore endpoints with a manifest of hashes.'),
+}
+for _k, _v in WORDING_PASS.items():
+    pass  # kept separate so the audited WHY_COVERAGE registry is unchanged
+MENU_COMMAND = {"benchmarks": "bench-engines", "export": "export-results", "snapshot-describe": "snapshot describe", "snapshot-verify": "snapshot verify", "snapshot-speedup": "snapshot speedup", "snapshot-restore-proof": "snapshot restore-proof"}
+SELF_EXPLAINED = ('cache-miss-warning', 'cliff-sampler')
+WORDING_PASS_CLI = ('run', 'once', 'check', 'report', 'rotate-logs', 'apply', 'rollback', 'gguf-audit', 'weight-audit', 'weight-tune', 'snapshot', 'bench-engines', 'export-results', 'ab33-replay', 'start', 'ui', 'tune', 'basalt', 'os', 'memtruth', 'identity', 'profile-store', 'specdecode', 'spec-run', 'restart-manager', 'metrics-source', 'buckwell', 'engine-recommender', 'launch-snippets', 'cli-ui', 'describe')
+
 CLI_FEATURES = {
     "speed-levers": "speed-levers",
     "upgrade-stacker": "upgrade-stacker",
@@ -354,17 +401,28 @@ def os_sensor():
     return oslayer.detect()
 
 
+def os_sensor_no_probe():
+    """Detect the OS only, without running nvidia-smi or other hardware probes.
+
+    Tests simulate an OS by replacing oslayer.detect, so call that same function.
+    """
+    return oslayer.detect(which=lambda _name: None,
+                          read_text=lambda _path: None,
+                          run=lambda _argv: None)
+
+
 def explanation(feature, sensor=None, technical=False):
     """Return user-facing explanation fields for an inventoried feature."""
-    if feature not in WHY_COVERAGE:
+    registry = WHY_COVERAGE if feature in WHY_COVERAGE else WORDING_PASS
+    if feature not in registry:
         raise ValueError("unregistered why-coverage feature: %s" % feature)
     sensor = os_sensor() if sensor is None else sensor
     os_name = sensor.get("os", "unknown") if isinstance(sensor, dict) else "unknown"
     result = {
         "feature": feature,
-        "why": WHY_COVERAGE[feature][0],
-        "pros": WHY_COVERAGE[feature][1],
-        "cons": WHY_COVERAGE[feature][2],
+        "why": registry[feature][0],
+        "pros": registry[feature][1],
+        "cons": registry[feature][2],
         "os": os_name,
         "os_explanation": "\n".join(
             (oslayer.detected_os_phrase(sensor),) + OS_DIFFERENCES
@@ -373,7 +431,7 @@ def explanation(feature, sensor=None, technical=False):
         ),
     }
     if technical:
-        result["technical_detail"] = WHY_COVERAGE[feature][3]
+        result["technical_detail"] = registry[feature][3]
     return result
 
 
@@ -399,6 +457,8 @@ def render_text(feature, sensor=None, technical=False):
     lines.extend("  " + note for note in OS_DIFFERENCES)
     if technical:
         lines.append("Technical detail: " + report["technical_detail"])
+    elif feature in WORDING_PASS:
+        lines.append("Add --technical for the technical detail.")
     return "\n".join(lines)
 
 

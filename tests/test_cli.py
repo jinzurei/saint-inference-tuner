@@ -186,7 +186,7 @@ class DescribeTests(unittest.TestCase):
         m, _ = self.manifest()
         command = next(s for s in m["subcommands"] if s["name"] == "identity")
         flags = {flag["name"]: flag for flag in command["flags"]}
-        self.assertEqual(set(flags), {"--baseline", "--candidate"})
+        self.assertEqual(set(flags), {"--baseline", "--candidate", "--technical"})
         self.assertIn("identity", {
             subcommand for entry in m["exit_codes"] if entry["code"] == 0
             for subcommand in entry["subcommands"]})
@@ -198,7 +198,7 @@ class DescribeTests(unittest.TestCase):
         m, _ = self.manifest()
         command = next(s for s in m["subcommands"] if s["name"] == "metrics-source")
         self.assertEqual([flag["name"] for flag in command["flags"]],
-                         ["--metrics-file", "--log-file"])
+                         ["--metrics-file", "--log-file", "--technical"])
 
     def test_describe_dio_check_exit_codes(self):
         m, _ = self.manifest()

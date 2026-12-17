@@ -19,7 +19,7 @@ class LaunchSnippetTests(unittest.TestCase):
         command = next(item for item in describe.subcommands_from_parser(parser)
                        if item["name"] == "launch-snippets")
         self.assertIn("copy-only", command["help"])
-        self.assertEqual(command["flags"], [])
+        self.assertEqual([f["name"] for f in command["flags"]], ["--technical"])
 
     def test_known_os_output_has_copy_only_snippets_and_each_os_difference(self):
         detections = {

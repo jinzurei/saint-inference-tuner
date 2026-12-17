@@ -479,6 +479,9 @@ class CliUi:
                 handler()
                 if fid in why_coverage.WHY_COVERAGE:
                     self.show_why_coverage(fid)
+                elif fid in why_coverage.WORDING_PASS \
+                        and fid not in why_coverage.SELF_EXPLAINED:
+                    self.show_why_coverage(fid)
             except (ValueError, OSError) as e:
                 self.write("error: %s" % e)
                 if fid not in ("route", "reasoning-guard"):
@@ -489,8 +492,9 @@ class CliUi:
         from . import why_coverage
         sensor = self.deps.sensor() if sensor is None else sensor
         self.write(why_coverage.render_text(feature, sensor=sensor))
+        command = why_coverage.MENU_COMMAND.get(feature, feature)
         self.write("Technical detail is available on request: "
-                   "saint-tuner %s --technical" % feature)
+                   "saint-tuner %s --technical" % command)
 
     def show_os(self):
         sensor = self.deps.sensor()

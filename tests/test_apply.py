@@ -892,7 +892,8 @@ class PromptCannotBeBypassedTests(Fixture):
                          "--extra-skip-path"}
         for name, extra in (("apply", {"--timeout"}), ("rollback", {"--timeout", "--id"})):
             flags = {o for a in subs[name]._actions for o in a.option_strings}
-            self.assertEqual(flags, adapter_flags | extra, name)
+            # --technical only shows the technical detail of the explanation; it skips no prompt.
+            self.assertEqual(flags - {"--technical"}, adapter_flags | extra, name)
 
     def test_no_environment_variable_or_config_key_skips_the_prompt(self):
         with open(apply.__file__, encoding="utf-8") as f:
