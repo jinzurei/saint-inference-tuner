@@ -21,7 +21,9 @@ class TestBuckwellAdapter(unittest.TestCase):
     def test_command_is_only_returned_as_an_approved_opt_in_plan(self):
         with mock.patch.dict(os.environ, {"SAINT_BUCKWELL_BIN": "/opt/buckwell"}):
             with mock.patch("saint_observer.engines.buckwell.os.path.isfile",
-                            return_value=True):
+                            return_value=True), \
+                    mock.patch("saint_observer.engines.buckwell.os.access",
+                               return_value=True):
                 plan = buckwell.launch_plan(
                     _sensor("linux", True),
                     model_path="/models/stock-pack.basalt",
@@ -42,14 +44,18 @@ class TestBuckwellAdapter(unittest.TestCase):
     def test_requires_a_model_path_to_plan_the_accepted_basalt_command(self):
         with mock.patch.dict(os.environ, {"SAINT_BUCKWELL_BIN": "/opt/buckwell"}):
             with mock.patch("saint_observer.engines.buckwell.os.path.isfile",
-                            return_value=True):
+                            return_value=True), \
+                    mock.patch("saint_observer.engines.buckwell.os.access",
+                               return_value=True):
                 with self.assertRaisesRegex(RuntimeError, "model path"):
                     buckwell.launch_command(tokens=[1, 2, 3])
 
     def test_requires_explicit_non_empty_non_negative_integer_tokens(self):
         with mock.patch.dict(os.environ, {"SAINT_BUCKWELL_BIN": "/opt/buckwell"}):
             with mock.patch("saint_observer.engines.buckwell.os.path.isfile",
-                            return_value=True):
+                            return_value=True), \
+                    mock.patch("saint_observer.engines.buckwell.os.access",
+                               return_value=True):
                 cases = (
                     (mock.sentinel.missing, "explicit token IDs"),
                     ([], "non-empty sequence"),

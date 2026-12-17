@@ -362,13 +362,13 @@ SPECIALIZED_ENGINES = (
     _row(
         "buckwell",
         SPECIALIZED,
-        "semi-trusted, built locally; not live GPU tested by Saint",
+        "semi-trusted, built locally; live smoke test generated tokens, not a speed or output-identity result",
         "NVIDIA Blackwell",
         "patch on Basalt; MIT license; upstream https://github.com/fawnster/buckwell-v1",
         "Full tier 8/8 default repacks dense weights at load (changes output); Balanced (changes output) and Fast (changes output) can skip experts; Fast also relaxes draft verification so it is not lossless",
         "reported by the author on a laptop RTX 5070 Ti (383 tok/s Full tier vs 238 stock Basalt), not measured by Saint",
         "https://github.com/fawnster/buckwell-v1",
-        note="Public MIT patch on Basalt; built locally but not live GPU tested by Saint; "
+        note="Public MIT patch on Basalt; built locally and live smoke tested by Saint, which generated tokens and is not a speed or output-identity result; "
              "opt-in and labeled changes output; "
              "advice only; launch refused unless a buckwell binary path is configured; "
              "gated by oslayer (Basalt must be available on this OS)"),

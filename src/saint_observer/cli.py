@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, graph-bar, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, autofit, speedcheck, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, loop-plan, loop-drafting, memtruth, output-labels, identity, optane-snapshot, optane-experts, cliff-replay, profile-slow, profile-store, specdecode, restart-manager, metrics-source, dio-check, headroom, draft-policy, spec-candidates, cost-model, spec-policy, spec-run, time-to-answer, speed-levers, turboquant, upgrade-stacker, prompt-cache, reuse-hints, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, cli-ui. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, graph-bar, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, autofit, speedcheck, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, loop-plan, loop-drafting, memtruth, output-labels, identity, optane-snapshot, optane-experts, cliff-replay, profile-slow, profile-store, specdecode, restart-manager, metrics-source, dio-check, headroom, draft-policy, spec-candidates, cost-model, spec-policy, spec-run, time-to-answer, speed-levers, turboquant, upgrade-stacker, prompt-cache, reuse-hints, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, buckwell, cli-ui. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -136,6 +136,15 @@ BATCH_TUNING_EXAMPLES = """examples:
 ENGINE_CATALOG_EXAMPLES = """examples:
   saint-tuner engine-catalog
   saint-tuner engine-catalog --json
+"""
+
+BUCKWELL_EXAMPLES = """examples:
+  saint-tuner buckwell
+  saint-tuner buckwell --model PATH --tokens 1,2,3 --max-new 32
+  saint-tuner buckwell --model PATH --tokens 1,2,3 --max-new 32 --kv int8 --seed 7
+  saint-tuner buckwell --model PATH --tokens 1,2,3 --max-new 32 --run
+  saint-tuner buckwell --model PATH --tokens 1,2,3 --max-new 32 --matched-plan --reproducible
+  saint-tuner buckwell --model PATH --tokens 1,2,3 --json
 """
 
 SPEC_POLICY_EXAMPLES = """examples:
@@ -305,6 +314,7 @@ TOP_EXAMPLES = """examples:
   saint-tuner rollback
   saint-tuner describe
   saint-tuner launch-snippets
+  saint-tuner buckwell --model PATH --tokens 1,2,3
 """
 
 RUN_EXAMPLES = """examples:
@@ -452,6 +462,8 @@ def usage_error_os_notes(argv):
             return "\n".join(tensor_split_cli.os_explanation(tensor_split_cli.os_sensor_without_gpu_probe(sensor)))
         if command == "engine-catalog":
             return joined(oslayer.engine_notes(sensor))
+        if command == "buckwell":
+            return joined(oslayer.engine_notes(sensor, ("basalt",)))
         if command in ("gguf-audit",):
             from . import gguf_audit, osport
             return joined(gguf_audit.os_notes(sensor.get("os", "unknown") if isinstance(sensor, dict) else "unknown"))
@@ -807,6 +819,7 @@ def build_parser(prog=None):
     rt.add_argument("--workload", default="auto", help="auto, code, json, agentic, math, prose or long_prefill (default: auto)")
     rt.add_argument("--max-tokens", type=int, default=256, metavar="N", help="expected answer length in tokens (default: 256)")
     rt.add_argument("--down", action="append", default=[], metavar="NAME", help="mark a backend as down (repeatable)")
+    rt.add_argument("--probe", action="store_true", help="check whether each warm server is listening on its loopback port; never starts a server")
     rt.add_argument("--json", action="store_true", help="print the decision as JSON")
 
     ex = sp.add_parser("export-results", help="opt-in: write a sanitized, shareable benchmark bundle from one measurement file",
@@ -1862,6 +1875,70 @@ def build_parser(prog=None):
         epilog=_ex(ENGINE_CATALOG_EXAMPLES, prog), formatter_class=_Fmt)
     ec.add_argument("--json", action="store_true", help="print the catalog as JSON")
 
+    from . import buckwell_cli
+    from .engines import buckwell
+    bw = sp.add_parser(
+        "buckwell",
+        help="advice-only Buckwell launch plan, or explicit one-shot generation with --run",
+        description=("Print an advice-only launch plan for the Buckwell patch on Basalt. "
+                     "Without --run, Saint never starts Buckwell. The plan requires an "
+                     "existing binary named by SAINT_BUCKWELL_BIN, an existing explicit "
+                     "--model .basalt path and explicit --tokens. With --run, Saint executes "
+                     "that exact one-shot command once under a bounded timeout and parses the "
+                     "returned token IDs and engine-reported timings. Buckwell changes output; "
+                     "Saint claims no speedup or output identity."),
+        epilog=_ex(BUCKWELL_EXAMPLES, prog), formatter_class=_Fmt)
+    bw.add_argument("--model", default=None, metavar="PATH",
+                    help="explicit existing .basalt model pack; Saint does not guess a model path")
+    bw.add_argument("--tokens", default=None, type=buckwell_cli.parse_token_ids,
+                    metavar="ID,ID,...",
+                    help="explicit comma-separated non-negative token IDs; no IDs are invented")
+    bw.add_argument("--max-new", default=None,
+                    type=buckwell_cli.parse_int_in_range(1, buckwell.MAX_NEW_LIMIT, "--max-new"),
+                    metavar="N", help="tokens to generate (1..65536; engine default 16)")
+    bw.add_argument("--max-context", default=None,
+                    type=buckwell_cli.parse_int_in_range(1, buckwell.MAX_CONTEXT_LIMIT, "--max-context"),
+                    metavar="N", help="KV/state context capacity that must fit prompt plus --max-new")
+    bw.add_argument("--kv", default=None, choices=buckwell.KV_TYPES,
+                    help="KV cache storage format (engine default fp16)")
+    bw.add_argument("--spec", default=None,
+                    type=buckwell_cli.parse_int_in_range(0, buckwell.MAX_SPEC, "--spec"),
+                    metavar="N", help="speculative verify window (0 or 1 disables drafting)")
+    bw.add_argument("--seed", default=None,
+                    type=buckwell_cli.parse_int_in_range(0, buckwell.MAX_SEED, "--seed"),
+                    metavar="S", help="unsigned 64-bit sampling seed (enables sampling)")
+    bw.add_argument("--temperature", default=None,
+                    type=buckwell_cli.parse_float_in_range(0.0, 100.0, "--temperature"),
+                    metavar="F", help="sampling temperature >= 0 (0 is greedy)")
+    bw.add_argument("--top-k", default=None,
+                    type=buckwell_cli.parse_int_in_range(0, 1000000, "--top-k"),
+                    metavar="N", help="top-k sampling limit (0 keeps the whole vocabulary)")
+    bw.add_argument("--top-p", default=None,
+                    type=buckwell_cli.parse_float_in_range(0.0, 1.0, "--top-p", lo_open=True),
+                    metavar="F", help="nucleus sampling probability in (0, 1]")
+    bw.add_argument("--stop-eos", action="store_true",
+                    help="stop generation when the model emits an end-of-turn token")
+    bw.add_argument("--reproducible", action="store_true",
+                    help="use fixed costs for repeatable greedy replay")
+    bw.add_argument("--route-tail-skip", default=None,
+                    type=buckwell_cli.parse_int_in_range(1, buckwell.MAX_ROUTE_TAIL_SKIP, "--route-tail-skip"),
+                    metavar="R", help="opt-in lossy expert tail skip rank (changes output)")
+    bw.add_argument("--relaxed-drafting", default=None,
+                    type=buckwell_cli.parse_float_in_range(0.0, 1.0, "--relaxed-drafting", lo_open=True),
+                    metavar="P", help="opt-in lossy draft acceptance probability in (0, 1] (changes output)")
+    run_or_compare = bw.add_mutually_exclusive_group()
+    run_or_compare.add_argument("--run", action="store_true",
+                                help="explicitly execute the one-shot generation command once instead of printing advice only")
+    run_or_compare.add_argument("--matched-plan", action="store_true",
+                                help="print a read-only one-shot/resident request plan with shared prompt IDs and --max-new")
+    bw.add_argument("--timeout", default=buckwell.DEFAULT_TIMEOUT_S,
+                    type=buckwell_cli.parse_float_in_range(0.0, 86400.0, "--timeout", lo_open=True),
+                    metavar="SECONDS", help="bounded timeout for --run (default 180 seconds)")
+    bw.add_argument("--memory-cap-gib", default=None,
+                    type=buckwell_cli.parse_float_in_range(0.5, 4096.0, "--memory-cap-gib"),
+                    metavar="GIB", help="wrap --run in a systemd user scope with this MemoryMax cap")
+    bw.add_argument("--json", action="store_true", help="print the launch plan or --run result as JSON")
+
     sp.add_parser(
         "ternary-kernel",
         help="read-only packed ternary kernel self-check (no speed claim)",
@@ -1964,6 +2041,20 @@ def _route_main(a, ap):
     try:
         cfg = warm_router.load_config_file(a.config) if a.config else warm_router.DEFAULT_CONFIG
         healthy = {n: False for n in a.down} if a.down else None
+        probe_note = None
+        if getattr(a, "probe", False):
+            from . import warm_probe
+            probed, probe_note = warm_probe.probe_pair(cfg)
+            if healthy is None:
+                healthy = {}
+            for name, up in probed.items():
+                if up is False and sum(1 for value in probed.values() if value) == 1:
+                    healthy[name] = False
+                elif name in healthy and healthy[name] is False:
+                    pass
+            if not any(probed.values()):
+                # Both silent: keep the routing advice, and say the pair was not confirmed.
+                healthy = {n: False for n in a.down} if a.down else None
         decision = warm_router.route(cfg, workload=a.workload, max_tokens=a.max_tokens, healthy=healthy)
     except (ValueError, OSError, warm_router.NoBackendError) as e:
         print(f"error: {e}", file=sys.stderr)
@@ -1975,9 +2066,13 @@ def _route_main(a, ap):
         decision = dict(decision)
         decision["os"] = sensor.get("os", "unknown")
         decision["os_explanation"] = warm_router.os_explanation(sensor)
+        if probe_note is not None:
+            decision["listen_check"] = probe_note
         print(warm_router.render_json(decision))
     else:
         print(warm_router.render_text(decision))
+        if probe_note is not None:
+            print(probe_note)
         print(warm_router.os_explanation(sensor))
     return 0
 
@@ -2481,6 +2576,15 @@ def _main(argv=None):
         return batch_tuning.cmd_batch_tuning(a, sensor=oslayer.detect())
     if cmd == "engine-catalog":
         return _engine_catalog_main(a, ap)
+    if cmd == "buckwell":
+        from . import buckwell_cli, oslayer
+        sensor = oslayer.detect()
+        if getattr(a, "json", False):
+            text, rc = buckwell_cli.render_json_with_status(a, sensor=sensor)
+        else:
+            text, rc = buckwell_cli.render_with_status(a, sensor=sensor)
+        print(text)
+        return rc
     if cmd == "ternary-kernel":
         from . import ternary_kernel
         return ternary_kernel.cmd_ternary_kernel()

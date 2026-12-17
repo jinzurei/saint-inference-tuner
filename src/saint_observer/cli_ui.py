@@ -8,6 +8,7 @@ operating system notes, the memory size setting, Basalt knobs, the Update 2
 measured stack view and base vs update 1 vs update 2 benchmarks, the
 existing slow-spot review,
 the semi-trusted engine catalog, roofline and drafting break-even,
+the advice-only Buckwell launch plan (explicit --run stays on the CLI),
 offline cliff log replay, the opt-in GPU unlock yes-or-no flow, idle
 hardware advice, the read-only integrated-GPU check, the read-only NPU check, the read-only idle-drafter CPU self-check, the read-only second-GPU inventory, the read-only tensor-split advisor, the read-only NVFP4 file hint (caller-supplied names, changes output), the read-only shared-expert dedup loop plan (caller-supplied GGUF header and optional engine log), the read-only looped-model drafting planner (pass-p agreement probe and shorter-draft defaults), a sanitize-and-preview results export, bottleneck
 diagnosis, the engine recommender and speed ladder, speed levers, the
@@ -97,6 +98,7 @@ EXPERT_FEATURES = (
     ("dio-check", "Direct I/O keep-or-revert (recorded pairs only, read-only)"),
     ("headroom", "Speculation memory headroom (caller-supplied bytes, read-only)"),
     ("engine-catalog", "Semi-trusted engine catalog (advice only)"),
+    ("buckwell", "Buckwell launch plan (advice only; explicit --run stays on the CLI)"),
     ("roofline", "Roofline and drafting break-even (advice only)"),
     ("cliff-replay", "Cliff log replay (report only)"),
     ("gpu-unlock", "GPU unlock (opt-in, at your own risk, yes or no)"),
@@ -772,6 +774,92 @@ class CliUi:
         from . import engine_recommender
         result = engine_recommender.semi_trusted_catalog(self.deps.sensor())
         self.write(result["text"])
+
+    def show_buckwell(self):
+        import argparse
+
+        from . import buckwell_cli
+        from .engines import buckwell
+        sensor = self.deps.sensor()
+        self.write("Buckwell from this menu is advice only: Saint prints a "
+                   "copy-only launch plan and never starts the engine. The "
+                   "explicit one-shot generation run stays behind "
+                   "'saint-tuner buckwell --model PATH --tokens ID,ID --run'.")
+        matched_answer = self.ask(
+            "Show the read-only matched one-shot/resident comparison plan? (yes/no): ")
+        if matched_answer is None:
+            return
+        if matched_answer.lower() in ("y", "yes"):
+            matched_plan = True
+        elif matched_answer.lower() in ("n", "no"):
+            matched_plan = False
+        else:
+            self.write("error: answer yes or no")
+            return
+        model = self.ask("Existing .basalt model path (blank to skip): ")
+        if model is None:
+            return
+        model = model.strip() or None
+        raw_tokens = self.ask("Prompt token IDs, comma-separated "
+                              "(blank to skip): ")
+        if raw_tokens is None:
+            return
+        tokens = None
+        if raw_tokens.strip():
+            try:
+                tokens = buckwell_cli.parse_token_ids(raw_tokens)
+            except argparse.ArgumentTypeError as exc:
+                self.write("error: %s" % exc)
+                return
+        if matched_plan and tokens is None:
+            self.write("error: matched comparison requires explicit prompt token IDs")
+            return
+        raw_max_new = self.ask(
+            "Tokens to generate, 1..%d%s: "
+            % (buckwell.MAX_NEW_LIMIT,
+               " (required for matched comparison)" if matched_plan
+               else " (blank for engine default)"))
+        if raw_max_new is None:
+            return
+        try:
+            if matched_plan:
+                if not raw_max_new.strip():
+                    self.write(
+                        "error: matched comparison requires explicit --max-new")
+                    return
+                max_new = buckwell_cli.parse_int_in_range(
+                    1, buckwell.MAX_NEW_LIMIT, "--max-new")(raw_max_new)
+            else:
+                max_new = _int_or_none(raw_max_new, "--max-new")
+        except (ValueError, argparse.ArgumentTypeError) as exc:
+            self.write("error: %s" % exc)
+            return
+        kv = self.ask("KV cache format %s (blank for engine default): "
+                      % "/".join(buckwell.KV_TYPES))
+        if kv is None:
+            return
+        kv = kv.strip() or None
+        if kv is not None and kv not in buckwell.KV_TYPES:
+            self.write("error: --kv must be one of %s"
+                       % "/".join(buckwell.KV_TYPES))
+            return
+        reproducible = False
+        if matched_plan:
+            reproducible_answer = self.ask(
+                "Request reproducible mode for both launches? [y/N]: ")
+            if reproducible_answer is None:
+                return
+            if reproducible_answer.strip().lower() in ("y", "yes"):
+                reproducible = True
+            elif reproducible_answer.strip().lower() not in ("", "n", "no"):
+                self.write("error: answer yes or no")
+                return
+        args = types.SimpleNamespace(model=model, tokens=tokens,
+                                     max_new=max_new, kv=kv, run=False,
+                                     matched_plan=matched_plan,
+                                     reproducible=reproducible)
+        text, _rc = buckwell_cli.render_with_status(args, sensor=sensor)
+        self.write(text)
 
     def show_roofline(self):
         from . import roofline_cmd

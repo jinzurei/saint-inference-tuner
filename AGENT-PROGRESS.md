@@ -597,3 +597,95 @@ Step 1: Confirmed the requested branch is checked out, with only the provided un
 Step 2: Changed default result selection to use an existing `TMPDIR` directory when set, or a fresh UUID-named path under `./saint-spec-results` when unset. Path selection does not create files or directories; the cwd fallback directory is created only after explicit approval and before invoking the caller-supplied runner. Existing `--result PATH` refusal is unchanged. Added focused path/preview/refusal tests; requested test suite is pending.
 
 Step 3: The requested test run passed: 118 tests and 141 subtests across `test_spec_run_cli.py`, `test_cli_ui.py`, and `test_cli_ui_menu_coverage.py`. No real engine or model was run. `git diff --check` passes. Persistent test temp paths are recorded in `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-spec-result-path-20261216-1024/spec-result-tests-20261216-1025-r1/test-temp-paths.txt`; pytest log is in the same run directory. Added `SPEC-RESULT-PATH-20261216-1024.md`. Next: commit locally on this branch and verify the resulting status.
+
+## Buckwell adapter CLI (2026-12-16)
+
+- Added `saint-tuner buckwell` as an advice-only, copy-only launch-plan command. It never starts Buckwell, requires a configured existing binary plus explicit existing model and token IDs, and does not invent missing paths or IDs.
+- Printed OS detection and the existing Linux/Windows/macOS Basalt support notes, a lay explanation, technical details, pros/cons, explicit yes/no approval wording, and the smoke-test and author-reported performance caveats.
+- Registered the command in CLI help, usage-error OS notes, and `saint-tuner describe`; documented `SAINT_BUCKWELL_BIN`.
+- Did not edit `src/saint_observer/engines/buckwell.py`, `src/saint_observer/hints.py`, or README.md.
+- Focused validation: `tests/test_buckwell_cli.py tests/test_buckwell_adapter.py tests/test_cli.py tests/test_engine_catalog.py`: 56 passed, 88 subtests passed. CLI help and missing-input smoke output also checked; `git diff --check` passed.
+- Test scratch retained under `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-buckwell-cli-20261216-0758`: persistent `saint-cli-test-*` directories and `pytest-buckwell-cli-20261216-0805-01`. The final pytest invocation used fresh `--basetemp=/home/jin/saint-update2-20261210-1905/tmpdir-copilot-buckwell-cli-20261216-0758/pytest-buckwell-cli-20261216-0805-04`.
+
+## Buckwell engine path (2026-12-16, kimi-buckwell-path-20261216-0826)
+
+Branch: `kimi-buckwell-path-20261216-0826` (base `38c5b6a`)
+TMPDIR: `/home/jin/saint-update2-20261210-1905/tmpdir-kimi-buckwell-path-20261216-0826`
+
+- Extended `src/saint_observer/engines/buckwell.py` from a 3-token smoke-test argv builder into a full engine path:
+  - Model path expansion (`~`), `.gguf` refusal, model readability and binary executability checks.
+  - Validated generation flags: `--max-new`, `--max-context` (with prompt/context fit check), `--kv`, `--spec`, `--stop-eos`, `--eos-ids`, `--seed`, `--temperature`, `--top-k`, `--top-p`, `--reproducible`, opt-in lossy `--route-tail-skip` / `--relaxed-drafting` (tracked in `lossy_flags`), and conflict-checked `extra_args`.
+  - `serve_command`, `scoped_argv` (reuses Basalt's systemd user memory-cap scope and forwards `TMPDIR`).
+  - Response parsing for both Qwen4 `output  :` blocks and generic `T <id>` lines plus engine-reported decode/prefill rates; native `--serve` line protocol (`build_gen_request`, `parse_serve_line`).
+  - Explicit `run_generation` (bounded timeout, error paths via `BuckwellError`) and resident `BuckwellSession` (`READY`/`GEN`/`T`/`DONE`/`ERR`/`QUIT`). Default `launch_plan` and CLI remain advice-only and never start the engine.
+- Wired new flags plus explicit `--run` and `--json` into `saint-tuner buckwell` (`buckwell_cli.py`, `cli.py`, `describe.py`).
+- Tests: updated `test_buckwell_adapter.py` and `test_buckwell_cli.py`; added `test_buckwell_engine_path.py` (28 tests). Focused run: 147 passed, 126 subtests passed (1 deselected dash-scan test that trips on the untracked harness `kimi.log`). Pre-existing `test_cli_ui_menu_coverage.py` failure for `buckwell` at `38c5b6a` left untouched.
+- Live bounded verification on Laplace (stock-base NVFP4 pack, 13 GiB systemd scope, 180 s timeout):
+  - One-shot `--run --json` with `--tokens 1,2,3,4,5,6,7,8 --max-new 24`: exit 0, 24 tokens generated, engine-reported decode 22.92 tok/s (not a speedup claim).
+  - Resident `BuckwellSession` `--serve` `GEN 8 1,2,3,4,5,6,7,8`: 8 tokens, `finish=length`, clean `QUIT`. `llm-swap-proxy` stayed active and GPU power limit stayed 180 W.
+- Report: `BUCKWELL-PATH-20261216-0826.md`. Evidence: `/home/jin/saint-update2-20261210-1905/buckwell-path-evidence-20261216-0826-01/`.
+- Kept scratch: `pytest-buckwell-20261216-01`..`06` and `pytest-0*.out`/`.err` under the named TMPDIR. Nothing deleted.
+
+## Buckwell expert-menu entry (2026-12-16, kimi-buckwell-menu-20261216-0843)
+
+Branch: `kimi-buckwell-menu-20261216-0843` (base `9558169`)
+TMPDIR: `/home/jin/saint-update2-20261210-1905/tmpdir-kimi-buckwell-menu-20261216-0843`
+
+- Added the `buckwell` entry to `cli_ui.EXPERT_FEATURES` and a `CliUi.show_buckwell` handler. The handler is advice-only: it asks for an existing model path, explicit token IDs, optional --max-new and --kv, then prints `buckwell_cli.render_with_status` with `run=False`. It never executes anything; the explicit one-shot generation stays behind `saint-tuner buckwell ... --run` on the CLI.
+- Coverage maps updated: `COMMAND_TO_FEATURE` in `tests/test_cli_ui_menu_coverage.py` and the per-feature OS-explanation inputs in `tests/test_cli_ui.py`.
+- No GPU run started, no speedup claimed.
+- Test scratch kept: `pytest-menu-20261216-0855-01` and `pytest-menu-20261216-0855-02` under the named TMPDIR.
+- Focused runs: menu coverage + Buckwell tests 45 passed / 186 subtests; cli_ui sweep (test_cli_ui, test_cli_ui_describe, test_crossos_cli_update2, test_advice_report_error_os_notes) 130 passed / 168 subtests.
+- Report: `BUCKWELL-MENU-20261216-0843.md`. Committed locally as `9f93924` on `kimi-buckwell-menu-20261216-0843` only (no push, no merge into update-2-dev).
+
+## Buckwell resident-path comparison (2026-12-16, copilot-buckwell-resident-20261216-0920)
+
+- Read existing one-shot and resident evidence without loading or starting the 34G pack. Both paths use the same eight prompt IDs. One-shot requested 24 tokens; resident `GEN` requested 8.
+- Read the local Basalt source: one-shot CLI defaults to greedy, while a resident `GEN` with omitted sampling keys also defaults to greedy. Neither recorded run enabled `--reproducible`; the engine says that flag fixes adaptive decisions that otherwise depend on measured costs and lets greedy requests replay text and expert placement. The first-token difference therefore does not identify an adapter defect or prove the prior adaptive-placement explanation.
+- Adapter request construction is correct; resident response metadata omitted its prompt IDs. Updated `BuckwellSession.generate` to retain prompt IDs and requested settings, and added structured `not-claimed-identical` metadata to one-shot plans/results and resident results. The CLI reports this status for both advice-only plans and explicit runs.
+- Existing outputs remain in `/home/jin/saint-update2-20261210-1905/buckwell-path-evidence-20261216-0826-01/`. No engine/model was run in this task.
+- Validation: 43 Buckwell tests and 25 CLI tests passed; `git diff --check` passed. Test-created folders were retained and listed in the report.
+- Report: `BUCKWELL-RESIDENT-20261216-0920.md`. Next: final status review and local commit with the requested identity.
+
+## Buckwell matched comparison plan (2026-12-16, copilot-buckwell-match-20261216-0940)
+
+- Current branch is `copilot-buckwell-match-20261216-0940`; the starting worktree includes unrelated untracked `BRIEF.md` and `copilot.log`, which are being left untouched.
+- Current scope: add a read-only `saint-tuner buckwell --matched-plan` feature that shares explicit prompt token IDs and `--max-new` across a one-shot argv and resident `GEN` request, and records the `--reproducible` launch setting without claiming path identity.
+- Existing default behavior stays advice-only. Matched mode is not a request to execute Basalt; `--run` will be mutually exclusive.
+- No engine or model has been started or loaded.
+
+### Implementation and focused verification
+
+- Added `--matched-plan` to `saint-tuner buckwell`, mutually exclusive with `--run`; ordinary advice-only mode is unchanged.
+- Matched plans require explicit `--max-new`, use the same prompt IDs/max-new in one-shot argv and resident `GEN`, pass through shared sampling and applicable launch settings, and record `reproducible_requested` plus `not-claimed-identical`.
+- Matched mode rejects one-shot-only `--stop-eos` / `--eos-ids` controls rather than silently making the two requests differ on them.
+- Added API and CLI tests for matched inputs, true/false reproducibility, advice-only behavior, JSON/text output, one-shot-only controls, and the `--run` exclusion.
+- Focused validation: 49 Buckwell tests passed. `git diff --check` passed; `saint-tuner buckwell --help` displays `--matched-plan`.
+- Test artifacts are retained in the requested TMPDIR: basetemps `pytest-buckwell-match-20261216-0940-01` and `pytest-buckwell-match-20261216-0940-02`; logs `pytest-buckwell-match-20261216-0940-01.log` and `pytest-buckwell-match-20261216-0940-02.log` are outside the basetemp folders.
+- Final report: `BUCKWELL-MATCH-20261216-0940.md`.
+- Feature commit: `3a20c92` (`Add read-only matched Buckwell comparison plan`) on the requested branch only; not pushed or merged.
+- Original untracked `BRIEF.md` and `copilot.log` remain untouched. No engine/model was started or loaded.
+
+## Buckwell menu matched-plan follow-up (2026-12-16, copilot-buckwell-menu-match-20261216-0956)
+
+- Started on the requested branch at `c9d1bac`; pre-existing untracked `BRIEF.md` and `copilot.log` are untouched.
+- The CLI already builds the read-only matched comparison plan from explicit token IDs and `--max-new`, but the expert-menu handler only exposed ordinary advice inputs.
+- Added the expert-menu yes/no choice. A yes requires explicit prompt token IDs and `max_new` validated with the CLI's range parser, then prints the matched plan through `buckwell_cli.render_with_status`; menu args always set `run=False`.
+- Added tests for matched plan output (shared request values, `not-claimed-identical`, no run call), missing required values, and unchanged ordinary menu flow.
+- Focused validation passed: 97 tests and 141 subtests across `tests/test_cli_ui.py` and `tests/test_cli_ui_menu_coverage.py`; `git diff --check` passed.
+- Retained pytest basetemp: `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-buckwell-menu-match-20261216-0956/pytest-buckwell-menu-match-20261216-0956-01`. Log kept outside the basetemp at `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-buckwell-menu-match-20261216-0956/pytest-buckwell-menu-match-20261216-0956-01.log`.
+- No Basalt execution, model load, or production service action was performed. No README changes.
+- Feature committed locally as `75c0015` (`Add matched Buckwell plan to expert menu`) on the requested branch; not pushed or merged. Only the pre-existing untracked `BRIEF.md` and `copilot.log` remain outside the commit.
+
+## Buckwell matched reproducible menu choice (2026-12-16, copilot-buckwell-repro-20261216-1038)
+
+- Added the expert-menu reproducibility yes/no prompt only for matched comparisons; blank/default and no both leave reproducibility off. The answer is passed into the existing plan builder, which controls both one-shot and resident launch argv.
+- The matched-plan explanation now states in plain words why reproducible mode can make greedy comparisons replay the same text, its repeatability benefit, the possible slowdown from giving up measured-cost adaptation, and a technical detail. Existing detected-OS and Linux/Windows/macOS notes remain in the output, including the exact unknown-OS phrase.
+- Focused yes/no/default and cross-OS tests are added. Menu arguments still set `run=False`; tests guard that generation is never called. Path identity remains `not-claimed-identical`.
+- No Basalt process was run and no model was loaded. README, pre-existing `BRIEF.md`, and pre-existing `copilot.log` remain untouched.
+- Final focused validation: 152 tests passed across `tests/test_cli_ui.py`, `tests/test_cli_ui_menu_coverage.py`, `tests/test_buckwell_cli.py`, `tests/test_buckwell_engine_path.py`, and `tests/test_buckwell_adapter.py`. The rerun covered yes/no/blank menu answers, paired argv inclusion/omission, no `--run` in either launch argv, no engine invocation, and Linux/Windows/macOS/unknown OS notes.
+- Retained test artifacts:
+  - Basetemps: `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-buckwell-repro-20261216-1038/pytest-basetemp-buckwell-repro-20261216-1038-01` and `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-buckwell-repro-20261216-1038/pytest-basetemp-buckwell-repro-20261216-1038-02`.
+  - Logs, outside basetemps: `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-buckwell-repro-20261216-1038/pytest-buckwell-repro-20261216-1038-01.log` and `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-buckwell-repro-20261216-1038/pytest-buckwell-repro-20261216-1038-02.log`.
+- No Basalt execution, model load, production-service interaction, GPU setting change, or README change.
+- Committed locally as `62ad77c` (`Add reproducible choice to Buckwell menu plan`) on this branch only; not pushed or merged.
