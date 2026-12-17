@@ -167,6 +167,14 @@ class NormalOutputCoverageTests(unittest.TestCase):
                          "output_md5": "d" * 32, "deterministic": True}],
             "identical_to_reference": True, "output_changing": False,
             "notes": "coverage fixture"})
+        cls.engine_opt_dir = os.path.join(r, "opt", "cuda-stub")
+        os.makedirs(cls.engine_opt_dir)
+        with open(os.path.join(cls.engine_opt_dir, "libcudart.so.12"), "x",
+                  encoding="utf-8") as f:
+            f.write("fake libcudart stub\n")
+        cls.engine = os.path.join(cls.engine_opt_dir, "fake-engine-llama-server")
+        with open(cls.engine, "x", encoding="utf-8") as f:
+            f.write("fake llama engine stub\n")
         cls.metrics = os.path.join(r, "server.metrics")
         with open(cls.metrics, "x", encoding="utf-8") as f:
             f.write("llamacpp:spec_decode_num_draft_tokens 100\n"
@@ -475,6 +483,21 @@ class NormalOutputCoverageTests(unittest.TestCase):
             ("autofit",): lambda n: self.run_cli(
                 ["autofit", "--model", g, "--vram-mib", "16384",
                  "--cap-gib", "14"], n),
+            ("cuda-runtime-check",): lambda n: self.run_cli(
+                ["cuda-runtime-check", "--engine", self.engine], n,
+                [mock.patch.object(self._cuda_runtime_module(), "check",
+                                   side_effect=lambda engine,
+                                   alt_lib_dirs=(), runner=None, env=None: {
+                                       "status": "ok", "engine": engine,
+                                       "devices": [{"id": "CUDA0",
+                                                     "name": "Fake GPU",
+                                                     "total_mib": 24576,
+                                                     "free_mib": 8192}],
+                                       "system_cudart": None,
+                                       "system_runtime_version": None,
+                                       "driver_version": "550.54.15",
+                                       "bundled": [], "fallback": None,
+                                       "list_devices_output": ""})]),
             ("speedcheck",): lambda n: self.run_cli(
                 ["speedcheck", "--inputs", self.pairs], n),
             ("start",): self.run_start,
@@ -564,6 +587,10 @@ class NormalOutputCoverageTests(unittest.TestCase):
             ("describe",): lambda n: self.run_cli(["describe"], n),
         }
 
+    def _cuda_runtime_module(self):
+        from saint_observer import cuda_runtime
+        return cuda_runtime
+
     def test_every_registered_command_has_a_normal_output_runner(self):
         have = set(self.runners())
         want = set(command_paths())
@@ -632,6 +659,11 @@ class NormalOutputCoverageTests(unittest.TestCase):
                         assert_os_coverage(self, out + err, os_name)
 
 
+def _cuda_runtime_menu():
+    from saint_observer import cuda_runtime
+    return cuda_runtime
+
+
 class ExpertMenuNormalOutputCoverageTests(unittest.TestCase):
     """Every expert-menu entry's own normal output explains the OS."""
 
@@ -667,6 +699,9 @@ class ExpertMenuNormalOutputCoverageTests(unittest.TestCase):
         with open(cls.speedcheck_pairs, "x", encoding="utf-8") as f:
             json.dump([{"A": {"prompt_tps": 100.0, "decode_tps": 30.0},
                         "B": {"prompt_tps": 105.0, "decode_tps": 31.5}}], f)
+        cls.engine = os.path.join(cls.root, "fake-engine-llama-server")
+        with open(cls.engine, "x", encoding="utf-8") as f:
+            f.write("fake llama engine stub\n")
         cls.spec_inputs = os.path.join(cls.root, "spec-policy.json")
         with open(cls.spec_inputs, "x", encoding="utf-8") as f:
             json.dump({"observations": [{"k": 0, "n_accepted": 0,
@@ -712,6 +747,7 @@ class ExpertMenuNormalOutputCoverageTests(unittest.TestCase):
             "weight-audit": [self.model], "weight-tune": [""],
             "snapshot-describe": [self.snap], "check": [""], "report": [""],
             "find-models": [], "autofit": [self.model, "16384", "14", "", ""],
+            "cuda-runtime-check": [self.engine, ""],
             "speedcheck": [self.speedcheck_pairs, "decode_tps"],
             "rotate-logs": [], "describe": [], "once": [],
             "snapshot-verify": [""], "snapshot-speedup": ["15701", "145"],
@@ -764,6 +800,20 @@ class ExpertMenuNormalOutputCoverageTests(unittest.TestCase):
                         with mock.patch.object(npu_check, "report",
                                                lambda sensor=None:
                                                npu_check.build_report(sensor, [])):
+                            getattr(ui, "show_" + fid.replace("-", "_"))()
+                    elif fid == "cuda-runtime-check":
+                        with mock.patch.object(
+                                _cuda_runtime_menu(), "check",
+                                side_effect=lambda engine,
+                                alt_lib_dirs=(), runner=None, env=None: {
+                                    "status": "ok", "engine": engine,
+                                    "devices": [{"id": "CUDA0", "name": "Fake GPU",
+                                                 "total_mib": 24576, "free_mib": 8192}],
+                                    "system_cudart": None,
+                                    "system_runtime_version": None,
+                                    "driver_version": "550.54.15",
+                                    "bundled": [], "fallback": None,
+                                    "list_devices_output": ""}):
                             getattr(ui, "show_" + fid.replace("-", "_"))()
                     elif fid == "igpu-check":
                         with mock.patch.object(igpu_check, "report",

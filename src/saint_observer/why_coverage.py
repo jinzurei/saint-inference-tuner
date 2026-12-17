@@ -75,7 +75,7 @@ WHY_COVERAGE = {
         "It checks whether an engine binary can see the GPU, so you can spot a CUDA runtime mismatch before you launch.",
         "It turns one engine inspection into a readable verdict with a fallback suggestion, without touching a runtime.",
         "The check only confirms a runtime mismatch when the check is exercised; it does not fix anything or claim a speed gain.",
-        "Reads the engine's libggml-cuda.so via ldd and parses the engine's --list-devices output; a bundled libcudart is detected next to the binary.",
+        "Reads the engine's libggml-cuda.so via ldd and parses the engine's --list-devices output; a bundled libcudart is detected next to the binary and in the parent opt directory.",
     ),
     "cold-experts": (
         "It estimates cache and placement needs for cold MoE experts before you configure their storage.",

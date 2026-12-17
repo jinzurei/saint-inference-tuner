@@ -50,6 +50,7 @@ COMMAND_TO_FEATURE = {
     "roofline": ("roofline",),
     "find-models": ("find-models",),
     "autofit": ("autofit",),
+    "cuda-runtime-check": ("cuda-runtime-check",),
     "speedcheck": ("speedcheck",),
     "ab33-replay": ("ab33-replay",),
     "findings": ("findings", "benchmarks"),

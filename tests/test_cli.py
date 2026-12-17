@@ -11,7 +11,7 @@ import tempfile
 import unittest
 
 SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src")
-SUBCOMMANDS = ('run', 'once', 'check', 'report', 'rotate-logs', 'apply', 'rollback', 'gguf-audit', 'weight-audit', 'weight-tune', 'snapshot', 'reasoning-guard', 'thinking-budget', 'gpu-unlock', 'bench-engines', 'route', 'export-results', 'cold-experts', 'cold-stream', 'bandwidth-pool', 'bandwidth-runtime', 'roofline', 'find-models', 'autofit', 'speedcheck', 'ab33-replay', 'start', 'ui', 'findings', 'memory', 'diagnose', 'tune', 'basalt', 'os', 'idle-hardware', 'igpu-check', 'npu-check', 'second-gpu', 'tensor-split', 'optane-snapshot', 'cpu-topology', 'nvfp4-hints', 'loop-plan', 'loop-drafting', 'memtruth', 'output-labels', 'identity', 'optane-experts', 'idle-drafter', 'cliff-replay', 'profile-slow', 'profile-store', 'specdecode', 'draft-policy', 'spec-candidates', 'cost-model', 'spec-policy', 'spec-run', 'restart-manager', 'metrics-source', 'dio-check', 'headroom', 'time-to-answer', 'speed-levers', 'turboquant', 'upgrade-stacker', 'prompt-cache', 'reuse-hints', 'graph-bar', 'cache-miss-warning', 'cliff-sampler', 'batch-tuning', 'engine-catalog', 'buckwell', 'engine-recommender', 'ternary-kernel', 'launch-snippets', 'cli-ui', 'describe')
+SUBCOMMANDS = ('run', 'once', 'check', 'report', 'rotate-logs', 'apply', 'rollback', 'gguf-audit', 'weight-audit', 'weight-tune', 'snapshot', 'reasoning-guard', 'thinking-budget', 'gpu-unlock', 'bench-engines', 'route', 'export-results', 'cold-experts', 'cold-stream', 'bandwidth-pool', 'bandwidth-runtime', 'roofline', 'find-models', 'autofit', 'cuda-runtime-check', 'speedcheck', 'ab33-replay', 'start', 'ui', 'findings', 'memory', 'diagnose', 'tune', 'basalt', 'os', 'idle-hardware', 'igpu-check', 'npu-check', 'second-gpu', 'tensor-split', 'optane-snapshot', 'cpu-topology', 'nvfp4-hints', 'loop-plan', 'loop-drafting', 'memtruth', 'output-labels', 'identity', 'optane-experts', 'idle-drafter', 'cliff-replay', 'profile-slow', 'profile-store', 'specdecode', 'draft-policy', 'spec-candidates', 'cost-model', 'spec-policy', 'spec-run', 'restart-manager', 'metrics-source', 'dio-check', 'headroom', 'time-to-answer', 'speed-levers', 'turboquant', 'upgrade-stacker', 'prompt-cache', 'reuse-hints', 'graph-bar', 'cache-miss-warning', 'cliff-sampler', 'batch-tuning', 'engine-catalog', 'buckwell', 'engine-recommender', 'ternary-kernel', 'launch-snippets', 'cli-ui', 'describe')
 TOP_FIELDS = ("schema_version", "program", "version", "subcommands", "environment",
               "files_written", "exit_codes", "engine_adapters", "safety")
 
@@ -217,6 +217,18 @@ class DescribeTests(unittest.TestCase):
             ["--free-vram", "--draft-weights", "--draft-kv",
              "--verify-buffer", "--safety-margin", "--direct-io",
              "--page-cache-churn", "--technical"])
+
+    def test_describe_cuda_runtime_check_flags_and_exit_codes(self):
+        manifest, _ = self.manifest()
+        command = next(s for s in manifest["subcommands"]
+                       if s["name"] == "cuda-runtime-check")
+        self.assertEqual(
+            [flag["name"] for flag in command["flags"]],
+            ["--engine", "--bundled", "--technical"])
+        codes = {entry["code"]: entry["subcommands"]
+                 for entry in manifest["exit_codes"]}
+        self.assertIn("cuda-runtime-check", codes[0])
+        self.assertIn("cuda-runtime-check", codes[2])
 
     def test_describe_autofit_flags_and_exit_codes(self):
         manifest, _ = self.manifest()

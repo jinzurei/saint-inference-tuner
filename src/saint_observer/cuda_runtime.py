@@ -118,13 +118,24 @@ def bundled_cudart(dir_path):
 
 
 def find_bundled_dirs(engine_path, explicit=None):
-    """Candidate bundled-runtime directories: the engine dir and an explicit one."""
+    """Candidate bundled-runtime directories: explicit, the engine dir, and
+    bundled libcudart directories next to the engine or in the parent opt
+    directory (the opt directory itself and its immediate subdirectories)."""
     dirs = []
     if explicit:
         dirs.append(os.path.abspath(explicit))
     engine_dir = os.path.dirname(os.path.abspath(engine_path)) if engine_path else None
     if engine_dir and os.path.isdir(engine_dir) and engine_dir not in dirs:
         dirs.append(engine_dir)
+    if engine_dir:
+        parent = os.path.dirname(engine_dir)
+        if os.path.isdir(parent) and os.path.basename(parent) == "opt":
+            if bundled_cudart(parent) and parent not in dirs:
+                dirs.append(parent)
+            for sub in sorted(os.listdir(parent)):
+                sub_dir = os.path.join(parent, sub)
+                if os.path.isdir(sub_dir) and bundled_cudart(sub_dir) and sub_dir not in dirs:
+                    dirs.append(sub_dir)
     return dirs
 
 
