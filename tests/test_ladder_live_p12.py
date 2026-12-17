@@ -129,26 +129,18 @@ class TestDraftRowsLeavePromptAlone(unittest.TestCase):
                 self.assertIsNone(up.get("factor_prompt"), up["id"])
 
 
-class TestStackedRowEstimate(unittest.TestCase):
-    def test_stacked_row_multiplies_factor_and_absolute_components(self):
-        # Bug 5: the stacked row showed no estimate because only factor rows
-        # were counted; the measured expert cache row now joins as implied
-        # factors. Decode multiplies; prefill moves only via the component
-        # that carries a prefill figure.
+class TestSeparateUpgradeRows(unittest.TestCase):
+    def test_upgrades_remain_separate_until_a_combination_is_measured(self):
         ladder = speed_ladder.build_ladder(laplace_current(), laplace_upgrades())
-        st = next(r for r in ladder["rows"] if r["kind"] == "stacked")
-        self.assertIsNone(st["no_estimate"])
-        self.assertEqual(st["shown_as"], "estimate")
-        self.assertEqual(st["basis"], "cost model")
-        self.assertTrue(st["name"].startswith("stacked: "))
-        ngram_fd = 35.8 / 29.4
-        cache_fd = 39.1 / 33.7
-        cache_fp = 481.9 / 331.0
-        self.assertAlmostEqual(st["decode_tps"]["value"],
-                               33.7 * ngram_fd * cache_fd, places=2)
-        self.assertAlmostEqual(st["prompt_tps"]["value"],
-                               331.0 * cache_fp, places=2)
-        self.assertIn("unverified", st["note"])
+        rows = ladder["rows"]
+        self.assertEqual(rows[-1]["kind"], "stacked")
+        self.assertIsNotNone(rows[-1]["no_estimate"])
+        cache = next(r for r in rows if r.get("upgrade_id") == "expert-cache-3gib")
+        ngram = next(r for r in rows if r.get("upgrade_id") == "ngram-mod")
+        self.assertEqual(cache["shown_as"], "measured")
+        self.assertEqual(cache["basis"], "measured on this machine")
+        self.assertEqual(ngram["shown_as"], "estimate")
+        self.assertEqual(ngram["basis"], "cost model")
 
 
 class TestCrossoverRowReusesMeasuredLadderNumbers(unittest.TestCase):

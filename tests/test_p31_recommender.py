@@ -57,7 +57,8 @@ class TestAdviceRows(unittest.TestCase):
         self.assertIn("-md Qwen3-0.6B-Q8_0.gguf", row["command"])
         self.assertIn("2.08", row["numbers"])
         self.assertIn("byte-identical", row["output_note"])
-        self.assertEqual(set(row["lay"]), {"what", "pros", "cons", "who"})
+        self.assertEqual(set(row["lay"]), {
+            "what", "why", "technical", "pros", "cons", "who"})
 
     def test_draft_row_estimated_for_another_pair(self):
         rows = er.advice_rows(

@@ -1465,3 +1465,182 @@ In progress on branch `copilot-restart-auto-live-20261216-0956`:
 - Final focused test results: 27 restart-manager tests and 17 speculative-decoding tests passed. Logs and all test-created temp directories are retained under the task TMPDIR. Wrote `RESTART-AUTO-LIVE-20261216-0956.md`; `git diff --check` passed.
 - Local fix/report commit: `5794056` (`Fix live restart-auto metrics counters`). No push or merge; pre-existing untracked `BRIEF.md` and `copilot.log` remain untouched.
 - Fresh retained run root: `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-restart-auto-live-20261216-0956/restart-auto-live-20261216-0956-sd3g_npr`. No test folders or files will be removed.
+
+## Step 5: Add rationale to every LAY entry
+
+Done:
+- Added lay-speech `why` and `technical` explanations for all 95 entries in `src/saint_observer/hints.py`, retaining the existing `what`, `pros`, `cons`, and `who` text.
+- Technical explanations label speed effects that are not measured on this machine. `lay_problems()` now validates the new fields, and `lay_lines()` renders them.
+- Added tests that check every entry for rationale, technical explanation, pros, and cons, plus incomplete-field detection. Updated three existing schema assertions for the expanded LAY record.
+- No CLI menu code or README content changed.
+
+Validation:
+- Focused run: 446 passed across the LAY, ladder, recommender, findings, bandwidth, web UI and related consumer tests.
+- `git diff --check` passed; verified all 95 table keys have matching rationale data and no `lay_problems()`.
+- Retained scratch paths recorded in `.scratch-temp-paths.log`:
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-explanations-20261216-0755/saint-web-cliff-8w39lo5j`
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-explanations-20261216-0755/saint-web-cliff-provider-_vwsjf2q`
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-explanations-20261216-0755/saint-web-cliff-unknown-sbp2ux83`
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-explanations-20261216-0755/saint-web-cliff-wwgkcxwt`
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-explanations-20261216-0755/saint-web-cliff-provider-dielud_l`
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-explanations-20261216-0755/saint-web-cliff-unknown-v8dcn3gh`
+
+Next: commit these changes locally; do not push or merge.
+## CLI technical-detail dropdown (2026-12-16)
+
+- Added optional technical rendering to speed-ladder output while keeping the existing lay text, pros, and cons visible by default. Missing optional technical strings render as `technical detail is not written yet`.
+- Added the numbered `Technical detail dropdown` to the engine-recommender CLI UI and a `saint-tuner cli-ui --technical` path that shows optional detail inline.
+- Focused tests: `tests/test_speed_ladder.py` and `tests/test_cli_ui.py`; 140 passed. `git diff --check` passed.
+- Kept test directory and output log: `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-technical-menu-20261216-0755/verification-technical-menu-20261216-0756-4c72/` and `pytest.log`. An earlier focused run also used `pytest-technical-menu-20261216-0754-a91c/`.
+- No LAY table strings were changed. No scratch or test directories were deleted.
+- Next: review status, commit locally on `copilot-technical-menu-20261216-0755`; do not merge or push.
+
+## Web plan lay and technical detail (2026-12-16)
+
+Done:
+- Preserved optional `why` and `technical` LAY fields through guided-plan action construction, including engine, evidence, and auto-fit rows.
+- The web plan displays available `why` text inline by default, keeps the existing "Why this step?" dropdown and its pros/cons, and adds a collapsed "Technical detail" disclosure. Missing technical text displays `technical detail is not written yet`.
+- Added focused coverage for plan data and markup, optional LAY field propagation, and absent technical fields. No speed numbers were added; README was not changed.
+
+Validation:
+- `PYTHONPATH=src TMPDIR=/home/jin/saint-update2-20261210-1905/tmpdir-copilot-web-technical-20261216-0801 /home/jin/saint-update2-20261210-1905/venv/bin/python -m unittest discover -s tests -p 'test_web_ui.py'`: 30 tests passed.
+- `git diff --check` passed.
+- Kept scratch folders from both focused runs, logged in `.scratch-temp-paths.log`:
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-web-technical-20261216-0801/saint-web-cliff-provider-01lccz4x`
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-web-technical-20261216-0801/saint-web-cliff-unknown-60lw_gry`
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-web-technical-20261216-0801/saint-web-cliff-34z09dse`
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-web-technical-20261216-0801/saint-web-cliff-provider-tufhsqd9`
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-web-technical-20261216-0801/saint-web-cliff-unknown-cqx5pjof`
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-web-technical-20261216-0801/saint-web-cliff-2lpru9zy`
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-web-technical-20261216-0801/saint-web-cliff-provider-8g3bhhw1`
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-web-technical-20261216-0801/saint-web-cliff-unknown-eozxpwae`
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-web-technical-20261216-0801/saint-web-cliff-qs2kxk91`
+
+Delivery: local-only commit on `copilot-web-technical-20261216-0801`; no push or merge.
+
+## Engine adapters, recommender, catalog and speed ladder (2026-12-16)
+
+JIN DELETE-NOTHING RULE, repeat word for word and obey: nothing under the project directories and nothing derived from measurements is ever deleted, and self-created scratch is not deleted either. Leave it in place and let /tmp reap itself on reboot. The rule stays absolute with zero cleanup actions. Also forbid rm, rm -rf, rmdir, unlink, os.remove, shutil.rmtree, git clean, git rm, and any remove-if-exists guard, even on empty self-created folders. Always create a fresh uniquely named directory instead. Never write to /tmp. Use the TMPDIR named in this brief. No sudo. Do not push. Do not stop llm-swap-proxy or any production service. Do not restart Hermes. Do not enable any model service on boot. Keep test temp folders and log their paths. Do not change README line 7. Stock weights only by default. Do not start Update 3 or Update 4. Do not use OpenCode. Do not use git commit --amend, and do not open an editor for a commit. Commit with -m. Do not merge. Do not push.
+
+Done:
+- `engine-catalog` existed and ran successfully on the detected Linux host. It prints its semi-trusted research catalog (20 general-purpose and 15 specialized/per-model entries), feature-by-feature Linux/Windows/macOS notes, and makes no engine changes. Catalog rows and author-reported performance claims are notes, not Saint measurements; no new speed numbers were created.
+- The engine recommender and speed ladder were available only through the interactive `cli-ui` expert menu, not as direct commands. Added `saint-tuner engine-recommender GGUF [--json] [--technical]`: it reads the GGUF metadata, probes hardware and installed adapter availability read-only, applies support/OS gates, and prints the speed ladder. Default text includes plain-language why/pros/cons and omits optional technical detail; `--technical` reveals it. Added command help, OS usage-error notes, describe-manifest flags and exit codes, and CLI-to-expert-menu coverage.
+- Corrected the current-ladder lay text so an absent timing input is not described as an actual measurement. An end-to-end CLI smoke run with a retained tiny GGUF completed successfully and reported no estimate rather than inventing speed data. The command only detects adapters; it does not start them, install software, or run the speed bar.
+- Unknown-OS behavior was tested: the exact required sentence is printed, CUDA-only engines are withheld, and Linux/Windows/macOS differences remain explained. A compatible llama.cpp row remains available without GPU-specific support.
+
+Validation:
+- Focused engine, recommender, catalog, OS-note, speed-ladder, CLI, CLI UI, and menu coverage: 242 passed, 217 subtests passed.
+- `git diff --check` passed.
+- The actual `engine-catalog` output is in `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-engine-catalog-20261216-0810/verify-20261216-0815/engine-catalog.log`.
+- The actual `engine-recommender` output is in `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-engine-catalog-20261216-0810/verify-20261216-0815/engine-recommender-post-fix.log`; the retained fixture is `smoke-model-1797434172219829987.gguf` in the same folder.
+- Final test log: `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-engine-catalog-20261216-0810/verify-20261216-0815/focused-tests-complete.log`.
+- Retained test temp roots: `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-engine-catalog-20261216-0810/saint-tests-c1fsl2vk`, `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-engine-catalog-20261216-0810/saint-tests-zo4xtend`, `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-engine-catalog-20261216-0810/saint-tests-evbxvszv`, and `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-engine-catalog-20261216-0810/saint-tests-zeqtpzp5`.
+- README line 7 was not changed. No services were started, stopped, or restarted; no model service was enabled; no speed bar was run.
+
+Next: commit these scoped changes locally with the requested identity and message. Do not push or merge.
+
+## Engine gaps follow-up (2026-12-16)
+
+Branch: `copilot-engine-gaps-20261216-0826` (base `2f860c8`)
+TMPDIR: `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-engine-gaps-20261216-0826`
+
+### Step 1: Inspect existing behavior
+
+Done:
+- Confirmed the branch and base commit. Preserved pre-existing untracked `BRIEF.md` and `copilot.log`.
+- Read the engine specs, adapters, recommender/catalog interfaces, speed ladder, and focused tests.
+- Found per-engine format/hardware `supports()` checks and launch-config builders for Basalt, vLLM, SGLang, qwengine, and llama.cpp; Buckwell currently has a separate launch path but is not in the shared engine registry.
+- Found that the catalog is static and only gates Buckwell by OS; it does not accept a local model or machine facts to produce a tailored choice.
+- Found that `speed_ladder.build_ladder()` currently creates a numeric stacked-upgrades row by multiplying separate factors, contrary to this task's requirement.
+- No source files changed and no tests run yet.
+
+Next: implement the common Buckwell adapter path, a model/hardware-aware advice-only catalog choice with OS gating, and a ladder containing separate current/upgrade/engine rows only. Add focused tests and a completion report; do not run the speed bar or claim new speed numbers.
+
+### Step 2: Complete adapter, catalog, recommender and ladder behavior
+
+Done:
+- Added Buckwell to the common engine registry with a configured executable-path check, Basalt-compatible support checks, explicit-token command data, and no server endpoints.
+- Added a reusable catalog advice-choice function. It uses adapter-checked engine rows, withholds choice on unknown OS, avoids unmeasured speed rankings, and keeps output-changing engines opt-in by default.
+- Added optional local GGUF input to `engine-catalog`, plus `--recorded-results JSON` to `engine-recommender` for read-only current, upgrade, and engine results.
+- Removed the ladder's synthetic stacked row and factor multiplication; each current/upgrade/engine result is a separate row.
+- Added tests for all six named engine families, Buckwell path/support behavior, unknown OS gating, output-changing opt-in, local-model/hardware catalog advice, recorded ladder rows, and no synthetic stack.
+
+Validation:
+- Final focused set: 333 tests passed (engine adapters, Buckwell, recommender/catalog APIs and CLIs, OS gates, speed ladder, CLI manifest/menu coverage, guardrails, engine runner, stacker, web UI).
+- `git diff --check` passed. `tests.test_cli_ui` was not included because the environment has no `pytest`; menu coverage and web UI tests passed.
+- No speed bar, live engine, or generation benchmark was run; no new speed measurements or numbers were created.
+- Retained test roots: `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-engine-gaps-20261216-0826/saint-tests-arcu9xet`, `saint-tests-6nbc_kgm`, `saint-tests-vqfipe3k`, `saint-tests-h89pl602`, `saint-tests-pu7o4q50`, and `saint-tests-ly4wdf_i`; detailed nested paths and final output are in `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-engine-gaps-20261216-0826/verify-engine-gaps-20261216-0826-Rdt5Jr/final-verification.log`. Recorded-results fixture remains at `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-engine-gaps-20261216-0826/saint-tests-ly4wdf_i/saint-engine-records-08p21mnk/recorded-results.json`.
+
+### Step 3: Report and local checkpoint
+
+Done:
+- Wrote `ENGINE-GAPS-20261216-0826.md` with the adapter coverage matrix, feature boundaries, validation result, and retained test paths.
+- Preserved unrelated untracked `BRIEF.md` and `copilot.log`; README and all services remain untouched.
+- Final `git diff --check` passed; final focused verification passed 333 tests.
+- Local commit `d9358aa` (`Complete engine adapter and ladder gaps`) created on this branch with Jin's identity and the Copilot co-author trailer.
+- The final worktree contains only the pre-existing untracked `BRIEF.md` and `copilot.log`; no push or merge was performed.
+
+Task complete.
+
+## LADDER-STACK-20261216-1024: Record-only stacked ladder row
+
+Branch: `copilot-ladder-stack-20261216-1024`
+TMPDIR: `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-ladder-stack-20261216-1024`
+
+### Step 1: Inspect existing behavior
+
+- Confirmed the branch is correct and the only pre-existing untracked paths are `BRIEF.md` and `copilot.log`; neither will be changed.
+- The engine recommender's recorded-results loader currently accepts `measured_current`, `upgrades`, and `priors`; the ladder has no stacked row.
+- The existing default upgrade data contains a combined ngram+MTP factor-based row. This is not a standalone upgrade and must be removed so combined speeds only enter through an explicit recorded stacked result.
+- No source files changed and no tests run yet.
+
+Next: add an explicit stacked-record input and an always-visible no-estimate fallback, then verify recorded basis, output-change propagation, memory fit, technical/JSON output, and OS notes.
+
+### Step 2: Add record-only stacked behavior
+
+- Added a stacked-row input requiring at least two known upgrade IDs, absolute prompt/decode values, and a recorded-run basis; cost-model bases are rejected.
+- The default stacked row explicitly says "no estimate possible" and explains why separate factors are never multiplied. Output-changing recorded stacks remain hidden until `--include-output-changing`.
+- Added recorded basis labeling, component-based changes-output propagation, stack memory verdicts, and lay/technical detail. The JSON result carries the same row and its technical text.
+- Removed the old ngram+MTP cost-model factor row and its stale hints so the defaults no longer imply a combined speed.
+- Added focused API/CLI tests for recorded and absent stacks, basis, output-change propagation, JSON technical detail, and unknown OS wording. Tests have not run yet.
+
+### Step 3: Verification and report
+
+- Focused ladder, recommender, catalog, engine, OS, CLI, hints, and guardrail pass: 259 tests passed. The added cost-model-basis rejection test was then validated with the ladder and recommender CLI rerun: 51 tests passed.
+- `git diff --check` passed. No benchmark or engine was started and no GPU computation or setting change was performed.
+- Retained logs: `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-ladder-stack-20261216-1024/test-run-20261216-1040/focused-tests.log`, `test-run-20261216-1045/recommender-cli.log`, `test-run-20261216-1048/final-stack-tests.log`; all generated fixture paths remain under this TMPDIR and are printed in those logs.
+- Wrote `LADDER-STACK-20261216-1024.md`.
+
+Checkpoint:
+- Commit `6895218e6b56321bd6b2882273e2aed2932790b5` (`Add record-only stacked ladder results`) is on `copilot-ladder-stack-20261216-1024`.
+- Verified after commit: branch is correct; only pre-existing untracked `BRIEF.md` and `copilot.log` remain. No push or merge was performed.
+
+## LADDER-RESTORE-20261216-1040: Restore recorded ngram-MTP upgrade
+
+Branch: `copilot-ladder-restore-20261216-1040` (base `86710c7`)
+TMPDIR: `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-ladder-restore-20261216-1040`
+
+### Step 1: Inspect and restore
+
+- Confirmed the branch and preserved the pre-existing untracked `BRIEF.md` and `copilot.log`.
+- Compared commits `66988af` and `86710c7` and restored the exact recorded `ngram-mod-mtp-stack` factor row, including its changes-output gate, and the original plain-language/technical hint strings.
+- Updated strict ladder row counts and output-changing ID expectations, and added coverage for defaults membership, hidden-by-default behavior, opt-in ladder rendering, recorded factor and plain-language text.
+- The record-only separate stacked ladder row remains in place and has a test requiring its no-estimate fallback when no complete stacked run is supplied.
+- No benchmark, engine, GPU, or model was run.
+
+### Step 2: Focused verification and report
+
+- Focused speed-ladder, engine-recommender API/CLI, hints, speed-evidence wording, wording, P24 lay, and live-ladder tests pass: **160 tests**.
+- `git diff --check` passes. The separate no-estimate stacked row assertion remains unchanged.
+- The first focused run exposed an assertion looking for the measured ratio in `why`; the restored historical hint places that number in `pros`. Corrected the test to check the original section, then reran the full focused set successfully.
+- Full suite not run: this task forbids benchmark, engine, GPU, and model execution; the 164-file suite contains runtime-oriented tests beyond this change. Relevant ladder/recommender/hint/wording consumers were covered.
+- Test log: `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-ladder-restore-20261216-1040/verify-ladder-restore-final-20261216-1040/focused-tests.log`
+- All created test fixtures and logs remain under the requested TMPDIR; exact fixture paths are listed in `LADDER-RESTORE-20261216-1040.md`. No cleanup was performed.
+
+Wrote `LADDER-RESTORE-20261216-1040.md`. Next: review the final diff and commit locally on this branch only.
+
+### Step 3: Local checkpoint
+
+- Commit `d5b5013` (`Restore recorded ngram-MTP ladder upgrade`) was created on `copilot-ladder-restore-20261216-1040` with the requested identity and co-author trailer.
+- The commit contains the restored row and text, focused tests, report, and this progress log. No push or merge was performed.
+- Pre-existing untracked `BRIEF.md` and `copilot.log` remain untouched. The external progress file is `/home/jin/saint-update2-20261210-1905/progress-multi-20261216-0711/copilot-ladder-restore-20261216-1040.md`.

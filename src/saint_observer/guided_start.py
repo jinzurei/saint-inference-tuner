@@ -13,7 +13,8 @@ through three steps and prints one ordered plan:
                 (engine_recommender.recommend), and, when the chosen
                 model is a readable GGUF, the cold-expert and
                 bandwidth-pool advice. Every action carries its lay dict
-                (what, pros, cons, who).
+                (what, pros, cons, who), plus why and technical when
+                available.
 
 Without --apply this prints advice and changes nothing. With --apply it
 needs explicit approval (--yes, or an interactive y typed on a real
@@ -309,11 +310,24 @@ def _action(aid, title, lay, command=None, expert=None):
     a = {"id": aid, "title": title,
          "what": lay["what"], "pros": lay["pros"], "cons": lay["cons"],
          "who": lay["who"]}
+    for field in ("why", "technical"):
+        if isinstance(lay.get(field), str):
+            a[field] = lay[field]
     if command:
         a["command"] = command
     if expert:
         a["expert"] = expert
     return a
+
+
+def _action_lay(lay):
+    """Keep optional LAY explanations while filling the plan's required text."""
+    action_lay = {k: lay.get(k) or LAY_ENGINE_FALLBACK[k]
+                  for k in ("what", "pros", "cons", "who")}
+    for field in ("why", "technical"):
+        if isinstance(lay.get(field), str):
+            action_lay[field] = lay[field]
+    return action_lay
 
 
 def build_plan(dirs=None, model=None, expert=False, deps=None,
@@ -481,8 +495,7 @@ def _autofit_action(chosen, hw, deps, add, notes, memory=None,
     else:
         title = "Auto-fit: over the limit, with ways to make it fit"
     act = add("autofit", title,
-              {k: lay.get(k) or LAY_ENGINE_FALLBACK[k] for k in
-               ("what", "pros", "cons", "who")},
+              _action_lay(lay),
               command=command,
               expert="\n".join(lines))
     if not plan.get("fits"):
@@ -523,8 +536,7 @@ def _engine_actions(chosen, hw, deps, add, notes):
             nums.append("note: %s" % row["note"])
         add("engine-%s" % row["engine"],
             "Engine: %s" % row["engine"],
-            {k: lay.get(k) or LAY_ENGINE_FALLBACK[k] for k in
-             ("what", "pros", "cons", "who")},
+            _action_lay(lay),
             expert="; ".join(nums) if nums else None)
     for x in rec.get("not_installed", []):
         notes.append("engine %s is not installed; Saint never installs "
@@ -601,8 +613,7 @@ def _evidence_actions(chosen, hw, scan_result, add, notes,
             if command is None:
                 continue
         act = add("evidence-%s" % row["id"], row["title"],
-                  {k: lay.get(k) or LAY_ENGINE_FALLBACK[k] for k in
-                   ("what", "pros", "cons", "who")},
+                  _action_lay(lay),
                   command=command,
                   expert=row.get("numbers"))
         act["label"] = row.get("label")

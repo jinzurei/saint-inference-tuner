@@ -52,9 +52,7 @@ class TestLadderNgramModWording(unittest.TestCase):
         line = next(ln for ln in text.splitlines() if ln.startswith("ngram-mod"))
         self.assertIn("unproven", line)
         self.assertNotRegex(line, r"\bno\b")
-        stacked = next(ln for ln in text.splitlines() if ln.startswith("stacked:"))
-        if "ngram-mod" in stacked:
-            self.assertIn("unproven", stacked)
+        self.assertNotIn("stacked:", text)
 
     def test_default_spec_value_is_unchanged(self):
         self.assertEqual(ladder_defaults.DEFAULT_SPEC, "ngram-mod")
@@ -145,30 +143,16 @@ class TestFindingsRowsMatchTheBarEvidence(unittest.TestCase):
         self.assertEqual(rows["u2-nodraft-long-prefill"]["label"], "lossless")
 
 
-class TestStackedLadderAndHintWording(unittest.TestCase):
-    def test_stacked_row_note_states_non_repeat_and_unproven_identity(self):
+class TestNoStackedLadderEstimate(unittest.TestCase):
+    def test_combined_upgrades_are_not_given_a_synthetic_ladder_estimate(self):
         from saint_observer import speed_ladder
         ladder = speed_ladder.build_ladder(
             current=ladder_defaults.laplace_current(),
             upgrades=ladder_defaults.laplace_upgrades(),
         )
         stacked = next(r for r in ladder["rows"] if r["kind"] == "stacked")
-        self.assertIn("ngram-mod", stacked["name"])
-        self.assertEqual(stacked.get("output_identity"), "unproven")
-        self.assertIn("did not repeat", stacked["note"])
-        self.assertIn("unproven", stacked["note"])
-        self.assertIn("lossless Update 2 bar", stacked["note"])
-        rendered = speed_ladder.render_text(ladder)
-        note_line = next(ln for ln in rendered.splitlines()
-                         if "output identity is unproven" in ln)
-        self.assertIn("did not repeat", note_line)
-
-    def test_stacked_lay_entry_does_not_call_unproven_stack_safe_or_neutral(self):
-        lay = hints.lay("ladder:stacked")
-        self.assertNotIn("output-neutral upgrades", lay["what"])
-        self.assertNotIn("safe upgrades", lay["who"])
-        self.assertIn("did not repeat", lay["cons"])
-        self.assertIn("unproven", lay["cons"])
+        self.assertIsNotNone(stacked["no_estimate"])
+        self.assertNotIn("stacked:", speed_ladder.render_text(ladder))
 
     def test_method_speculative_drafting_pros_says_one_repetition(self):
         lay = hints.lay("method:speculative_drafting")

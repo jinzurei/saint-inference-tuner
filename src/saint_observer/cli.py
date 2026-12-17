@@ -136,6 +136,7 @@ BATCH_TUNING_EXAMPLES = """examples:
 
 ENGINE_CATALOG_EXAMPLES = """examples:
   saint-tuner engine-catalog
+  saint-tuner engine-catalog ~/models/model.gguf
   saint-tuner engine-catalog --json
 """
 
@@ -146,6 +147,13 @@ BUCKWELL_EXAMPLES = """examples:
   saint-tuner buckwell --model PATH --tokens 1,2,3 --max-new 32 --run
   saint-tuner buckwell --model PATH --tokens 1,2,3 --max-new 32 --matched-plan --reproducible
   saint-tuner buckwell --model PATH --tokens 1,2,3 --json
+"""
+
+ENGINE_RECOMMENDER_EXAMPLES = """examples:
+  saint-tuner engine-recommender ~/models/model.gguf
+  saint-tuner engine-recommender ~/models/model.gguf --technical
+  saint-tuner engine-recommender ~/models/model.gguf --json
+  saint-tuner engine-recommender ~/models/model.gguf --recorded-results results.json
 """
 
 SPEC_POLICY_EXAMPLES = """examples:
@@ -468,6 +476,8 @@ def usage_error_os_notes(argv):
             return joined(oslayer.engine_notes(sensor))
         if command == "buckwell":
             return joined(oslayer.engine_notes(sensor, ("basalt",)))
+        if command == "engine-recommender":
+            return joined(oslayer.engine_notes(sensor))
         if command in ("gguf-audit",):
             from . import gguf_audit, osport
             return joined(gguf_audit.os_notes(sensor.get("os", "unknown") if isinstance(sensor, dict) else "unknown"))
@@ -1924,9 +1934,13 @@ def build_parser(prog=None):
         help="advice only: list semi-trusted inference engines and their trust/output labels",
         description=("Print the semi-trusted engine catalog with trust tier, hardware, formats, "
                      "speculative-decoding support, winning regime and source for each entry. "
+                     "Optionally provide a local GGUF to include a machine/model-aware, "
+                     "advice-only engine choice. "
                      "This is advice only: Saint never launches, downloads, installs or switches "
                      "an engine."),
         epilog=_ex(ENGINE_CATALOG_EXAMPLES, prog), formatter_class=_Fmt)
+    ec.add_argument("model", nargs="?", metavar="GGUF",
+                    help="optional local GGUF for a hardware-aware advice-only choice")
     ec.add_argument("--json", action="store_true", help="print the catalog as JSON")
 
     from . import buckwell_cli
@@ -1992,6 +2006,20 @@ def build_parser(prog=None):
                     type=buckwell_cli.parse_float_in_range(0.5, 4096.0, "--memory-cap-gib"),
                     metavar="GIB", help="wrap --run in a systemd user scope with this MemoryMax cap")
     bw.add_argument("--json", action="store_true", help="print the launch plan or --run result as JSON")
+    from . import engine_recommender_cli
+    er = sp.add_parser(
+        "engine-recommender",
+        help="recommend compatible engines and show the speed ladder (advice only)",
+        description=("Read a local GGUF header and detect installed engine adapters, "
+                     "optionally read recorded ladder results, then print compatibility "
+                     "advice and the speed ladder. Saint "
+                     "does not start or install an engine. Plain-language reasons, "
+                     "pros and cons are shown by default; optional technical detail "
+                     "is available with --technical. OS notes explain Linux, Windows "
+                     "and macOS differences and unknown support."),
+        epilog=_ex(ENGINE_RECOMMENDER_EXAMPLES, prog),
+        formatter_class=_Fmt)
+    engine_recommender_cli.add_arguments(er)
 
     sp.add_parser(
         "ternary-kernel",
@@ -2036,7 +2064,9 @@ def build_parser(prog=None):
                                     "observer sample printed once. "
                                     "Advice only by default: "
                                     "nothing is started, stopped or changed, and every save asks for your "
-                                    "explicit approval. When stdin is not a terminal, prints the simple plan or "
+                                    "explicit approval. Engine-recommender rows show the lay explanation, pros "
+                                    "and cons by default; a numbered technical detail dropdown reveals optional "
+                                    "technical text. Pass --technical to show it inline when available. When stdin is not a terminal, prints the simple plan or "
                                     "a clear message and exits. Works on Linux, Windows and macOS terminals. "
                                     "Exit code: 0 ok, 2 bad input.",
                         epilog=_ex(CLI_UI_EXAMPLES, prog), formatter_class=_Fmt)
@@ -2047,6 +2077,8 @@ def build_parser(prog=None):
     cui.add_argument("--state-dir", default=None, metavar="DIR",
                      help="where approved settings and saved profiles are written "
                           "(default: $SAINT_STATE_DIR, else the platform state folder)")
+    cui.add_argument("--technical", action="store_true",
+                     help="show optional technical explanations inline in the engine recommender")
 
     sp.add_parser("describe", help="print a JSON manifest describing this tool (for agents)",
                   description="Print a JSON manifest (schema_version 1) describing the whole tool: "
@@ -2458,12 +2490,28 @@ def _ui_main(a, ap):
 def _engine_catalog_main(a, ap):
     """Print the semi-trusted engine catalog as advice only."""
     from . import engine_recommender, oslayer
-    result = engine_recommender.semi_trusted_catalog(oslayer.detect())
+    sensor = oslayer.detect()
+    try:
+        if a.model:
+            from . import find_models, guided_start
+            hardware = find_models.detect_hardware()
+            machine = guided_start._machine_from_hardware(hardware)
+            model = engine_recommender.model_facts_from_gguf(a.model)
+            result = engine_recommender.semi_trusted_catalog(
+                sensor, machine=machine, model=model)
+        else:
+            result = engine_recommender.semi_trusted_catalog(sensor)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        print("error: could not build the engine catalog choice: %s" % exc,
+              file=sys.stderr)
+        print("\n".join(oslayer.engine_notes(sensor)), file=sys.stderr)
+        return 2
     if a.json:
         from .engines import catalog
         rows = list(result["general"]) + list(result["specialized"])
         output = json.loads(catalog.catalog_json(rows))
-        for key in ("buckwell_note", "os_notes"):
+        for key in ("buckwell_note", "os_notes", "machine", "model",
+                    "choice"):
             if key in result:
                 output[key] = result[key]
         print(json.dumps(output, indent=2))
@@ -2648,6 +2696,9 @@ def _main(argv=None):
             text, rc = buckwell_cli.render_with_status(a, sensor=sensor)
         print(text)
         return rc
+    if cmd == "engine-recommender":
+        from . import engine_recommender_cli
+        return engine_recommender_cli.cmd_engine_recommender(a)
     if cmd == "ternary-kernel":
         from . import ternary_kernel
         return ternary_kernel.cmd_ternary_kernel()

@@ -237,12 +237,13 @@ class CliUi:
     """Numbered terminal menu. Streams and dependencies are injectable."""
 
     def __init__(self, stdin=None, stdout=None, stderr=None, deps=None,
-                 is_tty=None):
+                 is_tty=None, technical=False):
         self.stdin = stdin if stdin is not None else sys.stdin
         self.out = stdout if stdout is not None else sys.stdout
         self.err = stderr if stderr is not None else sys.stderr
         self.deps = deps or CliUiDeps()
         self._is_tty = is_tty
+        self.technical = technical
         self.current_plan = None
 
     def tty_present(self):
@@ -1617,9 +1618,17 @@ class CliUi:
             self.write("Invalid recorded results: %s" % exc)
             return
         self.write(engine_recommender.render_lay_text(result))
-        if _apply.approved(self.ask("Show technical detail? [y/N]: ")):
+        if self.technical:
             self.write("\nTechnical detail:")
-            self.write(engine_recommender.render_text(result))
+            self.write(engine_recommender.render_text(result, technical=True))
+        else:
+            choice = self.ask_choice(
+                "Technical detail dropdown: 1. Show technical detail, "
+                "2. Continue [1-2]: ", 1, 2)
+            if choice == 1:
+                self.write("\nTechnical detail:")
+                self.write(engine_recommender.render_text(result))
+                self.write(engine_recommender.render_technical_text(result))
 
     def show_speed_levers(self):
         from . import speed_levers
@@ -2549,7 +2558,7 @@ def cmd_cli_ui(args, stdin=None, stdout=None, stderr=None, deps=None,
         model=getattr(args, "model", None),
         state_dir=getattr(args, "state_dir", None))
     ui = CliUi(stdin=stdin, stdout=stdout, stderr=stderr, deps=deps,
-               is_tty=is_tty)
+               is_tty=is_tty, technical=getattr(args, "technical", False))
     return ui.run()
 
 

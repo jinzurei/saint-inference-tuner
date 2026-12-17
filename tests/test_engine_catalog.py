@@ -79,6 +79,36 @@ class TestQwengineGuard(unittest.TestCase):
 
 
 class TestAdviceOnly(unittest.TestCase):
+    def test_catalog_choice_api_needs_checked_rows_and_withholds_unknown_os(self):
+        choice = catalog.advice_choice(
+            {"gpu_name": "G"}, {"file_name": "m.gguf"},
+            [{"engine": "llama.cpp", "support": "yes", "installed": True}],
+            {"os": "unknown", "features": {}})
+        self.assertIsNone(choice["engine"])
+        self.assertEqual(choice["status"], "withheld")
+        self.assertIn(oslayer.UNKNOWN_PHRASE, choice["reason"])
+        with self.assertRaises(ValueError):
+            catalog.advice_choice({}, {}, ["not an engine row"],
+                                   {"os": "linux"})
+
+    def test_choice_keeps_output_changing_engine_opt_in(self):
+        rows = [
+            {"engine": "buckwell", "support": "yes", "installed": True,
+             "changes_output": True},
+        ]
+        choice = catalog.advice_choice(
+            {"gpu_name": "G"}, {"file_name": "m.basalt"}, rows,
+            {"os": "linux", "features": {"basalt": True}})
+        self.assertIsNone(choice["engine"])
+        self.assertEqual(choice["status"], "withheld")
+        opted_in = catalog.advice_choice(
+            {"gpu_name": "G"}, {"file_name": "m.basalt"}, rows,
+            {"os": "linux", "features": {"basalt": True}},
+            include_output_changing=True)
+        self.assertEqual(opted_in["engine"], "buckwell")
+        self.assertEqual(opted_in["status"], "compatible candidate")
+        self.assertTrue(opted_in["changes_output"])
+
     def test_recommender_exposes_the_catalog_as_advice(self):
         out = engine_recommender.semi_trusted_catalog()
         self.assertIn("advice only", out["advice"])
@@ -100,6 +130,40 @@ class TestAdviceOnly(unittest.TestCase):
                       out["text"])
         self.assertTrue(any(row["name"] == "buckwell"
                             for row in out["specialized"]))
+
+    def test_catalog_accepts_local_model_and_hardware_for_advice_only_choice(self):
+        detected = [
+            {"engine": name, "installed": False, "install_hint": None}
+            for name in ("llama.cpp", "llama.cpp-crossover", "qwengine",
+                         "basalt", "buckwell", "vllm", "sglang")
+        ]
+        out = engine_recommender.semi_trusted_catalog(
+            {"os": "linux", "features": {"basalt": True}},
+            machine={"gpu_name": "Example GPU", "vram_mb": 16384,
+                     "ram_mb": 32768},
+            model={"format": "gguf", "file_name": "local.gguf",
+                   "architecture": "llama", "file_size": 1024},
+            detected=detected)
+        self.assertEqual(out["choice"]["engine"], "llama.cpp")
+        self.assertTrue(out["choice"]["advice_only"])
+        self.assertEqual(out["model"]["file_name"], "local.gguf")
+        self.assertIn("advice-only engine choice: llama.cpp", out["text"])
+
+    def test_catalog_withholds_choice_when_os_is_unknown(self):
+        out = engine_recommender.semi_trusted_catalog(
+            {"os": "unknown", "features": {}},
+            machine={"gpu_name": "Example GPU", "vram_mb": 16384,
+                     "ram_mb": 32768},
+            model={"format": "gguf", "file_name": "local.gguf",
+                   "architecture": "llama", "file_size": 1024})
+        self.assertIsNone(out["choice"]["engine"])
+        self.assertEqual(out["choice"]["status"], "withheld")
+        self.assertIn(oslayer.UNKNOWN_PHRASE, out["choice"]["reason"])
+
+    def test_catalog_requires_model_and_machine_together(self):
+        with self.assertRaises(ValueError):
+            engine_recommender.semi_trusted_catalog(
+                machine={"gpu_name": "Example GPU"})
 
     def test_the_module_has_no_execution_or_delete_primitives(self):
         path = os.path.join(SRC, "saint_observer", "engines", "catalog.py")

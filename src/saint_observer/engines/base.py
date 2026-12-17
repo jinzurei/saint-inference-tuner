@@ -1,7 +1,7 @@
 """Engine adapters (build step 40): detection and launch config only.
 
-One EngineSpec per engine (llama.cpp stock, llama.cpp crossover, qwengine,
-Basalt, vLLM, SGLang). An adapter answers four questions:
+One EngineSpec per engine (llama.cpp stock and crossover, qwengine, Basalt,
+Buckwell, vLLM, SGLang). An adapter answers four questions:
 
   detect      is the engine installed (a binary on PATH via shutil.which, or
               a Python package via importlib.util.find_spec)? Detection never
@@ -98,7 +98,9 @@ def detect(spec, which=None, find_spec=None):
 
 
 def endpoints(spec, port=None, host="127.0.0.1"):
-    """Health and metrics URLs for a server of this engine on 127.0.0.1."""
+    """Health and metrics URLs, or None when this engine is not a server."""
+    if not spec.health_path and not spec.metrics_path:
+        return {"health": None, "metrics": None}
     port = spec.default_port if port is None else port
     base = "http://%s:%d" % (host, port)
     return {"health": base + spec.health_path, "metrics": base + spec.metrics_path}

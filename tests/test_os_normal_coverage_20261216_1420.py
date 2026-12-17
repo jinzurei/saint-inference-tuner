@@ -513,6 +513,8 @@ class NormalOutputCoverageTests(unittest.TestCase):
             ("idle-drafter",): lambda n: self.run_cli(["idle-drafter"], n),
             ("cliff-replay",): lambda n: self.run_cli(["cliff-replay", self.cliff], n),
             ("ab33-replay",): lambda n: self.run_cli(["ab33-replay"], n),
+            ("engine-recommender",): lambda n: self.run_cli(
+                ["engine-recommender", self.g], n),
             ("profile-slow",): lambda n: self.run_cli(["profile-slow"], n),
             ("profile-store",): lambda n: self.run_cli(
                 ["profile-store", "--store", self.store], n),

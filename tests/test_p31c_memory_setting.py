@@ -601,7 +601,8 @@ class TestWebUiMemory(unittest.TestCase):
         self.assertEqual(labels, ["system and apps", "Saint can use",
                                   "kept free for your desktop"])
         self.assertIn("warning_text", d)
-        self.assertEqual(set(d["lay"]), {"what", "pros", "cons", "who"})
+        self.assertEqual(set(d["lay"]), {
+            "what", "why", "technical", "pros", "cons", "who"})
 
     def test_post_without_confirm_refused(self):
         code, body = self.post("/api/memory", {"cap_gib": 13.5})

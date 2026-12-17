@@ -27,6 +27,7 @@ abliterated checkpoint. The qwengine row carries this guard in its "note".
 import json
 
 from saint_observer import hints
+from saint_observer import oslayer
 
 GENERAL = "general"
 SPECIALIZED = "specialized"
@@ -384,6 +385,78 @@ def by_name(name):
             return row
     raise ValueError("unknown engine %r (catalog: %s)"
                      % (name, ", ".join(r["name"] for r in CATALOG)))
+
+
+def advice_choice(machine, model, engine_rows, os_sensor=None,
+                  current_engine="llama.cpp",
+                  include_output_changing=False):
+    """Return a conservative advice-only choice from compatibility and records.
+
+    The rows must already be checked by the engine adapters. Unknown OS
+    detection withholds the choice; measured decode results can select only
+    among compatible installed engines. Without a comparison, keep the
+    current supported engine rather than inventing a speed ranking.
+    """
+    if not isinstance(machine, dict):
+        raise ValueError("machine must be a dict")
+    if not isinstance(model, dict):
+        raise ValueError("model must be a dict")
+    if not isinstance(engine_rows, (list, tuple)):
+        raise ValueError("engine_rows must be a list or tuple")
+    if any(not isinstance(row, dict) or not row.get("engine")
+           for row in engine_rows):
+        raise ValueError("every engine row must be a dict with an engine name")
+    known_os = isinstance(os_sensor, dict) and os_sensor.get("os") in (
+        "linux", "windows", "macos")
+    if not known_os:
+        return {"engine": None, "status": "withheld",
+                "reason": oslayer.UNKNOWN_PHRASE, "advice_only": True}
+
+    candidates = [row for row in engine_rows
+                  if row.get("support") == "yes"
+                  and (include_output_changing
+                       or not row.get("changes_output", False))
+                  and (row.get("memory_fit") or {}).get("verdict")
+                  not in ("no",)
+                  and (row.get("installed")
+                       or row.get("engine") == current_engine)]
+    measured = []
+    for row in candidates:
+        value = row.get("decode_tps")
+        if isinstance(value, dict):
+            value = value.get("value")
+        if (row.get("basis") in ("measured", "measured on this machine")
+                and isinstance(value, (int, float))
+                and not isinstance(value, bool)):
+            measured.append((row, value))
+    if measured:
+        chosen, _value = max(measured, key=lambda entry: (
+            entry[1], entry[0]["engine"] == current_engine))
+        return {"engine": chosen["engine"], "status": "measured candidate",
+                "reason": ("highest recorded decode throughput among "
+                           "compatible installed candidates; prompt and "
+                           "decode results remain separate"),
+                "basis": chosen["basis"],
+                "changes_output": bool(chosen.get("changes_output", False)),
+                "advice_only": True}
+    current = next((row for row in candidates
+                    if row.get("engine") == current_engine), None)
+    if current is not None:
+        return {"engine": current_engine, "status": "keep current",
+                "reason": ("current engine supports this model; no "
+                           "comparable recorded engine results were supplied"),
+                "changes_output": bool(current.get("changes_output", False)),
+                "advice_only": True}
+    if candidates:
+        chosen = candidates[0]
+        return {"engine": chosen["engine"], "status": "compatible candidate",
+                "reason": ("only a compatible installed candidate was "
+                           "confirmed; no measured comparison was supplied"),
+                "changes_output": bool(chosen.get("changes_output", False)),
+                "advice_only": True}
+    return {"engine": None, "status": "withheld",
+            "reason": "no supported installed engine was confirmed",
+            "advice_only": True}
 
 
 def lay_for(name):

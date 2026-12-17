@@ -11,7 +11,7 @@ import tempfile
 import unittest
 
 SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src")
-SUBCOMMANDS = ('run', 'once', 'check', 'report', 'rotate-logs', 'apply', 'rollback', 'gguf-audit', 'weight-audit', 'weight-tune', 'snapshot', 'reasoning-guard', 'thinking-budget', 'gpu-unlock', 'bench-engines', 'route', 'export-results', 'cold-experts', 'cold-stream', 'bandwidth-pool', 'bandwidth-runtime', 'roofline', 'find-models', 'autofit', 'speedcheck', 'ab33-replay', 'start', 'ui', 'findings', 'memory', 'diagnose', 'tune', 'basalt', 'os', 'idle-hardware', 'igpu-check', 'npu-check', 'second-gpu', 'tensor-split', 'optane-snapshot', 'cpu-topology', 'nvfp4-hints', 'loop-plan', 'loop-drafting', 'memtruth', 'output-labels', 'identity', 'optane-experts', 'idle-drafter', 'cliff-replay', 'profile-slow', 'profile-store', 'specdecode', 'draft-policy', 'spec-candidates', 'cost-model', 'spec-policy', 'spec-run', 'restart-manager', 'metrics-source', 'dio-check', 'headroom', 'time-to-answer', 'speed-levers', 'turboquant', 'upgrade-stacker', 'prompt-cache', 'reuse-hints', 'graph-bar', 'cache-miss-warning', 'cliff-sampler', 'batch-tuning', 'engine-catalog', 'buckwell', 'ternary-kernel', 'launch-snippets', 'cli-ui', 'describe')
+SUBCOMMANDS = ('run', 'once', 'check', 'report', 'rotate-logs', 'apply', 'rollback', 'gguf-audit', 'weight-audit', 'weight-tune', 'snapshot', 'reasoning-guard', 'thinking-budget', 'gpu-unlock', 'bench-engines', 'route', 'export-results', 'cold-experts', 'cold-stream', 'bandwidth-pool', 'bandwidth-runtime', 'roofline', 'find-models', 'autofit', 'speedcheck', 'ab33-replay', 'start', 'ui', 'findings', 'memory', 'diagnose', 'tune', 'basalt', 'os', 'idle-hardware', 'igpu-check', 'npu-check', 'second-gpu', 'tensor-split', 'optane-snapshot', 'cpu-topology', 'nvfp4-hints', 'loop-plan', 'loop-drafting', 'memtruth', 'output-labels', 'identity', 'optane-experts', 'idle-drafter', 'cliff-replay', 'profile-slow', 'profile-store', 'specdecode', 'draft-policy', 'spec-candidates', 'cost-model', 'spec-policy', 'spec-run', 'restart-manager', 'metrics-source', 'dio-check', 'headroom', 'time-to-answer', 'speed-levers', 'turboquant', 'upgrade-stacker', 'prompt-cache', 'reuse-hints', 'graph-bar', 'cache-miss-warning', 'cliff-sampler', 'batch-tuning', 'engine-catalog', 'buckwell', 'engine-recommender', 'ternary-kernel', 'launch-snippets', 'cli-ui', 'describe')
 TOP_FIELDS = ("schema_version", "program", "version", "subcommands", "environment",
               "files_written", "exit_codes", "engine_adapters", "safety")
 
@@ -48,6 +48,12 @@ class HelpTests(unittest.TestCase):
                 self.assertIn(c, p.stdout)
             self.assertIn("examples:", p.stdout)
             self.assertNotIn("\u2014", p.stdout)
+
+    def test_engine_recommender_help_and_manifest_flags(self):
+        help_result = run_cli("engine-recommender", "--help", cwd=self.tmp)
+        self.assertEqual(help_result.returncode, 0, help_result.stderr)
+        self.assertIn("--technical", help_result.stdout)
+        self.assertIn("speed ladder", help_result.stdout)
 
     def test_no_arguments_prints_help(self):
         p = run_cli(cwd=self.tmp)
@@ -142,6 +148,20 @@ class DescribeTests(unittest.TestCase):
         report = next(s for s in m["subcommands"] if s["name"] == "report")
         date = next(f for f in report["flags"] if f["name"] == "--date")
         self.assertTrue(date["required"])
+
+    def test_describe_engine_recommender_flags_and_exit_codes(self):
+        manifest, _ = self.manifest()
+        command = next(item for item in manifest["subcommands"]
+                       if item["name"] == "engine-recommender")
+        flags = {flag["name"]: flag for flag in command["flags"]}
+        self.assertEqual(set(flags), {
+            "model", "--recorded-results", "--json", "--technical",
+            "--include-output-changing"})
+        self.assertTrue(flags["model"]["required"])
+        codes = {entry["code"]: entry["subcommands"]
+                 for entry in manifest["exit_codes"]}
+        self.assertIn("engine-recommender", codes[0])
+        self.assertIn("engine-recommender", codes[2])
 
     def test_describe_specdecode_exit_codes(self):
         m, _ = self.manifest()
