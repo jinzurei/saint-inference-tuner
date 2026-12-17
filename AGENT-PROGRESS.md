@@ -722,6 +722,46 @@ TMPDIR: `/home/jin/saint-update2-20261210-1905/tmpdir-kimi-buckwell-menu-2026121
 - Next: build engine in a fresh TMPDIR dir and run the bounded live GPU
   recheck (fixed-k0/fixed-k3/adaptive x code/prose, >=3 runs each).
 
+# AGENT-PROGRESS: Engine catalog and recommender menu (2026-12-16)
+
+Branch: `copilot-catalog-menu-20261216-1047`
+TMPDIR: `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-catalog-menu-20261216-1047`
+
+## Part 1: Catalog model path and technical choice
+
+Done:
+- Added an optional local GGUF path prompt to the engine-catalog expert entry.
+- Confirmed this branch already has model-aware `engine_recommender.recommend()` support; the menu now reuses it with the current machine and detected OS instead of copying another branch's implementation.
+- When a path is supplied, the menu prints plain-language machine/model-aware advice; technical catalog and recommender output is shown only after `Show technical detail? [y/N]`.
+- All behavior is read-only and advice-only; no engine is installed, downloaded, started, or switched.
+- Focused catalog menu tests: 6 passed.
+
+## Part 2: Consistent default output
+
+Done:
+- Added a catalog lay renderer parallel to the recommender lay renderer. Default output includes why, pros, cons, suitability, engine scope, trust tier, and the `changes output` label without technical hardware/format fields.
+- Catalog technical details remain available only on yes. The recommender keeps its recorded-results prompt and existing technical yes/no gate.
+- Trust tiers and output labels remain visible in the default catalog view.
+
+## Part 3: OS notes
+
+Done:
+- Both expert entries now state the detected OS and print the shared `oslayer.engine_notes()` differences for Linux, Windows, and macOS.
+- Unknown detection uses `oslayer.UNKNOWN_PHRASE` verbatim; catalog OS coverage tests include simulated Linux, Windows, macOS, and unknown sensors.
+
+## Part 4: Full requested tests and local commit
+
+Done:
+- `tests/test_cli_ui.py`, `tests/test_cli_ui_menu_coverage.py`, `tests/test_engine_catalog.py`, `tests/test_engine_catalog_cli.py`, and `tests/test_engine_recommender.py`: 162 passed, 139 subtests passed.
+- Wrote `CATALOG-MENU-20261216-1047.md` with the behavior, tradeoffs, technical-detail gate, OS behavior, and retained test/log paths.
+- `git diff --check` passed.
+- Implementation and report committed locally as `746b93e` (`Complete engine catalog menu`); no push or merge.
+- A final progress-record commit follows this completion note; no push or merge.
+
+Retained focused test paths:
+- `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-catalog-menu-20261216-1047/catalog-menu-run-20261216-1049`
+- Test log is outside pytest basetemp at `catalog-menu-run-20261216-1049/focused.log`.
+
 # AGENT-PROGRESS: Engine recommender menu (2026-12-16)
 
 Branch: `copilot-recommender-menu-20261216-1024`
