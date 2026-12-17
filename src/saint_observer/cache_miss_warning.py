@@ -17,6 +17,18 @@ so "previous request was a different, shorter prompt" stands in for "prefix does
 match". When --cache-ram is larger than 0 the server may restore an older prompt,
 so the warning is withheld.
 
+Two more rules (cliff misses, 2026-12-17), also checked before the request runs:
+  ram-cache-evicted: --cache-ram is on but too small. A long prompt seen earlier in
+    the session is sent again, and the saved prompts since then (estimated size per
+    entry, ENTRY_BASE_MIB + ENTRY_PER_TOKEN_MIB x tokens) no longer fit, so the server
+    has dropped it and must re-read it.
+  cache-hit-baseline: the previous request was answered almost entirely from the
+    cached prompt (few new tokens, many cached), so its time is a misleading baseline.
+    A different prompt now needs its tokens read; estimated time is new tokens divided
+    by the latest measured prompt tok/s of an uncached request, and the warning fires
+    when that is at least twice the previous request's time to first token.
+Both use only this request's prompt length and fields of requests that already finished.
+
 Does not change cliff_warning.py or any detector default. Never triggers an action.
 Run: python -m saint_observer.cache_miss_warning LOG.jsonl [--cache-ram MIB]
 """
@@ -29,6 +41,16 @@ from . import oslayer
 LONG_PROMPT_TOKENS = 4096     # a prompt at least this long counts as long
 DEFAULT_PROMPT_TPS = None     # no estimate unless a measured prompt tok/s is given
 REPORT_LABEL = "report-only, experimental"
+# Prompt-cache entry size estimate, measured from llama-server logs for the qwen4 test
+# model (crexp logs: 213.2 MiB at about 500 tokens, 689.1 MiB at 13235 tokens).
+# Model specific: other models need their own numbers.
+ENTRY_BASE_MIB = 194.5
+ENTRY_PER_TOKEN_MIB = 0.03736
+HIT_NEW_MAX = 64          # previous request read at most this many new tokens
+HIT_CACHE_MIN = 1024      # and took at least this many tokens from the cache
+BASELINE_NEW_MIN = 128    # this request needs at least this many new tokens
+BASELINE_FACTOR = 2.0     # same factor as cliff_warning.TTFT_JUMP_FACTOR
+RULES = ("cache-miss", "ram-cache-evicted", "cache-hit-baseline")
 
 
 def total_prompt_tokens(rec):
@@ -85,6 +107,85 @@ def replay_session(records, cache_ram_mib=0, long_tokens=LONG_PROMPT_TOKENS,
                 and not (rec.get("cache_n") or 0):
             tps = rec["pp_tps"]
     return out
+
+
+def entry_mib(tokens, base_mib=ENTRY_BASE_MIB, per_token_mib=ENTRY_PER_TOKEN_MIB):
+    """Estimated size in MiB of one saved prompt-cache entry."""
+    return base_mib + per_token_mib * (tokens or 0)
+
+
+def predict_baseline(prompt_tokens, prev, prompt_tps):
+    """cache-hit-baseline rule. prev is the finished previous request (prompt_n,
+    cache_n, ttft_s); prompt_tps is a measured tok/s of an earlier uncached request."""
+    if prompt_tokens is None or not prev or not prompt_tps:
+        return None
+    pn, cn, ttft = prev.get("prompt_n"), prev.get("cache_n") or 0, prev.get("ttft_s")
+    if pn is None or ttft is None or pn > HIT_NEW_MAX or cn < HIT_CACHE_MIN:
+        return None
+    prev_total = pn + cn
+    if prompt_tokens == prev_total:
+        return None
+    new = prompt_tokens if prompt_tokens < prev_total else prompt_tokens - prev_total
+    est = new / float(prompt_tps)
+    if new >= BASELINE_NEW_MIN and est >= BASELINE_FACTOR * ttft:
+        return {"warn": True, "rule": "cache-hit-baseline",
+                "reason": "previous request came from the cache in %.2f s; about %d new tokens "
+                          "need about %.2f s" % (ttft, new, est),
+                "expected_delay_s": est}
+    return None
+
+
+def replay_session_rules(records, cache_ram_mib=0, long_tokens=LONG_PROMPT_TOKENS,
+                         prompt_tps=None, rules=RULES):
+    """Like replay_session, with every rule in rules. Each prediction has a rule
+    field naming the rule that warned, or None."""
+    base = replay_session(records, cache_ram_mib, long_tokens, prompt_tps)
+    entries = {}   # prompt length -> estimated MiB, oldest first (LRU)
+    seen = set()
+    tps = None
+    for i, rec in enumerate(records):
+        p = base[i]
+        p["rule"] = "cache-miss" if (p["warn"] and "cache-miss" in rules) else None
+        if p["rule"] is None:
+            p["warn"] = False
+        total = p["prompt_tokens"]
+        if (p["rule"] is None and "ram-cache-evicted" in rules and cache_ram_mib
+                and cache_ram_mib > 0 and total is not None and total >= long_tokens
+                and total in seen and total not in entries):
+            p.update(warn=True, rule="ram-cache-evicted",
+                     reason="this long prompt was sent before, but the saved prompts since then "
+                            "do not fit in --cache-ram %s MiB, so it was likely dropped" % cache_ram_mib)
+        if p["rule"] is None and "cache-hit-baseline" in rules and i > 0:
+            b = predict_baseline(total, records[i - 1], tps)
+            if b:
+                p.update(b)
+        # bookkeeping after the prediction: only finished requests feed later ones
+        if total is not None:
+            seen.add(total)
+            if cache_ram_mib and cache_ram_mib > 0:
+                entries.pop(total, None)
+                entries[total] = entry_mib(total)
+                while sum(entries.values()) > cache_ram_mib and len(entries) > 1:
+                    entries.pop(next(iter(entries)))
+        if (rec.get("cache_n") or 0) <= HIT_NEW_MAX and (rec.get("prompt_n") or 0) >= BASELINE_NEW_MIN                 and rec.get("pp_tps"):
+            tps = prompt_tps or rec["pp_tps"]
+    return base
+
+
+def score_session(records, preds):
+    """Score warnings against cliff_warning's episode definition (ttft at least 2x
+    the previous request). Returns episodes, caught, missed, false_alarms, by_rule."""
+    from . import cliff_warning
+    flat = [{"ts": r.get("t"), "ttft_s": r.get("ttft_s")} for r in records]
+    eps = set(i for i, _ in cliff_warning.ttft_episodes(flat))
+    warned = set(p["index"] for p in preds if p["warn"])
+    by_rule = {}
+    for p in preds:
+        if p["warn"]:
+            d = by_rule.setdefault(p.get("rule") or "cache-miss", {"caught": 0, "false_alarms": 0})
+            d["caught" if p["index"] in eps else "false_alarms"] += 1
+    return {"episodes": len(eps), "caught": len(eps & warned), "missed": len(eps - warned),
+            "false_alarms": len(warned - eps), "by_rule": by_rule}
 
 
 def os_lines(sensor=None):

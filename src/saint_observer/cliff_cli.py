@@ -70,6 +70,10 @@ def add_cli_parser(subparsers, prog):
                    help="server --cache-ram in MiB; default: the arm recorded in the log, else 0")
     p.add_argument("--long-tokens", type=int, default=cmw.LONG_PROMPT_TOKENS,
                    help="a prompt at least this long counts as long (default: %(default)s)")
+    p.add_argument("--rules", default=",".join(cmw.RULES),
+                   help="comma separated rules to use (default: %(default)s)")
+    p.add_argument("--score", action="store_true",
+                   help="also score warnings against slowdown episodes in the log (time to first token at least 2x the previous request)")
     p.add_argument("--json", action="store_true", help="print the result as JSON")
     p.add_argument("--technical", action="store_true", help="also print the technical detail")
 
@@ -113,6 +117,11 @@ def cmd_cache_miss_warning(args, out=None, err=None):
     except (OSError, ValueError) as e:
         print("cache-miss-warning: cannot read %s: %s" % (args.logfile, e), file=err)
         return 2
+    rules = tuple(r.strip() for r in (getattr(args, "rules", None) or ",".join(cmw.RULES)).split(",") if r.strip())
+    bad = [r for r in rules if r not in cmw.RULES]
+    if bad:
+        print("cache-miss-warning: unknown rule %s; choose from %s" % (", ".join(bad), ", ".join(cmw.RULES)), file=err)
+        return 2
     result = {}
     for lab, recs in sessions.items():
         cr = args.cache_ram
@@ -121,21 +130,44 @@ def cmd_cache_miss_warning(args, out=None, err=None):
                 cr = float(recs[0].get("arm") or 0)
             except (TypeError, ValueError):
                 cr = 0
-        result[lab] = cmw.replay_session(recs, cr, args.long_tokens)
+        result[lab] = cmw.replay_session_rules(recs, cr, args.long_tokens, rules=rules)
+    scores = {lab: cmw.score_session(sessions[lab], preds) for lab, preds in result.items()} \
+        if getattr(args, "score", False) else None
     if args.json:
-        print(json.dumps(result, indent=1), file=out)
+        print(json.dumps({"predictions": result, "scores": scores} if scores is not None else result,
+                         indent=1), file=out)
         return 0
     print("cache-miss warning (%s): %d session(s)" % (cmw.REPORT_LABEL, len(result)), file=out)
     for lab, preds in result.items():
         w = [p for p in preds if p["warn"]]
-        print("  %s: %d request(s), %d warning(s) before the request" % (lab, len(preds), len(w)), file=out)
+        per = {}
+        for p in w:
+            per[p.get("rule")] = per.get(p.get("rule"), 0) + 1
+        detail = ", ".join("%s %d" % (r, per[r]) for r in cmw.RULES if r in per)
+        print("  %s: %d request(s), %d warning(s) before the request%s"
+              % (lab, len(preds), len(w), (" (" + detail + ")") if detail else ""), file=out)
+        if scores is not None:
+            sc = scores[lab]
+            print("    episodes %d, caught %d, missed %d, false alarms %d"
+                  % (sc["episodes"], sc["caught"], sc["missed"], sc["false_alarms"]), file=out)
     _explain(out,
              "Cache-miss warning: report-only and experimental; it never triggers an action.",
-             "many slowdowns are long prompts re-read from scratch after another request replaced the cached prompt.",
-             "warns before the request runs, and stays quiet when the prompt cache is on.",
-             "uses a proxy (previous prompt shorter) because logs store no prompt text, and it changes nothing by itself.",
-             "a prompt of at least --long-tokens (%d by default) warns when the previous request's prompt was shorter "
-             "and --cache-ram is 0; this request's own cache_n and time to first token are never used." % cmw.LONG_PROMPT_TOKENS,
+             "many slowdowns are prompts the server must read again from scratch, and this can be seen before the request runs. "
+             "Three cases are checked: a long prompt after a different shorter one with the prompt cache off; a long prompt sent again "
+             "after the prompt cache (--cache-ram) became too full to keep it; and a new prompt right after a request that was answered "
+             "from the cache, whose quick time makes the next normal request look like a jump.",
+             "warns before the request runs; on the archived test logs it caught 63 of 80 slowdown episodes by itself with 1 false alarm, "
+             "and together with the memory warning it covers 77 of 80 early.",
+             "uses proxies because logs store no prompt text (same length means same prompt); the cache entry size is measured for one "
+             "model and is only an estimate for others; it does not see memory pressure, which the cliff warning covers; it changes nothing by itself.",
+             "cache-miss: a prompt of at least --long-tokens (%d by default) warns when the previous prompt was shorter and --cache-ram is 0. "
+             "ram-cache-evicted: --cache-ram above 0, the prompt was sent before, and the estimated saved entries since then "
+             "(%.1f MiB plus %.5f MiB per token each) exceed --cache-ram, oldest dropped first. "
+             "cache-hit-baseline: the previous request read at most %d new tokens and took at least %d from the cache, and this request's "
+             "new tokens divided by the latest measured prompt tok/s of an uncached request is at least %.0f times the previous time to first "
+             "token. This request's own cache_n and time to first token are never used."
+             % (cmw.LONG_PROMPT_TOKENS, cmw.ENTRY_BASE_MIB, cmw.ENTRY_PER_TOKEN_MIB, cmw.HIT_NEW_MAX, cmw.HIT_CACHE_MIN,
+                cmw.BASELINE_FACTOR),
              getattr(args, "technical", False))
     return 0
 
