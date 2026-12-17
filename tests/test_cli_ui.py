@@ -144,6 +144,56 @@ def run_ui(inputs, deps=None, tty=True):
     return rc, out.getvalue(), err.getvalue()
 
 
+class TestAb33ReplayExpertMenu:
+    def test_multiple_saved_results_keep_incompatible_runs_separate(
+            self, tmp_path):
+        results = []
+        command = (
+            "/home/jin/llama.cpp/opt/llama-b12977/llama-server "
+            "-m /models/test.gguf -n-cpu-moe 6 "
+        )
+        for folder, context in (("record one", 8192), ("record two", 4096)):
+            output = tmp_path / folder
+            output.mkdir()
+            source = output / "ab_result.json"
+            runs = []
+            for pair_index, b_decode in enumerate(
+                    (110.0, 90.0, 110.0, 90.0)):
+                for arm in ("A", "B"):
+                    decode = 100.0 if arm == "A" else b_decode
+                    runs.append({
+                        "arm": arm, "status": "complete",
+                        "run_id": "pair-%d-%s" % (pair_index + 1, arm),
+                        "result": {
+                            "decode_tps": decode, "prompt_tps": decode * 10},
+                        "prompt_token_md5": {
+                            prompt_id: "same-%s" % prompt_id
+                            for prompt_id in (
+                                "code", "math", "json", "prose", "agentic",
+                                "long")},
+                    })
+            source.write_text(json.dumps({"runs": runs}), encoding="utf-8")
+            (output / "launch.log").write_text(
+                "run-001-A: %s-c %d -lm mmap\n"
+                "run-001-B: %s-c %d -lm dio\n"
+                % (command, context, command, context),
+                encoding="utf-8")
+            results.append(str(source))
+
+        rc, out, err = run_ui(
+            ["1", menu_number("ab33-replay"), results[0], results[1], "",
+             BACK, "4"])
+
+        assert rc == 0
+        assert err == ""
+        assert "Separate record 1" in out
+        assert "Separate record 2" in out
+        assert "launch configuration differs from other inputs" in out
+        assert "Pooled complete pairs:" not in out
+        assert out.count("storage decision: inconclusive") == 2
+        assert out.count("speed measurement verdict: inconclusive") == 2
+
+
 class TestSimpleView:
     def test_simple_view_is_default_and_shows_hardware_models_and_plan(self, tmp_path):
         plan = make_oversized_plan()
@@ -1063,6 +1113,22 @@ class TestNewExpertFeatures:
             {"A": {"prompt_tps": 100.0, "decode_tps": 30.0},
              "B": {"prompt_tps": 105.0, "decode_tps": 31.5}}
         ]), encoding="utf-8")
+        ab33_result = tmp_path / "every-ab33-result.json"
+        ab33_runs = []
+        for pair_index, b_decode in enumerate((110.0, 90.0)):
+            for arm in ("A", "B"):
+                decode = 100.0 if arm == "A" else b_decode
+                ab33_runs.append({
+                    "arm": arm, "status": "complete",
+                    "run_id": "pair-%d-%s" % (pair_index + 1, arm),
+                    "result": {"decode_tps": decode, "prompt_tps": decode * 10},
+                    "prompt_token_md5": {
+                        prompt_id: "same-%s" % prompt_id
+                        for prompt_id in (
+                            "code", "math", "json", "prose", "agentic", "long")},
+                })
+        ab33_result.write_text(json.dumps({"runs": ab33_runs}),
+                               encoding="utf-8")
         spec_inputs = tmp_path / "spec-policy-inputs.json"
         spec_inputs.write_text(json.dumps({
             "observations": [{"k": 0, "n_accepted": 0, "seconds": 0.03}],
@@ -1141,6 +1207,7 @@ class TestNewExpertFeatures:
             "find-models": [],
             "autofit": [model, "16384", "14", "", ""],
             "speedcheck": [str(speedcheck_pairs), "decode_tps"],
+            "ab33-replay": [str(ab33_result), ""],
             "rotate-logs": [],
             "describe": [],
             "once": [],

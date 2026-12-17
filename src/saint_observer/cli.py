@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, graph-bar, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, autofit, speedcheck, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, loop-plan, loop-drafting, memtruth, output-labels, identity, optane-snapshot, optane-experts, cliff-replay, profile-slow, profile-store, specdecode, restart-manager, metrics-source, dio-check, headroom, draft-policy, spec-candidates, cost-model, spec-policy, spec-run, time-to-answer, speed-levers, turboquant, upgrade-stacker, prompt-cache, reuse-hints, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, buckwell, cli-ui. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, graph-bar, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, autofit, speedcheck, ab33-replay, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, loop-plan, loop-drafting, memtruth, output-labels, identity, optane-snapshot, optane-experts, cliff-replay, profile-slow, profile-store, specdecode, restart-manager, metrics-source, dio-check, headroom, draft-policy, spec-candidates, cost-model, spec-policy, spec-run, time-to-answer, speed-levers, turboquant, upgrade-stacker, prompt-cache, reuse-hints, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, buckwell, cli-ui. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -348,7 +348,7 @@ def usage_error_os_notes(argv):
     try:
         from . import oslayer
         if command in ("npu-check", "igpu-check", "cpu-topology", "nvfp4-hints",
-                       "loop-plan", "loop-drafting", "output-labels", "identity", "headroom", "draft-policy", "cost-model", "autofit", "spec-candidates", "speedcheck", "spec-policy", "reuse-hints", "graph-bar"):
+                       "loop-plan", "loop-drafting", "output-labels", "identity", "headroom", "draft-policy", "cost-model", "autofit", "spec-candidates", "speedcheck", "ab33-replay", "spec-policy", "reuse-hints", "graph-bar"):
             sensor = oslayer.detect(which=lambda _name: None,
                                     read_text=lambda _path: None,
                                     run=lambda _argv: None)
@@ -540,6 +540,9 @@ def usage_error_os_notes(argv):
         if command == "speedcheck":
             from . import speedcheck_cli
             return speedcheck_cli.os_explanation(sensor)
+        if command == "ab33-replay":
+            from . import ab33_cli
+            return ab33_cli.os_explanation(sensor)
         if command == "memtruth":
             from . import memtruth_cli
             return memtruth_cli.os_explanation(sensor)
@@ -993,6 +996,24 @@ def build_parser(prog=None):
                     help="caller-supplied JSON list or object of recorded pairs with A and B prompt_tps and decode_tps")
     sc.add_argument("--metric", choices=("decode_tps", "prompt_tps"), default="decode_tps",
                     help="metric for the verdict (default: %(default)s)")
+
+    ar = sp.add_parser(
+        "ab33-replay",
+        help="read-only replay of a saved looped-model storage A/B result",
+        description=("Replay one or more caller-supplied saved item 33 "
+                     "ab_result.json files by "
+                     "reusing the existing offline analysis. Reports output "
+                     "identity, speed intervals, abort reasons, and a storage "
+        "decision separate from the speed verdict. It pools only "
+        "complete pairs with matching launch configuration and "
+        "per-prompt output identity. Intervals crossing zero stay "
+        "inconclusive. No engine, service, or benchmark is started."),
+        epilog=_ex("examples:\n"
+                   "  saint-tuner ab33-replay /path/to/ab_result.json\n"
+                   "  saint-tuner ab33-replay /path/to/one.json /path/to/two.json\n", prog),
+        formatter_class=_Fmt)
+    ar.add_argument("inputs", metavar="AB_RESULT_JSON", nargs="+",
+                    help="one or more saved result JSON files from bench/ab_step33")
 
     st = sp.add_parser("start", help="guided walkthrough: hardware, your models, then a numbered tuning plan",
                        description="A guided walkthrough for a first tuned run: your hardware, the models on "
@@ -1978,7 +1999,7 @@ def build_parser(prog=None):
                                     "break-even, cliff log replay, the opt-in GPU unlock yes-or-no flow, idle "
                                     "hardware advice, the idle-drafter CPU self-check, the read-only second-GPU inventory, CPU topology and NUMA placement advice, tensor-split advice, read-only NVFP4 file hints, the read-only shared-expert dedup loop plan, the read-only looped-model drafting planner (pass-p agreement probe and shorter-draft defaults), the opt-in output-labels list, Optane snapshot placement, a sanitize-and-preview export, bottleneck diagnosis, the "
                                     "Update 2 findings and bounded open evidence view, the engine recommender "
-                                    "and speed ladder, paired speed check replay from caller-supplied recorded pairs, speed levers, the read-only upgrade stacker, prompt cache reuse, batch/threads/flash-attention advice, time to answer, output identity from two caller-supplied token files, warm-pair "
+                                    "and speed ladder, paired speed check replay from caller-supplied recorded pairs, read-only looped-model storage A/B replay from a saved item 33 result, speed levers, the read-only upgrade stacker, prompt cache reuse, batch/threads/flash-attention advice, time to answer, output identity from two caller-supplied token files, warm-pair "
                                     "routing advice, the reasoning context guard, cold-expert and bandwidth-pool "
                                     "advice, the cold-stream cold-expert streaming self-check, the bandwidth-runtime two-scheme self-check, the opt-in thinking-budget hint, head-to-head engine results, GGUF integrity and weight audits, "
                                     "the read-only specdecode counter comparison, local metrics-path fallback parsing, direct-I/O recorded-pair keep-or-revert check, caller-supplied speculation memory headroom check, read-only per-workload draft policy from caller-supplied sweep records, read-only speculative decoding candidates from caller-supplied build inputs, read-only per-step draft length policy and live early stop replay from caller-supplied observations, snapshot contents, restore-proof, verify and speedup helpers, caller-supplied n-gram RAM residency and prefix reuse hints, the read-only "
@@ -2489,6 +2510,9 @@ def _main(argv=None):
     if cmd == "speedcheck":
         from . import speedcheck_cli
         return speedcheck_cli.cmd_speedcheck(a)
+    if cmd == "ab33-replay":
+        from . import ab33_cli
+        return ab33_cli.cmd_ab33_replay(a)
     if cmd == "memtruth":
         from . import memtruth_cli, oslayer
         return memtruth_cli.cmd_memtruth(a, os_sensor=oslayer.detect())

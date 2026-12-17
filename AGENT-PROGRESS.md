@@ -3,6 +3,22 @@ Step 2: Added the reuse-hints CLI adapter, command registration, per-feature OS 
 Step 3: Focused CLI and UI coverage passes: 139 tests passed, including 208 unittest subtests. This covers command help/examples, describe flags, hint-function arguments, known and unconfirmed OS behavior, usage errors with exit 2, expert-menu access and per-feature OS output. Files changed: AGENT-PROGRESS.md, src/saint_observer/cli.py, src/saint_observer/cli_ui.py, src/saint_observer/reuse_hints_cli.py, tests/test_cli.py, tests/test_cli_ui.py, tests/test_cli_ui_menu_coverage.py, tests/test_reuse_hints_cli.py. Next: review whitespace/status and create the local checkpoint commit.
 Step 4: Local implementation checkpoint committed as 6a768c27b700618d8f82060c6dd854562c4979c3 (Add read-only reuse hints command). The focused CLI/UI suite passed 139 tests and 208 subtests; git diff --check passed and the worktree was clean after the checkpoint. Files are listed in the commit. Next: commit this completion note and verify the final worktree.
 
+# AGENT-PROGRESS: Update 2 item 33 CLI replay (2026-12-16)
+
+Branch: copilot-ab33-cli-20261216-0843 (base da6337e)
+TMPDIR: /home/jin/saint-update2-20261210-1905/tmpdir-copilot-ab33-cli-20261216-0843
+
+## Step 1: Investigation
+
+Done:
+- Confirmed the branch starts at da6337e, which contains `bench/ab_step33/run_ab.py` recorded-result replay and the focused analysis tests.
+- Confirmed no `saint-tuner` subcommand or expert menu entry exposes that replay yet; the existing `speedcheck` is a different A/B format and verdict implementation.
+- Existing replay already reports output identity, speed intervals, abort reasons, separates storage from speed verdicts, and handles crossing-zero intervals without a winner.
+- No benchmark or service was started. No settings or weights were changed.
+- Preserved pre-existing untracked `BRIEF.md` and `copilot.log`.
+
+Next: expose the existing replay through a read-only `saint-tuner` command and expert menu, add focused tests, write the requested task report, validate, and commit locally.
+
 # AGENT-PROGRESS: Update 2 CLI coverage audit (2026-12-16)
 
 Branch: kimi-cli-coverage-20261216-0720 (base 9b78f2b)
@@ -984,3 +1000,330 @@ CLIFF-KIND-20261216-0843.md, AGENT-PROGRESS.md.
 
 Next step: commit the evidence and report locally (no push, no merge into
 update-2-dev). No code changes to src/ ,  detector untouched by decision.
+
+# AGENT-PROGRESS: item 33 recorded comparison replay (2026-12-16)
+
+Branch: copilot-ab33-feature-20261216-0826 (base 9b54f10)
+TMPDIR: /home/jin/saint-update2-20261210-1905/tmpdir-copilot-ab33-feature-20261216-0826
+
+## Implementation
+
+Done:
+- Added `--analyze-recorded AB_RESULT_JSON` to `bench/ab_step33/run_ab.py`.
+  This replays saved `ab_result.json` run records without GPU/game gates,
+  server startup, benchmarking, or input mutation.
+- Recompute complete paired speed intervals and identity from saved arm
+  records; report output identity per prompt, any arm abort reasons, and
+  storage decision separately from the speed measurement verdict.
+- Keep partial completed-pair analysis on abort, but do not claim a final
+  storage decision. Normalize the runner's string token hashes as one digest;
+  incomplete or malformed prompt coverage remains unassessed.
+- Documented the offline replay command in `bench/ab_step33/PLAN.md` and
+  recorded the feature in `AB33-FEATURE-20261216-0826.md`.
+- No GPU benchmark was started. No service, boot setting, or model setting
+  changed.
+
+Validation:
+- Focused analysis and memory tests: 30 passed.
+- `git diff --check` and Python compilation passed.
+- Test logs and scratch directories are retained under the task TMPDIR and
+  listed in `AB33-FEATURE-20261216-0826.md`.
+- A first pytest invocation used its basetemp directory for the output log;
+  pytest initialization cleared that log. The directory's later test artifacts
+  remain, and subsequent runs used a separate log path.
+
+Next: final diff/status review and local commit only; no push or merge.
+
+# AGENT-PROGRESS: item 33 looped-model storage A/B (2026-12-16)
+
+Branch: kimi-ab33-20261216-0742 (base update-2-dev 88ed17b)
+TMPDIR: /home/jin/saint-update2-20261210-1905/tmpdir-kimi-ab33-20261216-0742
+
+## Step 1: Investigation
+
+Done:
+- Recomputed the retained four-pair result (bench evidence outside this
+  worktree at /home/jin/saint-update2-20261210-1905/ab33-20261215-2033/) with
+  the current code: the reported intervals (-16.9% to +16.8% decode) reproduce
+  exactly. Analysis math is faithful; the report is not stale.
+- Measured per-pair paired noise: sd ~1.2% decode. At n=4 the hedged betting
+  confidence sequence can resolve only about +-17%; a 2% effect needs ~60+
+  pairs, the observed ~0.3% median needs several hundred. The feature is
+  underpowered by design (MAX_PAIRS=4), not broken.
+- Evaluated per-prompt pairing on retained data: pair-level mean of the 6
+  per-prompt differences gives the same interval (noise is at pair level);
+  treating 24 per-prompt differences as independent would be dishonest
+  (within-pair clustering). No estimator change adopted.
+- Found two reporting defects: decide() disagrees with the documented pass
+  rule when output identity differs (returns inconclusive; PLAN.md says stay
+  on mmap), and the report gives no power context (what the data rules out,
+  how many pairs a verdict needs).
+
+No code changed yet. No GPU run started. No files deleted.
+
+## Step 2: Reporting and verdict-logic fixes
+
+Done:
+- bench/ab_step33/run_ab.py: decide() now returns "no change" (stay on mmap)
+  when output identity differs, matching the PLAN.md pass rule; added
+  sample_sd() and pairs_needed() (simulation against the real confidence
+  sequence + verdict rule, fixed seed, planning estimate); analyze_runs()
+  reports pair_sd and pairs_needed; report.md lists per-pair differences and
+  a "Power context" section (sd + pairs-to-decision table).
+- bench/ab_step33/PLAN.md: pass-rule and output wording aligned with code.
+- tests/test_ab_step33_analysis.py: 14 focused tests; all 19 focused tests
+  pass (new + existing test_ab_step33_memory.py).
+- Replayed retained four-pair data: same intervals, sd ~1.2%, +2% effect
+  needs ~64 pairs, +1% ends as "no meaningful difference". Replay outputs in
+  TMPDIR retained-replay-0742*/. No GPU run started, nothing deleted.
+
+Next: full suite, then AB33-FEATURE-20261216-0742.md and checkpoint commits.
+
+## Step 3: Suite results and wording fix
+
+Done:
+- Full suite: 2,828 passed, 5 skipped, 977 subtests. Two wording-scan
+  failures: one was my em dash in run_ab.py docstring (fixed and committed);
+  the other is tests/test_wording.py scanning kimi.log, the harness session
+  transcript in the worktree root (untracked; delete-nothing rule forbids
+  removing it). Verified kimi.log is the only file in the tree with em/en
+  dashes; all project text files pass. Shared wording test left untouched.
+- Commit hygiene: redid the feature commit via mixed reset so it contains
+  only AGENT-PROGRESS.md, bench/ab_step33/PLAN.md, bench/ab_step33/run_ab.py,
+  tests/test_ab_step33_analysis.py. Nothing was deleted.
+
+Next: AB33-FEATURE-20261216-0742.md, final checkpoint commit.
+
+## Step 4: Feature review document and final checkpoint
+
+Done:
+- Wrote AB33-FEATURE-20261216-0742.md: the feature is not broken, it was
+  underpowered (MAX_PAIRS=4 can resolve only ~+-17% against the observed
+  ~1.2% per-pair noise) and its inconclusive verdict was not actionable.
+  Reporting/verdict fixes in run_ab.py (identity mismatch now means
+  decision "no change" per PLAN.md; report carries per-pair noise and a
+  simulation-based pairs-to-decision table), PLAN.md aligned, 14 focused
+  tests added. The measurement verdict stays inconclusive; no speed
+  difference invented. No GPU run started; none required. Optional plan
+  recorded for a 64-pair run (~2.5 h) if Jin wants a >=2% scale answer.
+- Final commit with this note and the review doc.
+
+## Step 5: Review and harden AB33 reporting (2026-12-16)
+
+Done:
+- Reviewed the retained feature note, runner, plan, and focused tests. Kept the
+  four-pair result inconclusive; no GPU or multi-hour run was started.
+- Fixed identity validation to require one digest for all six graph-v1 prompts
+  in every completed run. Partial or empty hashes are now unassessed.
+- Reports now separate the storage decision from the statistical speed
+  verdict, include partial completed-pair analysis on abort, and explicitly
+  explain when no noise/power estimate is possible. They do not label an
+  unavailable estimate as "no decision within 1500 pairs."
+- Aborted runs now return a nonzero status (7 for server load failure, 8 for
+  other arm aborts). Documented the transient user systemd memory/runtime
+  scope that must wrap the runner.
+- Added `AB33-REVIEW-20261216-0802.md` with lay and technical descriptions,
+  benefits, limitations, and the retained result's inconclusive interpretation.
+
+Validation:
+- `tests/test_ab_step33_analysis.py tests/test_ab_step33_memory.py`: 26 passed.
+- `git diff --check`: passed.
+- No benchmark was run and nothing was deleted.
+- Test scratch/log paths retained:
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-ab33-review-20261216-0802/ab33-review-tests-1797433475897439192`
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-ab33-review-20261216-0802/ab33-review-tests-1797433508095381267`
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-ab33-review-20261216-0802/ab33-review-tests-1797433544903146304`
+  - `/home/jin/saint-update2-20261210-1905/tmpdir-eros-buckwell-router-20261216-0746/ab33-review-tests-1797433418033206161` (initial invocation inherited an unexpected TMPDIR; left untouched)
+
+Next: final diff review and local commit with the requested identity. No push or
+merge.
+
+## Step 2: Read-only CLI integration (copilot-ab33-cli-20261216-0843)
+
+Done:
+- Added `saint-tuner ab33-replay AB_RESULT_JSON`, which loads
+  `bench/ab_step33/run_ab.py` and calls its existing
+  `analyze_recorded_result` and `render_report`; no decision logic is copied.
+- Added the CLI UI expert entry and handler, command help and describe exit
+  code metadata, plus focused CLI replay and menu coverage tests.
+- Included the saved replay in the UI's cross-platform read-only explanation.
+- No benchmark or service was started. No settings or weights were changed.
+
+Initial focused run: 152 passed and 214 subtests passed; one new malformed-input
+test incorrectly treated an empty `runs` list (a valid inconclusive replay) as
+invalid. Tightened that fixture to a malformed completed record; no production
+code change was needed.
+
+Retained test paths:
+- pytest basetemp:
+  `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-ab33-cli-20261216-0843/pytest-basetemp-ab33-20261216-0848`
+- test logs, outside basetemp:
+  `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-ab33-cli-20261216-0843/pytest-logs-ab33-20261216-0848/`
+
+Corrected focused suite passed: 153 tests and 214 subtests. It covered the
+item 33 replay, CLI help and describe manifest, replay behavior and errors,
+CLI UI entry, and menu coverage. `AB33-CLI-20261216-0843.md` records behavior
+and validation.
+
+Retained final pytest basetemp:
+`/home/jin/saint-update2-20261210-1905/tmpdir-copilot-ab33-cli-20261216-0843/pytest-basetemp-ab33-20261216-0852`
+and logs outside basetemp:
+`/home/jin/saint-update2-20261210-1905/tmpdir-copilot-ab33-cli-20261216-0843/pytest-logs-ab33-20261216-0852/`.
+No test or measurement artifacts were deleted.
+
+Next: final diff review and local-only commit with the requested identity. No
+push or merge.
+
+Packaging note: this repository's wheel includes only `src/saint_observer`,
+while the replay implementation resides under `bench/`. Added a hatch wheel
+`force-include` mapping to ship that same script as a package resource, with a
+loader fallback for installed wheels. The venv did not have Hatchling installed,
+so wheel tooling was installed after the missing-tool validation failure.
+
+The venv also lacked pip. Bootstrapping pip via `ensurepip` used this inherited
+temporary path outside the task TMPDIR:
+`/home/jin/saint-update2-20261210-1905/tmpdir-eros-buckwell-router-20261216-0746/tmpjsfjcpmp`.
+It is left untouched; subsequent package/tool commands will explicitly set the
+requested TMPDIR.
+
+Packaging validation: installed the wheel tooling after discovering the missing
+tool, built a wheel, confirmed it contains
+`saint_observer/_bench/ab_step33/run_ab.py`, installed it into a fresh retained
+target directory, and confirmed the installed package loads the shared replay.
+The wheel and install check remain under the task TMPDIR.
+
+After adding the installed-wheel fallback, reran the focused suite: 153 passed
+and 214 subtests passed. Latest retained basetemp:
+`/home/jin/saint-update2-20261210-1905/tmpdir-copilot-ab33-cli-20261216-0843/pytest-basetemp-ab33-20261216-0920`
+and logs outside basetemp:
+`/home/jin/saint-update2-20261210-1905/tmpdir-copilot-ab33-cli-20261216-0843/pytest-logs-ab33-20261216-0920/`.
+
+## Completion
+
+Feature and report committed locally as `b0f054d` (`Add read-only item 33
+replay CLI`) on `copilot-ab33-cli-20261216-0843`. Wheel build/installed-loader
+checks passed; focused tests passed. The pre-existing untracked `BRIEF.md` and
+`copilot.log` remain untouched. No push or merge was performed.
+
+# AGENT-PROGRESS: item 33 recorded-pairs comparison (2026-12-16)
+
+Branch: copilot-ab33-pairs-20261216-0920 (base 78b8f46)
+TMPDIR: /home/jin/saint-update2-20261210-1905/tmpdir-copilot-ab33-pairs-20261216-0920
+
+## Step 1: Locate and assess saved measurements
+
+Done:
+- Confirmed the branch is at the requested base and preserved pre-existing
+  untracked `BRIEF.md` and `copilot.log`.
+- Found three saved result JSON files: a one-arm/one-abort attempt from
+  2026-12-15 20:36, a clean four-pair result from 2026-12-15 21:01, and an
+  older 12-pair result from 2026-12-14.
+- The 20:36 attempt's A arm completed; B aborted because available RAM was
+  2,382,332 KiB, below the 3 GiB guard.
+- All eight arms in the 21:01 result completed; all six prompt token hashes
+  match across A and B. Its four-pair speed intervals cross zero.
+- The older result has twelve complete A/B pairs and a stored identical-output
+  summary, but its launch config differs (CPU MoE and KV cache settings) and
+  it lacks per-prompt output hashes. It cannot be pooled with the 21:01 run.
+- A prior saved run was initially inspected as a metrics report; I will also
+  verify its source logs/configuration and explicitly keep it as a separate
+  historical group rather than combine incompatible measurements.
+- No benchmark, model load, or service operation was performed.
+
+Next: inspect remaining item 33 launch logs, implement multi-record replay that
+keeps incompatible or identity-unverifiable records separate, test it without
+benchmarking, and write `AB33-PAIRS-20261216-0920.md`.
+
+## Step 2: Multi-record replay and evidence review
+
+Done:
+- Extended offline replay to accept multiple result JSON files, reanalyze old
+  pair-based results, and pool only complete pairs with matching launch
+  settings and complete per-prompt output identity. Launch settings come from
+  each adjacent `launch.log`; only the mmap/dio flag is removed for matching.
+- Duplicate source paths are rejected; legacy identity summaries remain
+  visible but are not treated as per-prompt fingerprints for pooling.
+- Read-only replay of the three JSON records reports 4 current compatible
+  candidate pairs, 12 historical pairs in a separate legacy group, and an
+  earlier one-A/one-abort record separately. No pairs can be safely pooled
+  across these configurations/identity records.
+- Read the remaining out directories in place. 2026-12-11 00:49 and
+  2026-12-14 02:25 contain only A server startup logs and no measured pair.
+  2026-12-14 02:54 has an A benchmark result but B stops during server
+  startup; no B measurement/result JSON exists. Reason for that stop is not
+  recorded.
+- Focused validation: 64 passed and 73 subtests passed. The first pytest
+  attempt found no global pytest; ran the same suite using uv's temporary
+  pytest environment without changing project dependencies.
+- Test logs:
+  `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-ab33-pairs-20261216-0920/pytest-logs-ab33-pairs-20261216-1003/`
+- Pytest basetemp:
+  `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-ab33-pairs-20261216-0920/pytest-basetemp-ab33-pairs-20261216-1003`
+
+Next: finalize the task report, run final checks/replay, and commit locally.
+No benchmark, service, model, or settings were touched.
+
+## Step 3: Final validation
+
+Done:
+- Final focused replay, memory-guard, CLI, and parser suite: 65 passed and
+  73 subtests passed.
+- Final `git diff --check` passes.
+- Replayed the existing three JSON records again after the last changes; the
+  four-pair current run, 12-pair legacy run, and aborted attempt remain
+  separate. The 4-pair intervals still cross zero.
+- Final retained pytest basetemp:
+  `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-ab33-pairs-20261216-0920/pytest-basetemp-ab33-pairs-20261216-1114`
+- Final test logs outside basetemp:
+  `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-ab33-pairs-20261216-0920/pytest-logs-ab33-pairs-20261216-1114/`
+- Final combined replay output:
+  `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-ab33-pairs-20261216-0920/replay-logs-ab33-pairs-20261216-1058/combined-replay.txt`
+- Wrote `AB33-PAIRS-20261216-0920.md`.
+
+Committed locally as `ba235a2` (`Aggregate compatible item 33 replay pairs`).
+The worktree retains only the pre-existing untracked `BRIEF.md` and
+`copilot.log`; neither was staged. No push or merge was performed.
+
+# AGENT-PROGRESS: Update 2 item 33 expert-menu multi-input (2026-12-16)
+
+Branch: copilot-ab33-menu-20261216-0940
+TMPDIR: /home/jin/saint-update2-20261210-1905/tmpdir-copilot-ab33-menu-20261216-0940
+
+## Step 1: Investigate the existing replay and menu
+
+Done:
+- Confirmed the requested branch is checked out. The only pre-existing
+  untracked project files are `BRIEF.md` and `copilot.log`; they are preserved.
+- The `ab33-replay` parser and replay implementation already accept multiple
+  paths, pool only compatible records, and preserve inconclusive verdicts.
+- `CliUi.show_ab33_replay` currently prompts once and passes `inputs` as a
+  string, so the gap is confined to the expert-menu prompt/forwarding path.
+- No benchmark, model, engine, service, or measurement file was touched.
+
+## Step 2: Collect multiple paths in the expert menu
+
+Done:
+- The menu now asks for an initial saved result and then accepts one path per
+  prompt until a blank line. It forwards the full list to the existing replay;
+  paths containing spaces remain intact.
+- Added an end-to-end menu regression using two complete synthetic records with
+  incompatible launch configurations and intervals that cross zero. The test
+  verifies the records stay separate and both storage/speed verdicts remain
+  inconclusive.
+- Updated the menu coverage fixture to terminate the added prompt explicitly.
+- Focused validation passed: 99 tests and 141 subtests across `test_cli_ui.py`,
+  `test_ab33_cli.py`, and `test_cli_ui_menu_coverage.py`.
+- Retained test artifacts:
+  - pytest temp: `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-ab33-menu-20261216-0940/pytest-ab33-menu-20261216-0940`
+  - log: `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-ab33-menu-20261216-0940/test-ab33-menu-20261216-0940.log`
+
+## Step 3: Complete locally
+
+Done:
+- Wrote `AB33-MENU-20261216-0940.md`.
+- Committed the implementation and tests locally as `533307c`
+  (`Accept multiple item 33 menu results`).
+- Verified the requested branch and confirmed only the pre-existing untracked
+  `BRIEF.md` and `copilot.log` remain outside the commit.
+- Retained the pytest temp directory and test log listed above. No cleanup,
+  push, merge, benchmark, or service action was performed.

@@ -51,6 +51,7 @@ COMMAND_TO_FEATURE = {
     "find-models": ("find-models",),
     "autofit": ("autofit",),
     "speedcheck": ("speedcheck",),
+    "ab33-replay": ("ab33-replay",),
     "findings": ("findings", "benchmarks"),
     "graph-bar": ("graph-bar",),
     "memory": ("memory",),
@@ -160,6 +161,7 @@ class CliUiMenuCoverageTests(unittest.TestCase):
                        "output identity from two caller-supplied token files",
                        "caller-supplied n-gram RAM residency and prefix reuse hints",
                        "paired speed check replay",
+                       "looped-model storage A/B replay",
                        "per-workload draft policy",
                        "per-step draft length policy and live early stop replay",
                        "one observer sample"):

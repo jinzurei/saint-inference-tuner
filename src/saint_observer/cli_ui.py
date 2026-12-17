@@ -33,7 +33,8 @@ the read-only per-step draft length policy and live early stop replay,
 and the read-only saint-tuner once single sample printed here,
 plus the read-only snapshot verify and snapshot speedup helpers, and the
 read-only snapshot restore-proof token comparison, and the read-only paired
-speed check replay from caller-supplied recorded pairs.
+speed check replay from caller-supplied recorded pairs, and the read-only
+looped-model storage A/B replay from a saved item 33 result.
 Live engine sweeps (saint-tuner tune), server slot writes (saint-tuner
 snapshot save and restore), and service restarts (saint-tuner apply and
 rollback) stay as separate commands. The expert saint-spec runner is
@@ -112,6 +113,7 @@ EXPERT_FEATURES = (
     ("nvfp4-hints", "NVFP4 file hint (caller-supplied names, read-only, changes output)"),
     ("autofit", "Auto-fit plan (caller-supplied GGUF and hardware, advice only)"),
     ("speedcheck", "Paired speed check replay (caller-supplied recorded pairs, read-only)"),
+    ("ab33-replay", "Looped-model storage comparison (saved A/B replay, read-only)"),
     ("loop-plan", "Shared-expert dedup loop plan (caller-supplied GGUF header, read-only)"),
     ("loop-drafting", "Looped-model drafting: pass-p agreement probe and shorter-draft defaults (caller-supplied inputs, read-only)"),
     ("memtruth", "Looped-model memory truth (caller-supplied GGUF header, read-only)"),
@@ -1332,6 +1334,30 @@ class CliUi:
             metric=metric.strip() or "decode_tps")
         speedcheck_cli.cmd_speedcheck(
             args, sensor=sensor, out=self.out, err=self.out)
+
+    def show_ab33_replay(self):
+        from . import ab33_cli
+        sensor = self.deps.sensor()
+        self.write(ab33_cli.os_explanation(sensor))
+        path = self.ask("Caller-supplied saved ab_result.json path "
+                        "(blank to explain required input): ")
+        if path is None:
+            return
+        if not path.strip():
+            self.write(ab33_cli.NEEDS_INPUTS)
+            return
+        paths = [path.strip()]
+        while True:
+            path = self.ask("Additional saved ab_result.json path "
+                            "(blank to replay): ")
+            if path is None:
+                return
+            if not path.strip():
+                break
+            paths.append(path.strip())
+        args = types.SimpleNamespace(inputs=paths)
+        ab33_cli.cmd_ab33_replay(
+            args, out=self.out, err=self.out)
 
     def show_memtruth(self):
         from . import memtruth_cli

@@ -512,6 +512,7 @@ class NormalOutputCoverageTests(unittest.TestCase):
             ("optane-experts",): lambda n: self.run_cli(["optane-experts"], n),
             ("idle-drafter",): lambda n: self.run_cli(["idle-drafter"], n),
             ("cliff-replay",): lambda n: self.run_cli(["cliff-replay", self.cliff], n),
+            ("ab33-replay",): lambda n: self.run_cli(["ab33-replay"], n),
             ("profile-slow",): lambda n: self.run_cli(["profile-slow"], n),
             ("profile-store",): lambda n: self.run_cli(
                 ["profile-store", "--store", self.store], n),
@@ -684,7 +685,7 @@ class ExpertMenuNormalOutputCoverageTests(unittest.TestCase):
             "dio-check": [""], "headroom": ["", "", "", "", "", "", ""],
             "engine-catalog": [], "ternary-kernel": [],
             "roofline": ["1.0", "400", "", "", ""],
-            "cliff-replay": ["/nonexistent/cliff.jsonl"], "gpu-unlock": ["n"],
+            "cliff-replay": ["/nonexistent/cliff.jsonl"], "ab33-replay": [""], "gpu-unlock": ["n"],
             "idle-hardware": [], "igpu-check": [], "npu-check": [],
             "second-gpu": [], "cpu-topology": [],
             "nvfp4-hints": ["NVIDIA GeForce RTX 5090", "12.0",
