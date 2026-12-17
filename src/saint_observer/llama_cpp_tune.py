@@ -1,0 +1,761 @@
+"""llama.cpp knob auto-tune (gap 2): the llama.cpp launch flags tuned by Saint.
+
+The KNOBS table is the one source of truth: every tunable llama.cpp flag
+with its name, flag, plain explanation (what / why / pros / cons / who,
+with a --technical option for the mechanism), the engine default, the
+safe range, the candidate values for the bounded sweep, and a label.
+
+Knobs that keep the model math identical (GPU layer placement, MoE
+CPU placement, threads, batch size, ubatch size) ship labeled "lossless"
+with a documented-placement basis: they are swept by default. Knobs that
+change the output (KV cache quantization types, flash attention) ship
+labeled "changes output" and are swept only when the user opts in with
+--include-output-changing.
+
+Labels upgrade from measured paired runs through the same label_from_paired
+mechanism the Basalt tuner uses, so an unmeasured knob stays exactly what
+Saint honestly knows.
+
+The real sweep runner launches llama-server under the same temporary-server
+pattern as the Basalt sweep (one trial at a time, stopped after each
+measurement). It needs a real model and the llama.cpp build, so the unit
+tests use a fake runner; the tests never launch a real engine.
+
+Delete-nothing rule (verbatim): "nothing under the project directories
+and nothing derived from measurements is ever deleted, and self-created
+scratch is not deleted either. Leave it in place and let /tmp reap itself
+on reboot. The rule stays absolute with zero cleanup actions."
+"""
+import hashlib
+import json
+import os
+import statistics
+
+from saint_observer import hints
+from saint_observer import basalt_tune as bt
+
+ADVICE_ONLY = hints.ADVICE_ONLY
+CHANGES_OUTPUT = "changes output"
+LOSSLESS = "lossless"
+AUTO = "auto"
+
+_UNMEASURED_BASIS = ("not measured in a paired identical-output run yet; "
+                    "unknown counts as changes output until measured")
+_PLACEMENT_BASIS = ("documented as placement and scheduling, not math: "
+                    "moving layers or experts between VRAM and CPU and how "
+                    "much work is batched does not change the model's tokens; "
+                    "not measured in a paired run on this machine yet")
+_KV_BASIS = ("quantizes the KV cache; different values are stored, so the "
+             "output can differ; changes output; not measured in a paired run "
+             "on this machine yet")
+_FA_BASIS = ("flash attention changes the attention kernel; numerics can differ "
+             "from the default path; changes output; not measured in a paired run "
+             "on this machine yet")
+
+
+def _explain(what, pros, cons, who, technical=None):
+    return {"what": what, "pros": pros, "cons": cons, "who": who,
+            "technical": technical or ""}
+
+
+def _knob(name, flag, kind, engine_default, explain, safe_range=None,
+          choices=None, candidates=(), auto_tune=True,
+          label=LOSSLESS, label_basis=_PLACEMENT_BASIS, lo_exclusive=False):
+    return {"name": name, "flag": flag, "kind": kind,
+            "engine_default": engine_default,
+            "saint_default": None,
+            "explain": explain,
+            "safe_range": safe_range,
+            "choices": choices,
+            "candidates": tuple(candidates),
+            "auto_tune": bool(auto_tune),
+            "label": label, "label_basis": label_basis,
+            "lo_exclusive": bool(lo_exclusive)}
+
+
+KNOBS = (
+    _knob(
+        "gpu-layers", "-ngl", "int", 99,
+        _explain(
+            "The number of model layers stored in VRAM (0 runs everything on the CPU).",
+            "More layers in VRAM usually helps on a card with enough free VRAM; 0 forces a pure-CPU run and uses the system RAM.",
+            "Too many layers can spill into a second device or starve the prompt cache; too few leaves the GPU idle.",
+            "Anyone with a model that fits in VRAM; sweep it against this machine.",
+            "llama.cpp splits the model by layer count: the first -ngl layers go to the GPU and the rest stay in CPU; KV cache placement follows the model split."),
+        safe_range=(0, 200), candidates=(0, 24, 48, 99)),
+    _knob(
+        "n-cpu-moe", "--n-cpu-moe", "int", 0,
+        _explain(
+            "The number of MoE layers whose expert weights stay in CPU RAM (0 keeps everything in VRAM).",
+            "Keeping fewer experts on CPU reduces copies over the bus; keeping more leaves VRAM for the other layers.",
+            "It changes expert placement, so the CPU needs room for the experts; too high leaves VRAM short.",
+            "MoE models with a thin VRAM budget; the sweep finds the best split.",
+            "llama.cpp keeps the first N MoE layers' expert weights in CPU RAM, the rest in VRAM, which trades bus traffic for VRAM."),
+        safe_range=(0, 64), candidates=(0, 8, 16, 32)),
+    _knob(
+        "threads", "-t", "int", AUTO,
+        _explain(
+            "The number of CPU threads used during generation (auto keeps the build's default).",
+            "A hand-picked count can beat auto on a CPU the auto probe reads badly.",
+            "Too many workers fight the host and the desktop; too few leave the CPU slow.",
+            "Unusual CPUs (hybrid, cgroup-limited) where the auto count measures badly.",
+            "llama.cpp runs the CPU matmuls across threads; too many or too few threads change scheduling and not the model math."),
+        safe_range=(1, 64), candidates=(AUTO, 4, 8, 16, 32)),
+    _knob(
+        "batch-size", "-b", "int", 2048,
+        _explain(
+            "The logical maximum batch size for prompt and decode work.",
+            "A larger batch improves throughput on long prompts; a smaller batch leaves more VRAM headroom.",
+            "A wrong size strands the GPU or overflows the input buffer; too small can slow long prompts.",
+            "Long-prompt workloads; time to a finished answer shows the win.",
+            "llama.cpp batches up to -b tokens in one forward pass; a larger number packs more tokens per pass but uses more memory."),
+        safe_range=(512, 8192), candidates=(512, 1024, 2048, 4096)),
+    _knob(
+        "ubatch-size", "-ub", "int", 512,
+        _explain(
+            "The physical maximum batch size in VRAM (the working buffer).",
+            "A bigger ubatch is used for long prompts; a smaller one keeps VRAM free.",
+            "A too-large ubatch uses VRAM that could hold model layers or KV cache.",
+            "Long-prompt workloads; the sweep finds the point where more stops paying.",
+            "llama.cpp splits large batches into ubatch-size chunks so the working buffer stays bounded; 512 is the typical default."),
+        safe_range=(64, 4096), candidates=(128, 512, 1024, 2048)),
+    _knob(
+        "cache-type-k", "-ctk", "choice", "f16",
+        _explain(
+            "The KV cache data type for K (f16, f8_e4m3, q8_0, q4_0 and others).",
+            "A smaller KV cache type leaves more VRAM for the model and the prompt.",
+            "Quantized K stores less exact values, so output can differ.",
+            "Anyone short on VRAM; keep f16 unless a paired run on this machine says otherwise.",
+            "llama.cpp stores K in f16 by default; q8_0 halves it and q4_0 leaves the rest for the model, which changes output."),
+        choices=("f16", "f8_e4m3", "q8_0", "q4_0"),
+        candidates=("q8_0", "f8_e4m3", "q4_0"),
+        auto_tune=False, label=CHANGES_OUTPUT, label_basis=_KV_BASIS),
+    _knob(
+        "cache-type-v", "-ctv", "choice", "f16",
+        _explain(
+            "The KV cache data type for V (f16, f8_e4m3, q8_0, q4_0 and others).",
+            "A smaller KV cache type leaves more VRAM for the model and the prompt.",
+            "Quantized V stores less exact values, so output can differ.",
+            "Anyone short on VRAM; keep f16 unless a paired run on this machine says otherwise.",
+            "llama.cpp stores V in f16 by default; q8_0 halves it and q4_0 leaves the rest for the model, which changes output."),
+        choices=("f16", "f8_e4m3", "q8_0", "q4_0"),
+        candidates=("q8_0", "f8_e4m3", "q4_0"),
+        auto_tune=False, label=CHANGES_OUTPUT, label_basis=_KV_BASIS),
+    _knob(
+        "flash-attn", "-fa", "choice", "auto",
+        _explain(
+            "The flash attention setting: on, off, or auto (default).",
+            "Flash attention is a cheaper kernel on long prompts; auto picks it at launch.",
+            "Flash attention changes the attention kernel, which can change numerics, so this option is labeled changes output.",
+            "Long-prompt workloads; keep auto unless a paired run on this machine says on or off is better.",
+            "llama.cpp selects between its own flash-attention kernel and the reference kernel; auto chooses the right one at launch."),
+        choices=("on", "off", "auto"),
+        candidates=("on", "auto"),
+        auto_tune=False, label=CHANGES_OUTPUT, label_basis=_FA_BASIS),
+)
+
+
+def knob_names():
+    return [k["name"] for k in KNOBS]
+
+
+def get_knob(name):
+    key = str(name or "").strip().lower().replace("_", "-")
+    for knob in KNOBS:
+        if knob["name"] == key:
+            return knob
+    raise ValueError("unknown llama.cpp knob %r; the knobs are: %s"
+                     % (name, ", ".join(knob_names())))
+
+
+def safe_range_text(knob):
+    if knob.get("choices"):
+        return "one of: " + ", ".join(knob["choices"])
+    lo, hi = knob["safe_range"]
+    left = "above %g" % lo if knob.get("lo_exclusive") else "%g" % lo
+    if knob["name"] == "threads":
+        return "auto (default) or " + "%s to %g" % (left, hi)
+    return "%s to %g" % (left, hi)
+
+
+def validate_value(knob, raw):
+    if isinstance(raw, str):
+        text = raw.strip()
+        if text.lower() == AUTO:
+            if knob["name"] in ("threads",) or knob["engine_default"] == AUTO:
+                return AUTO
+            raise ValueError("%s has no auto value; the safe range is %s"
+                             % (knob["name"], safe_range_text(knob)))
+        if knob.get("choices"):
+            for choice in knob["choices"]:
+                if text.lower() == choice:
+                    return choice
+            raise ValueError("%s must be %s; got %r"
+                             % (knob["name"], safe_range_text(knob), raw))
+        try:
+            number = float(text)
+        except ValueError:
+            raise ValueError("%s must be a number in the safe range %s; "
+                             "got %r" % (knob["name"], safe_range_text(knob), raw)
+                             ) from None
+    elif isinstance(raw, bool):
+        raise ValueError("%s must be a number in the safe range %s; got "
+                         "%r" % (knob["name"], safe_range_text(knob), raw))
+    elif isinstance(raw, (int, float)):
+        number = float(raw)
+    else:
+        raise ValueError("%s must be a number in the safe range %s; got "
+                         "%r" % (knob["name"], safe_range_text(knob), raw))
+    if knob.get("choices"):
+        raise ValueError("%s must be %s; got %r"
+                         % (knob["name"], safe_range_text(knob), raw))
+    lo, hi = knob["safe_range"]
+    under = number <= lo if knob.get("lo_exclusive") else number < lo
+    if under or number > hi:
+        raise ValueError("%s must be in the safe range %s; got %g"
+                         % (knob["name"], safe_range_text(knob), number))
+    if knob["kind"] == "int":
+        if not float(number).is_integer():
+            raise ValueError("%s takes whole numbers; got %g"
+                             % (knob["name"], number))
+        return int(number)
+    return float(number)
+
+
+def format_value(value):
+    if value is None:
+        return AUTO
+    if isinstance(value, bool):
+        return str(value)
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return "%g" % value if isinstance(value, float) else str(value)
+
+
+def label_from_paired(baseline_md5s, candidate_md5s):
+    base = [m for m in (baseline_md5s or []) if m]
+    cand = [m for m in (candidate_md5s or []) if m]
+    if not base or not cand:
+        return CHANGES_OUTPUT, _UNMEASURED_BASIS
+    if len(set(base)) > 1:
+        return CHANGES_OUTPUT, ("the baseline output differed between reps, so "
+                                "identity cannot be proven")
+    if len(set(cand)) == 1 and cand[0] == base[0]:
+        return LOSSLESS, ("verified identical output tokens/md5 versus "
+                          "the same-window baseline in a paired run")
+    return CHANGES_OUTPUT, ("the candidate output differed from the "
+                            "same-window baseline in a paired run")
+
+
+def with_labels(measurements):
+    measurements = measurements or {}
+    out = []
+    for knob in KNOBS:
+        k = dict(knob)
+        m = measurements.get(k["name"])
+        if m:
+            label, basis = label_from_paired(m.get("baseline_md5s"),
+                                             m.get("candidate_md5s"))
+            k["label"] = label
+            k["label_basis"] = basis
+        out.append(k)
+    return out
+
+
+# ---------------------------------------------------------------------------
+# The bounded sweep (coordinate descent)
+# ---------------------------------------------------------------------------
+
+DEFAULT_REPS = 3
+DEFAULT_NOISE_FRAC = 0.02
+RANK_TTA = "time to answer (measured)"
+RANK_TPS = "tok/s; time to answer not measured"
+
+
+def summarize_reps(recs):
+    recs = [r for r in recs if isinstance(r, dict)]
+    md5s = [r.get("output_md5") for r in recs]
+    known = [m for m in md5s if m]
+    tta = [r.get("tta_seconds") for r in recs]
+    tps = [r.get("tok_per_s") for r in recs]
+    tta_vals = [v for v in tta if isinstance(v, (int, float)) and not isinstance(v, bool)]
+    tps_vals = [v for v in tps if isinstance(v, (int, float)) and not isinstance(v, bool)]
+    return {"reps": len(recs),
+            "tta_seconds": statistics.median(tta_vals) if tta_vals else None,
+            "tok_per_s": statistics.median(tps_vals) if tps_vals else None,
+            "output_md5s": md5s,
+            "identical_across_reps": (len(set(known)) <= 1 if known else None)}
+
+
+def _better(candidate, best, use_tta, noise_frac):
+    if use_tta:
+        a, b = candidate.get("tta_seconds"), best.get("tta_seconds")
+        if a is None or b is None:
+            return False
+        return a < b * (1.0 - noise_frac)
+    a, b = candidate.get("tok_per_s"), best.get("tok_per_s")
+    if a is None or b is None:
+        return False
+    return a > b * (1.0 + noise_frac)
+
+
+def _gain_frac(candidate, best, use_tta):
+    if use_tta:
+        a, b = candidate.get("tta_seconds"), best.get("tta_seconds")
+        if a is None or b in (None, 0):
+            return None
+        return (b - a) / b
+    a, b = candidate.get("tok_per_s"), best.get("tok_per_s")
+    if a is None or b in (None, 0):
+        return None
+    return (a - b) / b
+
+
+def coordinate_descent(runner, knobs=None, reps=DEFAULT_REPS,
+                       noise_frac=DEFAULT_NOISE_FRAC, start=None,
+                       include_output_changing=False, engine="llama.cpp"):
+    """The bounded sweep: one knob at a time from the current best.
+
+    runner(overrides, rep_index) -> one measurement dict with
+    tta_seconds (or None), tok_per_s (or None) and output_md5 (or
+    None). The baseline (empty overrides) is measured before and after
+    the sweep as the paired same-window reference, medians are over
+    reps, and a candidate counts only when it beats the current best by
+    more than noise_frac. The best is picked by time to answer when the
+    baseline was measured that way, else tok/s. Knobs labeled changes
+    output (auto_tune False) are swept only with include_output_changing=True.
+
+    Returns the proposal dict; nothing is written or applied here.
+    """
+    if not callable(runner):
+        raise ValueError("the sweep needs a runner callable")
+    if isinstance(reps, bool) or not isinstance(reps, int) or reps < 1:
+        raise ValueError("reps must be a whole number of at least 1")
+    if knobs is not None:
+        sweep = [get_knob(k) for k in knobs]
+    else:
+        sweep = [k for k in KNOBS
+                 if k["auto_tune"] or include_output_changing]
+    current = dict(start or {})
+
+    def measure(overrides):
+        return summarize_reps([runner(dict(overrides), r)
+                               for r in range(reps)])
+
+    baseline = measure(current if start else {})
+    use_tta = baseline.get("tta_seconds") is not None
+    best = baseline
+    tried = []
+    for knob in sweep:
+        name = knob["name"]
+        cur_value = current.get(name)
+        adopted = None
+        for cand in knob["candidates"]:
+            if cur_value is not None and cand == cur_value:
+                continue
+            if cand == AUTO:
+                if cur_value is None:
+                    continue
+                trial = {k: v for k, v in current.items() if k != name}
+            else:
+                trial = dict(current)
+                trial[name] = cand
+            res = measure(trial)
+            gain = _gain_frac(res, best, use_tta)
+            tried.append({"knob": name, "value": cand,
+                          "tta_seconds": res.get("tta_seconds"),
+                          "tok_per_s": res.get("tok_per_s"),
+                          "gain_frac": (round(gain, 4)
+                                        if gain is not None else None)})
+            if _better(res, best, use_tta, noise_frac) and \
+                    (adopted is None or
+                     _better(res, adopted[1], use_tta, 0.0)):
+                adopted = (cand, res, trial)
+        if adopted is not None:
+            current = adopted[2]
+            best = adopted[1]
+    baseline_after = measure(current if start else {})
+    drift = _gain_frac(baseline_after, baseline, use_tta)
+    label, label_basis = label_from_paired(
+        baseline.get("output_md5s"), best.get("output_md5s"))
+    winner = dict(best)
+    winner["overrides"] = dict(current)
+    return {"schema": 1, "kind": "saint-llama-cpp-tune-proposal",
+            "engine": "llama.cpp",
+            "overrides": dict(current),
+            "baseline": baseline, "baseline_after": baseline_after,
+            "baseline_drift_frac": (round(drift, 4)
+                                    if drift is not None else None),
+            "winner": winner,
+            "tried": tried,
+            "ranked_by": RANK_TTA if use_tta else RANK_TPS,
+            "reps": reps, "noise_frac": noise_frac,
+            "near_optimal": not current,
+            "label": label, "label_basis": label_basis,
+            "include_output_changing": bool(include_output_changing),
+            "advice": ADVICE_ONLY}
+
+
+def write_proposal(proposal, state_dir=None, iso=None):
+    from saint_observer import apply as _apply
+    from saint_observer import statelog
+    iso = iso or _apply.utc_iso()
+    sdir = state_dir or statelog.state_dir()
+    os.makedirs(sdir, exist_ok=True)
+    stamp = "".join(c for c in iso if c.isdigit()) or "nodate"
+    rec = dict(proposal)
+    rec["ts"] = iso
+    n = 0
+    while True:
+        suffix = "" if n == 0 else "-%d" % n
+        path = os.path.join(sdir, "llama-cpp-tune-proposal-%s%s.json"
+                            % (stamp, suffix))
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+                         0o644)
+        except FileExistsError:
+            n += 1
+            continue
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(rec, f, indent=2, sort_keys=True)
+            f.write("\n")
+        return path
+
+
+def render_proposal(proposal, path=None, technical=False):
+    lines = ["Saint llama.cpp auto-tune proposal", ""]
+    base = proposal.get("baseline") or {}
+    win = proposal.get("winner") or {}
+    use_tta = proposal.get("ranked_by") == RANK_TTA
+
+    def fmt(rec):
+        if use_tta:
+            return "%.2f s to a finished answer" % rec["tta_seconds"] \
+                if rec.get("tta_seconds") is not None else "not measured"
+        return "%.2f tok/s" % rec["tok_per_s"] \
+            if rec.get("tok_per_s") is not None else "not measured"
+
+    lines.append("ranked by: %s (median over %d reps, noise band %.0f%%)"
+                 % (proposal.get("ranked_by"), proposal.get("reps", 0),
+                    proposal.get("noise_frac", 0) * 100.0))
+    lines.append("same-window baseline: %s" % fmt(base))
+    after = proposal.get("baseline_after") or {}
+    drift = proposal.get("baseline_drift_frac")
+    lines.append("baseline re-measured after the sweep: %s%s"
+                 % (fmt(after),
+                    (" (drift %+.1f%%)" % (drift * 100.0))
+                    if drift is not None else ""))
+    overrides = proposal.get("overrides") or {}
+    if not overrides:
+        lines.append("")
+        lines.append("already near optimal: no knob beat the baseline "
+                     "by more than the noise band, so nothing is "
+                     "proposed")
+    else:
+        lines.append("")
+        lines.append("proposed settings (best: %s):" % fmt(win))
+        for name in sorted(overrides):
+            lines.append("  %s = %s" % (name, format_value(overrides[name])))
+    lines.append("label: %s (%s)" % (proposal.get("label"),
+                                     proposal.get("label_basis")))
+    if technical:
+        lines.append("")
+        for knob in KNOBS:
+            if knob["name"] in overrides:
+                lines.append("  technical: %s (%s): %s"
+                             % (knob["name"], knob["flag"],
+                                knob["explain"].get("technical")))
+        labels = ", ".join(
+            "%s: %s" % (k["name"], k["label"]) for k in KNOBS)
+        lines.append("  all knob labels: %s" % labels)
+    if path:
+        lines.append("proposal written to %s" % path)
+    lines.append("")
+    lines.append(ADVICE_ONLY)
+    lines.append("apply it: llama.cpp launch plans with these flags ("
+                 "saint-tuner tune llamacpp does not apply anything by default)")
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# The real runner (launches llama-server; needs a real model and the build)
+# ---------------------------------------------------------------------------
+
+class RealRunner:
+    """The sweep runner for a real machine: launches llama-server under
+    the temporary server pattern with the trial knobs on the launch
+    argv, waits for health, benchmarks the same-window prompt with
+    temperature 0, and stops the server again.
+
+    This path needs a real model and the llama.cpp build, so no unit
+    test starts it; the tests inject a fake runner. Nothing is enabled
+    on boot, and the server is stopped after each measurement.
+    """
+
+    def __init__(self, model_path, port=None, spec=None,
+                 ctx_size=8192, prompts=None, max_new=64, popen=None,
+                 post_json=None, sleep=None, environ=None):
+        self.model_path = model_path
+        self.port = port
+        self.spec = spec
+        self.ctx_size = int(ctx_size)
+        self.prompts = list(prompts or
+                            ["Write a small SVG of a circle, then the "
+                             "same as JavaScript canvas code."])
+        self.max_new = int(max_new)
+        self.popen = popen
+        self.post_json = post_json
+        self.sleep = sleep
+        self.environ = environ
+
+    def __call__(self, overrides, rep):
+        import subprocess
+        import time
+        from saint_observer.engines import llama_cpp as llama_engine
+        from saint_observer import time_to_answer
+        popen = self.popen or subprocess.Popen
+        sleep = self.sleep or time.sleep
+        spec = self.spec or llama_engine.SPEC
+        argv = llama_engine.build_argv(
+            self.model_path, port=self.port, spec=spec,
+            ctx_size=self.ctx_size)
+        argv = _apply_knobs_to_argv(argv, overrides)
+        port = self.port or spec.default_port
+        logpath = None
+        proc = popen(argv, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.STDOUT)
+        try:
+            self._wait_health(port, sleep)
+            recs = []
+            md5 = hashlib.md5()
+            for prompt in self.prompts:
+                resp, wall_s = self._one_prompt(port, prompt)
+                recs.append(time_to_answer.from_openai_response(
+                    resp, wall_s=wall_s))
+                text = ""
+                choices = (resp or {}).get("choices") or []
+                if choices and isinstance(choices[0], dict):
+                    msg = choices[0].get("message") or {}
+                    text = msg.get("content") or choices[0].get("text") \
+                        or ""
+                md5.update(text.encode("utf-8", "replace"))
+            med = time_to_answer.median_records(recs)
+            return {"tta_seconds": med.get("total_s"),
+                    "tok_per_s": med.get("decode_tps"),
+                    "output_md5": md5.hexdigest()}
+        finally:
+            proc.terminate()
+            try:
+                proc.wait(timeout=15)
+            except Exception:
+                proc.kill()
+
+    def _wait_health(self, port, sleep, tries=240):
+        import urllib.request
+        url = "http://127.0.0.1:%d/health" % port
+        for _ in range(tries):
+            try:
+                with urllib.request.urlopen(url, timeout=2) as r:
+                    data = json.loads(r.read().decode("utf-8", "replace"))
+                if data.get("loaded"):
+                    return
+            except Exception:
+                pass
+            sleep(0.5)
+        raise RuntimeError("llama-server did not become healthy")
+
+    def _one_prompt(self, port, prompt):
+        import time
+        import urllib.request
+        body = json.dumps({"prompt": prompt, "max_tokens": self.max_new,
+                           "temperature": 0}).encode("utf-8")
+        req = urllib.request.Request(
+            "http://127.0.0.1:%d/v1/completions" % port, data=body,
+            headers={"Content-Type": "application/json"}, method="POST")
+        if self.post_json is not None:
+            return self.post_json(req)
+        start = time.monotonic()
+        with urllib.request.urlopen(req, timeout=600) as r:
+            resp = json.loads(r.read().decode("utf-8", "replace"))
+        return resp, time.monotonic() - start
+
+
+def knob_flags(saved):
+    flags = []
+    for name in sorted((saved or {}).keys()):
+        value = saved[name]
+        if value is None or value == AUTO:
+            continue
+        knob = get_knob(name)
+        flags += [knob["flag"], format_value(value)]
+    return flags
+
+
+def _apply_knobs_to_argv(argv, saved):
+    argv = list(argv)
+    for name in sorted((saved or {}).keys()):
+        value = saved[name]
+        if value is None or value == AUTO:
+            continue
+        knob = get_knob(name)
+        flag = knob["flag"]
+        text = format_value(value)
+        idx = None
+        for i, token in enumerate(argv):
+            if token == flag:
+                idx = i
+        if idx is not None and idx + 1 < len(argv):
+            argv[idx + 1] = text
+        else:
+            argv += [flag, text]
+    return argv
+
+
+# ---------------------------------------------------------------------------
+# The saint-tuner tune command (llama.cpp target)
+# ---------------------------------------------------------------------------
+
+def _llama_error_os_notes(err, os_sensor=None):
+    from saint_observer import oslayer
+    sensor = os_sensor if os_sensor is not None else oslayer.detect()
+    print("\n".join(oslayer.engine_notes(sensor, ("llama_cpp_cuda", "llama_cpp_metal"))),
+          file=err)
+
+
+def _support_state(sensor):
+    if not isinstance(sensor, dict):
+        return "unknown", False
+    features = sensor.get("features", {}) if isinstance(sensor, dict) else {}
+    cuda = features.get("llama_cpp_cuda") is True
+    metal = features.get("llama_cpp_metal") is True
+    if cuda or metal:
+        return "available", True
+    if features.get("llama_cpp_cuda") is False and features.get("llama_cpp_metal") is False:
+        return "not_available", False
+    return "unknown", False
+
+
+def render_plan(knobs=None, include_output_changing=False, technical=False):
+    lines = ["Saint llama.cpp auto-tune sweep plan", ""]
+    sweep = [k for k in KNOBS
+             if k["auto_tune"] or include_output_changing]
+    if knobs:
+        sweep = [get_knob(k) for k in knobs]
+    lines.append("knobs to sweep:")
+    for knob in sweep:
+        cands = ", ".join(format_value(c) for c in knob["candidates"])
+        lines.append("  %s (%s) [%s]: %s" % (knob["name"],
+                                          knob["flag"],
+                                          knob["label"], cands))
+        lines.append("    %s" % knob["explain"]["what"])
+        if technical:
+            lines.append("    why: %s" % knob["explain"]["pros"])
+            lines.append("    cons: %s" % knob["explain"]["cons"])
+            lines.append("    who: %s" % knob["explain"]["who"])
+            if knob["explain"].get("technical"):
+                lines.append("    technical: %s" % knob["explain"]["technical"])
+    lines.append("")
+    lines.append("one knob at a time, from the current best, a paired "
+                 "same-window baseline before and after, the median over "
+                 "reps, gains under the noise band ignored")
+    if not include_output_changing:
+        lines.append("knobs that change output (KV cache types, flash "
+                     "attention) are not swept by default; opt in with "
+                     "--include-output-changing")
+    lines.append("")
+    lines.append(ADVICE_ONLY)
+    return "\n".join(lines)
+
+
+def cmd_tune(args, out=None, err=None, io=None, runner=None,
+             os_sensor=None):
+    """The saint-tuner tune command (llama.cpp target). "tune llamacpp"
+    runs the bounded sweep and writes a proposal (advice only);
+    --dry-run prints the sweep plan without launching anything. Exit 0 ok,
+    2 bad input or a refusal."""
+    import sys
+    out = out if out is not None else sys.stdout
+    err = err if err is not None else sys.stderr
+    target = getattr(args, "target", None)
+    if target not in ("llamacpp", "llama.cpp", "llama_cpp"):
+        print("error: the only tuning targets so far are 'basalt' and "
+              "'llamacpp'", file=err)
+        _llama_error_os_notes(err, os_sensor)
+        return 2
+
+    # OS detection and the exact unknown-OS sentence
+    os_name = None
+    os_notes = None
+    support = None
+    if os_sensor is not None:
+        from saint_observer import oslayer
+        os_name = os_sensor.get("os", "unknown") if isinstance(os_sensor, dict) else "unknown"
+        os_notes = oslayer.engine_notes(os_sensor, ("llama_cpp_cuda", "llama_cpp_metal"))
+        support, supported = _support_state(os_sensor)
+        if os_name == "unknown":
+            reason = oslayer.UNKNOWN_PHRASE
+        elif not supported:
+            reason = ("llama.cpp support is not available on this machine.")
+        else:
+            reason = None
+        if reason is not None:
+            if getattr(args, "json", False):
+                print(json.dumps({"os": os_name, "os_notes": os_notes,
+                                  "status": "not_run", "reason": reason},
+                                 indent=2, sort_keys=True), file=out)
+            else:
+                print("\n".join(os_notes), file=out)
+                print("llama.cpp tuning was not started: %s" % reason, file=out)
+            return 2
+
+    dry_run = bool(getattr(args, "dry_run", False))
+    reps = int(getattr(args, "reps", DEFAULT_REPS) or DEFAULT_REPS)
+    noise = float(getattr(args, "noise", DEFAULT_NOISE_FRAC)
+                  or DEFAULT_NOISE_FRAC)
+    include_oc = bool(getattr(args, "include_output_changing", False))
+    knobs = getattr(args, "knobs", None)
+    technical = bool(getattr(args, "technical", False))
+    if knobs:
+        knobs = [k.strip() for k in str(knobs).split(",") if k.strip()]
+
+    if dry_run:
+        text = render_plan(knobs=knobs, include_output_changing=include_oc,
+                           technical=technical)
+        if os_notes is not None:
+            text += "\n\n" + "\n".join(os_notes)
+        print(text, file=out)
+        return 0
+
+    if runner is None:
+        model = getattr(args, "model", None)
+        if not model:
+            print("error: a real sweep needs --model PATH to the .gguf model "
+                  "to serve (it launches llama-server, one trial at a time); "
+                  "use --dry-run to print the sweep plan", file=err)
+            _llama_error_os_notes(err, os_sensor)
+            return 2
+        runner = RealRunner(model, port=getattr(args, "port", None),
+                            ctx_size=getattr(args, "ctx_size", 8192))
+    try:
+        proposal = coordinate_descent(
+            runner, knobs=knobs, reps=reps, noise_frac=noise,
+            include_output_changing=include_oc)
+    except ValueError as e:
+        print("error: %s" % e, file=err)
+        _llama_error_os_notes(err, os_sensor)
+        return 2
+    path = write_proposal(proposal, state_dir=io.state_dir if io is not None else None)
+    if getattr(args, "json", False):
+        result = dict(proposal)
+        if os_notes is not None:
+            result["os"] = os_name
+            result["os_notes"] = os_notes
+        print(json.dumps(result, indent=2, sort_keys=True), file=out)
+    else:
+        text = render_proposal(proposal, path=path, technical=technical)
+        if os_notes is not None:
+            text += "\n\n" + "\n".join(os_notes)
+        print(text, file=out)
+    return 0
