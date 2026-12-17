@@ -4,6 +4,7 @@ table, labels, the bounded sweep and the proposal writer.
 Everything runs against fake runners and a throwaway state directory;
 no GPU, no server, no real terminal.
 """
+import io
 import json
 import os
 import sys
@@ -302,3 +303,125 @@ class TestRealRunnerFakes(unittest.TestCase):
         runner = lap.RealRunner("model.gguf", engine_bin="/bin/fake")
         with self.assertRaises(RuntimeError):
             runner.__call__({}, 0)
+
+
+class TestOOMBaselineFallback(unittest.TestCase):
+    """OOM baseline fallback and failed-candidate skipping, all fakes."""
+
+    def _fake_runner(self, base_ok=True, fail_candidate=None):
+        calls = []
+
+        def run(overrides, rep):
+            calls.append(dict(overrides))
+            if not base_ok and not overrides:
+                raise RuntimeError("llama-server exited with code 1 during "
+                                   "health wait (allocating 20628.48 MiB on "
+                                   "device 0: cudaMalloc failed: out of memory)")
+            if fail_candidate is not None:
+                for name, value in overrides.items():
+                    if (name, value) == fail_candidate:
+                        raise RuntimeError("candidate failed to load (OOM)")
+            return {"tta_seconds": 2.0, "tok_per_s": 100.0,
+                    "output_md5": "same"}
+        return run, calls
+
+    def test_manual_baseline_n_cpu_moe_fallback(self):
+        run, calls = self._fake_runner(base_ok=False)
+        import types
+        from saint_observer import llama_cpp_tune as lap
+        args = types.SimpleNamespace(
+            target="llamacpp", model="model.gguf", log_dir="logs",
+            port=None, ctx_size=8192, reps=1, noise=0.02,
+            knobs=None, include_output_changing=False, technical=False,
+            json=False, dry_run=False, engine_bin=None,
+            baseline_n_cpu_moe=9, vram_mib=None, cap_gib=None)
+        err = io.StringIO()
+        out = io.StringIO()
+        rc = lap.cmd_tune(args, out=out, err=err,
+                          runner=run, os_sensor={"os": "linux",
+                                                 "features": {"llama_cpp_cuda": True,
+                                                               "llama_cpp_metal": False}})
+        self.assertEqual(rc, 0)
+        text = out.getvalue()
+        self.assertIn("baseline placement", text)
+        self.assertIn("--n-cpu-moe 9", text)
+        self.assertIn("baseline fallback used", err.getvalue())
+        # The baseline was measured with the placement overrides
+        base_calls = [c for c in calls if c.get("n-cpu-moe") == 9]
+        self.assertTrue(base_calls)
+
+    def test_failed_candidate_trials_are_skipped_and_recorded(self):
+        run, calls = self._fake_runner(base_ok=True,
+                                       fail_candidate=("gpu-layers", 24))
+        import types
+        from saint_observer import llama_cpp_tune as lap
+        args = types.SimpleNamespace(
+            target="llamacpp", model="model.gguf", log_dir="logs",
+            port=None, ctx_size=8192, reps=1, noise=0.02,
+            knobs="gpu-layers", include_output_changing=False,
+            technical=False, json=False, dry_run=False, engine_bin=None,
+            baseline_n_cpu_moe=None, vram_mib=None, cap_gib=None)
+        out = io.StringIO()
+        rc = lap.cmd_tune(args, out=out, err=io.StringIO(),
+                          runner=run, os_sensor={"os": "linux",
+                                                 "features": {"llama_cpp_cuda": True,
+                                                               "llama_cpp_metal": False}})
+        self.assertEqual(rc, 0)
+        text = out.getvalue()
+        self.assertIn("gpu-layers = 24", text)
+        self.assertIn("failed trials", text)
+
+    def test_auto_plan_fallback_and_no_plan_is_refused(self):
+        from saint_observer import llama_cpp_tune as lap
+        import types
+        import os
+        facts = {"name": "model.gguf", "path": "model.gguf"}
+        fake_plan_dict = {"candidates": [
+            {"style": "--n-cpu-moe", "n_cpu_moe": 9, "kv": "f16", "split": "10 expert layers on the GPU, 9 on the CPU"}],
+            "fits": True, "top": {"style": "--n-cpu-moe", "n_cpu_moe": 9, "kv": "f16"},
+            "n_fitting": 1, "cap_gib": 14.0, "vram_total_mib": 16384,
+        }
+
+        # no cache line; autofit is monkeypatched below
+        def fake_facts(path):
+            return facts
+
+        def fake_plan(facts, vram, cap):
+            return fake_plan_dict
+
+        import saint_observer.autofit as autofit
+        orig_facts = autofit.model_facts_from_gguf
+        orig_plan = autofit.plan
+        autofit.model_facts_from_gguf = fake_facts
+        autofit.plan = fake_plan
+        try:
+            run, calls = self._fake_runner(base_ok=False)
+            args = types.SimpleNamespace(
+                target="llamacpp", model="model.gguf", log_dir="logs",
+                port=None, ctx_size=8192, reps=1, noise=0.02,
+                knobs=None, include_output_changing=False, technical=False,
+                json=False, dry_run=False, engine_bin=None,
+                baseline_n_cpu_moe=None, vram_mib=16384, cap_gib=14.0)
+            err = io.StringIO()
+            out = io.StringIO()
+            rc = lap.cmd_tune(args, out=out, err=err,
+                              runner=run, os_sensor={"os": "linux",
+                                                     "features": {"llama_cpp_cuda": True,
+                                                                   "llama_cpp_metal": False}})
+            self.assertEqual(rc, 0)
+            text = out.getvalue()
+            self.assertIn("--n-cpu-moe 9", text)
+            self.assertIn("auto-fit plan", err.getvalue())
+
+            # no fitting plan -> refused
+            autofit.plan = lambda facts, vram, cap: {"candidates": [], "fits": False}
+            err2 = io.StringIO()
+            rc2 = lap.cmd_tune(args, out=io.StringIO(), err=err2,
+                               runner=run, os_sensor={"os": "linux",
+                                                      "features": {"llama_cpp_cuda": True,
+                                                                    "llama_cpp_metal": False}})
+            self.assertEqual(rc2, 2)
+            self.assertIn("baseline", err2.getvalue())
+        finally:
+            autofit.model_facts_from_gguf = orig_facts
+            autofit.plan = orig_plan

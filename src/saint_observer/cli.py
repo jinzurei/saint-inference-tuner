@@ -1218,6 +1218,15 @@ def build_parser(prog=None):
                          "its path and --version are recorded in the proposal")
     tu.add_argument("--ctx-size", default=8192, type=int, metavar="N",
                     help="the context size for the llama.cpp sweep's temporary server (default: %(default)s)")
+    tu.add_argument("--baseline-n-cpu-moe", default=None, metavar="N", type=int,
+                    help="if the stock baseline fails to load, start the sweep from --n-cpu-moe N (expert placement on CPU); "
+                         "stock output is unchanged and identity checks stay against that baseline")
+    tu.add_argument("--vram-mib", default=None, metavar="MIB", type=float,
+                    help="total GPU memory in MiB; read-only auto-fit planner uses it to pick a fitting --n-cpu-moe "
+                         "baseline when the stock baseline fails to load (needs --cap-gib)")
+    tu.add_argument("--cap-gib", default=None, metavar="GIB", type=float,
+                    help="memory cap in GiB; read-only auto-fit planner uses it to pick a fitting --n-cpu-moe "
+                         "baseline when the stock baseline fails to load (needs --vram-mib)")
     tu.add_argument("--dry-run", dest="dry_run", action="store_true",
                     help="print the llama.cpp sweep plan without launching anything")
     tu.add_argument("--technical", action="store_true",

@@ -333,6 +333,34 @@ def _gain_frac(candidate, best, use_tta):
     return (a - b) / b
 
 
+def plan_baseline_placement(model_path, vram_mib, cap_gib):
+    """Read-only lossless --n-cpu-moe placement for a model that does not
+    fit the GPU: the same read-only planning autofit uses. Returns a dict
+    {"n_cpu_moe": int, "why": str} or None when no lossless fitting plan
+    exists (or the facts could not be read)."""
+    from saint_observer import autofit
+    try:
+        facts = autofit.model_facts_from_gguf(str(model_path))
+    except Exception:
+        return None
+    try:
+        plan = autofit.plan(facts, float(vram_mib), float(cap_gib))
+    except Exception:
+        return None
+    for cand in (plan.get("candidates") or []):
+        if cand.get("style") == "--n-cpu-moe" and cand.get("kv") == "f16"                 and cand.get("n_cpu_moe") is not None:
+            return {"n_cpu_moe": int(cand["n_cpu_moe"]),
+                    "why": "auto-fit plan (%s)" % (cand.get("split") or "n-cpu-moe placement")}
+    return None
+
+
+def _oom_hint(err):
+    text = str(err or "")
+    if "out of memory" in text or "cudaMalloc" in text or "OOM" in text:
+        return "GPU out of memory"
+    return None
+
+
 def coordinate_descent(runner, knobs=None, reps=DEFAULT_REPS,
                        noise_frac=DEFAULT_NOISE_FRAC, start=None,
                        include_output_changing=False, engine="llama.cpp"):
@@ -361,10 +389,24 @@ def coordinate_descent(runner, knobs=None, reps=DEFAULT_REPS,
     current = dict(start or {})
 
     def measure(overrides):
-        return summarize_reps([runner(dict(overrides), r)
-                               for r in range(reps)])
+        recs = []
+        errors = []
+        for r in range(reps):
+            try:
+                recs.append(runner(dict(overrides), r))
+            except Exception as e:
+                errors.append(str(e))
+        if errors:
+            return None, errors[0]
+        return summarize_reps(recs), None
 
-    baseline = measure(current if start else {})
+    baseline, baseline_err = measure(current if start else {})
+    if baseline is None:
+        raise RuntimeError(
+            "the baseline (%s) failed to load: %s"
+            % ("the stock (empty-override) placement"
+               if not (current if start else {}) else
+               "the baseline placement %s" % current, baseline_err))
     use_tta = baseline.get("tta_seconds") is not None
     best = baseline
     tried = []
@@ -382,7 +424,13 @@ def coordinate_descent(runner, knobs=None, reps=DEFAULT_REPS,
             else:
                 trial = dict(current)
                 trial[name] = cand
-            res = measure(trial)
+            res, err = measure(trial)
+            if res is None:
+                tried.append({"knob": name, "value": cand,
+                              "failed": True, "error": err,
+                              "tta_seconds": None, "tok_per_s": None,
+                              "gain_frac": None})
+                continue
             gain = _gain_frac(res, best, use_tta)
             tried.append({"knob": name, "value": cand,
                           "tta_seconds": res.get("tta_seconds"),
@@ -396,7 +444,7 @@ def coordinate_descent(runner, knobs=None, reps=DEFAULT_REPS,
         if adopted is not None:
             current = adopted[2]
             best = adopted[1]
-    baseline_after = measure(current if start else {})
+    baseline_after, baseline_after_err = measure(current if start else {})
     drift = _gain_frac(baseline_after, baseline, use_tta)
     label, label_basis = label_from_paired(
         baseline.get("output_md5s"), best.get("output_md5s"))
@@ -406,6 +454,7 @@ def coordinate_descent(runner, knobs=None, reps=DEFAULT_REPS,
             "engine": "llama.cpp",
             "overrides": dict(current),
             "baseline": baseline, "baseline_after": baseline_after,
+            "baseline_after_failed": (baseline_after_err if baseline_after_err else None),
             "baseline_drift_frac": (round(drift, 4)
                                     if drift is not None else None),
             "winner": winner,
@@ -457,6 +506,13 @@ def render_proposal(proposal, path=None, technical=False):
         return "%.2f tok/s" % rec["tok_per_s"] \
             if rec.get("tok_per_s") is not None else "not measured"
 
+    placement = proposal.get("baseline_placement")
+    if placement:
+        lines.append("baseline placement: --n-cpu-moe %d (%s)"
+                     % (placement.get("n_cpu_moe"),
+                        placement.get("why") or "placement"))
+    else:
+        lines.append("baseline placement: stock (no MoE offload)")
     lines.append("ranked by: %s (median over %d reps, noise band %.0f%%)"
                  % (proposal.get("ranked_by"), proposal.get("reps", 0),
                     proposal.get("noise_frac", 0) * 100.0))
@@ -478,6 +534,18 @@ def render_proposal(proposal, path=None, technical=False):
         lines.append("proposed settings (best: %s):" % fmt(win))
         for name in sorted(overrides):
             lines.append("  %s = %s" % (name, format_value(overrides[name])))
+    failed = [t for t in (proposal.get("tried") or []) if t.get("failed")]
+    if failed:
+        lines.append("")
+        lines.append("failed trials (skipped, recorded):")
+        for t in failed:
+            lines.append("  %s = %s: %s" % (t.get("knob"),
+                                           format_value(t.get("value")),
+                                           t.get("error") or "load failed"))
+    after = proposal.get("baseline_after_failed")
+    if after:
+        lines.append("")
+        lines.append("baseline re-measurement failed: %s" % after)
     lines.append("label: %s (%s)" % (proposal.get("label"),
                                      proposal.get("label_basis")))
     eng = proposal.get("engine_bin")
@@ -845,8 +913,8 @@ def cmd_tune(args, out=None, err=None, io=None, runner=None,
         print(text, file=out)
         return 0
 
+    model = getattr(args, "model", None)
     if runner is None:
-        model = getattr(args, "model", None)
         if not model:
             print("error: a real sweep needs --model PATH to the .gguf model "
                   "to serve (it launches llama-server, one trial at a time); "
@@ -865,9 +933,62 @@ def cmd_tune(args, out=None, err=None, io=None, runner=None,
                             ctx_size=getattr(args, "ctx_size", 8192),
                             engine_bin=getattr(args, "engine_bin", None),
                             log_dir=log_dir)
+    baseline_placement = None
+    baseline_start = None
+    # Probe the stock baseline once (one rep). If it fails to load, fall
+    # back to a fitting placement so the sweep can start.
+    try:
+        runner({}, 0)
+    except Exception as e:
+        hint = _oom_hint(e)
+        manual = getattr(args, "baseline_n_cpu_moe", None)
+        vram = getattr(args, "vram_mib", None)
+        cap = getattr(args, "cap_gib", None)
+        placement = None
+        if manual is not None and str(manual).strip():
+            n = int(manual)
+            if n < 1:
+                print("error: --baseline-n-cpu-moe must be a positive "
+                      "number, got %r" % manual, file=err)
+                _llama_error_os_notes(err, os_sensor)
+                return 2
+            placement = {"n_cpu_moe": n, "why": "manual --baseline-n-cpu-moe"}
+        elif vram not in (None, "") and cap not in (None, ""):
+            try:
+                vram_val = float(vram)
+                cap_val = float(cap)
+            except ValueError:
+                print("error: --vram-mib and --cap-gib must be numbers, "
+                      "got %r and %r" % (vram, cap), file=err)
+                _llama_error_os_notes(err, os_sensor)
+                return 2
+            placement = plan_baseline_placement(model, vram_val, cap_val)
+        if placement is None:
+            why_txt = "no fitting lossless plan found for this card and memory setting"
+            print("error: the stock baseline (empty overrides) failed to "
+                  "load (%s). Saint could not plan a fitting placement "
+                  "(%s). Give --baseline-n-cpu-moe N or --vram-mib and "
+                  "--cap-gib (the read-only auto-fit planner) to choose a "
+                  "placement, or serve a smaller model."
+                  % (_oom_hint(e) or str(e), why_txt),
+                  file=err)
+            _llama_error_os_notes(err, os_sensor)
+            return 2
+        baseline_placement = placement
+        baseline_start = {"n-cpu-moe": int(placement["n_cpu_moe"])}
+        print("note: baseline fallback used: the stock (empty-override) "
+              "placement failed to load (%s), so the sweep starts from "
+              "--n-cpu-moe %d (%s); expert placement on the CPU does not "
+              "change output, and identity checks stay against that "
+              "baseline output."
+              % (_oom_hint(e) or str(e),
+                 placement["n_cpu_moe"],
+                 placement.get("why") or "placement"),
+              file=err)
     try:
         proposal = coordinate_descent(
             runner, knobs=knobs, reps=reps, noise_frac=noise,
+            start=baseline_start,
             include_output_changing=include_oc)
     except ValueError as e:
         print("error: %s" % e, file=err)
@@ -877,6 +998,8 @@ def cmd_tune(args, out=None, err=None, io=None, runner=None,
         print("error: %s" % e, file=err)
         _llama_error_os_notes(err, os_sensor)
         return 2
+    if baseline_placement is not None:
+        proposal["baseline_placement"] = baseline_placement
     if isinstance(runner, RealRunner):
         proposal["engine_bin"] = runner.engine_binary()
         proposal["engine_version"] = runner.engine_version()
