@@ -96,7 +96,12 @@ def parse_metrics(text):
             "requests": j.get("requests"), "switch_state": j.get("switch_state"),
             "k_hist": {str(k): v for k, v in hist.items()},
             "acceptance": j.get("acceptance"),
-            "switch_events": j.get("switch_events") or []}
+            "switch_events": j.get("switch_events") or [],
+            "mode": j.get("mode"), "fixed_k": j.get("fixed_k"),
+            "changes_output": j.get("changes_output"),
+            "chosen_k": j.get("chosen_k"), "best_k": j.get("best_k"),
+            "last_utility": j.get("last_utility"),
+            "step_time_seconds": j.get("step_time_seconds") or {}}
 
 
 def judge_ok(status, expect=200):
