@@ -410,6 +410,14 @@ class NormalOutputCoverageTests(unittest.TestCase):
 
     # -- the normal-path runner table ----------------------------------------
 
+    def _cmw_log(self):
+        path = os.path.join(self.root, "cache-miss-log.jsonl")
+        if not os.path.exists(path):
+            with open(path, "x", encoding="utf-8") as f:
+                f.write('{"label": "s", "prompt_n": 500, "cache_n": 0}\n')
+                f.write('{"label": "s", "prompt_n": 9000, "cache_n": 0}\n')
+        return path
+
     def runners(self):
         g, r = self.g, self.root
         return {
@@ -536,6 +544,9 @@ class NormalOutputCoverageTests(unittest.TestCase):
                 ["prompt-cache", "--prompt", "hello world"], n),
             ("reuse-hints",): lambda n: self.run_cli(["reuse-hints"], n),
             ("graph-bar",): lambda n: self.run_cli(["graph-bar"], n),
+            ("cache-miss-warning",): lambda n: self.run_cli(
+                ["cache-miss-warning", self._cmw_log()], n),
+            ("cliff-sampler",): lambda n: self.run_cli(["cliff-sampler"], n),
             ("spec-run",): lambda n: self.run_cli(
                 ["spec-run", "--engine", "/bin/true", "--model", g, "--prompt", "hi"], n),
             ("buckwell",): lambda n: self.run_cli(["buckwell"], n),

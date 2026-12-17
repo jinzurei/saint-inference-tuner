@@ -454,6 +454,9 @@ def usage_error_os_notes(argv):
         if command == "graph-bar":
             from . import graph_bar_cli
             return graph_bar_cli.os_explanation(sensor)
+        if command in ("cache-miss-warning", "cliff-sampler"):
+            from . import cliff_cli
+            return cliff_cli.os_explanation(sensor)
         if command == "batch-tuning":
             from . import batch_tuning
             return batch_tuning.os_explanation(sensor)
@@ -1839,6 +1842,9 @@ def build_parser(prog=None):
     from . import graph_bar_cli
     graph_bar_cli.add_cli_parser(sp, prog)
 
+    from . import cliff_cli
+    cliff_cli.add_cli_parser(sp, prog)
+
     bt = sp.add_parser(
         "batch-tuning",
         help="read-only: propose batch, thread and flash-attention candidates for a paired A/B",
@@ -2571,6 +2577,12 @@ def _main(argv=None):
     if cmd == "graph-bar":
         from . import graph_bar_cli
         return graph_bar_cli.cmd_graph_bar(a)
+    if cmd == "cache-miss-warning":
+        from . import cliff_cli
+        return cliff_cli.cmd_cache_miss_warning(a)
+    if cmd == "cliff-sampler":
+        from . import cliff_cli
+        return cliff_cli.cmd_cliff_sampler(a)
     if cmd == "batch-tuning":
         from . import batch_tuning, oslayer
         return batch_tuning.cmd_batch_tuning(a, sensor=oslayer.detect())
