@@ -1327,3 +1327,141 @@ Done:
   `BRIEF.md` and `copilot.log` remain outside the commit.
 - Retained the pytest temp directory and test log listed above. No cleanup,
   push, merge, benchmark, or service action was performed.
+
+## Hardware features audit and fixes (kimi-hardware-features-20261216-0801)
+
+Done:
+- Audited all nine hardware CLI features (`idle-hardware`, `igpu-check`, `npu-check`, `second-gpu`, `optane-snapshot`, `optane-experts`, `gpu-unlock`, `bandwidth-pool`, `cold-experts`, `ternary-kernel`). All are real read-only features; none is note-only.
+- Ran every command before and after fixes and recorded exit codes (all 0 with valid inputs; `cold-experts` without `--model` exits 2).
+- Ran `cold-experts` safely against the already configured `/home/jin/models/qwen4/Qwen4-35B-A3B-Q4_K_M.gguf` (header-only parse, no GPU load, exit 0).
+- Added lay (`what`) and `Technical:` explanations with `pros:`/`cons:` to `idle-hardware`, `igpu-check`, `npu-check`, `second-gpu`, `optane-snapshot`, `optane-experts`, and `ternary-kernel`, plus technical paragraphs to `bandwidth-pool` and `cold-experts`.
+- Wired `gpu_unlock.render_lay_lines()` into the non-interactive flow and `cli_ui.show_gpu_unlock`, kept non-NVIDIA DRM GPUs visible when `nvidia-smi` fails, and made `plan()` refuse cleanly with zero NVIDIA GPUs. GPU unlock stays yes/no per GPU and per part (power limit, core clock, memory clock) with yes/no undo; no hardware was changed and no sudo was used.
+- Passed the detected OS sensor into `bandwidth_pool.silicon_section()` from the CLI and CLI UI so Windows/macOS/unknown sensors never run the real Linux probe or recommend hardware tiers, while keeping the roofline planner working.
+- Registered all nine hardware commands in `describe.py` exit codes 0 and 2, and `ternary-kernel` in exit code 1.
+- Added `tests/test_hardware_features_cli.py` (11 tests, 63 subtests).
+- Wrote `HARDWARE-FEATURES-20261216-0801.md`.
+
+Test results:
+- Baseline: 222 passed, 94 subtests passed.
+- After fixes: 425 passed, 385 subtests passed; plus 69 passed, 151 subtests passed for web UI and measured bandwidth.
+- Whole-tree wording checks flag only the live harness log `kimi.log`; excluding `kimi.log` they pass. `git diff --check` passes.
+
+Kept temp paths (nothing deleted):
+- `/home/jin/saint-update2-20261210-1905/tmpdir-kimi-hardware-features-20261216-0801/audit-20261216-0801-080159/` (runner, baseline/postfix outputs, `kept-aside/`)
+- `/home/jin/saint-update2-20261210-1905/tmpdir-kimi-hardware-features-20261216-0801/saint-tests-{1x_v0m59,885go8h0,bo6zjhjw,ht71zvi8,j35ugii5,jknvgaxn,na15lk4h}`
+
+Next step:
+- Commit locally on branch `kimi-hardware-features-20261216-0801` (no push, no merge).
+
+## Hardware feature behavior gaps (copilot-hardware-gaps-20261216-0826)
+
+Completed:
+- Worktree is on `copilot-hardware-gaps-20261216-0826` at `66788e0`; existing untracked `BRIEF.md` and `copilot.log` are preserved.
+- Read `HARDWARE-FEATURES-20261216-0801.md` and inspected hardware CLI modules and tests.
+- Found that GPU telemetry parsing discards an otherwise identified NVIDIA GPU if any queried field is unavailable, rather than retaining it with unknown per-part values.
+- Found that injected Linux probe results can bypass OS confirmation in `bandwidth_pool.silicon_section`; idle-hardware and Optane reporting paths also need consistent support gates before probing or recommending.
+- Next: make telemetry parsing tolerant but fail closed for recommendations, apply explicit feature gates to hardware probes/reports, add regression tests, then verify and commit locally.
+
+## Step 2: Close telemetry, OS-gating, and rollback gaps
+
+Done:
+- `gpu_unlock.preflight()` retains NVIDIA GPUs when individual `nvidia-smi` values are unavailable, stores unknown readings as `None`, and computes headroom only from finite values.
+- Power/core recommendations and plans fail closed on missing telemetry or non-finite requests. The interactive power update is withheld if the default required for undo is unknown.
+- GPU-unlock apply and undo failures now surface actual returned diagnostic detail rather than assuming administrator permission was the cause. The interactive flow still asks yes/no per GPU and part and never changes memory clocks.
+- Idle hardware, Optane snapshot/cold-expert detection, and bandwidth-pool silicon recommendations now require explicit Linux feature confirmation before probing or accepting injected probe results.
+- Added focused regressions for partial telemetry, safe rollback availability, injected data on unknown/unsupported OS states, and actual apply/undo failure details.
+- Wrote `HARDWARE-GAPS-20261216-0826.md`, covering all nine requested feature groups and separating behavior added here from behavior that already worked.
+
+Verification:
+- Final focused command covered the hardware modules and CLI/UI/OS/guardrail tests: 340 passed, 290 subtests passed.
+- `git diff --check` passes. `README.md` has no diff; line 7 was not changed.
+- No hardware settings or model files were changed; no privileged command or service operation was used.
+
+Kept test artifacts under `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-hardware-gaps-20261216-0826/`:
+- Parent test roots: `saint-tests-6ygpn4bf`, `saint-tests-ocahlyry`, `saint-tests-w94r8lpl`, `saint-tests-avtr5y_f`, `saint-tests-frqtiokb`.
+- Logs: `hardware-tests-first.log`, `hardware-tests-second.log`, `hardware-tests-final.log`, `hardware-tests-final-2.log`, `hardware-tests-final-3.log`.
+
+Completed: commit `beffe8a` (`Close hardware feature safety gaps`) is on `copilot-hardware-gaps-20261216-0826`, based on `66788e0`. The pre-existing untracked `BRIEF.md` and `copilot.log` remain untouched; no push or merge was performed.
+
+## Restart-manager approved draft-length restart path (2026-12-16)
+
+In progress:
+- Worktree is on `copilot-restart-feature-20261216-0835`, based on `103f7cd`. Preserved pre-existing untracked `BRIEF.md` and `copilot.log`.
+- Confirmed `RestartManager` could restart only an in-memory handle that it had started, but `saint-tuner restart-manager` exposed only read-only rules; there was no CLI path to start and later approve a draft-length restart.
+- Added opt-in `restart-manager --manage` mode. It requires `--approve-start`, a model, fresh run-directory path, non-8080 loopback port, and initial draft length; restarts are entered as `restart N` and confirmed interactively. Stopping is also confirmed. Default command stays report-only.
+- Managed mode requires confirmed Linux ownership checks, binds only to `127.0.0.1`, rejects occupied ports before manager creation, and does not use systemd or llm-swap-proxy. It launches only the llama-server executable directly.
+- Added tests for parser exposure, approved restart and stop flow, report-only default, missing approval, port 8080 and occupied port refusals, and unsupported OS. No model server was started for tests.
+
+Verification:
+- `tests/test_restart_manager.py`: 8 passed.
+- `tests/test_restart_manager_cli.py`: 13 passed.
+- `tests/test_cli.py`: 25 passed.
+- `git diff --check` passes.
+- `pytest` is unavailable in this Python environment, so targeted unittest modules were run directly. No production service or model was touched.
+
+Kept test artifacts under `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-restart-feature-20261216-0835/`; each test-created directory and journal path was printed during execution. No scratch or test artifacts were deleted.
+
+- Wrote `RESTART-FEATURE-20261216-0835.md` and `/home/jin/saint-update2-20261210-1905/progress-multi-20261216-0711/copilot-restart-feature-20261216-0835.md`.
+- Final verification passed; the local commit is the final task action. No push or merge.
+
+## CLI UI approved restart-menu path (2026-12-16)
+
+In progress:
+- Branch `copilot-restart-menu-20261216-0904`, based on `8414064`; preserved existing untracked `BRIEF.md` and `copilot.log`.
+- The managed CLI path is implemented and previously live-checked; the expert-menu `restart-manager` entry is report-only and does not yet expose it.
+- Add an explicit opt-in managed flow in the CLI UI with a final yes/no start approval and preserve report-only behavior when declined. Add focused UI tests and a completion report.
+- No model server, production service, port 8080, GPU setting, or boot service has been touched.
+
+Implementation update:
+- Changed the expert-menu label to disclose the report-only default and approved managed option.
+- `show_restart_manager` now reports first, requires an opt-in, gathers the model/loopback port/draft length/fresh run directory, and asks a final `[y/N]` before invoking the existing managed CLI. The managed CLI still performs approval for each draft-length restart and stop.
+- Added UI tests for default report-only, fully approved start/restart/stop through a fake manager, and a final no that does not construct a manager.
+- The default Python environment has no pytest module; continue with an isolated install under the specified TMPDIR or an equivalent focused test route. No server has been started.
+
+Verification complete:
+- Final focused suite: 27 passed, 139 subtests passed. The broader CLI UI/restart-manager/CLI regression suite: 143 passed, 211 subtests passed.
+- `git diff --check` passes; README.md is unchanged.
+- pytest and all test artifacts/logs remain under `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-restart-menu-20261216-0904/`; no server was started.
+- Implementation and report are ready for a local commit on this branch only.
+
+## CLI UI approved restart inputs (2026-12-16)
+
+In progress:
+- Branch `copilot-restart-inputs-20261216-0920`, based on `001054b`; preserved pre-existing untracked `BRIEF.md` and `copilot.log`.
+- The existing menu allowed malformed port/draft inputs to appear in the final start-approval question. It also exposed neither a speculative type nor a draft model.
+- Add pre-approval validation for port range, port 8080, occupied loopback ports, and non-negative integer draft lengths. Preserve report-only and final yes/no approvals.
+- Add optional speculative type/draft model inputs, with `none` as the default. Draft-based speculative types require an explicit draft model.
+- Add focused fake-manager tests, a completion report, local commit, and progress mirror. No server, production service, GPU/boot setting, or port 8080 will be touched.
+
+Implementation and verification:
+- The menu now refuses malformed/out-of-range/8080/occupied ports and invalid or negative draft lengths before the final start approval; port availability is rechecked by the managed CLI after approval.
+- Added optional `--spec-type` and `--draft-model` prompts. Blank type means `none`; draft-based modes require an existing explicit draft model. Both are retained for approved draft-length restarts.
+- Extended the managed CLI parser and process argv. The default CLI remains report-only and defaults speculative type to `none`.
+- Final focused restart-menu/manager tests: 32 passed (`runner/final-focused-002.log`). CLI/UI/parser regression: 128 passed, 211 subtests passed (`runner/ui-cli-regression.log`). `git diff --check` passed.
+- Retained pytest roots and logs under `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-restart-inputs-20261216-0920/`; full paths are recorded in `RESTART-INPUTS-20261216-0920.md`. No server or service was started.
+- Wrote `RESTART-INPUTS-20261216-0920.md`.
+- Local commit: `5800717` (`Validate approved restart menu inputs`). No push or merge. Existing untracked `BRIEF.md` and `copilot.log` remain untouched.
+
+## Managed restart acceptance metrics (2026-12-16)
+
+Complete on branch `copilot-restart-metrics-20261216-0940`:
+- Added managed `restart auto` acceptance resolution in priority order: live server Prometheus counters, that process's timing log, then the latest journaled rate. Newly observed rates are appended before restart approval and supersede older values.
+- Used the existing K policy to choose the next draft length. A K change is labeled `changes output` and stays behind the existing yes/no approval; no available rate prints a manual `restart N` fallback without restarting.
+- Preserved report-only default, speculative type `none` default, and process ownership checks.
+- Wrote `RESTART-METRICS-20261216-0940.md`. Final checks: 27 restart-manager tests, 25 CLI parser/help tests, 3 menu-coverage tests, 10 restart-menu UI tests; `git diff --check` passed.
+- All fake test data, logs, and temp directories remain under `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-restart-metrics-20261216-0940/`. No server, port 8080, production service, GPU setting, or boot service was touched.
+- Implementation commit: `525e47d` (`Use managed metrics for automatic draft restarts`). No push or merge. Existing untracked `BRIEF.md` and `copilot.log` remain untouched.
+
+## Live restart-auto CPU check (2026-12-16)
+
+In progress on branch `copilot-restart-auto-live-20261216-0956`:
+- The requested Qwen3-0.6B model and llama-server build 12977 are present. Port 8080 is owned by an existing local Python process; it was only inspected and will not be contacted or stopped. Candidate test ports 18192-18194 and 18200 were free when checked.
+- Source review found that managed servers did not enable Prometheus metrics, and the managed CLI had no way to pass an explicit llama-server GPU-layer count. Added `--metrics` to initial and approved restart argv, and added optional `--gpu-layers N` forwarding (including restarts) so this CPU check can explicitly pass 0 without changing other users' defaults.
+- Added focused assertions that metrics stay enabled and GPU layers 0 persist across a K restart; parser exposes the optional flag.
+- Focused manager/CLI tests pass: 27 tests. The first live attempt started the requested server on 127.0.0.1:18192 with GPU layers 0, ran a 48-token CPU completion, but `ngram-simple` yielded no usable counters or timing acceptance line. The restart-auto fallback behaved as designed and did not ask for restart approval; the attempt was cleaned up only through the manager's approved quit flow. The managed journal shows PID 319272 stopped and no remaining 18192 listener.
+- A second live attempt used the same stock Qwen3-0.6B GGUF as the `draft-simple` model with target/draft GPU layers 0. Real acceptance was 33/33 (1.000) from the managed timing log; `restart auto` proposed K=7 from K=6 and labeled it `changes output`. The harness initially waited for an incorrect decline-success string; the CLI instead reported `restart not approved; the running server was left as it is`. The journal confirms `restart_declined`, and the only managed process was stopped through the manager-approved quit flow. A final live pass is still needed to verify health/K after decline and inspect the metrics response.
+- A third live run verified after declining that PID 327514 remained healthy at `--spec-draft-n-max 6`, then stopped it through manager-approved quit. The actual Prometheus exposition uses `_total` counter suffixes; this uncovered a counter-name mismatch in the reader, which had silently fallen back to the valid timing log. Added `_total` aliases to speculative counter recognition and extraction, and changed the focused auto test to use the actual llama-server names.
+- Final live run on 127.0.0.1:18192 read the corrected 33/33 acceptance rate from Prometheus (1.000), proposed K=7 from K=6 with `changes output`, and on `n` recorded `restart_declined`. PID 328966 remained healthy at draft length 6; manager-approved quit then stopped only that owned process. Target and draft used the same stock Qwen3-0.6B file with `--gpu-layers 0` and `--gpu-layers-draft 0`.
+- Final focused test results: 27 restart-manager tests and 17 speculative-decoding tests passed. Logs and all test-created temp directories are retained under the task TMPDIR. Wrote `RESTART-AUTO-LIVE-20261216-0956.md`; `git diff --check` passed.
+- Local fix/report commit: `5794056` (`Fix live restart-auto metrics counters`). No push or merge; pre-existing untracked `BRIEF.md` and `copilot.log` remain untouched.
+- Fresh retained run root: `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-restart-auto-live-20261216-0956/restart-auto-live-20261216-0956-sd3g_npr`. No test folders or files will be removed.

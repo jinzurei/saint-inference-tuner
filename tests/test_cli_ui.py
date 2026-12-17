@@ -8,6 +8,7 @@ import ast
 import io
 import json
 import os
+import socket
 import struct
 import sys
 
@@ -1612,3 +1613,233 @@ class TestSnapshotVerifyAndSpeedupEntries:
         assert rc == 0
         assert "Snapshot name is not in the manifest: long.bin" in out
         assert "MISMATCH: file differs from the manifest" not in out
+
+
+class TestRestartManagerApprovedMenuPath:
+    def test_restart_manager_stays_report_only_without_explicit_opt_in(self):
+        deps = cli_ui.CliUiDeps(
+            plan_fn=make_oversized_plan, os_sensor={"os": "linux"})
+        rc, out, _ = run_ui(
+            ["1", menu_number("restart-manager"), "", "n", BACK, "4"], deps)
+        assert rc == 0
+        assert "Restart manager rules (read-only)" in out
+        assert "Report-only mode. No server was started." in out
+        assert "Starting only the llama-server process" not in out
+
+    def test_restart_manager_reaches_approved_start_and_draft_length_restart(
+            self, tmp_path, monkeypatch):
+        from saint_observer import restart_manager_cli
+
+        model = tmp_path / "model.gguf"
+        model.write_bytes(b"test model placeholder")
+        draft_model = tmp_path / "draft.gguf"
+        draft_model.write_bytes(b"test draft model placeholder")
+        run_dir = tmp_path / "fresh-run"
+        managers = []
+
+        class FakeHandle:
+            def __init__(self, pid, port):
+                self.pid = pid
+                self.url = "http://127.0.0.1:%d" % port
+
+        class FakeManager:
+            def __init__(self, path, approve):
+                self.approve = approve
+                self.journal = os.path.join(path, "restarts.jsonl")
+                self.starts = []
+                self.restarts = []
+                self.stops = []
+
+            def start(self, argv, env, port, label, reason):
+                assert self.approve("Saint wants to START the test server")
+                self.starts.append(argv)
+                return FakeHandle(1101, port)
+
+            def restart(self, handle, argv, env, reason):
+                if not self.approve("Saint wants to RESTART the test server"):
+                    return None
+                self.restarts.append((handle, argv))
+                return FakeHandle(1102, int(argv[argv.index("--port") + 1]))
+
+            def stop(self, handle):
+                self.stops.append(handle)
+
+        def make_manager(path, approve):
+            manager = FakeManager(path, approve)
+            managers.append(manager)
+            return manager
+
+        monkeypatch.setattr(restart_manager_cli, "RestartManager", make_manager)
+        deps = cli_ui.CliUiDeps(
+            plan_fn=make_oversized_plan, os_sensor={"os": "linux"})
+        rc, out, _ = run_ui([
+            "1", menu_number("restart-manager"), "", "y", str(model), "18193",
+            "4", str(run_dir), "draft-dflash2", str(draft_model), "y",
+            "restart 7", "n", "restart 7", "y",
+            "quit", "y", BACK, "4",
+        ], deps)
+
+        assert rc == 0
+        assert len(managers) == 1
+        manager = managers[0]
+        start_argv = manager.starts[0]
+        restart_argv = manager.restarts[0][1]
+        assert start_argv[start_argv.index("--spec-type") + 1] == "draft-dflash2"
+        assert start_argv[start_argv.index("--model-draft") + 1] == str(draft_model)
+        assert start_argv[start_argv.index("--spec-draft-n-max") + 1] == "4"
+        assert restart_argv[restart_argv.index("--spec-type") + 1] == "draft-dflash2"
+        assert restart_argv[restart_argv.index("--model-draft") + 1] == str(draft_model)
+        assert restart_argv[restart_argv.index("--spec-draft-n-max") + 1] == "7"
+        assert manager.stops[0].pid == 1102
+        assert "Approve starting this server? [y/N]" in out
+        assert out.count("Approve this restart?") == 2
+        assert "Restart was skipped; the current server remains running." in out
+        assert "Managed server stopped." in out
+
+    def test_restart_manager_final_no_does_not_create_manager(self, tmp_path,
+                                                                monkeypatch):
+        from saint_observer import restart_manager_cli
+
+        model = tmp_path / "model.gguf"
+        model.write_bytes(b"test model placeholder")
+        manager_calls = []
+        monkeypatch.setattr(
+            restart_manager_cli, "RestartManager",
+            lambda *args: manager_calls.append(args))
+        deps = cli_ui.CliUiDeps(
+            plan_fn=make_oversized_plan, os_sensor={"os": "linux"})
+        rc, out, _ = run_ui([
+            "1", menu_number("restart-manager"), "", "y", str(model), "18194",
+            "4", str(tmp_path / "fresh-run"), "", "", "n", BACK, "4",
+        ], deps)
+
+        assert rc == 0
+        assert manager_calls == []
+        assert "Start declined. No server was started." in out
+        assert "speculative type none" in out
+
+    @pytest.mark.parametrize(("port_text", "draft_text", "expected"), [
+        ("not-an-integer", "4", "Port must be an integer"),
+        ("8080", "4", "cannot be 8080"),
+        ("18195", "not-an-integer", "Draft length must be an integer"),
+        ("18195", "-1", "draft length must be a non-negative integer"),
+    ])
+    def test_restart_manager_invalid_port_or_draft_never_reaches_start_approval(
+            self, tmp_path, monkeypatch, port_text, draft_text, expected):
+        from saint_observer import restart_manager_cli
+
+        if expected.startswith("Draft length") or expected.startswith("draft length"):
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+                listener.bind(("127.0.0.1", 0))
+                port_text = str(listener.getsockname()[1])
+        model = tmp_path / "model.gguf"
+        model.write_bytes(b"test model placeholder")
+        manager_calls = []
+        monkeypatch.setattr(
+            restart_manager_cli, "RestartManager",
+            lambda *args: manager_calls.append(args))
+        deps = cli_ui.CliUiDeps(
+            plan_fn=make_oversized_plan, os_sensor={"os": "linux"})
+        rc, out, _ = run_ui([
+            "1", menu_number("restart-manager"), "", "y", str(model),
+            port_text, draft_text, BACK, "4",
+        ], deps)
+
+        assert rc == 0
+        assert expected in out
+        assert "Approve starting this server?" not in out
+        assert manager_calls == []
+
+    def test_restart_manager_refuses_occupied_port_before_start_approval(
+            self, tmp_path, monkeypatch):
+        from saint_observer import restart_manager_cli
+
+        model = tmp_path / "model.gguf"
+        model.write_bytes(b"test model placeholder")
+        manager_calls = []
+        monkeypatch.setattr(
+            restart_manager_cli, "RestartManager",
+            lambda *args: manager_calls.append(args))
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+            listener.bind(("127.0.0.1", 0))
+            occupied_port = listener.getsockname()[1]
+            assert occupied_port != 8080
+            deps = cli_ui.CliUiDeps(
+                plan_fn=make_oversized_plan, os_sensor={"os": "linux"})
+            rc, out, _ = run_ui([
+                "1", menu_number("restart-manager"), "", "y", str(model),
+                str(occupied_port), "4", BACK, "4",
+            ], deps)
+
+        assert rc == 0
+        assert "already in use" in out
+        assert "Approve starting this server?" not in out
+        assert manager_calls == []
+
+    def test_restart_manager_draft_type_requires_explicit_draft_model(
+            self, tmp_path, monkeypatch):
+        from saint_observer import restart_manager_cli
+
+        model = tmp_path / "model.gguf"
+        model.write_bytes(b"test model placeholder")
+        manager_calls = []
+        monkeypatch.setattr(
+            restart_manager_cli, "RestartManager",
+            lambda *args: manager_calls.append(args))
+        deps = cli_ui.CliUiDeps(
+            plan_fn=make_oversized_plan, os_sensor={"os": "linux"})
+        rc, out, _ = run_ui([
+            "1", menu_number("restart-manager"), "", "y", str(model), "18197",
+            "4", str(tmp_path / "fresh-run"), "draft-dflash2", "", BACK, "4",
+        ], deps)
+
+        assert rc == 0
+        assert "require an existing draft model file" in out
+        assert "Approve starting this server?" not in out
+        assert manager_calls == []
+
+    def test_restart_manager_defaults_speculation_to_off(self, tmp_path, monkeypatch):
+        from saint_observer import restart_manager_cli
+
+        model = tmp_path / "model.gguf"
+        model.write_bytes(b"test model placeholder")
+        managers = []
+
+        class FakeHandle:
+            pid = 1103
+            url = "http://127.0.0.1:18196"
+
+        class FakeManager:
+            def __init__(self, path, approve):
+                self.approve = approve
+                self.journal = os.path.join(path, "restarts.jsonl")
+                self.argv = None
+
+            def start(self, argv, env, port, label, reason):
+                assert self.approve("Saint wants to START the test server")
+                self.argv = argv
+                return FakeHandle()
+
+            def stop(self, handle):
+                assert handle.pid == 1103
+
+        def make_manager(path, approve):
+            manager = FakeManager(path, approve)
+            managers.append(manager)
+            return manager
+
+        monkeypatch.setattr(restart_manager_cli, "RestartManager", make_manager)
+        deps = cli_ui.CliUiDeps(
+            plan_fn=make_oversized_plan, os_sensor={"os": "linux"})
+        rc, out, _ = run_ui([
+            "1", menu_number("restart-manager"), "", "y", str(model), "18196",
+            "4", str(tmp_path / "fresh-run"), "", "", "y", "quit", "y",
+            BACK, "4",
+        ], deps)
+
+        assert rc == 0
+        assert len(managers) == 1
+        argv = managers[0].argv
+        assert argv[argv.index("--spec-type") + 1] == "none"
+        assert "--model-draft" not in argv
+        assert "speculative type none" in out

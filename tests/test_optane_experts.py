@@ -6,7 +6,7 @@ from unittest import mock
 
 from saint_observer import cli, cli_ui, optane_experts, oslayer
 
-LINUX = {"os": "linux"}
+LINUX = {"os": "linux", "features": {"optane_numa": True}}
 WINDOWS = {"os": "windows"}
 OPTANE_LSBLK = json.dumps({"blockdevices": [
     {"name": "nvme1n1", "model": "INTEL MEMPEK1J016GAD", "size": 16000000000,
@@ -131,6 +131,14 @@ class OptaneExpertsTests(unittest.TestCase):
         self.assertIn("Linux:", rendered)
         self.assertIn("Windows:", rendered)
         self.assertIn("macOS:", rendered)
+        runner.assert_not_called()
+
+    def test_unknown_linux_storage_support_does_not_probe_or_recommend(self):
+        runner = mock.Mock(side_effect=AssertionError("unknown support must not probe"))
+        sensor = {"os": "linux", "features": {"optane_numa": "unknown"}}
+        result = optane_experts.report(sensor=sensor, runner=runner)
+        self.assertEqual(result["status"], "unknown")
+        self.assertIn(oslayer.UNKNOWN_PHRASE, result["lines"])
         runner.assert_not_called()
 
     def test_os_notes_name_the_detected_os(self):

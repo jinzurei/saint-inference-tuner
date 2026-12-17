@@ -41,7 +41,15 @@ BANDWIDTH_POOL_OS_FEATURES = ("optane_numa", "idle_hardware_probe")
 def os_notes(sensor):
     """Per-feature OS lines for the hardware topology behind bandwidth pooling."""
     from . import oslayer
-    return oslayer.engine_notes(sensor, BANDWIDTH_POOL_OS_FEATURES)
+    notes = oslayer.engine_notes(sensor, BANDWIDTH_POOL_OS_FEATURES)
+    notes.append(
+        "The bandwidth-pooling arithmetic itself works on Linux, Windows and macOS "
+        "from your supplied or default link speeds; automatic silicon detection "
+        "(Optane, NVMe, iGPU and second GPU) uses Linux probes, so on Windows, "
+        "macOS or unknown systems Saint plans from the numbers alone and does "
+        "not recommend a hardware tier."
+    )
+    return notes
 
 
 # PCIe payload bandwidth per lane in GB/s (decimal, after encoding
@@ -102,6 +110,13 @@ BANDWIDTH_POOL_TECHNICAL = (
     "For each CPU/GPU layer split, the planner compares weight bytes over "
     "PCIe with CPU DDR5 plus activation traffic, then selects the split with "
     "the highest minimum link-bound decode ceiling."
+    "Technical: for each candidate split of MoE layers between GPU and CPU, the "
+    "planner scores two roofline paths: streaming offloaded expert weights over "
+    "PCIe every token (PCIe GB/s divided by active expert bytes per token), or "
+    "computing those experts on the CPU from DDR5 and sending only activation "
+    "vectors and partial sums across PCIe (min of DDR5 bandwidth and the much "
+    "smaller activation traffic bound). The GPU-resident layers are bounded by "
+    "VRAM bandwidth, and the best split maximizes the minimum of the two sides."
 )
 
 
@@ -314,6 +329,7 @@ class BandwidthPoolPlan:
     simd: dict = field(default_factory=dict)
     lay: dict = field(default_factory=lambda: dict(BANDWIDTH_POOL_LAY))
     silicon: dict = field(default_factory=dict)
+    technical: str = BANDWIDTH_POOL_TECHNICAL
     advice_only: bool = True
 
     def to_dict(self):
@@ -324,6 +340,7 @@ class BandwidthPoolPlan:
             "simd": dict(self.simd),
             "lay": dict(self.lay),
             "silicon": dict(self.silicon),
+            "technical": self.technical,
             "advice_only": self.advice_only,
         }
 
@@ -377,16 +394,26 @@ def plan(pcie_gen=DEFAULT_PCIE_GEN, pcie_lanes=DEFAULT_PCIE_LANES,
                              silicon=dict(silicon) if silicon else {})
 
 
-def silicon_section(probe_result=None, cpu_offload_experts=True):
+def silicon_section(probe_result=None, cpu_offload_experts=True, sensor=None):
     """Heterogeneous silicon tiers for the plan (advice only).
 
     Pass a probe result from silicon_probe.probe(); with None this runs the
-    read-only Linux probe (lsblk, /sys/class/drm, nvidia-smi, /proc/swaps).
-    Every recommendation carries what, pros, cons and who.
+    read-only Linux probe (lsblk, /sys/class/drm, nvidia-smi, /proc/swaps)
+    only when the detected OS is Linux. On other or unknown systems no probe
+    runs and no hardware tier is recommended.
     """
-    from . import silicon_probe
+    from . import oslayer, silicon_probe
+    if sensor is None:
+        sensor = oslayer.detect()
+    features = sensor.get("features") if isinstance(sensor, dict) else None
+    if (not isinstance(sensor, dict) or sensor.get("os") != "linux"
+            or not oslayer.available(features, "idle_hardware_probe")
+            or not oslayer.available(features, "optane_numa")):
+        return _unconfirmed_silicon(sensor)
     if probe_result is None:
         probe_result = silicon_probe.probe()
+    if not str(probe_result.get("platform", "linux")).lower().startswith("linux"):
+        return _unconfirmed_silicon(sensor or {"os": "unknown"})
     recs = silicon_probe.recommend(probe_result,
                                    cpu_offload_experts=cpu_offload_experts)
     return {
@@ -396,6 +423,22 @@ def silicon_section(probe_result=None, cpu_offload_experts=True):
         "notes": list(probe_result.get("notes", [])),
         "recommendations": recs,
         "lines": silicon_probe.render_lines(probe_result, recs),
+    }
+
+
+def _unconfirmed_silicon(sensor):
+    from . import oslayer
+    notes = oslayer.engine_notes(sensor or {"os": "unknown"},
+                                 BANDWIDTH_POOL_OS_FEATURES)
+    return {
+        "status": "unknown",
+        "summary": {},
+        "gpus": [],
+        "disks": [],
+        "notes": notes,
+        "recommendations": [],
+        "lines": ["silicon: hardware support could not be confirmed on this OS; "
+                  "no hardware tier is recommended.", *notes],
     }
 
 
@@ -440,6 +483,7 @@ def render_text(plan):
         "what: %s" % lay["what"],
         "Why it helps: the split and bottleneck estimate help compare "
         "candidate data placements before changing an engine.",
+        d["technical"],
         "pros: %s" % lay["pros"],
         "cons: %s" % lay["cons"],
         "Technical details: %s" % BANDWIDTH_POOL_TECHNICAL,

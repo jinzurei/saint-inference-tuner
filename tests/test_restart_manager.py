@@ -1,5 +1,6 @@
 import json
 import os
+import sys
 import tempfile
 import unittest
 
@@ -42,6 +43,7 @@ class Rig(object):
 
     def mgr(self):
         d = os.path.join(tempfile.mkdtemp(prefix="saint-rm-"), "run")
+        print("kept restart-manager test directory: " + os.path.dirname(d), file=sys.stderr)
         return rmod.RestartManager(d, self.approve, popen=self.popen, start_time=lambda pid: self.starts.get(pid),
                                    kill=self.kill, healthy=lambda url: True, clock=self.clock, sleep=lambda s: None,
                                    geteuid=lambda: 1000, environ={})
@@ -107,12 +109,27 @@ class RestartManagerTests(unittest.TestCase):
             events = [json.loads(l)["event"] for l in f]
         self.assertEqual(events, ["started", "healthy", "stopped", "started", "healthy"])
 
+    def test_acceptance_measurements_are_append_only_and_latest_is_read(self):
+        rig = Rig()
+        m = rig.mgr()
+        m.record_acceptance(0.4, "prometheus", accepted_tokens=4, draft_tokens=10)
+        m.record_acceptance(0.7, "timing log", accepted_tokens=7, draft_tokens=10)
+        self.assertEqual(m.latest_acceptance(), {
+            "acceptance_rate": 0.7, "source": "journal",
+            "measurement_source": "timing log", "accepted_tokens": 7,
+            "draft_tokens": 10})
+        with open(m.journal, encoding="utf-8") as handle:
+            rows = [json.loads(line) for line in handle]
+        self.assertEqual([row["event"] for row in rows],
+                         ["draft_acceptance", "draft_acceptance"])
+
     def test_refuses_root(self):
         with self.assertRaises(Exception):
             rmod.RestartManager(os.path.join(tempfile.mkdtemp(), "r"), lambda t: True, geteuid=lambda: 0)
 
     def test_run_dir_must_be_fresh(self):
         d = tempfile.mkdtemp(prefix="saint-rm-")
+        print("kept restart-manager test directory: " + d, file=sys.stderr)
         with self.assertRaises(OSError):
             rmod.RestartManager(d, lambda t: True, geteuid=lambda: 1000)
 

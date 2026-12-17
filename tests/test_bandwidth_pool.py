@@ -7,9 +7,17 @@ import contextlib
 import io
 import json
 import unittest
+from unittest import mock
 
 from saint_observer import bandwidth_pool as bp
 from saint_observer import cli
+from saint_observer import oslayer, silicon_probe
+
+
+LINUX_SILICON_SENSOR = {
+    "os": "linux",
+    "features": {"idle_hardware_probe": True, "optane_numa": True},
+}
 
 
 class TestLayTerms(unittest.TestCase):
@@ -234,7 +242,7 @@ class TestSiliconSection(unittest.TestCase):
     }
 
     def test_every_tier_recommendation_has_lay_terms(self):
-        sec = bp.silicon_section(self.PROBE)
+        sec = bp.silicon_section(self.PROBE, sensor=LINUX_SILICON_SENSOR)
         tiers = [r["tier"] for r in sec["recommendations"]]
         self.assertEqual(tiers, ["optane_cold_experts", "nvme_cold_experts", "igpu_draft"])
         for r in sec["recommendations"]:
@@ -243,17 +251,40 @@ class TestSiliconSection(unittest.TestCase):
                 self.assertGreaterEqual(len(v.strip()), 40)
 
     def test_igpu_carries_ddr_contention_warning(self):
-        sec = bp.silicon_section(self.PROBE)
+        sec = bp.silicon_section(self.PROBE, sensor=LINUX_SILICON_SENSOR)
         ig = [r for r in sec["recommendations"] if r["tier"] == "igpu_draft"][0]
         self.assertIn("DDR", ig["warning"])
 
     def test_plan_includes_silicon_in_json_and_text(self):
-        p = bp.plan(silicon=bp.silicon_section(self.PROBE))
+        p = bp.plan(silicon=bp.silicon_section(
+            self.PROBE, sensor=LINUX_SILICON_SENSOR))
         d = json.loads(bp.render_json(p))
         self.assertEqual(d["silicon"]["summary"]["optane_drives"], 1)
         text = bp.render_text(p)
         self.assertIn("silicon: 1 discrete GPU(s), 1 integrated GPU(s), 1 Optane drive(s), 1 other NVMe drive(s)", text)
         self.assertTrue(text.rstrip().endswith("touches the GPU"))
+
+    def test_injected_probe_cannot_bypass_unknown_or_unsupported_os(self):
+        for sensor in (
+                {"os": "linux", "features": {"idle_hardware_probe": True,
+                                                "optane_numa": "unknown"}},
+                {"os": "windows", "features": {}}):
+            with self.subTest(sensor=sensor):
+                section = bp.silicon_section(self.PROBE, sensor=sensor)
+                self.assertEqual(section["status"], "unknown")
+                self.assertEqual(section["recommendations"], [])
+                self.assertTrue(any("no hardware tier is recommended" in line
+                                    for line in section["lines"]))
+
+    def test_unknown_linux_support_does_not_run_silicon_probe(self):
+        sensor = {"os": "linux", "features": {"idle_hardware_probe": "unknown",
+                                                "optane_numa": True}}
+        with mock.patch.object(silicon_probe, "probe",
+                               side_effect=AssertionError("must not probe")):
+            section = bp.silicon_section(sensor=sensor)
+        self.assertEqual(section["status"], "unknown")
+        self.assertEqual(section["recommendations"], [])
+        self.assertIn(oslayer.UNKNOWN_PHRASE, "\n".join(section["lines"]))
 
     def test_plan_without_silicon_is_unchanged_arithmetic(self):
         self.assertEqual(bp.plan().to_dict()["silicon"], {})

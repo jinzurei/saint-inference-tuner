@@ -36,6 +36,36 @@ TERNARY_KERNEL_LAY = {
     ),
 }
 
+TERNARY_LAY = {
+    "what": (
+        "Ternary kernels store each model weight as -1, 0, or +1 in two bits. "
+        "Smaller weights mean less memory traffic, and multiplying by -1, 0 or "
+        "+1 becomes an add, skip or subtract."
+    ),
+    "pros": (
+        "Cuts weight storage to roughly a quarter of Q4 and about an eighth of "
+        "16-bit weights, reduces memory bandwidth pressure, and replaces most "
+        "multiplies with simple integer additions."
+    ),
+    "cons": (
+        "A model must be trained or converted for ternary weights; stock GGUF "
+        "weights are not ternary, and a packed format is slower than SIMD "
+        "kernels unless the engine has a native packed ternary path."
+    ),
+    "who": (
+        "People exploring low-bit model formats on CPUs or small GPUs who want "
+        "to verify packed ternary arithmetic before trying a native engine."
+    ),
+}
+
+TERNARY_TECHNICAL = (
+    "Technical: four ternary values pack into one byte (two bits per weight). "
+    "The dot product sum(w_i * x_i) for w_i in {-1, 0, +1} reduces to "
+    "sum(x_i for w_i == 1) minus sum(x_i for w_i == -1), skipping zeros. "
+    "This self-check packs rows and multiplies integer and float vectors, "
+    "comparing the result element for element against an unpacked reference."
+)
+
 
 def pack_weights(weights):
     """Pack an iterable of -1, 0, and +1 values into a compact immutable form."""
@@ -157,5 +187,10 @@ def cmd_ternary_kernel(os_sensor=None, out=None):
               (label, packed, reference), file=stream)
     print("Read-only self-check: no model weights were read or changed, "
           "and no engine was started.", file=stream)
+    print("what: " + TERNARY_LAY["what"], file=stream)
+    print(TERNARY_TECHNICAL, file=stream)
+    print("pros: " + TERNARY_LAY["pros"], file=stream)
+    print("cons: " + TERNARY_LAY["cons"], file=stream)
+    print("who: " + TERNARY_LAY["who"], file=stream)
     print(os_explanation(sensor), file=stream)
     return 0 if matched else 1

@@ -37,11 +37,13 @@ speed check replay from caller-supplied recorded pairs, and the read-only
 looped-model storage A/B replay from a saved item 33 result.
 Live engine sweeps (saint-tuner tune), server slot writes (saint-tuner
 snapshot save and restore), and service restarts (saint-tuner apply and
-rollback) stay as separate commands. The expert saint-spec runner is
+rollback) stay as separate commands. The restart-manager expert entry offers an explicitly
+approved, locally managed llama-server start/restart flow. The expert saint-spec runner is
 preview-only by default and starts only a caller-supplied executable after
 an explicit confirmation; this UI never starts or restarts a service.
 
-Everything is advice or preview only by default. The opt-in saint-spec
+Everything is advice or preview only by default. Managed llama-server operation needs
+an explicit yes/no approval and is limited to the process Saint starts. The opt-in saint-spec
 runner needs explicit confirmation before starting its caller-supplied
 executable; Saint never starts, stops or reconfigures a service. Saves
 (memory size, Basalt knobs, guided profile, export bundle) go through the
@@ -94,7 +96,7 @@ EXPERT_FEATURES = (
     ("spec-candidates", "Speculative decoding candidates (caller-supplied build inputs, read-only)"),
     ("spec-policy", "Spec policy: draft length and early stop (caller-supplied observations, read-only)"),
     ("spec-run", "Run caller-supplied saint-spec (preview first; K>0 changes output)"),
-    ("restart-manager", "Restart manager rules (read-only, starts and stops nothing)"),
+    ("restart-manager", "Restart manager (report-only by default; approved managed restart)"),
     ("metrics-source", "Metrics-path fallback (caller-supplied local files, read-only)"),
     ("dio-check", "Direct I/O keep-or-revert (recorded pairs only, read-only)"),
     ("headroom", "Speculation memory headroom (caller-supplied bytes, read-only)"),
@@ -1010,6 +1012,7 @@ class CliUi:
             return
         self.write("\n".join(gate["lines"]))
         self.write(GPU_WARNING_PLAIN)
+        self.write("\n".join(gpu_unlock.render_lay_lines()))
         info = gpu_unlock.preflight(run=self.deps.gpu_run,
                                     cards=self.deps.gpu_cards)
         if info.get("ok"):
@@ -1063,8 +1066,8 @@ class CliUi:
                 if "memory clock" in line or "core clock" in line:
                     continue
                 self.write("  " + line if not line.startswith("  ") else line)
-            if current is None or maximum is None:
-                self.write("    The power limits are unknown, so Saint will not recommend a power-limit change.")
+            if current is None or default is None or maximum is None:
+                self.write("    A current, default, or maximum power limit is unknown, so Saint will not recommend a change that it cannot safely undo.")
             else:
                 if maximum <= current:
                     self.write("    The power limit is already at the card maximum of %.0f W." % maximum)
@@ -1089,7 +1092,8 @@ class CliUi:
                         self.write("Yes. The power limit on GPU %d was already %.0f W." % (number, target))
                     else:
                         self.write("Yes. The power limit on GPU %d was not changed." % number)
-                        self.write("Saint could not apply the power limit without administrator permission.")
+                        self.write("Saint could not apply the power limit: %s"
+                                   % (detail or "no diagnostic detail was returned"))
 
             sm = gpu.get("clocks_max_sm_mhz")
             self.write("  Core clock")
@@ -1111,7 +1115,8 @@ class CliUi:
                         self.write("Yes. The core clock on GPU %d was locked at %.0f MHz." % (number, sm))
                     else:
                         self.write("Yes. The core clock on GPU %d was not changed." % number)
-                        self.write("Saint could not lock the core clock without administrator permission.")
+                        self.write("Saint could not lock the core clock: %s"
+                                   % (detail or "no diagnostic detail was returned"))
 
             mem = gpu.get("clocks_max_mem_mhz")
             self.write("  Memory clock")
@@ -1158,7 +1163,8 @@ class CliUi:
                 if ok:
                     self.write("Yes. The power limit on GPU %d was restored to %.0f W." % (number, default))
                 else:
-                    self.write("Yes. Saint could not restore the power limit on GPU %d without administrator permission." % number)
+                    self.write("Yes. Saint could not restore the power limit on GPU %d: %s"
+                               % (number, detail or "no diagnostic detail was returned"))
             else:
                 undo = self.ask(
                     "Undo the core clock lock on GPU %d (%s) and reset the core clock? [y/N]: "
@@ -1170,7 +1176,8 @@ class CliUi:
                 if ok:
                     self.write("Yes. The core clock on GPU %d was reset." % number)
                 else:
-                    self.write("Yes. Saint could not reset the core clock on GPU %d without administrator permission." % number)
+                    self.write("Yes. Saint could not reset the core clock on GPU %d: %s"
+                               % (number, detail or "no diagnostic detail was returned"))
 
     def show_idle_hardware(self):
         from . import idle_hardware
@@ -1870,7 +1877,7 @@ class CliUi:
         hw = self._plan_dict().get("hardware") or {}
         budget = _number(self.ask("VRAM MiB available for resident expert "
                                   "layers [4000]: "))
-        kwargs = {"silicon": bp.silicon_section()}
+        kwargs = {"silicon": bp.silicon_section(sensor=self.deps.sensor())}
         if budget is not None:
             kwargs["vram_budget_mib"] = budget
         if hw.get("gpu_name"):
@@ -1912,8 +1919,87 @@ class CliUi:
         if journal is None:
             return
         args = types.SimpleNamespace(journal=journal.strip() or None, json=False)
-        restart_manager_cli.cmd_restart_manager(args, os_sensor=sensor,
-                                                out=self.out, err=self.out)
+        code = restart_manager_cli.cmd_restart_manager(
+            args, os_sensor=sensor, out=self.out, err=self.out)
+        if code != 0:
+            return
+        if not _apply.approved(self.ask(
+                "Enter approved managed-restart setup? [y/N]: ")):
+            self.write("Report-only mode. No server was started.")
+            return
+
+        model = self.ask("Model GGUF path: ")
+        port_text = self.ask("Loopback port (not 8080): ")
+        draft_text = self.ask("Initial draft length: ")
+        run_dir = self.ask("Fresh managed run-directory path: ")
+        if None in (model, port_text, draft_text, run_dir):
+            self.write("Managed restart cancelled. No server was started.")
+            return
+        try:
+            port = _int_or_none(port_text, "Port")
+        except ValueError as error:
+            self.write("Managed restart refused: %s. No server was started." % error)
+            return
+        if port is None:
+            self.write("Managed restart refused: port must be an integer. "
+                       "No server was started.")
+            return
+        port_error = restart_manager_cli.managed_port_error(port)
+        if port_error:
+            self.write("Managed restart refused: %s. No server was started."
+                       % port_error)
+            return
+        try:
+            draft_length = _int_or_none(draft_text, "Draft length")
+        except ValueError as error:
+            self.write("Managed restart refused: %s. No server was started." % error)
+            return
+        if draft_length is None or draft_length < 0:
+            self.write("Managed restart refused: draft length must be a "
+                       "non-negative integer. No server was started.")
+            return
+
+        spec_types = restart_manager_cli.SPEC_TYPES
+        spec_text = self.ask(
+            "Speculative type (blank for none; choices: %s): "
+            % ", ".join(spec_types))
+        draft_model_text = self.ask(
+            "Draft model GGUF path (required for draft-* types; blank otherwise): ")
+        if spec_text is None or draft_model_text is None:
+            self.write("Managed restart cancelled. No server was started.")
+            return
+        spec_type = spec_text.strip() or "none"
+        draft_model = draft_model_text.strip() or None
+        if spec_type not in spec_types:
+            self.write("Managed restart refused: unsupported speculative type %r. "
+                       "No server was started." % spec_type)
+            return
+        if spec_type.startswith("draft-"):
+            if not draft_model or not os.path.isfile(draft_model):
+                self.write("Managed restart refused: draft-based speculative types "
+                           "require an existing draft model file. No server was started.")
+                return
+        elif draft_model:
+            self.write("Managed restart refused: a draft model is only used with "
+                       "a draft-* speculative type. No server was started.")
+            return
+
+        self.write("This will start llama-server on 127.0.0.1:%s with draft "
+                   "length %s, speculative type %s%s. The run directory must be "
+                   "new: %s"
+                   % (port, draft_length, spec_type,
+                      " and draft model %s" % draft_model if draft_model else "",
+                      run_dir.strip()))
+        if not _apply.approved(self.ask("Approve starting this server? [y/N]: ")):
+            self.write("Start declined. No server was started.")
+            return
+        managed_args = types.SimpleNamespace(
+            manage=True, approve_start=True, model=model.strip(),
+            port=port, draft_length=draft_length, run_dir=run_dir.strip(),
+            spec_type=spec_type, draft_model=draft_model,
+            input_fn=self.stdin.readline)
+        restart_manager_cli.cmd_restart_manager(
+            managed_args, os_sensor=sensor, out=self.out, err=self.out)
 
     def show_specdecode(self):
         from . import specdecode_cli

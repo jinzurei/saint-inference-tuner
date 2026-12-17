@@ -36,6 +36,7 @@ fresh uniquely named directory instead. Never write to /tmp. No sudo.
 No subprocess calls that mutate anything.
 """
 
+import math
 import subprocess
 import shlex
 
@@ -80,6 +81,28 @@ GPU_UNLOCK_LAY = {
         "GPU tuning or who rely on their system for critical work."
     ),
 }
+
+GPU_UNLOCK_TECHNICAL = (
+    "Technical: large-model decode is usually limited by VRAM bandwidth, while prefill "
+    "and batched draft verification also use compute. Raising the power limit can stop "
+    "power throttling on compute-heavy work, and locking the SM core clock prevents "
+    "frequency dips between tokens, but neither adds memory bandwidth. Raising the "
+    "memory clock can help bandwidth-bound decode, which is why Saint reports it but "
+    "never changes it."
+)
+
+
+def render_lay_lines():
+    """Plain lay and technical explanation with pros and cons for gpu-unlock."""
+    return [
+        "what: " + GPU_UNLOCK_LAY["what"],
+        GPU_UNLOCK_TECHNICAL,
+        "pros: " + GPU_UNLOCK_LAY["pros"].replace(
+            "without running sudo commands",
+            "without administrator privileges"),
+        "cons: " + GPU_UNLOCK_LAY["cons"],
+        "who: " + GPU_UNLOCK_LAY["who"],
+    ]
 
 
 def _default_run(cmd):
@@ -128,9 +151,19 @@ def power_limit_headroom_pct(current_w, max_w):
         maximum = float(max_w)
     except (TypeError, ValueError):
         return None
-    if current <= 0 or maximum <= current:
+    if not math.isfinite(current) or not math.isfinite(maximum) \
+            or current <= 0 or maximum <= current:
         return None
     return round((maximum - current) / current * 100.0, 1)
+
+
+def _reported_number(value):
+    """Return a finite reported number, or None when the driver has no value."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
 
 
 def preflight(run=None, cards=None):
@@ -166,54 +199,60 @@ def preflight(run=None, cards=None):
         "--format=csv,noheader,nounits",
     ]
 
+    def non_nvidia_entries(start_index=0):
+        entries = []
+        for card in cards or []:
+            if (card.get("vendor") or "") == "nvidia":
+                continue
+            entries.append({
+                "index": start_index + len(entries),
+                "vendor": card.get("vendor") or "other",
+                "tunable": False,
+                "name": card.get("name") or card.get("driver") or "GPU",
+                "card": card.get("card", ""),
+                "kind": card.get("kind", "other"),
+            })
+        return entries
+
     output = run(cmd)
-
+    lines = [line.strip() for line in (output or "").strip().splitlines() if line.strip()]
+    reason = None
     if output is None:
-        return {"ok": False, "reason": "nvidia-smi not found or returned an error"}
-
-    lines = [line.strip() for line in output.strip().splitlines() if line.strip()]
-    if not lines:
-        return {"ok": False, "reason": "nvidia-smi returned empty output"}
+        reason = "nvidia-smi not found or returned an error"
+    elif not lines:
+        reason = "nvidia-smi returned empty output"
 
     nvidia_gpus = []
     for line in lines:
         fields = [f.strip() for f in line.split(",")]
         if len(fields) < 7:
             continue
-        try:
-            entry = {
-                "index": len(nvidia_gpus),
-                "vendor": "nvidia",
-                "tunable": True,
-                "name": fields[0],
-                "driver_version": fields[1],
-                "power_limit_w": float(fields[2]),
-                "power_default_limit_w": float(fields[3]),
-                "power_max_limit_w": float(fields[4]),
-                "clocks_max_sm_mhz": float(fields[5]),
-                "clocks_max_mem_mhz": float(fields[6]),
-            }
-        except (ValueError, IndexError):
+        if not fields[0]:
             continue
+        entry = {
+            "index": len(nvidia_gpus),
+            "vendor": "nvidia",
+            "tunable": True,
+            "name": fields[0],
+            "driver_version": fields[1] or None,
+            "power_limit_w": _reported_number(fields[2]),
+            "power_default_limit_w": _reported_number(fields[3]),
+            "power_max_limit_w": _reported_number(fields[4]),
+            "clocks_max_sm_mhz": _reported_number(fields[5]),
+            "clocks_max_mem_mhz": _reported_number(fields[6]),
+        }
         entry["power_limit_headroom_pct"] = power_limit_headroom_pct(
             entry["power_limit_w"], entry["power_max_limit_w"])
         nvidia_gpus.append(entry)
 
     if not nvidia_gpus:
-        return {"ok": False, "reason": "Unexpected output format: no parseable GPU lines"}
+        reason = reason or "Unexpected output format: no parseable GPU lines"
+        others = non_nvidia_entries()
+        if others:
+            return {"ok": True, "gpus": others, "nvidia_count": 0, "reason": reason}
+        return {"ok": False, "reason": reason}
 
-    others = []
-    for card in cards or []:
-        if (card.get("vendor") or "") == "nvidia":
-            continue
-        others.append({
-            "index": len(nvidia_gpus) + len(others),
-            "vendor": card.get("vendor") or "other",
-            "tunable": False,
-            "name": card.get("name") or card.get("driver") or "GPU",
-            "card": card.get("card", ""),
-            "kind": card.get("kind", "other"),
-        })
+    others = non_nvidia_entries(len(nvidia_gpus))
 
     info = {"ok": True, "gpus": nvidia_gpus + others, "nvidia_count": len(nvidia_gpus)}
     for key, value in nvidia_gpus[0].items():
@@ -240,6 +279,9 @@ def plan(preflight_info, power_limit_w=None, lock_sm_mhz=None):
     """
     if not preflight_info.get("ok", False):
         return {"ok": False, "reason": "Preflight info is not valid"}
+    if preflight_info.get("nvidia_count") == 0 or "power_default_limit_w" not in preflight_info:
+        return {"ok": False,
+                "reason": "No NVIDIA GPU reported by nvidia-smi; non-NVIDIA GPUs cannot be tuned."}
 
     apply_cmds = []
     rollback_cmds = []
@@ -251,6 +293,16 @@ def plan(preflight_info, power_limit_w=None, lock_sm_mhz=None):
 
     # Validate and build power limit command
     if power_limit_w is not None:
+        if any(value is None for value in (default_w, max_w, current_w)):
+            return {"ok": False,
+                    "reason": "Power-limit telemetry is incomplete; no change is recommended"}
+        try:
+            finite_request = math.isfinite(float(power_limit_w))
+        except (TypeError, ValueError):
+            finite_request = False
+        if not finite_request:
+            return {"ok": False,
+                    "reason": "Power limit must be a finite number"}
         min_w = default_w * 0.5
         if power_limit_w < min_w:
             return {
@@ -272,6 +324,16 @@ def plan(preflight_info, power_limit_w=None, lock_sm_mhz=None):
 
     # Validate and build clock lock command
     if lock_sm_mhz is not None:
+        if max_sm is None:
+            return {"ok": False,
+                    "reason": "Maximum core-clock telemetry is unavailable; no change is recommended"}
+        try:
+            finite_request = math.isfinite(float(lock_sm_mhz))
+        except (TypeError, ValueError):
+            finite_request = False
+        if not finite_request:
+            return {"ok": False,
+                    "reason": "Core clock must be a finite number"}
         if lock_sm_mhz < 0:
             return {"ok": False, "reason": "Clock frequency must be non-negative"}
         if lock_sm_mhz > max_sm:
@@ -316,7 +378,12 @@ def suggest(info):
     and no speedup is claimed."""
     if not info.get("ok", False):
         return {"ok": False, "reason": "Preflight info is not valid"}
-    if info["power_max_limit_w"] > info["power_limit_w"]:
+    maximum = info.get("power_max_limit_w")
+    current = info.get("power_limit_w")
+    if maximum is None or current is None:
+        return {"ok": False,
+                "reason": "Power-limit telemetry is incomplete; no change is recommended"}
+    if maximum > current:
         return plan(info, power_limit_w=info["power_max_limit_w"])
     return {"ok": True, "apply": [], "rollback": []}
 
@@ -865,6 +932,8 @@ def main_flow(argv_accept, info, sensor=None, **kw):
         if sensor is not None:
             lines.extend(gate["lines"])
             lines.append("")
+        lines.extend(render_lay_lines())
+        lines.append("")
         lines.append(
             "Open `saint-tuner cli-ui` and choose GPU unlock. It asks yes or no "
             "for each GPU and for each part: power limit, core clock, and memory "
@@ -878,18 +947,30 @@ def main_flow(argv_accept, info, sensor=None, **kw):
             f"Cannot produce a plan: {info.get('reason', 'unknown error')}"
         )
 
-    result = plan(info, **kw)
-
-    if not result.get("ok", False):
-        return (
-            f"{WARNING_BANNER}\n\n"
-            f"Invalid plan: {result.get('reason', 'unknown error')}"
-        )
+    has_nvidia = info.get("nvidia_count", 1) != 0
+    if has_nvidia:
+        result = plan(info, **kw)
+        if not result.get("ok", False):
+            return (
+                f"{WARNING_BANNER}\n\n"
+                f"Invalid plan: {result.get('reason', 'unknown error')}"
+            )
 
     lines = [WARNING_BANNER, ""]
 
     if sensor is not None:
         lines.extend(gate["lines"])
+        lines.append("")
+
+    lines.extend(render_lay_lines())
+    lines.append("")
+    if not has_nvidia:
+        lines.append(
+            "No NVIDIA GPU was available for tuning (%s). Any non-NVIDIA GPUs "
+            "found on this machine are listed below and cannot be updated by "
+            "gpu-unlock. Nothing was changed."
+            % info.get("reason", "no NVIDIA GPU reported")
+        )
         lines.append("")
 
     lines.append("How GPU hardware changes work in Saint:")
