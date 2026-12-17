@@ -14,7 +14,8 @@ Mapping (one sample per request, using the snapshot taken before that request):
   page_cache_bytes  <- host_before.Cached_kB * 1024 (KiB to bytes)
   ttft_s            <- ttft_s
   label, kind, prompt_n, cache_n are copied along for provenance and are ignored by
-  normalize().
+  normalize(). The complete host_before mapping is preserved verbatim as well, so
+  already-recorded host counters remain available for later evidence-based analysis.
 
 Usage: python flatten_crexp.py INPUT.jsonl OUTDIR
 Writes OUTDIR/<label>.jsonl per session and OUTDIR/_all_sessions.jsonl (every session,
@@ -25,6 +26,28 @@ import os
 import sys
 
 KIB = 1024
+
+
+def flatten_record(rec):
+    """Map one raw request record without discarding its recorded host snapshot."""
+    label = rec.get("label") or "unlabeled"
+    before = rec.get("host_before")
+    if not isinstance(before, dict):
+        return None
+    if "zram_memused_B" not in before or "Cached_kB" not in before:
+        return None
+    return {
+        "ts": rec.get("t"),
+        "zram_used_bytes": before.get("zram_memused_B"),
+        "page_cache_bytes": (before.get("Cached_kB") * KIB
+                             if before.get("Cached_kB") is not None else None),
+        "ttft_s": rec.get("ttft_s"),
+        "label": label,
+        "kind": rec.get("kind"),
+        "prompt_n": rec.get("prompt_n"),
+        "cache_n": rec.get("cache_n"),
+        "host_before": before,
+    }
 
 
 def flatten(path):
@@ -41,23 +64,10 @@ def flatten(path):
                 continue
             if not isinstance(rec, dict):
                 continue
-            label = rec.get("label") or "unlabeled"
-            before = rec.get("host_before")
-            if not isinstance(before, dict):
+            sample = flatten_record(rec)
+            if sample is None:
                 continue
-            if "zram_memused_B" not in before or "Cached_kB" not in before:
-                continue
-            sample = {
-                "ts": rec.get("t"),
-                "zram_used_bytes": before.get("zram_memused_B"),
-                "page_cache_bytes": (before.get("Cached_kB") * KIB
-                                     if before.get("Cached_kB") is not None else None),
-                "ttft_s": rec.get("ttft_s"),
-                "label": label,
-                "kind": rec.get("kind"),
-                "prompt_n": rec.get("prompt_n"),
-                "cache_n": rec.get("cache_n"),
-            }
+            label = sample["label"]
             if label not in sessions:
                 sessions[label] = []
                 order.append(label)

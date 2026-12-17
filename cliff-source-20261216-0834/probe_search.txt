@@ -1,0 +1,132 @@
+== Missed episodes (amber 3 GiB) from the ORIGINAL records ==
+  heavy_7_cr0        [9, 18, 27, 36, 45, 54, 63, 72]
+  heavy_8_cr0        [9, 18, 27, 36, 45, 54, 63, 72]
+  prefix_10_cr0      [2, 5, 26]
+  prefix_12_cr1024   [2]
+  prefix_1_cr0       [2, 5, 26]
+  prefix_2_cr1024    [2]
+  prefix_3_cr2048    [2]
+  prefix_4_cr8192    [2]
+  prefix_5_cr1024    [2, 5]
+  prefix_6_cr8192    [2]
+  prefix_7_cr0       [2, 5, 26]
+  prefix_8_cr2048    [2]
+  prefix_9_cr2048    [2]
+  total missed: 34
+
+== A. Previous-sample request fields (must be strictly before the episode) ==
+  lag=1 tg_tps    pre_miss=[63.537, 77.7621]  others=[1.38008, 78.6869]  best_full_coverage_split=(341, 'ge', 63.53695349770929)
+  lag=1 pp_tps    pre_miss=[150.815, 847.536]  others=[4.00018, 861.732]  best_full_coverage_split=(623, 'ge', 150.81488688883482)
+  lag=1 wall_s    pre_miss=[0.342638, 1.40128]  others=[0.341189, 59.3474]  best_full_coverage_split=(246, 'le', 1.4012832641601562)
+  lag=1 prompt_ms pre_miss=[179.306, 709.108]  others=[174.534, 58918.4]  best_full_coverage_split=(191, 'le', 709.108)
+  lag=2 tg_tps    pre_miss=[42.8819, 78.2967]  others=[1.38008, 78.6869]  best_full_coverage_split=(578, 'ge', 42.881909347643635)
+  lag=2 pp_tps    pre_miss=[480.123, 851.399]  others=[4.00018, 861.732]  best_full_coverage_split=(355, 'ge', 480.12331206364695)
+  lag=2 wall_s    pre_miss=[0.767523, 27.747]  others=[0.341189, 59.3474]  best_full_coverage_split=(702, 'le', 27.746999979019165)
+  lag=2 prompt_ms pre_miss=[572, 27565.8]  others=[174.534, 58918.4]  best_full_coverage_split=(736, 'ge', 572.0)
+  -- tg_tps at lag 1 relative to session median:
+    pre_miss ratio=[0.887, 1.599]  others ratio=[0.051, 25.546]
+
+== B. err field ==
+  non-null err records: 0
+
+== C. host_after counter rates (windows ending BEFORE the episode) ==
+  window = 2 samples over the host_after series, last sample at e-1
+    MemAvailable_kB pos_pre_max=     361.2 KiB/s  other_p95=      84.2 KiB/s  other_max=     590.8 KiB/s
+    Cached_kB       pos_pre_max=     132.2 KiB/s  other_p95=     141.3 KiB/s  other_max=     544.9 KiB/s
+    SwapFree_kB     pos_pre_max=     257.3 KiB/s  other_p95=     152.9 KiB/s  other_max=     673.5 KiB/s
+    SwapTotal_kB    pos_pre_max=       0.0 KiB/s  other_p95=       0.0 KiB/s  other_max=       0.0 KiB/s
+    AnonPages_kB    pos_pre_max=      12.0 KiB/s  other_p95=     204.6 KiB/s  other_max=    1474.6 KiB/s
+    pswpin          pos_pre_max=       5.7 KiB/s  other_p95=      82.2 KiB/s  other_max=     340.1 KiB/s
+    pswpout         pos_pre_max=      10.2 KiB/s  other_p95=     182.6 KiB/s  other_max=     966.0 KiB/s
+    pgmajfault      pos_pre_max=       6.0 KiB/s  other_p95=     106.0 KiB/s  other_max=     786.0 KiB/s
+    zram_orig_B     pos_pre_max=   33664.3 KiB/s  other_p95=  352425.7 KiB/s  other_max= 2636617.9 KiB/s
+    zram_compr_B    pos_pre_max=   12154.4 KiB/s  other_p95=  309120.6 KiB/s  other_max= 2523630.0 KiB/s
+    zram_memused_B  pos_pre_max=   13817.0 KiB/s  other_p95=  310613.1 KiB/s  other_max= 2528765.4 KiB/s
+    srv_VmSwap      pos_pre_max=       3.4 KiB/s  other_p95=     330.6 KiB/s  other_max=    2533.9 KiB/s
+    srv_VmRSS       pos_pre_max=       9.3 KiB/s  other_p95=     214.1 KiB/s  other_max=    1100.6 KiB/s
+    srv_RssAnon     pos_pre_max=       2.5 KiB/s  other_p95=     199.9 KiB/s  other_max=    1483.7 KiB/s
+    srv_RssFile     pos_pre_max=      48.7 KiB/s  other_p95=     134.7 KiB/s  other_max=     765.6 KiB/s
+    srv_majflt      pos_pre_max=       5.4 KiB/s  other_p95=      68.1 KiB/s  other_max=     564.5 KiB/s
+  window = 3 samples over the host_after series, last sample at e-2
+    MemAvailable_kB pos_pre_max=     104.9 KiB/s  other_p95=      44.4 KiB/s  other_max=     304.2 KiB/s
+    Cached_kB       pos_pre_max=      82.3 KiB/s  other_p95=      79.1 KiB/s  other_max=     293.1 KiB/s
+    SwapFree_kB     pos_pre_max=      32.6 KiB/s  other_p95=     113.3 KiB/s  other_max=     410.0 KiB/s
+    SwapTotal_kB    pos_pre_max=       0.0 KiB/s  other_p95=       0.0 KiB/s  other_max=       0.0 KiB/s
+    AnonPages_kB    pos_pre_max=      16.6 KiB/s  other_p95=     170.8 KiB/s  other_max=     562.7 KiB/s
+    pswpin          pos_pre_max=       8.1 KiB/s  other_p95=      44.2 KiB/s  other_max=     161.4 KiB/s
+    pswpout         pos_pre_max=      27.7 KiB/s  other_p95=     101.2 KiB/s  other_max=     466.6 KiB/s
+    pgmajfault      pos_pre_max=       9.6 KiB/s  other_p95=      57.8 KiB/s  other_max=     375.5 KiB/s
+    zram_orig_B     pos_pre_max=   46079.3 KiB/s  other_p95=  211286.4 KiB/s  other_max= 1220835.5 KiB/s
+    zram_compr_B    pos_pre_max=    8892.8 KiB/s  other_p95=  194219.3 KiB/s  other_max= 1167532.8 KiB/s
+    zram_memused_B  pos_pre_max=    8715.7 KiB/s  other_p95=  195102.4 KiB/s  other_max= 1170107.6 KiB/s
+    srv_VmSwap      pos_pre_max=       2.7 KiB/s  other_p95=     204.6 KiB/s  other_max=    1172.7 KiB/s
+    srv_VmRSS       pos_pre_max=      21.7 KiB/s  other_p95=     141.4 KiB/s  other_max=     462.8 KiB/s
+    srv_RssAnon     pos_pre_max=      10.2 KiB/s  other_p95=     167.9 KiB/s  other_max=     544.7 KiB/s
+    srv_RssFile     pos_pre_max=      30.5 KiB/s  other_p95=      72.7 KiB/s  other_max=     395.0 KiB/s
+    srv_majflt      pos_pre_max=       6.1 KiB/s  other_p95=      38.1 KiB/s  other_max=     269.7 KiB/s
+  window = 5 samples over the host_after series, last sample at e-4
+    MemAvailable_kB pos_pre_max=      24.4 KiB/s  other_p95=      17.4 KiB/s  other_max=     138.7 KiB/s
+    Cached_kB       pos_pre_max=      55.2 KiB/s  other_p95=      35.4 KiB/s  other_max=     123.8 KiB/s
+    SwapFree_kB     pos_pre_max=      38.1 KiB/s  other_p95=      73.2 KiB/s  other_max=     241.1 KiB/s
+    SwapTotal_kB    pos_pre_max=       0.0 KiB/s  other_p95=       0.0 KiB/s  other_max=       0.0 KiB/s
+    AnonPages_kB    pos_pre_max=      28.9 KiB/s  other_p95=     127.0 KiB/s  other_max=     330.7 KiB/s
+    pswpin          pos_pre_max=       9.5 KiB/s  other_p95=      25.5 KiB/s  other_max=      78.3 KiB/s
+    pswpout         pos_pre_max=       6.0 KiB/s  other_p95=      63.4 KiB/s  other_max=     232.6 KiB/s
+    pgmajfault      pos_pre_max=      10.2 KiB/s  other_p95=      34.4 KiB/s  other_max=     183.4 KiB/s
+    zram_orig_B     pos_pre_max=   15281.0 KiB/s  other_p95=  153025.4 KiB/s  other_max=  612398.7 KiB/s
+    zram_compr_B    pos_pre_max=    3842.9 KiB/s  other_p95=  143328.5 KiB/s  other_max=  589327.3 KiB/s
+    zram_memused_B  pos_pre_max=    2426.8 KiB/s  other_p95=  142240.7 KiB/s  other_max=  589599.9 KiB/s
+    srv_VmSwap      pos_pre_max=       5.1 KiB/s  other_p95=     146.0 KiB/s  other_max=     601.5 KiB/s
+    srv_VmRSS       pos_pre_max=      14.4 KiB/s  other_p95=      75.9 KiB/s  other_max=     209.2 KiB/s
+    srv_RssAnon     pos_pre_max=      10.2 KiB/s  other_p95=     123.1 KiB/s  other_max=     314.7 KiB/s
+    srv_RssFile     pos_pre_max=      21.2 KiB/s  other_p95=      39.0 KiB/s  other_max=     202.0 KiB/s
+    srv_majflt      pos_pre_max=       1.8 KiB/s  other_p95=      21.6 KiB/s  other_max=     131.5 KiB/s
+  -- host_after[e-1] -> host_before[e] gap at missed episodes vs others:
+    MemAvailable_kB pos_pre_max=       0.9 KiB/s  other_max=       1.2 KiB/s
+    Cached_kB       pos_pre_max=       1.0 KiB/s  other_max=       1.8 KiB/s
+    SwapFree_kB     pos_pre_max=       0.4 KiB/s  other_max=       1.1 KiB/s
+    SwapTotal_kB    pos_pre_max=       0.0 KiB/s  other_max=       0.0 KiB/s
+    AnonPages_kB    pos_pre_max=       0.2 KiB/s  other_max=       1.1 KiB/s
+    pswpin          pos_pre_max=       0.1 KiB/s  other_max=       0.3 KiB/s
+    pswpout         pos_pre_max=       0.1 KiB/s  other_max=       0.2 KiB/s
+    pgmajfault      pos_pre_max=       0.1 KiB/s  other_max=       0.3 KiB/s
+    zram_orig_B     pos_pre_max=     424.9 KiB/s  other_max=     843.3 KiB/s
+    zram_compr_B    pos_pre_max=     448.5 KiB/s  other_max=     883.8 KiB/s
+    zram_memused_B  pos_pre_max=     482.4 KiB/s  other_max=     897.7 KiB/s
+    srv_VmSwap      pos_pre_max=       0.5 KiB/s  other_max=       0.9 KiB/s
+    srv_VmRSS       pos_pre_max=       0.0 KiB/s  other_max=       0.0 KiB/s
+    srv_RssAnon     pos_pre_max=       0.0 KiB/s  other_max=       0.0 KiB/s
+    srv_RssFile     pos_pre_max=       0.0 KiB/s  other_max=       0.0 KiB/s
+    srv_majflt      pos_pre_max=       0.0 KiB/s  other_max=       0.0 KiB/s
+
+== D. kind / prompt_n / cache_n around episodes (protocol shape) ==
+  heavy_7_cr0        ['U->P_probe(pn=13238,cn=0)', 'U->P_probe(pn=13238,cn=0)', 'U->P_probe(pn=13238,cn=0)', 'U->P_probe(pn=13238,cn=0)', 'U->P_probe(pn=13238,cn=0)', 'U->P_probe(pn=13238,cn=0)', 'U->P_probe(pn=13238,cn=0)', 'U->P_probe(pn=13238,cn=0)']
+  heavy_8_cr0        ['U->P_probe(pn=13238,cn=0)', 'U->P_probe(pn=13238,cn=0)', 'U->P_probe(pn=13238,cn=0)', 'U->P_probe(pn=13238,cn=0)', 'U->P_probe(pn=13238,cn=0)', 'U->P_probe(pn=13238,cn=0)', 'U->P_probe(pn=13238,cn=0)', 'U->P_probe(pn=13238,cn=0)']
+  prefix_10_cr0      ['P1_immediate->U_short(pn=498,cn=0)', 'U_short->P2_after3(pn=13235,cn=0)', 'U_fill->P3_after20(pn=13235,cn=0)']
+  prefix_12_cr1024   ['P1_immediate->U_short(pn=500,cn=0)']
+  prefix_1_cr0       ['P1_immediate->U_short(pn=500,cn=0)', 'U_short->P2_after3(pn=13235,cn=0)', 'U_fill->P3_after20(pn=13235,cn=0)']
+  prefix_2_cr1024    ['P1_immediate->U_short(pn=500,cn=0)']
+  prefix_3_cr2048    ['P1_immediate->U_short(pn=498,cn=0)']
+  prefix_4_cr8192    ['P1_immediate->U_short(pn=504,cn=0)']
+  prefix_5_cr1024    ['P1_immediate->U_short(pn=498,cn=0)', 'U_short->P2_after3(pn=13235,cn=0)']
+  prefix_6_cr8192    ['P1_immediate->U_short(pn=500,cn=0)']
+  prefix_7_cr0       ['P1_immediate->U_short(pn=499,cn=0)', 'U_short->P2_after3(pn=13235,cn=0)', 'U_fill->P3_after20(pn=13235,cn=0)']
+  prefix_8_cr2048    ['P1_immediate->U_short(pn=503,cn=0)']
+  prefix_9_cr2048    ['P1_immediate->U_short(pn=501,cn=0)']
+  (probe requests carry ~13k tokens with cache_n=0 by arm design; the preceding turn is an ordinary fast turn)
+
+== E. server logs: recorded events before the missed episodes ==
+  heavy_7_cr0        first_miss=@9  evictions_total=0  evictions_before_first_miss=none
+  heavy_8_cr0        first_miss=@9  evictions_total=0  evictions_before_first_miss=none
+  prefix_10_cr0      first_miss=@2  evictions_total=0  evictions_before_first_miss=none
+  prefix_12_cr1024   first_miss=@2  evictions_total=21  evictions_before_first_miss=none
+  prefix_1_cr0       first_miss=@2  evictions_total=0  evictions_before_first_miss=none
+  prefix_2_cr1024    first_miss=@2  evictions_total=21  evictions_before_first_miss=none
+  prefix_3_cr2048    first_miss=@2  evictions_total=15  evictions_before_first_miss=none
+  prefix_4_cr8192    first_miss=@2  evictions_total=0  evictions_before_first_miss=none
+  prefix_5_cr1024    first_miss=@2  evictions_total=21  evictions_before_first_miss=none
+  prefix_6_cr8192    first_miss=@2  evictions_total=0  evictions_before_first_miss=none
+  prefix_7_cr0       first_miss=@2  evictions_total=0  evictions_before_first_miss=none
+  prefix_8_cr2048    first_miss=@2  evictions_total=15  evictions_before_first_miss=none
+  prefix_9_cr2048    first_miss=@2  evictions_total=15  evictions_before_first_miss=none
+  cr0 sessions with any eviction line at all: 0 (of the 5 cr0 sessions with misses)

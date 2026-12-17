@@ -1,0 +1,39 @@
+sessions: train=12 hold=8
+
+== OLD default (instantaneous 100/50) ==
+  train    amber {"early": 2, "episodes": 32, "fa": 0, "late": 0, "missed": 30}
+  train    red   {"early": 2, "episodes": 32, "fa": 0, "late": 0, "missed": 30}
+  heldout  amber {"early": 0, "episodes": 48, "fa": 0, "late": 0, "missed": 48}
+  heldout  red   {"early": 0, "episodes": 48, "fa": 0, "late": 0, "missed": 48}
+
+== grid search on TRAIN only (combined, strict amber scoring) ==
+  z= 5 d=  5 latch=  300 xo=1 train={"early": 21, "episodes": 32, "fa": 0, "late": 0, "missed": 11} train_red={"early": 21, "episodes": 32, "fa": 0, "late": 0, "missed": 11}
+      heldout={"early": 48, "episodes": 48, "fa": 0, "late": 0, "missed": 0} heldout_red={"early": 48, "episodes": 48, "fa": 0, "late": 0, "missed": 0}
+  z= 5 d=  5 latch=  240 xo=1 train={"early": 21, "episodes": 32, "fa": 0, "late": 0, "missed": 11} train_red={"early": 21, "episodes": 32, "fa": 0, "late": 0, "missed": 11}
+      heldout={"early": 48, "episodes": 48, "fa": 0, "late": 0, "missed": 0} heldout_red={"early": 48, "episodes": 48, "fa": 0, "late": 0, "missed": 0}
+  z= 5 d=  5 latch=  180 xo=1 train={"early": 21, "episodes": 32, "fa": 0, "late": 0, "missed": 11} train_red={"early": 21, "episodes": 32, "fa": 0, "late": 0, "missed": 11}
+      heldout={"early": 48, "episodes": 48, "fa": 0, "late": 0, "missed": 0} heldout_red={"early": 48, "episodes": 48, "fa": 0, "late": 0, "missed": 0}
+  z= 5 d=  5 latch=  120 xo=1 train={"early": 21, "episodes": 32, "fa": 0, "late": 0, "missed": 11} train_red={"early": 21, "episodes": 32, "fa": 0, "late": 0, "missed": 11}
+      heldout={"early": 47, "episodes": 48, "fa": 0, "late": 0, "missed": 1} heldout_red={"early": 47, "episodes": 48, "fa": 0, "late": 0, "missed": 1}
+  z= 5 d=  5 latch=   60 xo=1 train={"early": 21, "episodes": 32, "fa": 0, "late": 0, "missed": 11} train_red={"early": 21, "episodes": 32, "fa": 0, "late": 0, "missed": 11}
+      heldout={"early": 45, "episodes": 48, "fa": 0, "late": 0, "missed": 3} heldout_red={"early": 45, "episodes": 48, "fa": 0, "late": 0, "missed": 3}
+  z=10 d=  5 latch=  300 xo=1 train={"early": 19, "episodes": 32, "fa": 0, "late": 0, "missed": 13} train_red={"early": 19, "episodes": 32, "fa": 0, "late": 0, "missed": 13}
+      heldout={"early": 48, "episodes": 48, "fa": 0, "late": 0, "missed": 0} heldout_red={"early": 48, "episodes": 48, "fa": 0, "late": 0, "missed": 0}
+  z=10 d=  5 latch=  240 xo=1 train={"early": 19, "episodes": 32, "fa": 0, "late": 0, "missed": 13} train_red={"early": 19, "episodes": 32, "fa": 0, "late": 0, "missed": 13}
+      heldout={"early": 47, "episodes": 48, "fa": 0, "late": 0, "missed": 1} heldout_red={"early": 47, "episodes": 48, "fa": 0, "late": 0, "missed": 1}
+  z=10 d=  5 latch=  180 xo=1 train={"early": 19, "episodes": 32, "fa": 0, "late": 0, "missed": 13} train_red={"early": 19, "episodes": 32, "fa": 0, "late": 0, "missed": 13}
+      heldout={"early": 46, "episodes": 48, "fa": 0, "late": 0, "missed": 2} heldout_red={"early": 46, "episodes": 48, "fa": 0, "late": 0, "missed": 2}
+  z=10 d=  5 latch=  120 xo=1 train={"early": 19, "episodes": 32, "fa": 0, "late": 0, "missed": 13} train_red={"early": 19, "episodes": 32, "fa": 0, "late": 0, "missed": 13}
+      heldout={"early": 43, "episodes": 48, "fa": 0, "late": 0, "missed": 5} heldout_red={"early": 43, "episodes": 48, "fa": 0, "late": 0, "missed": 5}
+  z=10 d=  5 latch=   60 xo=1 train={"early": 19, "episodes": 32, "fa": 0, "late": 0, "missed": 13} train_red={"early": 19, "episodes": 32, "fa": 0, "late": 0, "missed": 13}
+      heldout={"early": 38, "episodes": 48, "fa": 0, "late": 0, "missed": 10} heldout_red={"early": 38, "episodes": 48, "fa": 0, "late": 0, "missed": 10}
+  z=75 d= 10 latch=  300 xo=1 train={"early": 18, "episodes": 32, "fa": 0, "late": 0, "missed": 14} train_red={"early": 18, "episodes": 32, "fa": 0, "late": 0, "missed": 14}
+      heldout={"early": 41, "episodes": 48, "fa": 0, "late": 6, "missed": 1} heldout_red={"early": 47, "episodes": 48, "fa": 0, "late": 0, "missed": 1}
+  z=75 d= 10 latch=  240 xo=1 train={"early": 18, "episodes": 32, "fa": 0, "late": 0, "missed": 14} train_red={"early": 18, "episodes": 32, "fa": 0, "late": 0, "missed": 14}
+      heldout={"early": 40, "episodes": 48, "fa": 0, "late": 5, "missed": 3} heldout_red={"early": 45, "episodes": 48, "fa": 0, "late": 0, "missed": 3}
+  z=75 d= 10 latch=  180 xo=1 train={"early": 18, "episodes": 32, "fa": 0, "late": 0, "missed": 14} train_red={"early": 18, "episodes": 32, "fa": 0, "late": 0, "missed": 14}
+      heldout={"early": 38, "episodes": 48, "fa": 0, "late": 5, "missed": 5} heldout_red={"early": 43, "episodes": 48, "fa": 0, "late": 0, "missed": 5}
+  z=75 d= 10 latch=  120 xo=1 train={"early": 18, "episodes": 32, "fa": 0, "late": 0, "missed": 14} train_red={"early": 18, "episodes": 32, "fa": 0, "late": 0, "missed": 14}
+      heldout={"early": 34, "episodes": 48, "fa": 0, "late": 5, "missed": 9} heldout_red={"early": 39, "episodes": 48, "fa": 0, "late": 0, "missed": 9}
+  z=75 d= 10 latch=   60 xo=1 train={"early": 18, "episodes": 32, "fa": 0, "late": 0, "missed": 14} train_red={"early": 18, "episodes": 32, "fa": 0, "late": 0, "missed": 14}
+      heldout={"early": 28, "episodes": 48, "fa": 0, "late": 4, "missed": 16} heldout_red={"early": 32, "episodes": 48, "fa": 0, "late": 0, "missed": 16}

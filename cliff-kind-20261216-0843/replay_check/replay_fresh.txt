@@ -1,0 +1,22 @@
+== fresh replay of default CliffWarn from ORIGINAL records, amber 3 GiB ==
+  prefix_10_cr0      {"early": 0, "episodes": 3, "false_alarms": 0, "late": 0, "missed": 3}
+  prefix_11_cr8192   {"early": 2, "episodes": 2, "false_alarms": 0, "late": 0, "missed": 0}
+  prefix_12_cr1024   {"early": 2, "episodes": 3, "false_alarms": 0, "late": 0, "missed": 1}
+  prefix_1_cr0       {"early": 0, "episodes": 3, "false_alarms": 0, "late": 0, "missed": 3}
+  prefix_2_cr1024    {"early": 2, "episodes": 3, "false_alarms": 0, "late": 0, "missed": 1}
+  prefix_3_cr2048    {"early": 1, "episodes": 2, "false_alarms": 0, "late": 0, "missed": 1}
+  prefix_4_cr8192    {"early": 1, "episodes": 2, "false_alarms": 0, "late": 0, "missed": 1}
+  prefix_5_cr1024    {"early": 1, "episodes": 3, "false_alarms": 0, "late": 0, "missed": 2}
+  prefix_6_cr8192    {"early": 1, "episodes": 2, "false_alarms": 0, "late": 0, "missed": 1}
+  prefix_7_cr0       {"early": 0, "episodes": 3, "false_alarms": 0, "late": 0, "missed": 3}
+  prefix_8_cr2048    {"early": 1, "episodes": 2, "false_alarms": 0, "late": 0, "missed": 1}
+  prefix_9_cr2048    {"early": 3, "episodes": 4, "false_alarms": 0, "late": 0, "missed": 1}
+  heavy_1_cr8192     {"early": 2, "episodes": 2, "false_alarms": 0, "late": 0, "missed": 0}
+  heavy_2_cr2048     {"early": 8, "episodes": 8, "false_alarms": 0, "late": 0, "missed": 0}
+  heavy_3_cr2048     {"early": 8, "episodes": 8, "false_alarms": 0, "late": 0, "missed": 0}
+  heavy_4_cr8192     {"early": 2, "episodes": 2, "false_alarms": 0, "late": 0, "missed": 0}
+  heavy_5_cr8192     {"early": 0, "episodes": 4, "false_alarms": 0, "late": 4, "missed": 0}
+  heavy_6_cr2048     {"early": 8, "episodes": 8, "false_alarms": 0, "late": 0, "missed": 0}
+  heavy_7_cr0        {"early": 0, "episodes": 8, "false_alarms": 0, "late": 0, "missed": 8}
+  heavy_8_cr0        {"early": 0, "episodes": 8, "false_alarms": 0, "late": 0, "missed": 8}
+  TOTAL {"early": 42, "episodes": 80, "false_alarms": 0, "late": 4, "missed": 34}

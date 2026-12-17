@@ -1,10 +1,13 @@
 """Phase 32 cliff32: the experimental latched combined-rate detector (item 32 follow-up).
 
-The shipped warn()/replay() stay the default; LatchedCliffWarn and replay_latched
-are opt-in, tuned on the Dec 15 2026 crexp replay logs (train: derived prefix
-sessions; held out: derived heavy sessions; see CLIFF32-20261215-2249.md). These
-tests exercise the pure logic with synthetic series only; the real-log numbers
-live in the report, not here.
+Since Dec 16 2026 (CLIFF-DEFAULT-20261216-0742.md) the DEFAULT warn()/replay() are
+the latched combined-rate rule too, with slightly lower floors (10/5 MiB/s); the
+previous instantaneous 100/50 rule lives on as warn_classic()/replay_classic().
+LatchedCliffWarn and replay_latched remain the opt-in experimental variant with
+the cliff32 floors (15/10 MiB/s), tuned on the Dec 15 2026 crexp replay logs
+(train: derived prefix sessions; held out: derived heavy sessions; see
+CLIFF32-20261215-2249.md). These tests exercise the pure logic with synthetic
+series only; the real-log numbers live in the reports, not here.
 """
 import json
 import os
@@ -60,14 +63,16 @@ def drain_only_noise(n=60, dt=DT, seed=7):
 
 
 class LatchedWarnTests(unittest.TestCase):
-    def test_combined_rates_below_shipped_floor_still_trigger(self):
-        # 20 MiB/s fill + 30 MiB/s drain: the shipped warn() stays silent, the
-        # latched detector fires once its window fills
+    def test_combined_rates_below_classic_floor_still_trigger(self):
+        # 20 MiB/s fill + 30 MiB/s drain: the classic 100/50 rule stays silent,
+        # the default warn() (latched combined, 10/5 floors) and the
+        # experimental detector both fire once the window fills
         samples = ramp()
-        self.assertFalse(cw.warn(samples)["warn"])
+        self.assertFalse(cw.warn_classic(samples)["warn"])
+        self.assertTrue(cw.warn(samples)["warn"])
         det = cw.LatchedCliffWarn()
         states = [det.update(s)["warn"] for s in samples]
-        self.assertTrue(any(states), "latched detector should fire below the shipped floors")
+        self.assertTrue(any(states), "latched detector should fire below the classic floors")
 
     def test_latch_stays_active_after_rates_fall_back(self):
         samples = pulse_then_flat()          # pulse at samples 10-12, flat after
