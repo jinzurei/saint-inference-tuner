@@ -1,7 +1,7 @@
 """Approval-gated runner for a caller-supplied saint-spec executable."""
 import json
 import os
-import platform
+
 import shlex
 import subprocess
 import sys
@@ -179,6 +179,26 @@ def build_command(args):
     return command, changes_output
 
 
+def _print_os_notes(out):
+    """Explain the detected OS and OS differences (normal spec-run output)."""
+    from . import oslayer
+    sensor = oslayer.detect(which=lambda _name: None,
+                            read_text=lambda _path: None,
+                            run=lambda _argv: None)
+    detected_os = sensor.get("os", "unknown") if isinstance(sensor, dict) else "unknown"
+    os_name = {"linux": "Linux", "windows": "Windows", "macos": "macOS"}.get(detected_os)
+    if os_name is None:
+        print("Saint could not confirm support on this machine, so it will not recommend this.",
+              file=out)
+    else:
+        print(oslayer.detected_os_phrase(sensor), file=out)
+        print("Detected OS: %s." % os_name, file=out)
+    print("OS differences: Linux needs a Linux-compatible engine build, Windows "
+          "a Windows-compatible build, and macOS a macOS-compatible build. "
+          "The JSON label reader is the same; this run does not confirm engine "
+          "or model support on the other systems.", file=out)
+
+
 def _report_identity(identity, out):
     """Print recorded bounded labels without treating them as accepted claims."""
     print("Bounded identity evidence (not accepted):", file=out)
@@ -197,23 +217,7 @@ def _report_identity(identity, out):
           "can be mistaken for a general guarantee.", file=out)
     print("Technical detail: reads the three string fields from the successful "
           "--saint-out JSON and prints each value verbatim.", file=out)
-
-    detected = platform.system()
-    os_names = {
-        "Linux": "Linux",
-        "Windows": "Windows",
-        "Darwin": "macOS",
-    }
-    os_name = os_names.get(detected)
-    if os_name is None:
-        print("Saint could not confirm support on this machine, so it will not recommend this.",
-              file=out)
-    else:
-        print("Detected OS: %s." % os_name, file=out)
-    print("OS differences: Linux needs a Linux-compatible engine build, Windows "
-          "a Windows-compatible build, and macOS a macOS-compatible build. "
-          "The JSON label reader is the same; this run does not confirm engine "
-          "or model support on the other systems.", file=out)
+    _print_os_notes(out)
 
 
 def _report_result(path, out):
@@ -283,6 +287,7 @@ def cmd_spec_run(args, out=None, err=None, runner=None, confirm=None):
         approved = bool(confirm())
     if not approved:
         print("Preview only: nothing was run; add --yes to execute.", file=out)
+        _print_os_notes(out)
         return 0
 
     print("Running only the caller-supplied saint-spec executable.", file=out)

@@ -121,13 +121,13 @@ def render_json_with_status(args, sensor=None, runner=None):
     }
     if not available:
         payload["error"] = reason
-        return json.dumps(payload, indent=2), (1 if getattr(args, "run", False) else 0)
+        return json.dumps(payload, indent=2), (1 if vars(args).get("run", False) else 0)
     try:
         plan = build_plan(args, sensor=sensor)
     except RuntimeError as exc:
         payload["error"] = str(exc)
-        return json.dumps(payload, indent=2), (1 if getattr(args, "run", False) else 0)
-    if getattr(args, "run", False):
+        return json.dumps(payload, indent=2), (1 if vars(args).get("run", False) else 0)
+    if vars(args).get("run", False):
         try:
             result = buckwell.run_generation(
                 plan,
@@ -193,7 +193,7 @@ def render_with_status(args, sensor=None, runner=None):
     from . import oslayer
 
     sensor = _sensor_dict(sensor)
-    is_run = bool(getattr(args, "run", False))
+    is_run = bool(vars(args).get("run", False))
     available, reason = buckwell.availability(sensor)
     lines = [
         (

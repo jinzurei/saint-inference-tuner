@@ -536,6 +536,9 @@ class NormalOutputCoverageTests(unittest.TestCase):
                 ["prompt-cache", "--prompt", "hello world"], n),
             ("reuse-hints",): lambda n: self.run_cli(["reuse-hints"], n),
             ("graph-bar",): lambda n: self.run_cli(["graph-bar"], n),
+            ("spec-run",): lambda n: self.run_cli(
+                ["spec-run", "--engine", "/bin/true", "--model", g, "--prompt", "hi"], n),
+            ("buckwell",): lambda n: self.run_cli(["buckwell"], n),
             ("batch-tuning",): lambda n: self.run_cli(
                 ["batch-tuning", "--p-cores", "8", "--e-cores", "8",
                  "--offload", "gpu"], n),
@@ -658,6 +661,8 @@ class ExpertMenuNormalOutputCoverageTests(unittest.TestCase):
         return {
             "os": [], "memory": ["3"], "basalt": ["3"], "benchmarks": [],
             "graph-bar": [], "findings": [], "profile-slow": [],
+            "spec-run": ["/bin/true", self.model, "hi", "", "no", "", "no"],
+            "buckwell": ["no", "", "", "", "", ""],
             "profile-store": [self.profile_store_path, ""],
             "specdecode": ["", ""], "draft-policy": [""], "cost-model": [""],
             "spec-candidates": [""], "spec-policy": [self.spec_inputs],

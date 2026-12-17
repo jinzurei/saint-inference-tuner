@@ -503,7 +503,10 @@ def test_engine_nonzero_exit_code_is_preserved(persistent_dir):
 
 
 def test_unknown_os_note_uses_required_phrase(monkeypatch):
-    monkeypatch.setattr(spec_run_cli.platform, "system", lambda: "Plan9")
+    from saint_observer import oslayer
+    monkeypatch.setattr(
+        oslayer, "detect",
+        lambda *a, **k: {"os": "unknown", "features": {}})
     out = io.StringIO()
     spec_run_cli._report_identity(None, out)
     assert ("Saint could not confirm support on this machine, so it will not "
