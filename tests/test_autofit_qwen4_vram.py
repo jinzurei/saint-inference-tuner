@@ -3,7 +3,8 @@ on this card (RTX 5060 Ti, 16 GB, llama.cpp b12977), and must not under-count
 VRAM against the measured loads.
 
 Measured: --n-cpu-moe 9-13 failed to load (GPU out of memory); 14 loaded;
---n-cpu-moe 22 loaded at 11946 MiB; --n-cpu-moe 32 loaded at 7362 MiB."""
+--n-cpu-moe 22 loaded at 11946 MiB; --n-cpu-moe 32 loaded at 7362 MiB,
+at -c 8192."""
 import os
 import unittest
 
@@ -34,20 +35,38 @@ class TestQwen4Vram(unittest.TestCase):
         if not os.path.isfile(GGUF):
             self.skipTest("qwen4 GGUF not present")
         facts = autofit.model_facts_from_gguf(GGUF)
+        layers = facts["layers"]
+        gpu_other = max(0.0, float(facts["other_bytes"])
+                        - float(facts.get("host_table_bytes") or 0.0))
+        ctx = 8192
         for n_cpu, measured in MEASURED.items():
-            layers = facts["layers"]
-            cpu_bytes = sum(l["expert_bytes"] for l in layers[:n_cpu])
             gpu_bytes = sum(l["expert_bytes"] for l in layers[n_cpu:])
-            ctx = 4096
-            gpu_other = max(0.0, float(facts["other_bytes"])
-                            - float(facts.get("host_table_bytes") or 0.0))
             est = autofit.vram_need_mib(
                 dict(facts, other_bytes=gpu_other), gpu_bytes, "f16", ctx,
                 batch=None)
             self.assertGreaterEqual(
-                est, measured * 0.8,
-                "estimate for --n-cpu-moe %d (%.0f MiB) below measured "
-                "%.0f MiB by more than 20%%" % (n_cpu, est, measured))
+                est, measured,
+                "estimate for --n-cpu-moe %d (%.0f MiB) is below the "
+                "measured usage %.0f MiB at -c 8192" % (n_cpu, est, measured))
+
+    def test_estimate_over_usable_vram_for_9_to_13(self):
+        if not os.path.isfile(GGUF):
+            self.skipTest("qwen4 GGUF not present")
+        facts = autofit.model_facts_from_gguf(GGUF)
+        layers = facts["layers"]
+        gpu_other = max(0.0, float(facts["other_bytes"])
+                        - float(facts.get("host_table_bytes") or 0.0))
+        usable = 16384.0 - autofit.VRAM_SLACK_MIB
+        for n_cpu in range(9, 14):
+            gpu_bytes = sum(l["expert_bytes"] for l in layers[n_cpu:])
+            est = autofit.vram_need_mib(
+                dict(facts, other_bytes=gpu_other), gpu_bytes, "f16",
+                8192, batch=None)
+            self.assertGreater(
+                est, usable,
+                "estimate for --n-cpu-moe %d (%.0f MiB) must be above the "
+                "usable VRAM (%.0f MiB), matching the measured OOM"
+                % (n_cpu, est, usable))
 
     def test_qwen4_plan_fits_below_vram_total(self):
         if not os.path.isfile(GGUF):

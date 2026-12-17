@@ -66,10 +66,27 @@ VRAM_SLACK_MIB = 330.0
 # estimated. It applies to qwen4-class models only; the p31d
 # calibration for other architectures is unchanged.
 QWEN4_CONTEXT_OVERHEAD_MIB_PER_TOKEN = 0.31
-# qwen4-class placements must leave at least 14 expert layers on the CPU
-# on this card (RTX 5060 Ti, 16 GB): --n-cpu-moe 9-13 all failed to load
-# (GPU out of memory) and 14 loaded, so 14 is the measured safe floor.
-QWEN4_SAFE_MIN_CPU_MOE = 14
+# A safety margin for VRAM already used by the display or other processes.
+# It is an estimate, labeled wherever used, and is added to the corrected
+# VRAM estimate for qwen4-class placements.
+SAFETY_MARGIN_MIB = 1024.0
+# Measured on the RTX 5060 Ti (16 GB, llama.cpp b12977): --n-cpu-moe 9-13
+# at -c 8192 all failed to load (GPU out of memory) and 14 loaded. This is
+# a sanity check, not a deciding rule: it scales with the supplied VRAM
+# (14 on a 16 GB card) and the corrected VRAM estimate decides the
+# recommendation.
+QWEN4_MEASURED_SAFE_MIN_CPU_MOE_16GB = 14
+QWEN4_MEASURED_CARD_MIB = 16384.0
+
+def _qwen4_measured_safe_min(vram_total_mib):
+    try:
+        vram = float(vram_total_mib)
+    except (TypeError, ValueError):
+        return QWEN4_MEASURED_SAFE_MIN_CPU_MOE_16GB
+    if not vram > 0:
+        return QWEN4_MEASURED_SAFE_MIN_CPU_MOE_16GB
+    return max(1, int(round(QWEN4_MEASURED_SAFE_MIN_CPU_MOE_16GB
+                           * QWEN4_MEASURED_CARD_MIB / vram)))
 
 def _context_overhead_mib(facts, context):
     arch = str(facts.get("architecture") or "").lower()
@@ -463,6 +480,10 @@ def vram_need_mib(facts, gpu_expert_bytes, kv_type, context, batch=None):
     buf = COMPUTE_BUFFER_MIB + _context_overhead_mib(facts, context)
     if batch == 2048:
         buf += BATCH2048_EXTRA_MIB
+    if _context_overhead_mib(facts, context) > 0:
+        # qwen4-class models: a safety margin for the VRAM already used by
+        # the display or other processes.
+        buf += SAFETY_MARGIN_MIB
     return base + kv_mib(facts, kv_type, context) + buf
 
 
@@ -697,11 +718,16 @@ def candidates(facts, vram_total_mib, cap_gib, bandwidths=None,
         for kv in KV_TYPES:
             host = (float(facts.get("host_table_bytes") or 0)
                     if streaming else 0.0)
-            left_mib = (float(vram_total_mib) - float(vram_slack_mib)
-                        - (float(facts["other_bytes"]) - host) / MIB
-                        - kv_mib(facts, kv, ctx) - COMPUTE_BUFFER_MIB)
+            overhead = _context_overhead_mib(facts, ctx)
+            slack_after = float(vram_total_mib) - float(vram_slack_mib)
+            slack_after -= (float(facts["other_bytes"]) - host) / MIB
+            slack_after -= kv_mib(facts, kv, ctx) + COMPUTE_BUFFER_MIB
+            slack_after -= overhead
+            if overhead > 0:
+                slack_after -= SAFETY_MARGIN_MIB
             budget_bytes.add(int(max(0.0,
-                                     min(left_mib * MIB, total_expert))))
+                                     min(slack_after * MIB,
+                                          total_expert))))
     ot = list(_ot_specs(facts, sorted(budget_bytes, reverse=True)))
     fitting, rejected = [], []
     for place in placements + ot:
@@ -725,23 +751,6 @@ def candidates(facts, vram_total_mib, cap_gib, bandwidths=None,
                                 kv_rank.get(c["kv"], 9),
                                 lm_rank.get(c["load_mode"], 9),
                                 c["vram_mib"]))
-    arch = str(facts.get("architecture") or "").lower()
-    if (arch.startswith("qwen4") or "qwen4" in arch):
-        # Measured floor on this card (RTX 5060 Ti, 16 GB, llama.cpp
-        # b12977): --n-cpu-moe 9-13 all failed to load; 14 loaded. Keep
-        # only placements with at least 14 expert layers on the CPU, so
-        # the plan never recommends a split that does not load. Excluded
-        # fits are added to rejected with the reason.
-        safe = [c for c in fitting
-                if len(c["cpu_layers"]) >= QWEN4_SAFE_MIN_CPU_MOE]
-        for c in fitting:
-            if len(c["cpu_layers"]) < QWEN4_SAFE_MIN_CPU_MOE:
-                c2 = dict(c, reasons=list(c["reasons"]) + [
-                    "unsafe placement: this card loads --n-cpu-moe "
-                    "%d at best (9-13 failed to load), this would use "
-                    "%d" % (QWEN4_SAFE_MIN_CPU_MOE, len(c["cpu_layers"]))])
-                rejected.append(c2)
-        fitting = safe
     return fitting, rejected
 
 
@@ -832,15 +841,24 @@ def plan(facts, vram_total_mib, cap_gib, bandwidths=None,
                       "RAM under the memory setting"),
         }
     lossless = [c for c in fitting if not c.get("kv_label")]
+    arch = str(facts.get("architecture") or "").lower()
+    notes = []
     if top is not None and _context_overhead_mib(facts, top["context"]) > 0:
         ctx = top["context"]
-        note = ("context %d tokens accounted for qwen4-class models "
-                "with the calibrated context overhead (%.0f MiB); "
-                "calibrated from the measured loads on this card "
-                "(--n-cpu-moe 22 -> 11946 MiB, --n-cpu-moe 32 -> 7362 MiB, "
-                "at 8192-context probe runs)" % (ctx, _context_overhead_mib(facts, ctx)))
-    else:
-        note = None
+        notes.append(
+            "context %d tokens accounted for qwen4-class models "
+            "with the calibrated context overhead (%.0f MiB); "
+            "calibrated from the measured loads on this card "
+            "(--n-cpu-moe 22 -> 11946 MiB, --n-cpu-moe 32 -> 7362 MiB, "
+            "at 8192-context probe runs)" % (ctx, _context_overhead_mib(facts, ctx)))
+    if (arch.startswith("qwen4") or "qwen4" in arch) and top is not None:
+        measured_min = _qwen4_measured_safe_min(vram_total_mib)
+        notes.append(
+            "measured sanity check, measured on a 16 GB RTX 5060 Ti: "
+            "--n-cpu-moe 9-13 at -c 8192 failed to load and 14 loaded; "
+            "scaled with the supplied VRAM this card floor is %d expert "
+            "layers on the CPU. The corrected VRAM estimate, not this "
+            "floor, decides the recommendation" % measured_min)
     out = {
         "model": facts.get("name"),
         "fits": bool(fitting),
@@ -855,15 +873,13 @@ def plan(facts, vram_total_mib, cap_gib, bandwidths=None,
         "approval": ("printed for you to approve; the measured check and "
                      "any launch happen only after your explicit y each "
                      "time, and Saint never starts anything by itself"),
-        "notes": [],
+        "notes": notes,
         "strict": strict,
         "lossless_top": lossless[0] if lossless else None,
         "measured_speed": out_measured,
     }
     if top is not None:
         out["needed_cap_gib"] = top["ram_gib"]
-        if note:
-            out["notes"] = [note]
     if fitting:
         return out
     # Nothing fits: say so plainly and name the ways out.
