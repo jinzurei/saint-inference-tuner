@@ -582,6 +582,14 @@ Step 3: Added the bounded/not-accepted heading, verbatim display for all three r
 
 Step 3: Committed the implementation and report locally as `cdd9bd4` (`Add adaptive spec-run mode`) on `copilot-spec-adaptive-20261216-0956`. No push or merge. The only remaining untracked files are the provided `BRIEF.md` and `copilot.log`.
 
+## copilot-spec-tmp-guard-20261216-1038
+
+Step 1: Confirmed branch `copilot-spec-tmp-guard-20261216-1038`; the only pre-existing untracked files are `BRIEF.md` and `copilot.log`, which remain untouched. Found that explicit `--result` and a TMPDIR resolving under `/tmp` were not guarded. Implemented canonical `/tmp` containment checks, safe cwd fallback for an unsafe TMPDIR, refusal when fallback cwd is under `/tmp`, and approved-only creation of the fallback directory. Added tests for `/tmp`, nested TMPDIR, cwd refusal, explicit result refusal, preview-without-creation, UI explanation, and the exact unknown-OS phrase.
+
+Step 2: Final requested suites pass: 123 tests and 141 subtests across `test_spec_run_cli.py`, `test_cli_ui.py`, and `test_cli_ui_menu_coverage.py`. Detected OS: Linux. No real engine or model was run. Logs: `/home/jin/saint-update2-20261210-1905/tmpdir-copilot-spec-tmp-guard-20261216-1038/spec-tmp-guard-tests-20261216-104517-r1/pytest.log`, `.../spec-tmp-guard-tests-20261216-105047-r2/pytest.log`, and `.../spec-tmp-guard-tests-20261216-105400-r3/pytest.log`; basetemps are the sibling `basetemp` directories. Persistent test roots `saint-tests-o71sc8sc`, `saint-tests-ls0ges9j`, and `saint-tests-la4uwbzv` remain under the requested TMPDIR.
+
+Report: `SPEC-TMP-GUARD-20261216-1038.md`. `git diff --check` passed and the implementation/report are committed locally as `f0c5552` (`Guard spec-run result paths under /tmp`); no push or merge.
+
 ## copilot-spec-result-path-20261216-1024
 
 Step 1: Confirmed the requested branch is checked out, with only the provided untracked `BRIEF.md` and `copilot.log` before edits. In `spec_run_cli.py`, the default result path used `tempfile.gettempdir()`, and preview built the command before approval. The existing test fixture logs persistent temp paths. No engine or model was started.

@@ -63,7 +63,7 @@ def test_cli_default_previews_k_zero_without_running(persistent_dir, monkeypatch
     assert err.getvalue() == ""
 
 
-def test_default_result_path_uses_existing_tmpdir(persistent_dir, monkeypatch):
+def test_default_result_path_uses_safe_existing_tmpdir(persistent_dir, monkeypatch):
     engine, model, _draft = caller_files(persistent_dir)
     monkeypatch.setenv("TMPDIR", persistent_dir)
     args = SimpleNamespace(
@@ -77,6 +77,79 @@ def test_default_result_path_uses_existing_tmpdir(persistent_dir, monkeypatch):
     assert changes_output is False
     assert os.path.dirname(result_path) == persistent_dir
     assert not os.path.exists(result_path)
+
+
+@pytest.mark.parametrize("tmpdir", ["/tmp", "/tmp/saint-spec-run-uncreated"])
+def test_tmpdir_under_system_tmp_falls_back_to_cwd(
+        persistent_dir, monkeypatch, tmpdir):
+    engine, model, _draft = caller_files(persistent_dir)
+    workdir = os.path.join(persistent_dir, "unsafe-tmpdir-workdir")
+    os.mkdir(workdir)
+    monkeypatch.chdir(workdir)
+    monkeypatch.setenv("TMPDIR", tmpdir)
+    args = SimpleNamespace(
+        engine=engine, model=model, prompt="hello", n_predict=8, k=0,
+        enable_drafting=False, draft_model=None, spec_type=None, max_k=None,
+        ctx_size=None, threads=None, n_gpu_layers=None, yes=False)
+
+    command, _changes_output = spec_run_cli.build_command(args)
+
+    result_path = command[command.index("--saint-out") + 1]
+    assert os.path.dirname(result_path) == os.path.join(
+        workdir, "saint-spec-results")
+    assert not os.path.exists(os.path.dirname(result_path))
+    out = io.StringIO()
+    assert spec_run_cli.cmd_spec_run(args, out=out, err=io.StringIO()) == 0
+    assert "Preview only: nothing was run" in out.getvalue()
+    assert not os.path.exists(os.path.dirname(result_path))
+    args.yes = True
+    executed = []
+    assert spec_run_cli.cmd_spec_run(
+        args, out=io.StringIO(), err=io.StringIO(),
+        runner=lambda argv, check: (
+            executed.append((argv, check)), SimpleNamespace(returncode=1)
+        )[1]) == 1
+    assert len(executed) == 1
+    assert executed[0][1] is False
+    approved_path = executed[0][0][executed[0][0].index("--saint-out") + 1]
+    assert os.path.dirname(approved_path) == os.path.join(
+        workdir, "saint-spec-results")
+    assert not approved_path.startswith("/tmp/")
+    assert os.path.isdir(os.path.dirname(approved_path))
+
+
+def test_default_result_path_refuses_cwd_under_system_tmp(
+        persistent_dir, monkeypatch):
+    engine, model, _draft = caller_files(persistent_dir)
+    monkeypatch.delenv("TMPDIR", raising=False)
+    monkeypatch.setattr(spec_run_cli.os, "getcwd",
+                        lambda: "/tmp/saint-spec-run-uncreated")
+    args = SimpleNamespace(
+        engine=engine, model=model, prompt="hello", n_predict=8, k=0,
+        enable_drafting=False, draft_model=None, spec_type=None, max_k=None,
+        ctx_size=None, threads=None, n_gpu_layers=None, yes=True)
+
+    with pytest.raises(ValueError, match="set TMPDIR .* outside /tmp"):
+        spec_run_cli.build_command(args)
+
+
+def test_explicit_result_under_system_tmp_refuses_before_runner(
+        persistent_dir, monkeypatch):
+    engine, model, _draft = caller_files(persistent_dir)
+    monkeypatch.delenv("TMPDIR", raising=False)
+    args = SimpleNamespace(
+        engine=engine, model=model, prompt="hello", n_predict=8, k=0,
+        enable_drafting=False, draft_model=None, spec_type=None, max_k=None,
+        ctx_size=None, threads=None, n_gpu_layers=None, yes=True,
+        result="/tmp/saint-spec-result-uncreated.json")
+    calls = []
+
+    code = spec_run_cli.cmd_spec_run(
+        args, out=io.StringIO(), err=io.StringIO(),
+        runner=lambda argv, check: calls.append((argv, check)))
+
+    assert code == 2
+    assert calls == []
 
 
 def test_default_result_path_without_tmpdir_uses_cwd_and_preview_creates_nothing(
@@ -247,7 +320,30 @@ def test_expert_menu_spec_run_action_previews_and_requires_exact_yes(
     assert ("spec-run", "Run caller-supplied saint-spec "
             "(preview first; K>0 changes output)") in cli_ui.EXPERT_FEATURES
     assert calls == []
+    assert "Why it helps:" in out.getvalue()
+    assert "Pros:" in out.getvalue()
+    assert "Cons:" in out.getvalue()
+    assert "Technical detail:" in out.getvalue()
+    assert "Detected OS: Linux" in out.getvalue()
+    assert "Linux commonly uses /tmp" in out.getvalue()
+    assert "macOS may resolve /tmp through /private/tmp" in out.getvalue()
+    assert "Windows normally uses %TEMP%" in out.getvalue()
     assert "Preview only: nothing was run" in out.getvalue()
+
+
+def test_expert_menu_spec_run_uses_exact_unknown_os_phrase():
+    sensor = oslayer.detect(
+        platform_system="UnknownOS", machine="unknown", env={},
+        which=lambda _name: None, read_text=lambda _path: None)
+    out = io.StringIO()
+    ui = cli_ui.CliUi(
+        stdin=io.StringIO("\n".join(("", "", "", "", "", "no")) + "\n"),
+        stdout=out, stderr=io.StringIO(),
+        deps=cli_ui.CliUiDeps(os_sensor=sensor), is_tty=lambda: True)
+
+    ui.show_spec_run()
+
+    assert (oslayer.UNKNOWN_PHRASE + "\n") in out.getvalue()
 
 
 def test_expert_menu_requires_opt_in_and_yes_to_run_k_above_zero(
