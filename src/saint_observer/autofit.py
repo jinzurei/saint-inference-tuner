@@ -56,6 +56,27 @@ COMPUTE_BUFFER_MIB = 1300.0
 BATCH2048_EXTRA_MIB = 550.0
 VRAM_SLACK_MIB = 330.0
 
+# qwen4-class models (architecture qwen4exp), calibrated on the measured
+# RTX 5060 Ti loads (16 GB card, llama.cpp b12977): --n-cpu-moe 22 at -c
+# 8192 used 11946 MiB of VRAM and --n-cpu-moe 32 at -c 8192 used 7362
+# MiB. After the GPU expert weights, KV cache and the compute buffer,
+# those measurements imply a per-token context overhead of about 0.31
+# MiB (the loaded buffers and context allocations that scale with context;
+# both rows imply about 2570 MiB at 8192 tokens), which is labeled
+# estimated. It applies to qwen4-class models only; the p31d
+# calibration for other architectures is unchanged.
+QWEN4_CONTEXT_OVERHEAD_MIB_PER_TOKEN = 0.31
+# qwen4-class placements must leave at least 14 expert layers on the CPU
+# on this card (RTX 5060 Ti, 16 GB): --n-cpu-moe 9-13 all failed to load
+# (GPU out of memory) and 14 loaded, so 14 is the measured safe floor.
+QWEN4_SAFE_MIN_CPU_MOE = 14
+
+def _context_overhead_mib(facts, context):
+    arch = str(facts.get("architecture") or "").lower()
+    if arch.startswith("qwen4") or "qwen4" in arch:
+        return QWEN4_CONTEXT_OVERHEAD_MIB_PER_TOKEN * float(context)
+    return 0.0
+
 # RAM estimates, calibrated the same way: mmap and none cost the CPU
 # expert bytes plus a base (page cache and the loader's working set);
 # dio measured about half the RAM of mmap at the same speed.
@@ -326,6 +347,7 @@ def model_facts_from_gguf(path, parse=None):
         return {
             "name": os.path.basename(str(path)),
             "path": str(path),
+            "architecture": str(meta.get("general.architecture") or ""),
             "file_bytes": info["file_size"],
             "other_bytes": gguf_bytes._merge_ranges(other_ranges),
             "host_table_bytes": gguf_bytes._merge_ranges(host_tables),
@@ -350,6 +372,7 @@ def model_facts_from_gguf(path, parse=None):
     return {
         "name": os.path.basename(str(path)),
         "path": str(path),
+        "architecture": str(meta.get("general.architecture") or ""),
         "file_bytes": info["file_size"],
         "other_bytes": gguf_bytes._merge_ranges(other_ranges),
         "host_table_bytes": gguf_bytes._merge_ranges(host_tables),
@@ -437,7 +460,7 @@ def vram_need_mib(facts, gpu_expert_bytes, kv_type, context, batch=None):
     weights (always on the GPU), the GPU expert layers, the KV cache and
     the calibrated compute buffer (extra at batch 2048)."""
     base = (float(facts["other_bytes"]) + float(gpu_expert_bytes)) / MIB
-    buf = COMPUTE_BUFFER_MIB
+    buf = COMPUTE_BUFFER_MIB + _context_overhead_mib(facts, context)
     if batch == 2048:
         buf += BATCH2048_EXTRA_MIB
     return base + kv_mib(facts, kv_type, context) + buf
@@ -702,6 +725,23 @@ def candidates(facts, vram_total_mib, cap_gib, bandwidths=None,
                                 kv_rank.get(c["kv"], 9),
                                 lm_rank.get(c["load_mode"], 9),
                                 c["vram_mib"]))
+    arch = str(facts.get("architecture") or "").lower()
+    if (arch.startswith("qwen4") or "qwen4" in arch):
+        # Measured floor on this card (RTX 5060 Ti, 16 GB, llama.cpp
+        # b12977): --n-cpu-moe 9-13 all failed to load; 14 loaded. Keep
+        # only placements with at least 14 expert layers on the CPU, so
+        # the plan never recommends a split that does not load. Excluded
+        # fits are added to rejected with the reason.
+        safe = [c for c in fitting
+                if len(c["cpu_layers"]) >= QWEN4_SAFE_MIN_CPU_MOE]
+        for c in fitting:
+            if len(c["cpu_layers"]) < QWEN4_SAFE_MIN_CPU_MOE:
+                c2 = dict(c, reasons=list(c["reasons"]) + [
+                    "unsafe placement: this card loads --n-cpu-moe "
+                    "%d at best (9-13 failed to load), this would use "
+                    "%d" % (QWEN4_SAFE_MIN_CPU_MOE, len(c["cpu_layers"]))])
+                rejected.append(c2)
+        fitting = safe
     return fitting, rejected
 
 
@@ -792,6 +832,15 @@ def plan(facts, vram_total_mib, cap_gib, bandwidths=None,
                       "RAM under the memory setting"),
         }
     lossless = [c for c in fitting if not c.get("kv_label")]
+    if top is not None and _context_overhead_mib(facts, top["context"]) > 0:
+        ctx = top["context"]
+        note = ("context %d tokens accounted for qwen4-class models "
+                "with the calibrated context overhead (%.0f MiB); "
+                "calibrated from the measured loads on this card "
+                "(--n-cpu-moe 22 -> 11946 MiB, --n-cpu-moe 32 -> 7362 MiB, "
+                "at 8192-context probe runs)" % (ctx, _context_overhead_mib(facts, ctx)))
+    else:
+        note = None
     out = {
         "model": facts.get("name"),
         "fits": bool(fitting),
@@ -813,6 +862,8 @@ def plan(facts, vram_total_mib, cap_gib, bandwidths=None,
     }
     if top is not None:
         out["needed_cap_gib"] = top["ram_gib"]
+        if note:
+            out["notes"] = [note]
     if fitting:
         return out
     # Nothing fits: say so plainly and name the ways out.
@@ -1004,6 +1055,8 @@ def render_plan(plan_dict, technical=False):
                      "RAM (%s)"
                      % (top["vram_mib"] / 1024.0, top["ram_gib"],
                         top["estimates_basis"]))
+    for note in plan_dict.get("notes") or ():
+        lines.append("  " + note)
     if plan_dict.get("measured_check"):
         lines.append("  " + plan_dict["measured_check"])
     lines.append("  launch line (you run it, Saint never does): %s"
