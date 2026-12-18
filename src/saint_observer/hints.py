@@ -501,6 +501,31 @@ LAY.update({
         "Supports vision-language models on Apple Silicon with several speculative decoding methods for faster output, and TurboQuant KV compression is available in the MLX-VLM variant to reduce memory use.",
         "It is macOS-only on Apple Silicon and does not run on this Linux NVIDIA machine at all, so it is irrelevant unless you have a Mac; it also uses MLX model files rather than the GGUF format you already have.",
         "Suits someone with an Apple Silicon Mac who wants to run vision-language models locally with speculative decoding; skip it entirely on a Linux NVIDIA machine because it cannot run here."),
+    "engine:ollama": _lay(
+        "A wrapper-style local server for many llama.cpp and mlx-lm backends, with a simple UI and an OpenAI-compatible endpoint.",
+        "Easy to install and run for casual chats; the OpenAI-compatible endpoint is the same shape as a local llama.cpp serve, so no setup beyond the wrapper.",
+        "It is a wrapper, not an engine of its own: it does not carry per-engine knobs, the per-backend speed numbers come from llama.cpp or mlx-lm behind it, and it is not measured on this machine by Saint.",
+        "Suits someone on Linux, Windows, or macOS who wants a simple local use with OpenAI-style endpoints; skip it if you need per-engine knobs or want to compare backends directly."),
+    "engine:lm-studio": _lay(
+        "A wrapper-style local server with a GUI, bundled llama.cpp and MLX builds, and an OpenAI-compatible endpoint.",
+        "Easy single-user use on Windows and macOS; the GUI and the endpoint stay the same shape as a llama.cpp serve, and it does not require separate tooling.",
+        "It is a wrapper, not an engine of its own: it carries no per-engine knobs of its own, per-backend speed comes from the bundled llama.cpp or MLX build, and it is not measured on this machine by Saint.",
+        "Suits a Mac or Windows user with a simple GUI who wants OpenAI-style local endpoints; skip it for scripted workflows that need per-engine knobs."),
+    "engine:mlx-lm": _lay(
+        "The explicit serving side of the MLX framework, the mlx-lm runtime for Apple Silicon Macs.",
+        "Metal-native speed on Apple Silicon; the same runtime as the mlx row, used explicitly as the serving-side alias.",
+        "Apple Silicon macOS only, so it cannot run on this Linux NVIDIA machine; it is the same engine as mlx rather than a separate one.",
+        "Suits someone with an Apple Silicon Mac who wants Metal-native speed; skip it on a Linux NVIDIA machine."),
+    "engine:localai": _lay(
+        "An OpenAI-compatible local server for many backends, including llama.cpp-class and MLX-class loaders.",
+        "Runs the same OpenAI-style endpoint across backends; useful for quick demos and single-user API access.",
+        "No per-engine knobs, no measured speed by Saint; the backend in front is llama.cpp-class or MLX-class, so speed is whatever that backend does.",
+        "Suits a single-user API session on Linux, Windows, or macOS; skip it if you already have a tuned per-engine wrapper."),
+    "engine:tgi": _lay(
+        "A Hugging Face text-generation-inference server with an OpenAI-compatible endpoint and safetensors/AWQ/GPTQ support.",
+        "Built for single-user or agent-loop endpoints; loads HF-style safetensors weights rather than GGUF.",
+        "Heavier setup; not measured by Saint on this machine; GGUF support is limited or absent.",
+        "Suits someone with HF-style safetensors weights wanting an agent-loop endpoint; skip it for GGUF users."),
     "engine:foundry-local": _lay(
         "Microsoft's local runtime that runs ONNX-format models on CPU, GPU, or NPU hardware, available on Windows x64 and arm64 and macOS 15+ on Apple Silicon.",
         "Can use NPU hardware for efficient inference on supported machines, runs ONNX models which are a widely supported format, and is backed by Microsoft.",
@@ -842,6 +867,21 @@ LAY_EXPLANATIONS = {
     "engine:mlx-vlm": (
         "It can help Mac users run local vision-and-text models with Apple hardware acceleration.",
         "MLX maps multimodal model operations to Apple Silicon; speed and quality for this workload are not measured here."),
+    "engine:ollama": (
+        "It can help casual chat users by bundling a simple interface with a local llama.cpp or mlx-lm backend.",
+        "The wrapper carries no per-engine knobs of its own; speed comes from the backend beneath it and is not measured here."),
+    "engine:lm-studio": (
+        "It can help a Mac or Windows casual user by bundling a GUI with a local llama.cpp or mlx-lm backend.",
+        "The wrapper carries no per-engine knobs of its own; speed comes from the bundled backend and is not measured here."),
+    "engine:mlx-lm": (
+        "It can help Apple Silicon Mac users by providing the Metal-native serving side of the MLX framework.",
+        "MLX maps tensor operations to Apple Silicon; performance with this workload is not measured."),
+    "engine:localai": (
+        "It can help single-user API sessions by running OpenAI-compatible endpoints on one local machine.",
+        "The server dispatches requests to available backends; llama.cpp-class and MLX-class speeds are not measured here."),
+    "engine:tgi": (
+        "It can help HF-style users by serving safetensors weights through an OpenAI-compatible endpoint.",
+        "The server dispatches HF-style weights; GGUF support is limited or absent, and performance is not measured here."),
     "engine:foundry-local": (
         "It can help supported Windows or Mac users use local ONNX models and available NPUs.",
         "ONNX execution providers dispatch graph operations to supported accelerators; performance with these models is not measured."),

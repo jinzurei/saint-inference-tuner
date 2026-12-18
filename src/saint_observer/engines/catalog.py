@@ -8,13 +8,17 @@ an endorsement; the numbers behind each row live in the report, not here.
 
 Counts match the report: 17 general-purpose engines plus 9 specialized or
 per-model engines, plus the P17 additions from the Atomic Chat and
-LookAtMyQuant READMEs and the Buckwell patch (20 general + 15 specialized).
+LookAtMyQuant READMEs and the Buckwell patch, plus five explicit additions
+from the engine lineup (25 general + 15 specialized).
 Report rows folded out, with the reason:
-  - Ollama and LM Studio are wrappers around llama.cpp / mlx-lm, not engines
-    of their own (the report labels both "wrapper").
   - ExLlamaV2 is legacy; the report points at its successor ExLlamaV3.
   - hyperflare-inference / recipes is unverified beyond PRs and one post;
     the report says watch-list only.
+Explicit additions, honestly labeled advice only: ollama, lm-studio, mlx-lm,
+localai, and tgi. Ollama and LM Studio are explicit wrapper/community rows
+(not first-class engines); mlx-lm is the explicit serving side of the MLX
+framework; localai and tgi are OpenAI-compatible local servers. None is
+measured by Saint; each is advice-only and adds no per-engine knobs.
 
 Qwengine guard (Jin's hard rule: no edited or abliterated weights): qwengine
 must NEVER be recommended with its default checkpoint, which is abliterated
@@ -225,6 +229,56 @@ GENERAL_ENGINES = (
         "Running vision-language models on Apple Silicon with speculative decoding",
         "https://github.com/Blaizzy/mlx-vlm",
         note="Does not run on Linux or NVIDIA hardware; macOS Apple Silicon only"),
+    _row(
+        "ollama",
+        GENERAL,
+        "wrapper",
+        "NVIDIA, AMD, Intel, Apple Silicon, CPU; Linux, Windows, macOS",
+        "GGUF (its own bundles)",
+        "draft model where supported through llama.cpp / mlx-lm backends",
+        "easy single-user local use; simple UI and an OpenAI-compatible endpoint; not measured by Saint yet",
+        "https://github.com/ollama/ollama",
+        note="wrapper around llama.cpp / mlx-lm, not an engine of its own; advice only, not measured by Saint yet; no per-engine knobs"),
+    _row(
+        "lm-studio",
+        GENERAL,
+        "wrapper",
+        "NVIDIA, AMD, Intel, Apple Silicon; Windows, macOS",
+        "GGUF; MLX-style builds (bundled)",
+        "draft model where supported through llama.cpp / mlx-lm backends",
+        "easy single-user local use with a GUI and an OpenAI-compatible endpoint; not measured by Saint yet",
+        "https://github.com/LMStudio-AI/LM-Studio",
+        note="wrapper around llama.cpp / mlx-lm, not an engine of its own; advice only, not measured by Saint yet; no per-engine knobs"),
+    _row(
+        "mlx-lm",
+        GENERAL,
+        "wide (vendor)",
+        "Apple Silicon (Metal)",
+        "MLX safetensors",
+        "draft model in mlx-lm; MTP in mlx-vlm, not mlx-lm",
+        "any Apple Silicon Mac; Metal-native speed; explicit mlx-lm alias of the MLX framework",
+        "https://github.com/ml-explore/mlx-lm",
+        note="explicit serving-side alias of the mlx row; advice only, not measured by Saint yet"),
+    _row(
+        "localai",
+        GENERAL,
+        "community",
+        "Linux, macOS, Windows; CPU, CUDA, ROCm",
+        "GGUF, ggml/safetensors",
+        "not verified",
+        "OpenAI-compatible local server for many backends; single-user API; not measured by Saint yet",
+        "https://github.com/localai/localai",
+        note="advice only, not measured by Saint yet; wrapper-ish for llama.cpp / MLX-class backends; no per-engine knobs"),
+    _row(
+        "tgi",
+        GENERAL,
+        "wide (vendor)",
+        "NVIDIA CUDA, macOS (Metal), CPU; Linux, Windows, macOS",
+        "safetensors, AWQ, GPTQ, FP8/FP16",
+        "not verified",
+        "single-user or agent-loop endpoints; Hugging Face serving; not measured by Saint yet",
+        "https://github.com/huggingface/text-generation-inference",
+        note="advice only, not measured by Saint yet; heavier setup; no per-engine knobs"),
 )
 
 SPECIALIZED_ENGINES = (

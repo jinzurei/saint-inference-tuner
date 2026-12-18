@@ -1197,8 +1197,8 @@ def build_parser(prog=None):
                                    "(default: llama-server on PATH, recorded with its --version in "
                                    "the proposal) and --log-dir holds each trial's stdout/stderr log.",
                        epilog=_ex(TUNE_EXAMPLES, prog), formatter_class=_Fmt)
-    tu.add_argument("target", choices=("basalt", "llamacpp", "llama.cpp"),
-                    help="what to tune (basalt or llamacpp; llama.cpp is the same target)")
+    tu.add_argument("target", choices=("basalt", "llamacpp", "llama.cpp", "local-endpoint"),
+                    help="what to tune (basalt, llamacpp, or local-endpoint; llama.cpp is the same target)")
     tu.add_argument("--pack", default=None, metavar="PATH",
                     help="the .basalt pack to serve during the sweep (needed for a real run)")
     tu.add_argument("--port", type=int, default=None, metavar="N",
@@ -2849,6 +2849,9 @@ def _main(argv=None):
         if a.target == "basalt":
             from . import basalt_tune
             return basalt_tune.cmd_tune(a, os_sensor=oslayer.detect())
+        if a.target == "local-endpoint":
+            from . import local_endpoint_tune
+            return local_endpoint_tune.cmd_tune(a, os_sensor=oslayer.detect())
         from . import llama_cpp_tune
         return llama_cpp_tune.cmd_tune(a, os_sensor=oslayer.detect())
     if cmd == "basalt":
