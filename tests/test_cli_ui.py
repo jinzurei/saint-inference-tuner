@@ -1257,6 +1257,7 @@ class TestNewExpertFeatures:
             "snapshot-verify": [""],
             "snapshot-speedup": ["15701", "145"],
             "snapshot-restore-proof": ["101, 102", "101, 999"],
+            "ascend": [],
         }
         assert set(inputs) == {fid for fid, _ in cli_ui.EXPERT_FEATURES}
         scan = find_models.ScanResult(models=[], hardware=HW,

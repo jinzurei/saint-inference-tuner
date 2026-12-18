@@ -51,6 +51,27 @@ A **regime** is the combination of conditions that decides which setting is best
 
 The observer, `check` and `report` never send inference. Only `saint-tuner apply` does, only after an explicit y, with one fixed test prompt. Details: [Safety](docs/SAFETY.md) and [Privacy](docs/PRIVACY.md).
 
+### Ascend
+
+`saint-tuner ascend` is the single-command, full read-only upgrade scanner for this machine. One run collects every upgrade check: the OS, model discovery, memory, CPU topology, the engine catalog and engine recommendation, the upgrade stack, speed levers, idle hardware (iGPU, NPU, Optane, second GPU), autofit, bandwidth pools, cold experts, the CUDA runtime, prompt cache, and the roofline. It also lists the opt-in gpu-unlock and the output-changing hints. It never installs, downloads, starts, applies or edits anything.
+
+It prints a ranked plan in three sections: stock-weight (lossless) upgrades, opt-in "changes output" upgrades, and opt-in at-your-own-risk hardware upgrades. Hardware upgrades come with a warning, a fallback and a note that applying needs explicit yes per GPU and per part; wording on every line removes no legal liability. Linux is verified live; Windows and macOS are simulated until after release. When the OS is unknown, Saint prints exactly: "Saint could not confirm support on this machine, so it will not recommend this."
+
+```sh
+saint-tuner ascend                                  # one read-only run
+saint-tuner ascend --model ~/models/model.gguf      # with a model path
+saint-tuner ascend --dirs ~/models --json           # machine plus models, JSON
+saint-tuner ascend --technical                      # technical detail view
+saint-tuner ascend --dry-run                        # print the plan, no prompt, no writes
+saint-tuner ascend --no-prompt                      # print the plan, no prompt
+saint-tuner ascend --yes                            # non-interactive Tier 1 apply
+saint-tuner ascend --yes --apply-dir ~/.config/saint-tuner/ascend
+```
+
+By default the command is read-only: it prints the full plan and never prompts or writes anything. On a TTY, after printing the plan, it asks `Apply? y/N` only when the OS is confirmed; the default is No (empty, n, no, EOF or Ctrl-C), which writes nothing. Answering y/yes writes the Tier 1 safe stock-weight profile (with a timestamped backup of the existing profile if one is present, and one audit line) and prints the saved profile path, backup path, audit log path and an exact undo command. Only on that interactive TTY flow does it then ask `Include opt-in "changes output" tweaks? This changes model output. y/N`; Tier 1 does not auto-apply Tier 2 or Tier 3, and Tier 3 hardware tweaks are never auto-applied (each stays manual with explicit rollback commands). `--dry-run`, `--no-prompt`, `--json` and non-TTY stdin never prompt and never write. `--yes` applies Tier 1 only, skipping the prompt; `--yes` never auto-applies Tier 2 or Tier 3. The applied profile, timestamped backups and audit log are written to `--apply-dir PATH`, `SAINT_ASCEND_DIR` or `~/.config/saint-tuner/ascend`.
+
+Every check that is unavailable (for any reason) is recorded as unavailable with the reason, and the rest of the plan still prints.
+
 ## How it works
 
 ![Architecture diagram with three layers. Engines (llama.cpp llama-server and llama.cpp-family servers) are at the top. Saint's engine-neutral core is in the middle: adapters, regime classification, profiles and reports. OS telemetry (/proc, /sys, cgroup, PSI, nvidia-smi) is at the bottom. Adapters read the engines over the 127.0.0.1 API and logs, the observer reads the OS, and outputs are written to data/ and reports/.](figures/architecture.svg)

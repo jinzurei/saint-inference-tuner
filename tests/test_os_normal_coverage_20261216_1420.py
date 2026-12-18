@@ -585,6 +585,7 @@ class NormalOutputCoverageTests(unittest.TestCase):
             ("launch-snippets",): lambda n: self.run_cli(["launch-snippets"], n),
             ("cli-ui",): self.run_cli_ui_nontty,
             ("describe",): lambda n: self.run_cli(["describe"], n),
+            ("ascend",): lambda n: self.run_cli(["ascend"], n),
         }
 
     def _cuda_runtime_module(self):
@@ -752,6 +753,7 @@ class ExpertMenuNormalOutputCoverageTests(unittest.TestCase):
             "rotate-logs": [], "describe": [], "once": [],
             "snapshot-verify": [""], "snapshot-speedup": ["15701", "145"],
             "snapshot-restore-proof": ["101, 102", "101, 999"],
+            "ascend": [],
         }
 
     def test_every_expert_entry_is_listed_in_the_inputs(self):

@@ -49,6 +49,7 @@ COMMAND_TO_FEATURE = {
     "bandwidth-runtime": ("bandwidth-runtime",),
     "roofline": ("roofline",),
     "find-models": ("find-models",),
+    "ascend": ("ascend",),
     "autofit": ("autofit",),
     "cuda-runtime-check": ("cuda-runtime-check",),
     "speedcheck": ("speedcheck",),
