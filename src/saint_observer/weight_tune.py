@@ -244,7 +244,9 @@ def _write_result(result, out=print):
 
 def cmd_weight_tune(args, input_fn=None, out=print):
     """CLI entry point. Missing approval or edit parameters stays report-only."""
-    report = build_report(args.path)
+    sensor = oslayer.detect()
+    platform = sensor.get("os", "unknown") if isinstance(sensor, dict) else "unknown"
+    report = build_report(args.path, platform=platform)
     out(render_text(report))
     if report["status"] == "error":
         return 2

@@ -2264,7 +2264,9 @@ def _snapshot_main(a, ap):
         if a.action == "describe":
             if not a.file:
                 ap.error("describe needs --file")
-            result = ps.describe_snapshot(a.file)
+            sensor = oslayer.detect()
+            platform = sensor.get("os", "unknown") if isinstance(sensor, dict) else "unknown"
+            result = ps.describe_snapshot(a.file, platform=platform)
             print(ps.render_describe_text(result))
             if result["container"] != "llama-seq-state" or result.get("error"):
                 return 1

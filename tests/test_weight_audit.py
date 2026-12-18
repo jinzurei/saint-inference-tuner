@@ -7,7 +7,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from saint_observer import cli, weight_audit
+from unittest import mock
+
+from saint_observer import cli, weight_audit, oslayer
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -118,3 +120,31 @@ class WeightAuditTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WeightAuditUnknownOsCliTests(unittest.TestCase):
+    def test_cli_unknown_os_prints_phrase(self):
+        from saint_observer import oslayer
+        sensor = oslayer.detect(
+            platform_system="UnknownOS", machine="x86_64", env={},
+            which=lambda n: None, read_text=lambda p: None)
+        with mock.patch.object(oslayer, "detect", lambda **k: sensor):
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                status = cli.main(["weight-audit"])
+        self.assertEqual(status, 0)
+        self.assertIn(
+            "Saint could not confirm support on this machine, so it will not recommend this.",
+            output.getvalue())
+
+    def test_cli_windows_os_names_windows(self):
+        from saint_observer import oslayer
+        sensor = oslayer.detect(
+            platform_system="Windows", machine="AMD64", env={},
+            which=lambda n: None, read_text=lambda p: None)
+        with mock.patch.object(oslayer, "detect", lambda **k: sensor):
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                status = cli.main(["weight-audit"])
+        self.assertEqual(status, 0)
+        self.assertIn("Windows uses drive-letter paths", output.getvalue())

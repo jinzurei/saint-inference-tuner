@@ -477,3 +477,36 @@ class TestRestoreProof(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SnapshotDescribeUnknownOsCliTests(unittest.TestCase):
+    def test_describe_unknown_os_prints_phrase(self):
+        import contextlib
+        import io
+        from unittest import mock
+        from saint_observer import cli, oslayer
+        sensor = oslayer.detect(
+            platform_system="UnknownOS", machine="x86_64", env={},
+            which=lambda n: None, read_text=lambda p: None)
+        with mock.patch.object(oslayer, "detect", lambda **k: sensor):
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                status = cli.main(["snapshot", "describe", "--file", "/nonexistent"])
+        self.assertEqual(status, 1)
+        self.assertIn(
+            "Saint could not confirm support on this machine, so it will not recommend this.",
+            output.getvalue())
+
+    def test_describe_windows_os_names_windows(self):
+        import contextlib
+        import io
+        from unittest import mock
+        from saint_observer import cli, oslayer
+        sensor = oslayer.detect(
+            platform_system="Windows", machine="AMD64", env={},
+            which=lambda n: None, read_text=lambda p: None)
+        with mock.patch.object(oslayer, "detect", lambda **k: sensor):
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                status = cli.main(["snapshot", "describe", "--file", "/nonexistent"])
+        self.assertIn("Windows uses drive-letter paths", output.getvalue())

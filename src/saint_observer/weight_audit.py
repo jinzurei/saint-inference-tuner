@@ -137,6 +137,8 @@ def render_json(report):
 
 
 def cmd_weight_audit(args):
-    report = build_report(args.path)
+    sensor = oslayer.detect()
+    platform = sensor.get("os", "unknown") if isinstance(sensor, dict) else "unknown"
+    report = build_report(args.path, platform=platform)
     print(render_json(report) if args.json else render_text(report))
     return 2 if report["status"] == "error" else 0
