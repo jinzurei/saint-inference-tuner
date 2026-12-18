@@ -1003,7 +1003,7 @@ def _write_profile(plan, args, apply_dir, out, tier2_opt_in=False, tier2_recs=No
         line["opt_in_changes_output"] = True
     with open(audit_path, "a") as fh:
         fh.write(json.dumps(line) + "\n")
-    undo = "cp \"%s\" \"%s\"" % (backup_path, profile_path) if backup_path else "rm \"%s\"" % profile_path
+    undo = "cp \"%s\" \"%s\"" % (backup_path, profile_path) if backup_path else "mv \"%s\" \"%s.disabled\"" % (profile_path, profile_path)
     print("saved profile: %s" % profile_path, file=out)
     if backup_path:
         print("backup: %s" % backup_path, file=out)

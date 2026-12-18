@@ -2145,6 +2145,10 @@ def scan(source):
 #   llama_cpp_tune.py: write_proposal (same reviewed pattern as apply.py write_new), and RealRunner's popen (the real
 #     sweep runner launches llama-server under the memory cap scope, one trial at a time, and stops it again;
 #     injectable, like restart_manager's popen).
+#   ascend.py: _write_profile rewrites the Tier 1 profile in place with a timestamped backup of the existing copy
+#     (and appends one audit line), so the overwrite is reviewed and logged, not an in-place truncate of a log.
+#   ascend.py: _write_profile also makes a timestamped copy of the existing profile before rewriting it (shutil.copy2
+#     of the existing file to a fresh backup name).
 # Every file Saint writes is a fresh name, an exclusive create, or an append, with one reviewed exception: the log
 # tailer's own per-process temporary state file (observer.py _save_state), which holds only the tailer's offset
 # and is renamed onto the tailer's state file by that same save. No log, report, record or measurement file is ever
@@ -2180,6 +2184,8 @@ ALLOWED = {
     ("llama_cpp_tune.py", "write_proposal", "fdopen write mode w"): 1,
     ("llama_cpp_tune.py", "RealRunner.__init__", "attr popen"): 1,
     ("llama_cpp_tune.py", "RealRunner.__call__", "attr popen"): 1,
+    ("ascend.py", "_write_profile", "open write mode w"): 1,
+    ("ascend.py", "_write_profile", "call shutil.copy2"): 1,
 }
 
 
