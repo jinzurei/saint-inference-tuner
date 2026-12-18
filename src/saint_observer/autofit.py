@@ -121,7 +121,8 @@ HOST_TABLE_NAMES = ("per_layer_token_embd.weight", "token_embd.weight")
 STREAM_NOTE = ("streamed fit: the CPU experts are read from disk through "
                "mmap and the page cache, so speed depends on the disk and "
                "drops while the cache is cold or memory is tight; same "
-               "weights, same output (lossless)")
+               "weights either way, but identity is not assumed and must be "
+               "measured with the output md5 check")
 
 # Fallback bandwidths in bytes per second when the caller has none
 # (spec-sheet class figures, labeled as such). Callers should pass

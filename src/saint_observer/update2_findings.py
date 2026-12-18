@@ -747,8 +747,11 @@ for _finding_row in MOE_CACHE_MIB_ROWS["rows"]:
 # b12977, -ngl 99 -fa on -np 1 --cache-ram 0, 2 prompts x 128 tokens).
 # The model is Inkling-2-Mini IQ4_NL, a looped MoE (16.42 GiB file:
 # experts 14.64 GiB over 24 layers, other 1.69 GiB; loop layers 6-18 run
-# 3 times per token). Placement does not change output (the weights are
-# identical either way); the KV q8_0 rows change output and are labeled.
+# 3 times per token). Placement keeps the same weights either way, but
+# moving expert layers between CPU and GPU can change greedy output because
+# CPU and GPU kernels accumulate floating point in a different order; identity
+# must be measured with the output md5 check, never assumed. The KV q8_0 rows
+# change output and are labeled.
 INKLING_AUTOFIT_ROW = {
     "id": "inkling2-mini-autofit",
     "title": "Auto-fit: Inkling-2-Mini IQ4_NL (looped MoE) made to work "
@@ -803,9 +806,13 @@ INKLING_AUTOFIT_ROW = {
                "the RAM)"),
     "verified": "verified (Dec 14)",
     "source": "p31d-inkling-fit-20261214-033040",
-    "changes_output_note": ("the layer placement does not change output "
-                            "(the weights are identical either way); the "
-                            "KV q8_0 rows change output and are labeled"),
+    "changes_output_note": ("the layer placement keeps the same weights "
+                            "either way, but moving expert layers between CPU "
+                            "and GPU can change greedy output because CPU and "
+                            "GPU kernels accumulate floating point in a different "
+                            "order; identity must be measured with the output md5 "
+                            "check, never assumed. The KV q8_0 rows change output "
+                            "and are labeled"),
 }
 
 INKLING_AUTOFIT_ROW["label"] = "changes output"

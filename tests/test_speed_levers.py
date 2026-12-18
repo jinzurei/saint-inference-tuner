@@ -101,7 +101,7 @@ class SpeedLeversFixtureTests(unittest.TestCase):
         self.assertTrue(draft["opt_in"])
 
         vram = by_id["fit_more_vram"]
-        self.assertFalse(vram["changes_output"])
+        self.assertTrue(vram["changes_output"])
         self.assertEqual(vram["measurements"][0]["value"], 61.25)
         self.assertEqual(vram["measurements"][0]["long_prefill_tps"], 900.5)
         kv = [option for option in vram["options"] if option["changes_output"]][0]

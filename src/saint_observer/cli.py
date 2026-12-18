@@ -1225,7 +1225,9 @@ def build_parser(prog=None):
                     help="the context size for the llama.cpp sweep's temporary server (default: %(default)s)")
     tu.add_argument("--baseline-n-cpu-moe", default=None, metavar="N", type=int,
                     help="if the stock baseline fails to load, start the sweep from --n-cpu-moe N (expert placement on CPU); "
-                         "stock output is unchanged and identity checks stay against that baseline")
+                         "the weights are identical either way, but moving expert layers between CPU and GPU "
+                         "can change greedy output, so identity checks stay against that baseline output and "
+                         "must be measured with the output md5 check, never assumed")
     tu.add_argument("--vram-mib", default=None, metavar="MIB", type=float,
                     help="total GPU memory in MiB; read-only auto-fit planner uses it to pick a fitting --n-cpu-moe "
                          "baseline when the stock baseline fails to load (needs --cap-gib)")
