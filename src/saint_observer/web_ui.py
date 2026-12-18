@@ -1,5 +1,7 @@
 """Zero-dependency local web UI for Saint (Phase 22).
 
+Saint v0.2.0 is the multi-engine, multi-OS tool. Linux is verified live; Windows and macOS are simulated until after release.
+
 A single-page Angel / Saint themed UI served by the Python standard
 library only (http.server). It binds to loopback only and is never
 enabled on boot: the UI is manual-start only.
@@ -1149,7 +1151,7 @@ def open_browser(url):
 
 def _make_handler(deps):
     class Handler(http.server.BaseHTTPRequestHandler):
-        server_version = "SaintUI/0.1"
+        server_version = "SaintUI/0.2.0"
         protocol_version = "HTTP/1.1"
 
         def log_message(self, *args):

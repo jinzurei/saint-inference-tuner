@@ -220,14 +220,16 @@ def engine_adapters():
         "verification": dict(ad.verification),
         "request_paths": list(ad.request_paths()), "skip_paths": list(ad.skip_paths),
         "timing_source": "file",
-        "description": "One generalized llama.cpp-compatible adapter. Reads the health, slots (counters and flags only) "
-                       "and metrics paths, timing lines from a log file or the journal, and the systemd user unit and "
-                       "process identity on Linux. Windows services and macOS launchd are not inspected, so unit "
-                       "status only warns there; Windows and macOS have no systemd journal and need a log file for "
-                       "timing. The observer and check never send inference requests and never request a "
-                       "skip-listed path; only apply sends its fixed test prompt to /completion, after an explicit y. "
-                       "Every setting has a llama-server default and can be changed with a flag, an environment "
-                       "variable or the local adapter config file.",
+        "description": "One generalized llama.cpp-compatible adapter; Saint also recommends and checks other engines "
+                       "through the engine recommender, the engine catalog and the engine adapters, not llama.cpp alone. "
+                       "The adapter reads the health, slots (counters and flags only) and metrics paths, timing lines "
+                       "from a log file or the journal, and the systemd user unit and process identity on Linux. "
+                       "Windows services and macOS launchd are not inspected, so unit status only warns there; Windows "
+                       "and macOS have no systemd journal and need a log file for timing. The observer and check never "
+                       "send inference requests and never request a skip-listed path; only apply sends its fixed test "
+                       "prompt to /completion, after an explicit y. Every setting has a llama-server default and can be "
+                       "changed with a flag, an environment variable or the local adapter config file. Windows and macOS "
+                       "are simulated until after release; Linux is verified live.",
         "config": {"file": "$XDG_CONFIG_HOME/saint-inference-tuner/adapter.conf", "file_flag": "--adapter-config",
                    "file_env": "SAINT_ADAPTER_CONF",
                    "precedence": ["flag", "environment", "adapter config file", "built-in default"],

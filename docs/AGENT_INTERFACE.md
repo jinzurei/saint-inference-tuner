@@ -26,7 +26,7 @@ raises `schema_version`.
 | `environment` | array | Every environment variable the tool reads, plus `SAINT_ALERT_MESSAGE`, which the tool sets for the alert hook. |
 | `files_written` | array | Every file the tool writes, with its path pattern and schema version. |
 | `exit_codes` | array | Exit codes and their meanings, with the subcommands they apply to. |
-| `engine_adapters` | array | The engine adapter (one generalized llama.cpp-compatible adapter in v0.1) with its settings and verification status. |
+| `engine_adapters` | array | The engine adapter (one generalized llama.cpp-compatible adapter in v0.2.0) with its settings and verification status, plus the engine recommender, engine catalog and adapters that cover engines beyond llama.cpp. |
 | `safety` | string | The safety rule in one sentence: Saint changes no engine setting without your explicit approval each time; every change is logged and reversible. The observer, check and report never send inference requests; only apply does, and only after an explicit y. |
 
 ## `subcommands[]`
@@ -81,7 +81,7 @@ listed.
 |---|---|---|
 | `id` | string | Adapter id: `llama-server-compatible`. |
 | `name` | string | Display name. |
-| `read_only` | boolean | `true` when nothing in the tool writes engine configuration through this adapter. `false` in v0.1, because `apply` and `rollback` can write one systemd user drop-in, each time after an explicit y. |
+| `read_only` | boolean | `true` when nothing in the tool writes engine configuration through this adapter. `false` in v0.2.0, because `apply` and `rollback` can write one systemd user drop-in, each time after an explicit y. |
 | `writes` | string | What is written through this adapter and when: only `apply` and `rollback`, after an explicit y. |
 | `verification` | object | `{"status": ..., "date": ...}`. `status` is `pending live verification` until `saint-tuner check` has passed against a running server, then `Verified live` with an ISO `date` (`null` while pending). |
 | `request_paths` | array | The only HTTP paths the observer and `check` request with the built-in defaults (all GET). |

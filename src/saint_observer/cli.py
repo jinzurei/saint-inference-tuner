@@ -308,8 +308,11 @@ def prog_name():
     return base if base in ("saint-tuner", "saint-observer") else "saint-tuner"
 
 
-TOP_DESCRIPTION = """Saint (v0.1): the observer plus one approval-gated setting. Manual start.
+TOP_DESCRIPTION = """Saint (v0.2.0): the multi-engine, multi-OS tool for local inference. Manual start.
 
+Multi-engine: Saint recommends and checks engines through the engine recommender, the
+engine catalog and the engine adapters, not only llama.cpp. Linux is verified live; Windows
+and macOS are simulated until after release, and Saint says so.
 Saint changes no engine setting without your explicit approval each time; every change is logged and reversible.
 The observer, check and report never send inference requests and never reconfigure or restart the engine;
 the observer and check read only the engine's read-only HTTP endpoints (/health, /slots, /metrics) and local

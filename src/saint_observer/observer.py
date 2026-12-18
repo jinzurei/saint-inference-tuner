@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""v0.1 observer: manual-start. It watches and reports; it sends no inference and changes no engine setting.
+"""v0.2.0 observer: manual-start. It watches and reports across engines; it sends no inference and changes no engine setting.
 
 Never: restarts/reconfigures the engine, sends inference requests, sits in the 8080 proxy path,
 reads /proc/<pid>/environ, stores prompt/generated text, writes outside ./data,
@@ -26,7 +26,7 @@ from datetime import datetime
 from . import adapters, memtruth
 from .branding import PRODUCT_NAME
 
-VERSION = "0.1.0"; SCHEMA = 1
+VERSION = "0.2.0"; SCHEMA = 1
 HOME = os.path.expanduser("~")
 # Data dir: ./data under the working directory (override with SAINT_DATA_DIR); never inside the installed package.
 DATA = os.environ.get("SAINT_DATA_DIR") or os.path.join(os.getcwd(), "data")
@@ -456,7 +456,7 @@ def make_tail(adapter=None):
             return LogTail(LOG_FILE, ad, state_path=tail_state_file()), "file", LOG_FILE
     return (JournalTail(where, ad) if kind == "journal" else LogTail(where, ad, state_path=tail_state_file())), kind, where
 
-# ---------------- regime (v0.1: coarse; thresholds are ASSUMED starting points, not fitted) ----------------
+# ---------------- regime (v0.2.0: coarse; thresholds are ASSUMED starting points, not fitted) ----------------
 def zram_level(used_b):
     if used_b is None: return "unknown"
     g = used_b / 2**30
@@ -629,7 +629,7 @@ def run(a):
                 gaming, busy = game_running(), (t - recent_busy) < 60
                 emit({"type": "regime", "machine_use": ("game-under-load" if busy else "gaming") if gaming else ("inference" if busy else "idle"),
                       "zram": zram_level(int(mm[2]) if len(mm) >= 3 else None), "session_source": session_source(), "lab": int(lab_flag()), "engine_up": eng.get("up", False),
-                      "contaminated": False, "profile": "unmeasured", "note": "v0.1 coarse label; load/prompt/drafter axes need request data"})
+                      "contaminated": False, "profile": "unmeasured", "note": "v0.2.0 coarse label; load/prompt/drafter axes need request data"})
                 last_regime = t
                 if argv:
                     mrec = mtruth.sample(argv, kv_file("/proc/meminfo", {"MemAvailable"}).get("MemAvailable"), memtruth.read_log_tail(LOG_FILE))
@@ -675,7 +675,7 @@ def report(a):
     print(f"# {PRODUCT_NAME} observer v{VERSION} report {d}\nspan {datetime.fromtimestamp(first):%H:%M:%S}-{datetime.fromtimestamp(last):%H:%M:%S}  records {cnt}")
     print("identities:", sorted(idh)); print("regime minutes:", {f"{a_}/{b}": v // 60 for (a_, b), v in reg.items()})
     print(f"requests from log: decode n={len(dec)} median {med(dec)} tok/s; prompt n={len(pe)} median {med(pe)} tok/s; draft mean_len median {med(drafts)} (n={len(drafts)})")
-    print("profile/mismatch table: not implemented in v0.1 build (no profiles file yet). Findings only; no recommendations.")
+    print("profile/mismatch table: not implemented in v0.2.0 build (no profiles file yet). Findings only; no recommendations.")
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)

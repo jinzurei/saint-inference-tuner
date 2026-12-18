@@ -1,4 +1,4 @@
-"""saint-tuner apply and saint-tuner rollback: the one approval-gated change in v0.1.
+"""saint-tuner apply and saint-tuner rollback: the one approval-gated change in v0.2.0.
 
 Saint changes no engine setting without your explicit approval each time; every change is logged and reversible.
 

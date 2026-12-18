@@ -5,6 +5,7 @@
 > Saint watches your local engine, recognizes when it is in a regime where a measured setting helps, and, only with your approval, applies that setting and checks that the output is unchanged.
 
 To our knowledge, Saint is the first automatic, regime-aware, quality-gated tuning layer for local inference (as of December 2026).
+Saint is more than that: the multi-engine, multi-OS tool that gives anyone the chance to run local AI, and we will keep building on it. Saint recommends and checks engines through its engine recommender, engine catalog and engine adapters, not llama.cpp alone, and the detected OS, Windows and macOS simulation, and unknown-OS refusal are shown for every feature. Linux is verified live; Windows and macOS are simulated until after release.
 
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25031686.svg)](https://doi.org/10.5281/zenodo.25031686)
 
@@ -12,7 +13,7 @@ To our knowledge, Saint is the first automatic, regime-aware, quality-gated tuni
 
 *Decode speed on the author's machine under memory limits, direct I/O vs mmap forced off. Saint checks whether your engine's log shows the measured regime and, with your approval, applies it and checks that output is unchanged.*
 
-**Status:** v0.1 ships the observer and one approval-gated setting (`saint-tuner apply`). Saint changes no engine setting without your explicit approval each time; every change is logged and reversible. The trust ladder: observer, then approval-gated apply of one evidence-backed setting (both in v0.1), then advisor, then controller.
+**Status:** v0.2.0 ships the multi-engine, multi-OS tool: the observer, the engine recommender and the engine catalog, plus one approval-gated setting (`saint-tuner apply`). Saint changes no engine setting without your explicit approval each time; every change is logged and reversible. Linux is verified live; Windows and macOS are simulated until after release. The trust ladder: observer, then approval-gated apply of one evidence-backed setting (both in v0.2.0), then advisor, then controller.
 
 **Jump to:** [Quickstart](#quickstart) | [How it works](docs/HOW_IT_WORKS.md) | [Safety](docs/SAFETY.md) | [Privacy](docs/PRIVACY.md) | [Cost](#what-it-costs-to-run) | [Compatibility](#compatibility) | [Limits](#limits) | [Contributing](#contributing)
 
@@ -22,9 +23,9 @@ Package / repo slug: `saint-inference-tuner`. Command: `saint-tuner` (the comman
 
 ## Abstract
 
-Local AI is incredible, but for many people it has a major issue: a skill gap can keep someone with capable hardware from running it to its full potential. Saint is built to help bridge that gap. Version 0.1 starts small: it watches your engine, and for one measured setting on MoE models it proposes the change only where the evidence covers your case, and applies it only with your approval.
+Local AI is incredible, but for many people it has a major issue: a skill gap can keep someone with capable hardware from running it to its full potential. Saint is built to help bridge that gap. Version 0.2.0 builds on that: it watches your engine, recommends and checks engines through the engine recommender, the engine catalog and the engine adapters (not llama.cpp alone), and for one measured setting on MoE models it proposes the change only where the evidence covers your case, and applies it only with your approval.
 
-Mixture-of-experts (MoE) models make large language models practical on small GPUs by keeping most of their experts in host memory. How those experts are then read decides how fast the model decodes, and the best setting depends on the regime the machine is in: how much memory is free, what else is running, how long the prompt is. Saint is a small tool that watches a local llama.cpp `llama-server` (or a compatible server), labels the regime, and can apply one evidence-backed setting, but only after you type y on your terminal, and only after it has checked that the engine's output is identical before and after.
+Mixture-of-experts (MoE) models make large language models practical on small GPUs by keeping most of their experts in host memory. How those experts are then read decides how fast the model decodes, and the best setting depends on the regime the machine is in: how much memory is free, what else is running, how long the prompt is. Saint is a small tool that watches a local engine (a llama.cpp `llama-server` or a compatible server, or any engine the engine catalog and adapters cover), labels the regime, and can apply one evidence-backed setting, but only after you type y on your terminal, and only after it has checked that the engine's output is identical before and after.
 
 The evidence behind that setting is a controlled comparison on one machine: across three quantizations of one MoE model and 12 memory-capped conditions (75 paired runs), direct I/O reads for the MoE expert cache decoded faster than the default memory-mapped path in every pair, at 5.08 to 13.66 tokens per second against 1.08 to 4.30. Those numbers come from one machine. The tool is model-agnostic: it works with whatever model your llama.cpp-compatible server runs.
 
@@ -99,7 +100,7 @@ How to read this:
 
 ## Quickstart
 
-Requirements: Linux. Python 3.9+, standard library only. The test suite is run on Python 3.9, 3.12 and 3.14. GPU is optional: `nvidia-smi` is queried only with `--gpu`. Any model a compatible server runs, dense or MoE.
+Requirements: Linux (verified live). Windows and macOS are simulated until after release. Python 3.9+, standard library only. The test suite is run on Python 3.9, 3.12 and 3.14. GPU is optional: `nvidia-smi` is queried only with `--gpu`. Any model a compatible server runs, dense or MoE.
 
 ```sh
 python3 -m venv .venv
@@ -150,7 +151,7 @@ with a date. See [CONTRIBUTING.md](CONTRIBUTING.md).
   session_source and lab), so profiles keyed on those axes show `no profile`
   or `unmeasured` for now. Request stats in the report come from log timing
   lines only (source=log).
-- One generalized adapter ships in v0.1, with llama-server defaults. `saint-tuner check`
+- One generalized adapter ships in v0.2.0, with llama-server defaults, and the engine recommender and engine catalog recommend and check engines other than llama.cpp. `saint-tuner check`
   passed all five requirements against a running llama.cpp llama-server on 2026-12-09
   (see Compatibility). Metric
   names, timing-line formats and skip lists for any other server are whatever
@@ -224,7 +225,7 @@ If you use Saint or its measurements, please cite the repository. Use the concep
   year   = {2026},
   url    = {https://github.com/jinzurei/saint-inference-tuner},
   doi    = {10.5281/zenodo.25031686},
-  note   = {Version 0.1.0}
+  note   = {Version 0.2.0}
 }
 ```
 

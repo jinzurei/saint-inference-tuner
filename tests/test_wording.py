@@ -9,9 +9,9 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, "src")
 TRUTH = "changes no engine setting without your explicit approval each time; every change is logged and reversible"
-STATUS = ("**Status:** v0.1 ships the observer and one approval-gated setting (" + chr(96) + "saint-tuner apply" + chr(96) +
-          "). Saint changes no engine setting without your explicit approval each time; every change is logged and reversible. "
-          "The trust ladder: observer, then approval-gated apply of one evidence-backed setting (both in v0.1), then "
+STATUS = ("**Status:** v0.2.0 ships the multi-engine, multi-OS tool: the observer, the engine recommender and the engine catalog, plus one approval-gated setting (" + chr(96) + "saint-tuner apply" + chr(96) +
+          "). Saint changes no engine setting without your explicit approval each time; every change is logged and reversible. Linux is verified live; Windows and macOS are simulated until after release. "
+          "The trust ladder: observer, then approval-gated apply of one evidence-backed setting (both in v0.2.0), then "
           "advisor, then controller.")
 LIMITS_LINE = "- apply and rollback verified live (2026-12-09) against llama-server built from the pull request, on one machine in one session: output unchanged, decode 10.13 to 33.62 tokens per second warm."
 SHARE_TEMPLATE = ("Hardware (CPU/GPU/RAM):\nEngine and build:\nModel and quant:\nRegime Saint reported:\n"

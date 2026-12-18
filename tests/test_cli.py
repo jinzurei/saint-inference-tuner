@@ -87,7 +87,7 @@ class HelpTests(unittest.TestCase):
     def test_version(self):
         p = run_cli("--version", cwd=self.tmp)
         self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertEqual(p.stdout.strip(), "saint-tuner 0.1.0")
+        self.assertEqual(p.stdout.strip(), "saint-tuner 0.2.0")
 
     def test_unknown_command_exits_2(self):
         p = run_cli("no-such-command", cwd=self.tmp)
@@ -136,7 +136,7 @@ class DescribeTests(unittest.TestCase):
             self.assertIn(f, m)
         self.assertEqual(m["schema_version"], 1)
         self.assertEqual(m["program"], "saint-tuner")
-        self.assertEqual(m["version"], "0.1.0")
+        self.assertEqual(m["version"], "0.2.0")
 
     def test_describe_lists_every_subcommand_with_flag_fields(self):
         m, _ = self.manifest()

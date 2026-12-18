@@ -16,7 +16,7 @@ DELETE_ATTRS = {"remove", "unlink", "rmtree", "rmdir", "removedirs", "unlinkat"}
 TEXT_DELETE = re.compile(r"(^|[\s;|&(\x60'\"])(rm\s+-|rm\s|rmdir\s|shred\s|unlink\s|unlink\(|std::filesystem::remove|fs::remove|"
                          r"git\s+clean|git\s+reset\s+--hard|git\s+branch\s+-[dD])")
 
-# Pre-existing v0.1.0 code, kept as shipped and flagged to Jin: logrotate.py removes its own verified local copies,
+# Pre-existing v0.2.0 code, kept as shipped and flagged to Jin: logrotate.py removes its own verified local copies,
 # only with the opt-in --remove-verified flag. Every NEW delete call anywhere fails the test.
 PREEXISTING_ALLOWLIST = {("src/saint_observer/logrotate.py", "os.remove"): 2}
 

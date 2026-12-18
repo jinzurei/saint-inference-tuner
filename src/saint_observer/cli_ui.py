@@ -1,4 +1,5 @@
 """Interactive terminal CLI UI for Saint (Update 2), Python standard library only.
+Saint v0.2.0 is the multi-engine, multi-OS tool: multi-engine recommendations through the engine recommender, engine catalog and adapters, with Linux verified live and Windows and macOS simulated until after release.
 
 Opens with a simple view: detected hardware and local models, the guided
 plan in short plain words, plain "what to try" advice when a model does

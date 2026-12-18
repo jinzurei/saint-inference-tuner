@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""v0.1 daily "regime vs config" report. Findings only.
+"""v0.2.0 daily "regime vs config" report. Findings only.
 
 Reads data/observer-YYYY-MM-DD.jsonl (malformed lines are skipped, never fatal)
 and writes NEW files reports/report-YYYY-MM-DD.md and .json. Existing files are
 never overwritten: a numeric suffix (-1, -2, ...) is appended instead.
 
-v0.1 states findings only. It makes no recommendation.
+v0.2.0 states findings only. It makes no recommendation.
 """
 import argparse
 import bisect
@@ -20,7 +20,7 @@ from . import oslayer
 from .branding import PRODUCT_NAME
 from .profiles import config_diff, load_profiles, match_regime
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 GAP_S = 120          # gap between records longer than this counts as a coverage gap
 PROMPT_LONG_N = 4000 # prompt=long cut [ASSUMED starting point, not fitted]: ~1k short / ~4k long
 
@@ -278,8 +278,8 @@ def build_report(date, data_dir, profiles_path, os_sensor=None):
             "approximated": [
                 "prompt axis cut %d tok is an ASSUMED starting point, not fitted" % PROMPT_LONG_N,
                 "request stats derive from log timing lines (source=log); "
-                "v0.1 has no req records from timings/poll/tap",
-                "regime labels are the observer's coarse v0.1 labels"],
+                "v0.2.0 has no req records from timings/poll/tap",
+                "regime labels are the observer's coarse v0.2.0 labels"],
         },
     }
     return rep
@@ -333,7 +333,7 @@ def render_md(rep):
     for s in cf.get("samples", [])[:5]:
         out.append("  - at %s: used %s B, mem_used %s B"
                    % (hm(s["t"]), s["zram_used_b"], s["zram_memused_b"]))
-    out += ["", "## 5. Mismatch table (findings only; v0.1 makes no recommendation)",
+    out += ["", "## 5. Mismatch table (findings only; v0.2.0 makes no recommendation)",
             "| regime | observed axes | verdict | detail |", "|---|---|---|---|"]
     for m in rep["mismatch"]:
         axes = ", ".join("%s=%s" % kv for kv in sorted(m["observed_regime"].items()))
