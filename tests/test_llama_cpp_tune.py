@@ -63,7 +63,7 @@ class TestKnobTable(unittest.TestCase):
         self.assertEqual(d["flash-attn"], "auto")
 
     def test_output_changing_knobs_are_never_auto_tuned(self):
-        for name in ("cache-type-k", "cache-type-v", "flash-attn"):
+        for name in ("cache-type-k", "cache-type-v", "flash-attn", "n-cpu-moe"):
             k = lap.get_knob(name)
             self.assertFalse(k["auto_tune"])
             self.assertEqual(k["label"], lap.CHANGES_OUTPUT)

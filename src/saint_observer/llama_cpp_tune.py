@@ -5,9 +5,13 @@ with its name, flag, plain explanation (what / why / pros / cons / who,
 with a --technical option for the mechanism), the engine default, the
 safe range, the candidate values for the bounded sweep, and a label.
 
-Knobs that keep the model math identical (GPU layer placement, MoE
-CPU placement, threads, batch size, ubatch size) ship labeled "lossless"
-with a documented-placement basis: they are swept by default. Knobs that
+Knobs that keep the model math identical (GPU layer placement, threads,
+batch size, ubatch size) ship labeled "lossless" with a documented
+placement basis: they are swept by default. MoE CPU placement ships labeled
+"changes output" until a measured paired run holds identity, because the
+weights are identical but CPU and GPU kernels accumulate floating point in
+a different order: the output must be measured with the output md5 check,
+never assumed. Knobs that
 change the output (KV cache quantization types, flash attention) ship
 labeled "changes output" and are swept only when the user opts in with
 --include-output-changing.
@@ -69,10 +73,16 @@ AUTO = "auto"
 
 _UNMEASURED_BASIS = ("not measured in a paired identical-output run yet; "
                     "unknown counts as changes output until measured")
+_MOE_PLACEMENT_BASIS = ("the weights are identical, but moving expert "
+                        "layers between CPU and GPU can change greedy output "
+                        "because CPU and GPU kernels accumulate floating point "
+                        "in a different order; changes output until a measured "
+                        "paired run holds identity")
 _PLACEMENT_BASIS = ("documented as placement and scheduling, not math: "
-                    "moving layers or experts between VRAM and CPU and how "
-                    "much work is batched does not change the model's tokens; "
-                    "not measured in a paired run on this machine yet")
+                    "moving layers between VRAM and CPU does not change the "
+                    "weights, so the same math is applied; how much work is "
+                    "batched does not change the model's tokens; not measured "
+                    "in a paired run on this machine yet")
 _KV_BASIS = ("quantizes the KV cache; different values are stored, so the "
              "output can differ; changes output; not measured in a paired run "
              "on this machine yet")
@@ -118,8 +128,9 @@ KNOBS = (
             "Keeping fewer experts on CPU reduces copies over the bus; keeping more leaves VRAM for the other layers.",
             "It changes expert placement, so the CPU needs room for the experts; too high leaves VRAM short.",
             "MoE models with a thin VRAM budget; the sweep finds the best split.",
-            "llama.cpp keeps the first N MoE layers' expert weights in CPU RAM, the rest in VRAM, which trades bus traffic for VRAM."),
-        safe_range=(0, 64), candidates=(0, 8, 16, 32)),
+            "llama.cpp keeps the first N MoE layers' expert weights in CPU RAM, the rest in VRAM, which trades bus traffic for VRAM. The weights are identical either way, but CPU and GPU kernels accumulate floating point in a different order, so greedy output must be measured with the output md5 check, never assumed."),
+        safe_range=(0, 64), candidates=(0, 8, 16, 32),
+        auto_tune=False, label=CHANGES_OUTPUT, label_basis=_MOE_PLACEMENT_BASIS),
     _knob(
         "threads", "-t", "int", AUTO,
         _explain(
@@ -363,11 +374,12 @@ def _gain_frac(candidate, best, use_tta):
 
 
 def _derive_n_cpu_moe(candidate, plan=None):
-    """The --n-cpu-moe value from a lossless --n-cpu-moe autofit candidate.
+    """The --n-cpu-moe value from a placement-only --n-cpu-moe autofit candidate.
 
     Reads the spec sub-dict, cpu_layers, then the split text, and the
     plan-level split, so a realistic candidate dict (no n_cpu_moe key)
-    still resolves."""
+    still resolves. The weights are identical either way; output identity
+    is not assumed and must be measured with the output md5 check."""
     if not isinstance(candidate, dict):
         return None
     spec = candidate.get("spec") or {}
@@ -393,10 +405,12 @@ def _derive_n_cpu_moe(candidate, plan=None):
 
 
 def plan_baseline_placement(model_path, vram_mib, cap_gib):
-    """Read-only lossless --n-cpu-moe placement for a model that does not
+    """Read-only --n-cpu-moe placement for a model that does not
     fit the GPU: the same read-only planning autofit uses. Returns a dict
     {"n_cpu_moe": int, "why": str, "total_layers": int} or None when no
-    lossless fitting plan exists (or the facts could not be read)."""
+    fitting plan exists (or the facts could not be read). The weights are
+    identical either way; output identity is not assumed and must be
+    measured with the output md5 check."""
     from saint_observer import autofit
     try:
         facts = autofit.model_facts_from_gguf(str(model_path))
@@ -1244,7 +1258,7 @@ def cmd_tune(args, out=None, err=None, io=None, runner=None,
                 return 2
             placement = plan_baseline_placement(model, vram_val, cap_val)
         if placement is None:
-            why_txt = "no fitting lossless plan found for this card and memory setting"
+            why_txt = "no fitting plan found for this card and memory setting"
             print("error: the stock baseline (empty overrides) failed to "
                   "load (%s). Saint could not plan a fitting placement "
                   "(%s). Give --baseline-n-cpu-moe N or --vram-mib and "
@@ -1311,9 +1325,11 @@ def cmd_tune(args, out=None, err=None, io=None, runner=None,
         baseline_start = {"n-cpu-moe": probed_n}
         print("note: baseline fallback used: the stock (empty-override) "
               "placement failed to load (%s), so the sweep starts from "
-              "--n-cpu-moe %d (%s); expert placement on the CPU does not "
-              "change output, and identity checks stay against that "
-              "baseline output."
+              "--n-cpu-moe %d (%s); the weights are identical either way, "
+              "but moving expert layers between CPU and GPU can change "
+              "greedy output, so identity checks stay against that "
+              "baseline output and must be measured with the output md5 "
+              "check, never assumed."
               % (_oom_hint(e) or str(e),
                  probed_n,
                  placement.get("why") or "placement"),

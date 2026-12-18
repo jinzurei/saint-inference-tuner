@@ -18,7 +18,7 @@ from . import update2_findings as uf
 
 ADVICE_ONLY = True
 LABEL_CHANGES = "changes output"
-LABEL_SAME = "does not change output by itself"
+LABEL_SAME = "keeps the same weights; output not assumed unchanged"
 NOT_MEASURED = "not measured"
 SIMULATED_OS_NOTE = ("Windows and macOS notes come from simulated platforms only, "
                      "not from real Windows or macOS hardware.")
@@ -78,23 +78,34 @@ LEVER_META = {
             "Move more expert layers or weights onto the GPU, for example by lowering "
             "--n-cpu-moe or raising GPU layers, and keep the context and KV cache small "
             "enough for those extra layers to fit. Moving the same stock weights to the "
-            "GPU does not change output by itself. Shrinking the KV cache, for example "
-            "with q8_0, frees VRAM but changes output."
+            "GPU keeps the weights identical either way, but moving expert layers between "
+            "CPU and GPU can change greedy output because CPU and GPU kernels accumulate "
+            "floating point in a different order, so identity must be measured with the "
+            "output md5 check, never assumed. Shrinking the KV cache, for example with "
+            "q8_0, frees VRAM but changes output."
         ),
-        "changes_output": False,
-        "opt_in": False,
+        "changes_output": True,
+        "opt_in": True,
         "os_features": ("llama_cpp_cuda", "llama_cpp_metal"),
         "extra_note": (
-            "Layer placement keeps the same weights and does not change output by "
-            "itself. A KV cache type other than f16 is a separate option, labeled "
-            "changes output and opt-in."
+            "Layer placement keeps the same weights either way, but moving expert "
+            "layers between CPU and GPU can change greedy output because CPU and GPU "
+            "kernels accumulate floating point in a different order; identity must be "
+            "measured with the output md5 check, never assumed. A KV cache type other "
+            "than f16 is a separate option, labeled changes output and opt-in."
         ),
         "options": [
             {
                 "name": "Move more layers to the GPU with the same weights",
-                "changes_output": False,
-                "label": LABEL_SAME,
-                "opt_in": False,
+                "changes_output": True,
+                "label": LABEL_CHANGES,
+                "opt_in": True,
+                "note": (
+                    "Output identity is not assumed: the weights are identical "
+                    "either way, but CPU and GPU kernels accumulate floating point "
+                    "in a different order, so identity must be measured with the "
+                    "output md5 check."
+                ),
             },
             {
                 "name": "Shrink the KV cache (for example q8_0) to make room for more layers",
@@ -618,7 +629,7 @@ def render_text(report):
         if lever["changes_output"]:
             lines.append("   Changes output: yes. Labeled \"%s\"; opt-in." % LABEL_CHANGES)
         else:
-            lines.append("   Changes output: no, not by itself when the same stock weights move to the GPU.")
+            lines.append("   Changes output: not assumed; the same weights move either way, but moving expert layers can change greedy output, so identity must be measured with the output md5 check.")
             lines.append("   Output-changing sub-option: shrinking the KV cache changes output, labeled \"%s\", and is opt-in." % LABEL_CHANGES)
         if lever.get("options"):
             for option in lever["options"]:

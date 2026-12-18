@@ -181,8 +181,11 @@ ADVICE_ROWS = [
               "20 expert layers on the GPU and 4 on the CPU (the q8_0 KV "
               "variant changes output and is labeled); 49.39 tok/s with "
               "direct I/O at about half the RAM, output unchanged. The "
-              "placement itself never changes output: the weights are "
-              "identical either way"),
+              "placement keeps the same weights either way: the weights are "
+              "identical either way, but moving expert layers between CPU and GPU "
+              "can change greedy output because CPU and GPU kernels accumulate "
+              "floating point in a different order, so identity must be measured "
+              "with the output md5 check, never assumed"),
      "source": "p31d-inkling-fit-20261214-033040"},
 ]
 
