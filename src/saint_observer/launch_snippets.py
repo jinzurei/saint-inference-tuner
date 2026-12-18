@@ -21,6 +21,53 @@ LAUNCH_SNIPPETS_LAY = {
 }
 
 
+# Catalog engines that serve an OpenAI-compatible local endpoint; Saint
+# lists them as advice-only, copy-only text. Port defaults are the typical
+# local serve port, not a Saint-measured number; Saint does not start any of
+# them.
+ENDPOINT_ENGINES = (
+    ("llama.cpp", "18080", "GGUF, CUDA / HIP / Metal / Vulkan / SYCL / CPU"),
+    ("llama.cpp-crossover", "18080", "GGUF, the same stock flags as llama.cpp"),
+    ("ik_llama.cpp", "18080", "GGUF plus IQK / trellis quants"),
+    ("vllm", "18284", "safetensors, AWQ, NVFP4, FP8"),
+    ("sglang", "18285", "safetensors, NVFP4, FP8"),
+    ("mlx", "not set", "MLX safetensors (Metal-native, Apple Silicon)"),
+    ("mlx-lm", "not set", "explicit serving-side alias of the mlx row"),
+    ("mlx-vlm", "not set", "vision-language models, MLX safetensors"),
+    ("ollama", "11434", "wrapper around llama.cpp / mlx-lm backends"),
+    ("lm-studio", "1234", "wrapper around llama.cpp / mlx-lm backends"),
+    ("localai", "not set", "OpenAI-compatible server, backends unverified"),
+    ("tgi", "not set", "Hugging Face serving, safetensors / AWQ / GPTQ"),
+    ("koboldcpp", "5000", "GGUF, CUDA / Vulkan / ROCm / Metal / CPU"),
+    ("exllamav3-tabbyapi", "not set", "EXL3 / FP16 / BF16, NVIDIA / AMD"),
+    ("mistral.rs", "not set", "ISQ at load, GGUF, UQFF"),
+)
+
+
+def endpoint_notes(sensor):
+    """List catalog engines that serve an OpenAI-compatible local endpoint.
+
+    Advice only, copy-only text: Saint does not start any server. OS is
+    named; Linux is verified live, Windows and macOS are simulated until
+    after release.
+    """
+    os_name = sensor.get("os", "unknown") if isinstance(sensor, dict) else "unknown"
+    detected = oslayer.detected_os_phrase(sensor) if isinstance(sensor, dict) else "OS detected unknown."
+    lines = [
+        "OpenAI-compatible local endpoint engines (advice only, copy-only):",
+        "OS detected: " + detected,
+        "Source for every row: the engine's official project page in the catalog.",
+        "Linux is verified live; Windows and macOS are simulated until after release.",
+    ]
+    for name, port, formats in ENDPOINT_ENGINES:
+        lines.append("  %s: port default %s, %s" % (name, port, formats))
+    if os_name not in ("linux", "windows", "macos"):
+        lines.append(oslayer.UNKNOWN_PHRASE)
+    else:
+        lines.append("None of these is started by Saint; the ports are typical serve ports, not Saint-measured numbers.")
+    return "\n".join(lines)
+
+
 def os_explanation(sensor):
     """Explain shell-specific copying and use for this feature."""
     os_name = sensor.get("os", "unknown") if isinstance(sensor, dict) else "unknown"
@@ -51,11 +98,10 @@ def os_explanation(sensor):
 def render_text(sensor):
     """Render OS guidance and ready-to-copy snippets without executing them."""
     explanation = os_explanation(sensor)
+    endpoint = endpoint_notes(sensor)
     if not isinstance(sensor, dict) or sensor.get("os") not in ("linux", "windows", "macos"):
-        return explanation
-    return "\n".join((
-        explanation,
-        "",
+        return "\n".join((explanation, "", endpoint))
+    return "\n".join((endpoint, "", explanation, "",
         "Copy-only snippets for a local server you already started (Saint does not start it):",
         "",
         "COPY ONLY: POSIX shell environment (Linux or macOS)",

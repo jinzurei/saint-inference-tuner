@@ -21,13 +21,14 @@ REQUIRED = ("name", "scope", "tier", "hardware", "formats", "spec_decoding",
 class TestCatalogCounts(unittest.TestCase):
     def test_count_matches_the_report(self):
         # The report's section 3 tables: 17 general-purpose engines and 9
-        # specialized or per-model engines (wrappers, the legacy ExLlamaV2
-        # row and the unverified watch-list row folded out, as the module
-        # docstring records). Item 35 adds the Buckwell patch row to
-        # the specialized list, so the counts are 20 + 15 = 35.
-        self.assertEqual(len(catalog.GENERAL_ENGINES), 20)
+        # specialized or per-model engines (the wrappers, the legacy ExLlamaV2
+        # row and the unverified watch-list row folded out), plus the
+        # P17 additions (Buckwell, Atomic Chat fork, PrismML fork, MLX-VLM)
+        # and five explicit additions from the engine lineup (ollama, lm-studio,
+        # mlx-lm, localai, tgi), so the counts are 25 + 15 = 40.
+        self.assertEqual(len(catalog.GENERAL_ENGINES), 25)
         self.assertEqual(len(catalog.SPECIALIZED_ENGINES), 15)
-        self.assertEqual(len(catalog.CATALOG), 35)
+        self.assertEqual(len(catalog.CATALOG), 40)
 
     def test_names_are_unique_and_scoped(self):
         names = [r["name"] for r in catalog.CATALOG]
@@ -113,9 +114,9 @@ class TestAdviceOnly(unittest.TestCase):
         out = engine_recommender.semi_trusted_catalog()
         self.assertIn("advice only", out["advice"])
         self.assertIn("never installs", out["advice"])
-        self.assertEqual(len(out["general"]), 20)
+        self.assertEqual(len(out["general"]), 25)
         self.assertEqual(len(out["specialized"]), 14)
-        self.assertIn("20 general-purpose + 14 specialized/per-model",
+        self.assertIn("25 general-purpose + 14 specialized/per-model",
                       out["text"])
         self.assertIn("qwengine", out["text"])
         self.assertIn("--model-dir", out["text"])
@@ -126,7 +127,7 @@ class TestAdviceOnly(unittest.TestCase):
         sensor = {"os": "linux", "features": {"basalt": True}}
         out = engine_recommender.semi_trusted_catalog(sensor)
         self.assertIn("buckwell", out["text"])
-        self.assertIn("20 general-purpose + 15 specialized/per-model",
+        self.assertIn("25 general-purpose + 15 specialized/per-model",
                       out["text"])
         self.assertTrue(any(row["name"] == "buckwell"
                             for row in out["specialized"]))

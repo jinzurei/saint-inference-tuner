@@ -254,6 +254,119 @@ _EXTRA_SUPPORT = {
 for _name, _extra in _EXTRA_SUPPORT.items():
     _SUPPORT[_name].update(_extra)
 
+_SUPPORT["ollama"] = {
+    "quantization": (VERDICT_UNKNOWN,
+                     "Ollama is a wrapper around llama.cpp / mlx-lm, so the "
+                     "weight path is whatever its backend does; Saint has not "
+                     "measured it on this machine"),
+    "expert_cache": (VERDICT_UNKNOWN,
+                     "the repo's data does not list an expert cache for "
+                     "Ollama"),
+    "kv_cache_type": (VERDICT_UNKNOWN,
+                      "the repo's data does not list KV cache type options "
+                      "for Ollama"),
+    "attention_variant": (VERDICT_UNKNOWN,
+                          "the repo's data does not list an attention "
+                          "variant option for Ollama"),
+    "prefix_reuse": (VERDICT_UNKNOWN,
+                     "the repo's data does not list prefix reuse for "
+                     "Ollama"),
+    "speculative_drafting": (VERDICT_UNKNOWN,
+                             "the repo's data does not list drafting options "
+                             "for Ollama"),
+    "turboquant_kv": (VERDICT_UNKNOWN, _TURBO_UNKNOWN),
+    "thinking_budget": (VERDICT_UNKNOWN, _BUDGET_UNKNOWN),
+}
+_SUPPORT["lm-studio"] = {
+    "quantization": (VERDICT_UNKNOWN,
+                     "LM Studio is a wrapper around llama.cpp / mlx-lm, so "
+                     "the weight path is whatever its bundled backend does; "
+                     "Saint has not measured it on this machine"),
+    "expert_cache": (VERDICT_UNKNOWN,
+                     "the repo's data does not list an expert cache for "
+                     "LM Studio"),
+    "kv_cache_type": (VERDICT_UNKNOWN,
+                      "the repo's data does not list KV cache type options "
+                      "for LM Studio"),
+    "attention_variant": (VERDICT_UNKNOWN,
+                          "the repo's data does not list an attention "
+                          "variant option for LM Studio"),
+    "prefix_reuse": (VERDICT_UNKNOWN,
+                     "the repo's data does not list prefix reuse for "
+                     "LM Studio"),
+    "speculative_drafting": (VERDICT_UNKNOWN,
+                             "the repo's data does not list drafting options "
+                             "for LM Studio"),
+    "turboquant_kv": (VERDICT_UNKNOWN, _TURBO_UNKNOWN),
+    "thinking_budget": (VERDICT_UNKNOWN, _BUDGET_UNKNOWN),
+}
+_SUPPORT["mlx-lm"] = {
+    "quantization": (VERDICT_UNKNOWN,
+                     "mlx-lm runs MLX safetensors weights; a different quant "
+                     "changes output, and Saint has not measured it here"),
+    "expert_cache": (VERDICT_UNKNOWN,
+                     "the repo's data does not list an expert cache for "
+                     "mlx-lm"),
+    "kv_cache_type": (VERDICT_UNKNOWN,
+                      "the repo's data does not list KV cache type options "
+                      "for mlx-lm"),
+    "attention_variant": (VERDICT_UNKNOWN,
+                          "the repo's data does not list an attention "
+                          "variant option for mlx-lm"),
+    "prefix_reuse": (VERDICT_UNKNOWN,
+                     "the repo's data does not list prefix reuse for "
+                     "mlx-lm"),
+    "speculative_drafting": (VERDICT_UNKNOWN,
+                             "mlx-lm supports a draft model; the repo's "
+                             "data does not list the specific draft paths"),
+    "turboquant_kv": (VERDICT_UNKNOWN, _TURBO_UNKNOWN),
+    "thinking_budget": (VERDICT_UNKNOWN, _BUDGET_UNKNOWN),
+}
+_SUPPORT["localai"] = {
+    "quantization": (VERDICT_UNKNOWN,
+                     "localai serves backed-up weights through its endpoint; "
+                     "Saint has not measured its weight path on this machine"),
+    "expert_cache": (VERDICT_UNKNOWN,
+                     "the repo's data does not list an expert cache for "
+                     "localai"),
+    "kv_cache_type": (VERDICT_UNKNOWN,
+                      "the repo's data does not list KV cache type options "
+                      "for localai"),
+    "attention_variant": (VERDICT_UNKNOWN,
+                          "the repo's data does not list an attention "
+                          "variant option for localai"),
+    "prefix_reuse": (VERDICT_UNKNOWN,
+                     "the repo's data does not list prefix reuse for "
+                     "localai"),
+    "speculative_drafting": (VERDICT_UNKNOWN,
+                             "the repo's data does not list drafting options "
+                             "for localai"),
+    "turboquant_kv": (VERDICT_UNKNOWN, _TURBO_UNKNOWN),
+    "thinking_budget": (VERDICT_UNKNOWN, _BUDGET_UNKNOWN),
+}
+_SUPPORT["tgi"] = {
+    "quantization": (VERDICT_UNKNOWN,
+                     "tgi loads safetensors / AWQ / GPTQ weights; different "
+                     "weight formats change output, and Saint has not measured "
+                     "it here"),
+    "expert_cache": (VERDICT_UNKNOWN,
+                     "the repo's data does not list an expert cache for "
+                     "tgi"),
+    "kv_cache_type": (VERDICT_UNKNOWN,
+                      "the repo's data does not list KV cache type options "
+                      "for tgi"),
+    "attention_variant": (VERDICT_UNKNOWN,
+                          "the repo's data does not list an attention "
+                          "variant option for tgi"),
+    "prefix_reuse": (VERDICT_UNKNOWN,
+                     "the repo's data does not list prefix reuse for "
+                     "tgi"),
+    "speculative_drafting": (VERDICT_UNKNOWN,
+                             "the repo's data does not list drafting options "
+                             "for tgi"),
+    "turboquant_kv": (VERDICT_UNKNOWN, _TURBO_UNKNOWN),
+    "thinking_budget": (VERDICT_UNKNOWN, _BUDGET_UNKNOWN),
+}
 _SUPPORT["atomic-llama-cpp-turboquant"] = {
     "quantization": (VERDICT_SUPPORTED,
                      "runs GGUF files like llama.cpp; a different quant file "
