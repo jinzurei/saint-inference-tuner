@@ -916,6 +916,102 @@ def render_technical_text(plan):
     return "\n".join(lines)
 
 
+def _default_apply_dir():
+    env = os.environ.get("SAINT_ASCEND_DIR")
+    if env:
+        return os.path.expanduser(str(env))
+    return os.path.expanduser("~/.config/saint-tuner/ascend")
+
+
+def _timestamp():
+    from datetime import datetime
+    return datetime.now().strftime("%Y%m%d-%H%M%S")
+
+
+def _profile_payload(plan, tier1_recs, machine, timestamp, opt_in_changes_output=False,
+                     tier2_recs=None):
+    tier1 = []
+    for rec in tier1_recs:
+        tier1.append({
+            "name": rec.get("name"),
+            "status": rec.get("status"),
+            "why": rec.get("why"),
+            "pros": rec.get("pros"),
+            "cons": rec.get("cons"),
+            "measured_label": rec.get("measured_label"),
+        })
+    tier2 = []
+    if opt_in_changes_output and tier2_recs:
+        for rec in tier2_recs:
+            tier2.append({
+                "name": rec.get("name"),
+                "status": rec.get("status"),
+                "technical": rec.get("technical"),
+                "changes_output": True,
+            })
+    model = plan.get("model_path")
+    machine = plan.get("machine") or {}
+    launch = "saint-tuner start --model %s" % model if model else "saint-tuner find-models"
+    return {
+        "version": "saint-tuner ascend Tier 1",
+        "timestamp": timestamp,
+        "os": plan.get("os"),
+        "os_phrase": plan.get("os_phrase"),
+        "machine": {
+            "gpu_name": machine.get("gpu_name"),
+            "vram_mb": machine.get("vram_mb"),
+            "ram_mb": machine.get("ram_mb"),
+        },
+        "tier1_recommendations": tier1,
+        "opt_in_changes_output": bool(opt_in_changes_output),
+        "tier2_recommendations": tier2,
+        "recommended_launch_command": launch,
+        "recommended_profile": {
+            "model_path": model,
+            "command": launch,
+            "tier1_count": len(tier1),
+        },
+    }
+
+
+def _write_profile(plan, args, apply_dir, out, tier2_opt_in=False, tier2_recs=None):
+    import shutil
+    import sys
+    os.makedirs(apply_dir, exist_ok=True)
+    profile_path = os.path.join(apply_dir, "ascend-profile.json")
+    audit_path = os.path.join(apply_dir, "ascend-audit.jsonl")
+    timestamp = _timestamp()
+    tier1_recs = plan.get("sections", {}).get(TIER_STOCK, [])
+    backup_path = None
+    if os.path.exists(profile_path):
+        backup_path = os.path.join(apply_dir, "ascend-profile.backup-%s.json" % timestamp)
+        shutil.copy2(profile_path, backup_path)
+    profile = _profile_payload(plan, tier1_recs, plan.get("machine") or {}, timestamp,
+                              opt_in_changes_output=tier2_opt_in, tier2_recs=tier2_recs)
+    with open(profile_path, "w") as fh:
+        json.dump(profile, fh, indent=2)
+    tier = "3" if tier2_opt_in else "1"
+    tier_name = "tier2" if tier2_opt_in else "tier1"
+    line = {
+        "timestamp": timestamp,
+        "action": "apply",
+        "profile_path": profile_path,
+        "backup_path": backup_path,
+        "tier": tier_name,
+    }
+    if tier2_opt_in:
+        line["opt_in_changes_output"] = True
+    with open(audit_path, "a") as fh:
+        fh.write(json.dumps(line) + "\n")
+    undo = "cp \"%s\" \"%s\"" % (backup_path, profile_path) if backup_path else "rm \"%s\"" % profile_path
+    print("saved profile: %s" % profile_path, file=out)
+    if backup_path:
+        print("backup: %s" % backup_path, file=out)
+    print("audit log: %s" % audit_path, file=out)
+    print("undo: %s" % undo, file=out)
+    return profile_path, backup_path, audit_path
+
+
 def cmd_ascend(args, out=None, err=None, sensor=None):
     """Entry point for `saint-tuner ascend`; exit 0 on success, 2 on bad input."""
     import sys
@@ -947,10 +1043,57 @@ def cmd_ascend(args, out=None, err=None, sensor=None):
                       active_gib=active_gib, bandwidth_gbs=bandwidth_gbs,
                       measured_tps=measured_tps, acceptance=acceptance,
                       draft_cost=draft_cost, draft_k=draft_k)
-    if getattr(args, "json", False):
+    json_mode = getattr(args, "json", False)
+    technical_mode = getattr(args, "technical", False)
+    dry_run = getattr(args, "dry_run", False)
+    no_prompt = getattr(args, "no_prompt", False)
+    yes = getattr(args, "yes", False)
+    apply_dir = getattr(args, "apply_dir", None) or _default_apply_dir()
+
+    if json_mode:
         print(render_json(plan), file=out)
-    elif getattr(args, "technical", False):
+    elif technical_mode:
         print(render_text(plan, technical=True) + "\n\n" + render_technical_text(plan), file=out)
     else:
         print(render_text(plan), file=out)
+
+    if json_mode or dry_run or no_prompt:
+        return 0
+
+    os_confirmed = bool(plan.get("os_confirmed"))
+    stdin_tty = bool(getattr(sys.stdin, "isatty", lambda: False)())
+    auto_yes = yes and not dry_run and not json_mode
+
+    if auto_yes:
+        if not os_confirmed:
+            print("No changes applied: Saint could not confirm support on this machine.", file=out)
+            return 0
+        _write_profile(plan, args, apply_dir, out)
+        print("Tier 3 (hardware) stays manual: per-GPU/per-part tweaks are never auto-applied; apply each explicitly with its own rollback command.", file=out)
+        return 0
+
+    if not os_confirmed:
+        return 0
+    if not stdin_tty:
+        return 0
+
+    try:
+        answer = input("Apply? y/N ")
+    except (KeyboardInterrupt, EOFError):
+        answer = ""
+    if answer.strip().lower() not in ("y", "yes"):
+        print("No changes applied.", file=out)
+        return 0
+
+    _write_profile(plan, args, apply_dir, out)
+
+    try:
+        t2_answer = input("Include opt-in \"changes output\" tweaks? This changes model output. y/N ")
+    except (KeyboardInterrupt, EOFError):
+        t2_answer = ""
+    if t2_answer.strip().lower() in ("y", "yes"):
+        tier2_recs = plan.get("sections", {}).get(TIER_OUTPUT, [])
+        _write_profile(plan, args, apply_dir, out, tier2_opt_in=True, tier2_recs=tier2_recs)
+
+    print("Tier 3 (hardware) stays manual: per-GPU/per-part tweaks are never auto-applied; apply each explicitly with its own rollback command.", file=out)
     return 0

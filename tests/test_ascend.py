@@ -182,3 +182,129 @@ def test_cmd_ascend_writes_to_out_stream():
     first_line = out.getvalue().splitlines()[0]
     assert "saint-tuner ascend" in first_line
     assert err.getvalue() == ""
+
+
+def _args_apply(apply_dir, dry_run=False, no_prompt=False, yes=False, json_out=False):
+    a = _args()
+    a.dry_run = dry_run
+    a.no_prompt = no_prompt
+    a.yes = yes
+    a.apply_dir = apply_dir
+    a.json = json_out
+    return a
+
+
+def _tty_stdin():
+    m = mock.Mock()
+    m.isatty = lambda: True
+    return m
+
+
+def _not_tty_stdin():
+    m = mock.Mock()
+    m.isatty = lambda: False
+    return m
+
+
+def test_interactive_y_writes_profile_and_audit(tmp_path):
+    sensor = _sensor("Linux", "x86_64")
+    apply_dir = str(tmp_path / "apply")
+    out, err = io.StringIO(), io.StringIO()
+    args = _args_apply(apply_dir)
+    with mock.patch("sys.stdin", _tty_stdin()), \
+         mock.patch("builtins.input", side_effect=["y", "n"]):
+        rc = ascend.cmd_ascend(args, out=out, err=err, sensor=sensor)
+    assert rc == 0
+    profile_path = os.path.join(apply_dir, "ascend-profile.json")
+    audit_path = os.path.join(apply_dir, "ascend-audit.jsonl")
+    assert os.path.exists(profile_path)
+    assert os.path.exists(audit_path)
+    profile = json.loads(open(profile_path).read())
+    assert profile["os"] == "linux"
+    assert profile["opt_in_changes_output"] is False
+    lines = open(audit_path).read().splitlines()
+    assert len(lines) >= 1
+    assert json.loads(lines[-1])["action"] == "apply"
+    text = out.getvalue()
+    assert "saved profile" in text
+    assert "undo:" in text
+
+    # second run creates a timestamped backup
+    with mock.patch("sys.stdin", _tty_stdin()), \
+         mock.patch("builtins.input", side_effect=["y", "n"]):
+        rc2 = ascend.cmd_ascend(args, out=io.StringIO(), err=io.StringIO(), sensor=sensor)
+    assert rc2 == 0
+    backups = [f for f in os.listdir(apply_dir) if f.startswith("ascend-profile.backup-")]
+    assert backups
+
+
+def test_interactive_n_writes_nothing(tmp_path):
+    sensor = _sensor("Linux", "x86_64")
+    apply_dir = str(tmp_path / "apply")
+    out, err = io.StringIO(), io.StringIO()
+    args = _args_apply(apply_dir)
+    with mock.patch("sys.stdin", _tty_stdin()), \
+         mock.patch("builtins.input", side_effect=[""]):
+        rc = ascend.cmd_ascend(args, out=out, err=err, sensor=sensor)
+    assert rc == 0
+    assert not os.path.exists(os.path.join(apply_dir, "ascend-profile.json"))
+    assert not os.path.exists(os.path.join(apply_dir, "ascend-audit.jsonl"))
+    assert "No changes applied." in out.getvalue()
+
+
+def test_interactive_y_then_tier2_y(tmp_path):
+    sensor = _sensor("Linux", "x86_64")
+    apply_dir = str(tmp_path / "apply")
+    out, err = io.StringIO(), io.StringIO()
+    args = _args_apply(apply_dir)
+    with mock.patch("sys.stdin", _tty_stdin()), \
+         mock.patch("builtins.input", side_effect=["y", "y"]):
+        rc = ascend.cmd_ascend(args, out=out, err=err, sensor=sensor)
+    assert rc == 0
+    profile_path = os.path.join(apply_dir, "ascend-profile.json")
+    profile = json.loads(open(profile_path).read())
+    assert profile["opt_in_changes_output"] is True
+    audit_lines = [json.loads(l) for l in open(os.path.join(apply_dir, "ascend-audit.jsonl")).read().splitlines()]
+    assert any(l.get("opt_in_changes_output") for l in audit_lines)
+
+
+def test_dry_run_no_prompt_json_non_tty_write_nothing(tmp_path):
+    sensor = _sensor("Linux", "x86_64")
+    apply_dir = str(tmp_path / "apply")
+    for flags in ({"dry_run": True}, {"no_prompt": True}, {"json_out": True}):
+        args = _args_apply(apply_dir, **flags)
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch("sys.stdin", _tty_stdin()), \
+             mock.patch("builtins.input", side_effect=["y"]):
+            rc = ascend.cmd_ascend(args, out=out, err=err, sensor=sensor)
+        assert rc == 0
+        assert not os.path.exists(os.path.join(apply_dir, "ascend-profile.json"))
+    # non-TTY stdin: no prompt, nothing written
+    args = _args_apply(apply_dir)
+    out, err = io.StringIO(), io.StringIO()
+    with mock.patch("sys.stdin", _not_tty_stdin()), \
+         mock.patch("builtins.input", side_effect=["y"]):
+        rc = ascend.cmd_ascend(args, out=out, err=err, sensor=sensor)
+    assert rc == 0
+    assert not os.path.exists(os.path.join(apply_dir, "ascend-profile.json"))
+
+
+def test_yes_applies_tier1_only(tmp_path):
+    sensor = _sensor("Linux", "x86_64")
+    apply_dir = str(tmp_path / "apply")
+    out, err = io.StringIO(), io.StringIO()
+    args = _args_apply(apply_dir, yes=True)
+    with mock.patch("sys.stdin", _not_tty_stdin()), \
+         mock.patch("builtins.input", side_effect=["y"]):
+        rc = ascend.cmd_ascend(args, out=out, err=err, sensor=sensor)
+    assert rc == 0
+    profile_path = os.path.join(apply_dir, "ascend-profile.json")
+    audit_path = os.path.join(apply_dir, "ascend-audit.jsonl")
+    assert os.path.exists(profile_path)
+    assert os.path.exists(audit_path)
+    profile = json.loads(open(profile_path).read())
+    assert profile["opt_in_changes_output"] is False
+    assert profile["tier2_recommendations"] == []
+    lines = [json.loads(l) for l in open(audit_path).read().splitlines()]
+    assert lines
+    assert all(not l.get("opt_in_changes_output") for l in lines)

@@ -155,6 +155,10 @@ ASCEND_EXAMPLES = """examples:
   saint-tuner ascend --dirs ~/models --json
   saint-tuner ascend --technical
   saint-tuner ascend --model ~/models/model.gguf --active-gib 2.0 --measured-tps 40
+  saint-tuner ascend --dry-run
+  saint-tuner ascend --no-prompt
+  saint-tuner ascend --yes
+  saint-tuner ascend --yes --apply-dir ~/.config/saint-tuner/ascend
 """
 
 ENGINE_RECOMMENDER_EXAMPLES = """examples:
@@ -800,7 +804,8 @@ def build_parser(prog=None):
                      "finished answer, not tokens per second; no measured "
                      "speedup is claimed. If OS support cannot be confirmed, "
                      "prints exactly: Saint could not confirm support on this "
-                     "machine, so it will not recommend this."),
+                     "machine, so it will not recommend this. Tier 1 (safe stock-weight "
+                     "profile) can be written only after explicit y on a TTY, or via --yes."),
         epilog=_ex("examples:\n"
                    "  saint-tuner thinking-budget --reasoning-model\n"
                    "  saint-tuner thinking-budget --reasoning-model --budget-tokens 1024\n"
@@ -2039,7 +2044,8 @@ def build_parser(prog=None):
                      "tier 3 is opt-in at-your-own-risk hardware. Windows and macOS are "
                      "simulated until after release; Linux is verified live. On an unknown "
                      "OS, Saint prints exactly: Saint could not confirm support on this "
-                     "machine, so it will not recommend this."),
+                     "machine, so it will not recommend this. Tier 1 (safe stock-weight "
+                     "profile) can be written only after explicit y on a TTY, or via --yes."),
         epilog=_ex(ASCEND_EXAMPLES, prog), formatter_class=_Fmt)
     ad.add_argument("--model", metavar="PATH", default=None,
                     help="optional local GGUF model for the model-aware checks")
@@ -2078,6 +2084,14 @@ def build_parser(prog=None):
                     help="thinking budget tokens for a reasoning model")
     ad.add_argument("--n-cpu-moe", action="store_true",
                     help="opt-in: keep some MoE experts on CPU (changes output)")
+    ad.add_argument("--dry-run", action="store_true",
+                    help="print the full plan and never prompt or write anything")
+    ad.add_argument("--no-prompt", action="store_true",
+                    help="print the full plan and skip the interactive Apply? y/N prompt")
+    ad.add_argument("--yes", "-y", action="store_true",
+                    help="non-interactive confirmation for Tier 1 (never applies Tier 2 or Tier 3)")
+    ad.add_argument("--apply-dir", metavar="PATH", default=None,
+                    help="directory where the applied profile, timestamped backups and audit log are written (default: SAINT_ASCEND_DIR or ~/.config/saint-tuner/ascend)")
 
     from . import buckwell_cli
     from .engines import buckwell
@@ -2630,7 +2644,7 @@ def _ui_main(a, ap):
 
 
 def _ascend_main(a, ap):
-    """Print the full read-only upgrade plan; never applies anything."""
+    """Print the full upgrade plan; writes Tier 1 profile only after explicit y."""
     from . import ascend
     return ascend.cmd_ascend(a)
 
