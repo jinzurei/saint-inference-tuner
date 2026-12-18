@@ -51,6 +51,21 @@ A **regime** is the combination of conditions that decides which setting is best
 
 The observer, `check` and `report` never send inference. Only `saint-tuner apply` does, only after an explicit y, with one fixed test prompt. Details: [Safety](docs/SAFETY.md) and [Privacy](docs/PRIVACY.md).
 
+### Ascend
+
+`saint-tuner ascend` is the single-command, full read-only upgrade scanner for this machine. One run collects every upgrade check: the OS, model discovery, memory, CPU topology, the engine catalog and engine recommendation, the upgrade stack, speed levers, idle hardware (iGPU, NPU, Optane, second GPU), autofit, bandwidth pools, cold experts, the CUDA runtime, prompt cache, and the roofline. It also lists the opt-in gpu-unlock and the output-changing hints. It never installs, downloads, starts, applies or edits anything.
+
+It prints a ranked plan in three sections: stock-weight (lossless) upgrades, opt-in "changes output" upgrades, and opt-in at-your-own-risk hardware upgrades. Hardware upgrades come with a warning, a fallback and a note that applying needs explicit yes per GPU and per part; wording on every line removes no legal liability. Linux is verified live; Windows and macOS are simulated until after release. When the OS is unknown, Saint prints exactly: "Saint could not confirm support on this machine, so it will not recommend this."
+
+```sh
+saint-tuner ascend                                  # one read-only run
+saint-tuner ascend --model ~/models/model.gguf      # with a model path
+saint-tuner ascend --dirs ~/models --json           # machine plus models, JSON
+saint-tuner ascend --technical                      # technical detail view
+```
+
+Every check that is unavailable (for any reason) is recorded as unavailable with the reason, and the rest of the plan still prints.
+
 ## How it works
 
 ![Architecture diagram with three layers. Engines (llama.cpp llama-server and llama.cpp-family servers) are at the top. Saint's engine-neutral core is in the middle: adapters, regime classification, profiles and reports. OS telemetry (/proc, /sys, cgroup, PSI, nvidia-smi) is at the bottom. Adapters read the engines over the 127.0.0.1 API and logs, the observer reads the OS, and outputs are written to data/ and reports/.](figures/architecture.svg)

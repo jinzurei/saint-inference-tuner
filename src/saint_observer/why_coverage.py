@@ -71,6 +71,12 @@ WHY_COVERAGE = {
         "The plan depends on accurate model metadata and free-memory values; runtime overhead can differ, and a streamed fit is slower while the page cache is cold or memory is tight.",
         "Reads model metadata and caller-supplied memory budgets to estimate fit and whole-layer residency; input embedding tables are counted in host memory, and with --technical the strict answer (no streaming) is shown too.",
     ),
+    "ascend": (
+        "It runs every read-only upgrade check on the machine in one pass and ranks the result into one plan.",
+        "One command covers the whole machine; nothing is applied, started or downloaded.",
+        "The plan is advice only and depends on the checks that succeed; unavailable checks are reported honestly.",
+        "Aggregates os, find-models/start, memory, engine-catalog/engine-recommender, upgrade-stacker, speed-levers, idle-hardware, autofit, bandwidth-pool, cold-experts, cpu-topology, cuda-runtime-check, prompt-cache, roofline, gpu-unlock and the output-changing hints; tiers 1, 2 and 3 are stock-weight, opt-in changes-output and at-your-own-risk hardware.",
+    ),
     "cuda-runtime-check": (
         "It checks whether an engine binary can see the GPU, so you can spot a CUDA runtime mismatch before you launch.",
         "It turns one engine inspection into a readable verdict with a fallback suggestion, without touching a runtime.",
@@ -370,6 +376,7 @@ CLI_FEATURES = {
     "turboquant": "turboquant",
     "route": "route",
     "gpu-unlock": "gpu-unlock",
+    "ascend": "ascend",
     "graph-bar": "graph-bar",
     "engine-catalog": "engine-catalog",
     "cpu-topology": "cpu-topology",

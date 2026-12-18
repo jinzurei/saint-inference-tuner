@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, graph-bar, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, autofit, speedcheck, ab33-replay, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, loop-plan, loop-drafting, memtruth, output-labels, identity, optane-snapshot, optane-experts, cliff-replay, profile-slow, profile-store, specdecode, restart-manager, metrics-source, dio-check, headroom, draft-policy, spec-candidates, cost-model, spec-policy, spec-run, time-to-answer, speed-levers, turboquant, upgrade-stacker, prompt-cache, reuse-hints, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, buckwell, cli-ui, cuda-runtime-check. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, graph-bar, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, autofit, speedcheck, ab33-replay, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, loop-plan, loop-drafting, memtruth, output-labels, identity, optane-snapshot, optane-experts, cliff-replay, profile-slow, profile-store, specdecode, restart-manager, metrics-source, dio-check, headroom, draft-policy, spec-candidates, cost-model, spec-policy, spec-run, time-to-answer, speed-levers, turboquant, upgrade-stacker, prompt-cache, reuse-hints, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, buckwell, cli-ui, cuda-runtime-check, ascend. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -147,6 +147,14 @@ BUCKWELL_EXAMPLES = """examples:
   saint-tuner buckwell --model PATH --tokens 1,2,3 --max-new 32 --run
   saint-tuner buckwell --model PATH --tokens 1,2,3 --max-new 32 --matched-plan --reproducible
   saint-tuner buckwell --model PATH --tokens 1,2,3 --json
+"""
+
+ASCEND_EXAMPLES = """examples:
+  saint-tuner ascend
+  saint-tuner ascend --model ~/models/model.gguf
+  saint-tuner ascend --dirs ~/models --json
+  saint-tuner ascend --technical
+  saint-tuner ascend --model ~/models/model.gguf --active-gib 2.0 --measured-tps 40
 """
 
 ENGINE_RECOMMENDER_EXAMPLES = """examples:
@@ -363,7 +371,7 @@ def usage_error_os_notes(argv):
     try:
         from . import oslayer
         if command in ("npu-check", "igpu-check", "cpu-topology", "nvfp4-hints",
-                       "loop-plan", "loop-drafting", "output-labels", "identity", "headroom", "draft-policy", "cost-model", "autofit", "spec-candidates", "speedcheck", "ab33-replay", "spec-policy", "reuse-hints", "graph-bar", "cuda-runtime-check"):
+                       "loop-plan", "loop-drafting", "output-labels", "identity", "headroom", "draft-policy", "cost-model", "autofit", "spec-candidates", "speedcheck", "ab33-replay", "spec-policy", "reuse-hints", "graph-bar", "cuda-runtime-check", "ascend"):
             sensor = oslayer.detect(which=lambda _name: None,
                                     read_text=lambda _path: None,
                                     run=lambda _argv: None)
@@ -479,6 +487,8 @@ def usage_error_os_notes(argv):
             from . import tensor_split_cli
             return "\n".join(tensor_split_cli.os_explanation(tensor_split_cli.os_sensor_without_gpu_probe(sensor)))
         if command == "engine-catalog":
+            return joined(oslayer.engine_notes(sensor))
+        if command == "ascend":
             return joined(oslayer.engine_notes(sensor))
         if command == "buckwell":
             return joined(oslayer.engine_notes(sensor, ("basalt",)))
@@ -2014,6 +2024,61 @@ def build_parser(prog=None):
                     help="optional local GGUF for a hardware-aware advice-only choice")
     ec.add_argument("--json", action="store_true", help="print the catalog as JSON")
 
+    ad = sp.add_parser(
+        "ascend",
+        help="read-only full upgrade scanner for this machine",
+        description=("Run every read-only upgrade check on the machine in one pass "
+                     "(os, find-models/start, memory, engine-catalog/engine-recommender, "
+                     "upgrade-stacker, speed-levers, idle-hardware (iGPU, NPU, Optane, "
+                     "second GPU), autofit, bandwidth-pool, cold-experts, cpu-topology, "
+                     "cuda-runtime-check, prompt-cache, roofline, plus opt-in gpu-unlock "
+                     "and the output-changing hints), and print one ranked, grouped upgrade "
+                     "plan. It never installs, downloads, starts, applies or edits anything; "
+                     "each check is run in-process and never spawns an engine. Tier 1 is "
+                     "stock-weight / lossless, tier 2 is opt-in opt-in changes-output, and "
+                     "tier 3 is opt-in at-your-own-risk hardware. Windows and macOS are "
+                     "simulated until after release; Linux is verified live. On an unknown "
+                     "OS, Saint prints exactly: Saint could not confirm support on this "
+                     "machine, so it will not recommend this."),
+        epilog=_ex(ASCEND_EXAMPLES, prog), formatter_class=_Fmt)
+    ad.add_argument("--model", metavar="PATH", default=None,
+                    help="optional local GGUF model for the model-aware checks")
+    ad.add_argument("--dirs", action="append", metavar="DIR", default=None,
+                    help="directory to scan for local models; repeatable")
+    ad.add_argument("--technical", action="store_true",
+                    help="print technical details for each checked record")
+    ad.add_argument("--json", action="store_true", help="print the plan as JSON")
+    ad.add_argument("--engine-path", metavar="PATH", default=None,
+                    help="optional engine binary path for the cuda-runtime-check")
+    ad.add_argument("--prompt", action="append", metavar="TEXT", default=None,
+                    help="prompt text for prompt-cache analysis; repeatable")
+    ad.add_argument("--prompt-file", action="append", metavar="PATH", default=None,
+                    help="prompt JSON file for prompt-cache analysis; repeatable")
+    ad.add_argument("--restarts-seen", type=int, default=0, metavar="N",
+                    help="number of cache restarts seen by prompt-cache (default 0)")
+    ad.add_argument("--active-gib", type=float, default=None, metavar="GIB",
+                    help="active-weight gib for the roofline check")
+    ad.add_argument("--bandwidth-gbs", type=float, default=None, metavar="GB/S",
+                    help="bandwidth in GiB/s for the roofline check")
+    ad.add_argument("--measured-tps", type=float, default=None, metavar="TPS",
+                    help="measured tokens per second for the roofline check")
+    ad.add_argument("--acceptance", type=float, default=None, metavar="P",
+                    help="draft acceptance rate for the roofline check")
+    ad.add_argument("--draft-cost", type=float, default=None, metavar="C",
+                    help="draft cost for the roofline check (paired with --acceptance)")
+    ad.add_argument("--draft-k", type=int, default=None, metavar="K",
+                    help="draft lookahead for the roofline check")
+    ad.add_argument("--spec-type", default="ngram", metavar="SPEC",
+                    help="n-gram spec type for the output-changing residency hint")
+    ad.add_argument("--shared-prefix-tokens", type=int, default=512, metavar="N",
+                    help="shared prefix tokens for the prefix-reuse hint")
+    ad.add_argument("--is-reasoning-model", action="store_true",
+                    help="enable the thinking-budget hint for a reasoning model")
+    ad.add_argument("--budget-tokens", type=int, default=None, metavar="N",
+                    help="thinking budget tokens for a reasoning model")
+    ad.add_argument("--n-cpu-moe", action="store_true",
+                    help="opt-in: keep some MoE experts on CPU (changes output)")
+
     from . import buckwell_cli
     from .engines import buckwell
     bw = sp.add_parser(
@@ -2131,7 +2196,7 @@ def build_parser(prog=None):
                                     "the read-only specdecode counter comparison, local metrics-path fallback parsing, direct-I/O recorded-pair keep-or-revert check, caller-supplied speculation memory headroom check, read-only per-workload draft policy from caller-supplied sweep records, read-only speculative decoding candidates from caller-supplied build inputs, read-only per-step draft length policy and live early stop replay from caller-supplied observations, snapshot contents, restore-proof, verify and speedup helpers, caller-supplied n-gram RAM residency and prefix reuse hints, the read-only "
                                     "copy-only local agent-CLI launch snippets, "
                                     "server adapter contract check, the preview-only daily observer report, "
-                                    "find-models, dry-run log rotation, the describe JSON manifest, and one "
+                                    "find-models, the full read-only upgrade plan (ascend), dry-run log rotation, the describe JSON manifest, and one "
                                     "observer sample printed once. "
                                     "Advice only by default: "
                                     "nothing is started, stopped or changed, and every save asks for your "
@@ -2564,6 +2629,12 @@ def _ui_main(a, ap):
     return web_ui.serve(a)
 
 
+def _ascend_main(a, ap):
+    """Print the full read-only upgrade plan; never applies anything."""
+    from . import ascend
+    return ascend.cmd_ascend(a)
+
+
 def _engine_catalog_main(a, ap):
     """Print the semi-trusted engine catalog as advice only."""
     from . import engine_recommender, oslayer
@@ -2771,6 +2842,8 @@ def _main(argv=None):
         return batch_tuning.cmd_batch_tuning(a, sensor=oslayer.detect())
     if cmd == "engine-catalog":
         return _engine_catalog_main(a, ap)
+    if cmd == "ascend":
+        return _ascend_main(a, ap)
     if cmd == "buckwell":
         from . import buckwell_cli, oslayer
         sensor = oslayer.detect()

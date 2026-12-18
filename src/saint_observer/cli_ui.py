@@ -154,6 +154,7 @@ EXPERT_FEATURES = (
     ("check", "Server adapter contract check (read-only GETs, PASS/FAIL report)"),
     ("report", "Daily observer report (Markdown preview, optional unique save)"),
     ("find-models", "Find local models (read-only)"),
+    ("ascend", "Ascend: full read-only upgrade plan"),
     ("rotate-logs", "Rotate logs (dry-run preview only, no changes)"),
     ("describe", "Describe this tool (JSON manifest, read-only, prints os and os_notes)"),
     ("once", "One observer sample, printed (read-only, same as saint-tuner once)"),
@@ -754,6 +755,12 @@ class CliUi:
     def show_benchmarks(self):
         from . import update2_findings
         self.write(update2_findings.render_text(os_sensor=self.deps.sensor()))
+
+    def show_ascend(self):
+        from . import ascend
+        sensor = self.deps.sensor()
+        plan = ascend.run_ascend(None, sensor=sensor)
+        self.write(ascend.render_text(plan))
 
     def show_findings(self):
         from . import update2_findings
