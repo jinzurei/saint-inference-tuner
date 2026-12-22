@@ -44,6 +44,34 @@ ENDPOINT_ENGINES = (
 )
 
 
+# Catalog/advice-only engine notes (Dec 22 2026 pass): Saint neither starts
+# nor benchmarks these from this list; speeds are project-reported unless
+# explicitly marked live-verified by Saint.
+ENGINE_ADVICE_NOTES = (
+    "Ult v0.2 (catalog/advice-only, not live-benchmarked on Linux by Saint): "
+    "Windows-first C++ local inference server, reported about 60 tok/s on "
+    "Qwen4-35B-A3B and fast speculative decoding on small models; pros are "
+    "reported speed, cons are Windows focus and unverified Linux support.",
+    "Qwengine 2.0 (catalog/advice-only, NVIDIA-only): uses DFlash2 plus a "
+    "suffix cache (~40% reported suffix-cache hit rate on repeated code) on "
+    "big GPUs like 3090/4090/5090; not directly comparable to 16 GB cards, "
+    "and never use its default abliterated checkpoint.",
+    "Strata 0.2.36 (catalog/advice-only update): supports running large MoE "
+    "models like Mistral 5 Nano on 8 GB+ GPUs with long context per project "
+    "notes; 8 GB+ long-context speed is not measured by Saint here.",
+    "Basalt 0.9.0 (github.com/jesdga95/basalt, pack "
+    "huggingface.co/jesdga/Mistral-5-Nano-Basalt): reported ~80 tok/s chat "
+    "and ~143 tok/s structured output on Mistral 5 Nano (95B) on an RTX "
+    "5060 Ti 16 GB VRAM by combining expert offloading with speculative "
+    "decoding; caveat: requires ~47 GB of system RAM for expert weights, so "
+    "it will not fit 14-16 GB RAM machines like Laplace without huge swap. "
+    "Reported 0.9.0 numbers are catalog/advice-only, not live-verified by Saint.",
+    "Speculative decoding policy note: tree-based speculative decoding can "
+    "slow down at long context (32K-40K+ tokens) unless context KV attention "
+    "is separated from the draft-tree mask.",
+)
+
+
 def endpoint_notes(sensor):
     """List catalog engines that serve an OpenAI-compatible local endpoint.
 
@@ -61,6 +89,9 @@ def endpoint_notes(sensor):
     ]
     for name, port, formats in ENDPOINT_ENGINES:
         lines.append("  %s: port default %s, %s" % (name, port, formats))
+    lines.append("Engine catalog and speculative-decoding advice notes (advice only, nothing installed or started):")
+    for note in ENGINE_ADVICE_NOTES:
+        lines.append("  - " + note)
     if os_name not in ("linux", "windows", "macos"):
         lines.append(oslayer.UNKNOWN_PHRASE)
     else:

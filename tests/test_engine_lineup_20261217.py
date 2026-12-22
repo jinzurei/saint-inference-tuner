@@ -100,18 +100,18 @@ class TestLineupCompleteness(unittest.TestCase):
 
     def test_catalog_text_counts_lineup(self):
         text = catalog.catalog_text()
-        self.assertIn("25 general-purpose + 15 specialized/per-model engines", text)
+        self.assertIn("26 general-purpose + 16 specialized/per-model engines", text)
         for name in NEW_GENERAL:
             self.assertIn(name, text)
 
     def test_lay_problems_empty(self):
         self.assertEqual(hints.lay_problems(), [])
 
-    def test_specialized_count_is_fifteen_and_general_is_twentyfive(self):
+    def test_specialized_count_is_sixteen_and_general_is_twentysix(self):
         general = [r for r in catalog.CATALOG if r["scope"] == "general"]
         specialized = [r for r in catalog.CATALOG if r["scope"] == "specialized"]
-        self.assertEqual(len(general), 25)
-        self.assertEqual(len(specialized), 15)
+        self.assertEqual(len(general), 26)
+        self.assertEqual(len(specialized), 16)
 
     def test_upgrade_stacker_covers_new_engines_with_unknown_verdicts(self):
         engines = upgrade_stacker.engines()

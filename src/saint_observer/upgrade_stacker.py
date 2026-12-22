@@ -30,6 +30,8 @@ Pure functions on caller-supplied data. This module never measures,
 installs, starts, or switches anything.
 """
 
+from saint_observer import hints
+
 VERDICT_SUPPORTED = "supported"
 VERDICT_NOT_SUPPORTED = "not supported"
 VERDICT_UNKNOWN = "unknown"
@@ -169,7 +171,14 @@ _SUPPORT = {
                          "Basalt"),
         "speculative_drafting": (VERDICT_SUPPORTED,
                                  "DFlash2 auto-selected on Qwen4 per its "
-                                 "README; " + _NOT_MEASURED),
+                                 "README; Basalt 0.9.0 also combines expert "
+                                 "offloading with speculative decoding on "
+                                 "Mistral 5 Nano (95B), reported ~80 tok/s "
+                                 "chat and ~143 tok/s structured on an RTX "
+                                 "5060 Ti 16 GB, but needing ~47 GB system "
+                                 "RAM for expert weights (catalog/advice-only "
+                                 "for 0.9.0 Mistral 5 Nano, not live-measured "
+                                 "by Saint); " + _NOT_MEASURED),
     },
     "vllm": {
         "quantization": (VERDICT_SUPPORTED,
@@ -394,6 +403,62 @@ _SUPPORT["atomic-llama-cpp-turboquant"] = {
 }
 
 
+TREE_DRAFT_LONG_CONTEXT_NOTE = hints.TREE_DRAFT_LONG_CONTEXT_NOTE
+
+_SUPPORT["ult"] = {
+    "quantization": (VERDICT_UNKNOWN,
+                     "Ult v0.2 weight formats are not verified by Saint; "
+                     "catalog/advice-only row"),
+    "expert_cache": (VERDICT_UNKNOWN,
+                     "the catalog/advice-only notes do not list an expert "
+                     "cache for Ult v0.2"),
+    "kv_cache_type": (VERDICT_UNKNOWN,
+                      "KV cache type options for Ult v0.2 are not verified "
+                      "by Saint"),
+    "turboquant_kv": (VERDICT_UNKNOWN, _TURBO_UNKNOWN),
+    "attention_variant": (VERDICT_UNKNOWN,
+                          "no attention-variant option is verified by Saint "
+                          "for Ult v0.2"),
+    "prefix_reuse": (VERDICT_UNKNOWN,
+                     "prefix reuse options for Ult v0.2 are not verified "
+                     "by Saint"),
+    "speculative_drafting": (VERDICT_SUPPORTED,
+                             "Ult v0.2 reports fast speculative decoding on "
+                             "small models; catalog/advice-only, Windows-first "
+                             "C++ server, not live-benchmarked on Linux by "
+                             "Saint; " + _NOT_MEASURED),
+    "thinking_budget": (VERDICT_UNKNOWN, _BUDGET_UNKNOWN),
+}
+
+_SUPPORT["qwengine-2"] = {
+    "quantization": (VERDICT_UNKNOWN,
+                     "Qwengine 2.0 weight pack format list is not re-verified "
+                     "by Saint; catalog/advice-only row"),
+    "expert_cache": (VERDICT_UNKNOWN,
+                     "the Qwengine 2.0 notes do not list a host-RAM expert "
+                     "cache"),
+    "kv_cache_type": (VERDICT_UNKNOWN,
+                      "KV cache type options for Qwengine 2.0 are not "
+                      "verified by Saint"),
+    "turboquant_kv": (VERDICT_UNKNOWN, _TURBO_UNKNOWN),
+    "attention_variant": (VERDICT_UNKNOWN,
+                          "no attention-variant option is verified by Saint "
+                          "for Qwengine 2.0"),
+    "prefix_reuse": (VERDICT_UNKNOWN,
+                     "Qwengine 2.0 lists a suffix cache rather than a verified "
+                     "prefix cache; suffix-cache hit rate (~40% reported on "
+                     "repeated code) is catalog/advice-only"),
+    "speculative_drafting": (VERDICT_SUPPORTED,
+                             "DFlash2 plus suffix cache per Qwengine 2.0 "
+                             "project notes; NVIDIA-only, high-VRAM "
+                             "(3090/4090/5090), not directly comparable to "
+                             "16 GB cards; catalog/advice-only, not "
+                             "live-benchmarked on Linux by Saint; "
+                             + _NOT_MEASURED),
+    "thinking_budget": (VERDICT_UNKNOWN, _BUDGET_UNKNOWN),
+}
+
+
 def engines():
     """The engines the stacker knows, in registry order."""
     return tuple(_SUPPORT)
@@ -582,9 +647,15 @@ def stack(engine, method_ids, factors=None, base=None,
                 combined["decode_tps"] = speed_ladder.estimate(
                     bd["value"] * fd[1], bd["low"] * fd[0], bd["high"] * fd[2])
 
+    policy_notes = []
+    if "speculative_drafting" in ORDER and any(
+            a["method"] == "speculative_drafting" for a in applied):
+        policy_notes.append(TREE_DRAFT_LONG_CONTEXT_NOTE + " (advice only, "
+                            "not a live measurement on this machine)")
     return {"engine": engine, "ok": ok, "applied": applied,
             "skipped": skipped, "conflicts": conflicts,
-            "changes_output": changes_output, "combined": combined}
+            "changes_output": changes_output, "combined": combined,
+            "policy_notes": policy_notes}
 
 
 def stackable_combinations(engine):
@@ -636,6 +707,8 @@ def combinations_text(combos):
                      % (" (changes output, opt-in)"
                         if c["full_stack_changes_output"] else "",
                         ", ".join(c["full_stack"])))
+        if "speculative_drafting" in c["supported"]:
+            lines.append("    policy note: %s" % TREE_DRAFT_LONG_CONTEXT_NOTE)
         for lo in c["left_out"]:
             lines.append("    left out: %s (shares a lane with %s)"
                          % (lo["method"], lo["clashes_with"]))
@@ -683,4 +756,6 @@ def render_text(result):
                      "(the Dec 10 one-repetition ngram-mod result did not "
                      "repeat in the later 3-repetition P14 and P5 runs); "
                      "run the identity check before relying on the stack")
+    for note in result.get("policy_notes", ()):
+        lines.append("  policy note: " + note)
     return "\n".join(lines)

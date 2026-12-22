@@ -9,7 +9,13 @@ an endorsement; the numbers behind each row live in the report, not here.
 Counts match the report: 17 general-purpose engines plus 9 specialized or
 per-model engines, plus the P17 additions from the Atomic Chat and
 LookAtMyQuant READMEs and the Buckwell patch, plus five explicit additions
-from the engine lineup (25 general + 15 specialized).
+from the engine lineup, plus Ult v0.2 (26 general + 16 specialized).
+Ult v0.2 and Qwengine 2.0 are explicit catalog/advice-only additions
+from the Dec 22 2026 pass: neither is live-benchmarked on Linux by
+Saint. Strata (0.2.36, Mistral 5 Nano on 8 GB+ GPUs with long context)
+and Basalt (0.9.0, Mistral 5 Nano 95B on an RTX 5060 Ti 16 GB needing
+about 47 GB of system RAM for expert weights) carry reported-update
+notes that are not Saint live measurements.
 Report rows folded out, with the reason:
   - ExLlamaV2 is legacy; the report points at its successor ExLlamaV3.
   - hyperflare-inference / recipes is unverified beyond PRs and one post;
@@ -279,6 +285,27 @@ GENERAL_ENGINES = (
         "single-user or agent-loop endpoints; Hugging Face serving; not measured by Saint yet",
         "https://github.com/huggingface/text-generation-inference",
         note="advice only, not measured by Saint yet; heavier setup; no per-engine knobs"),
+    _row(
+        "ult",
+        GENERAL,
+        "community (catalog/advice-only)",
+        "Ult v0.2: Windows-first C++ server, currently Windows-focused; "
+        "not live-benchmarked on Linux by Saint",
+        "not verified by Saint (check upstream Ult v0.2 release notes)",
+        "fast speculative decoding on small models reported by the project; "
+        "acceptance and mechanism not verified by Saint",
+        "Windows-first fast local inference; reported about 60 tok/s on "
+        "Qwen4-35B-A3B and fast speculative decoding on small models "
+        "(project-reported, not live-benchmarked on Linux)",
+        "https://github.com/search?q=Ult+v0.2+inference+engine&type=repositories",
+        note="Ult v0.2 is catalog/advice-only and not live-benchmarked on Linux "
+             "by Saint. Its C++ server is currently Windows-focused. The "
+             "reported ~60 tok/s on Qwen4-35B-A3B and fast small-model "
+             "speculative decoding are project-reported figures, not Saint "
+             "measurements. Pros: fast reported decode and drafting. Cons: "
+             "Windows-focused server, unverified Linux path, reported-only "
+             "speeds. Upstream repo URL not confirmed by Saint; the source "
+             "link is a GitHub search. No per-engine knobs; advice only."),
 )
 
 SPECIALIZED_ENGINES = (
@@ -293,23 +320,64 @@ SPECIALIZED_ENGINES = (
          "https://github.com/satellitedown/qwengine",
          note=QWENGINE_GUARD + "; Apache-2.0 badge; single author (also "
               "known as Nerv)"),
+    _row(
+        "qwengine-2", SPECIALIZED, "specialized (catalog/advice-only)",
+        "Qwengine 2.0: NVIDIA-only, high-VRAM and big-GPU oriented "
+        "(RTX 3090 24 GB, 4090 24 GB, 5090 32 GB class); not aimed at "
+        "16 GB cards",
+        "upstream qwengine weight packs (exact 2.0 format list not "
+        "verified by Saint)",
+        "DFlash2 plus suffix cache (~40% suffix-cache hit rate on repeated "
+        "code, project-reported)",
+        "Qwengine 2.0 on high-VRAM NVIDIA cards (3090/4090/5090) running "
+        "repeated code or agent loops where suffix cache hits; NOT directly "
+        "comparable to 16 GB cards",
+        "https://github.com/satellitedown/qwengine",
+        note="Qwengine 2.0 is catalog/advice-only and not live-benchmarked on "
+             "Linux by Saint. NVIDIA-only and big-GPU oriented (3090/4090/"
+             "5090): its speed numbers are not directly comparable to 16 GB "
+             "cards. The ~40% suffix-cache hit rate on repeated code is "
+             "project-reported, so gains shrink on fresh or non-repeating "
+             "prompts. " + QWENGINE_GUARD),
     _row("basalt", SPECIALIZED, "community",
-         "NVIDIA Blackwell only (sm_120 consumer, sm_121 Spark); Linux and "
-         "Windows x64; experts in system RAM; optional multi-GPU",
-         "own .basalt NVFP4 packs (GGUF mentioned in README)",
-         "DFlash2 auto-selected on Qwen4",
-         "Blackwell cards (5070 Ti and up, 5090), multi-model, Qwen4 "
-         "DFlash2",
+         "NVIDIA Blackwell (sm_120 consumer incl. RTX 5060 Ti 16 GB, sm_121 "
+         "Spark); Linux and Windows x64; experts in system RAM; optional "
+         "multi-GPU. Basalt 0.9.0 Mistral 5 Nano needs ~47 GB system RAM",
+         "own .basalt NVFP4 packs (GGUF mentioned in README); Basalt 0.9.0 "
+         "Mistral 5 Nano pack at huggingface.co/jesdga/Mistral-5-Nano-Basalt",
+         "DFlash2 auto-selected on Qwen4; Basalt 0.9.0 combines expert "
+         "offloading with speculative decoding on Mistral 5 Nano",
+         "Blackwell cards (5070 Ti and up, 5090) for live-verified Qwen4 "
+         "packs; reported Basalt 0.9.0 Mistral 5 Nano (95B) at ~80 tok/s "
+         "chat / ~143 tok/s structured output on an RTX 5060 Ti 16 GB VRAM "
+         "(needs ~47 GB system RAM for expert weights)",
          "https://github.com/jesdga95/basalt",
-         note="MIT; multi-model scope incl. Qwen4-35B-A3B and Qwen3.8-27B"),
+         note="MIT; github.com/jesdga95/basalt. Live-verified on Saint (Laplace): "
+              "Qwen4-35B-A3B NVFP4 and STQ packs. Catalog/advice-only, NOT "
+              "live-benchmarked by Saint: Basalt 0.9.0 running Mistral 5 Nano "
+              "(95B, pack huggingface.co/jesdga/Mistral-5-Nano-Basalt) at ~80 "
+              "tok/s chat and ~143 tok/s structured output on an RTX 5060 Ti "
+              "16 GB VRAM via expert offloading plus speculative decoding. "
+              "Honest caveat: requires ~47 GB of system RAM for expert "
+              "weights, so it will NOT fit in 14-16 GB RAM machines like "
+              "Laplace without huge swap (which would kill speed)."),
     _row("strata", SPECIALIZED, "specialized/community",
-         "CUDA (5090 tested; a 16 GB tier exists)",
-         "curated pack (Q4-lite) for Qwen4-35B-A3B and a prior-gen model",
+         "CUDA (5090 tested; a 16 GB tier exists); Strata 0.2.36 runs large "
+         "MoE models like Mistral 5 Nano on 8 GB+ GPUs",
+         "curated pack (Q4-lite) for Qwen4-35B-A3B and a prior-gen model; "
+         "Mistral 5 Nano support in Strata 0.2.36",
          "MTP; DFlash2 per user posts",
-         "decode-bound chat and agents on 5090/3090; weak for huge prompts "
-         "and on a 16 GB Balanced profile (issue 7953)",
+         "decode-bound chat and agents on 5090/3090; Strata 0.2.36 reported "
+         "to run large MoE models like Mistral 5 Nano on 8 GB+ GPUs with "
+         "long context; earlier 16 GB Balanced profile weak on huge prompts "
+         "(issue 7953)",
          "https://github.com/Niko1221/Strata",
-         note="license unverified; the engine Bojie Li's reproduction used"),
+         note="license unverified; the engine Bojie Li's reproduction used. "
+              "Strata 0.2.36 support for Mistral 5 Nano on 8 GB+ GPUs with "
+              "long context is a project-reported update: catalog/advice-only, "
+              "not live-benchmarked by Saint. Pros: large MoE on 8 GB+ VRAM "
+              "with long context. Cons: 8 GB+ long-context speeds unverified "
+              "here and curated packs change output."),
     _row("seppia", SPECIALIZED, "specialized",
          "sm_86, sm_89, sm_120 prebuilts; Windows and Linux; 1M context on "
          "24 GiB",

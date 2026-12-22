@@ -38,6 +38,12 @@ NGRAM_RAM_LABEL = "observed single-run community result, not a guarantee"
 
 PREFIX_LABEL = "output-neutral"
 
+# Catalog/advice-only warning: not a live measurement on this machine.
+TREE_DRAFT_LONG_CONTEXT_NOTE = (
+    "tree-based speculative decoding can slow down at long context "
+    "(32K-40K+ tokens) unless context KV attention is separated from "
+    "the draft-tree mask")
+
 
 def ngram_ram_residency_hint(spec_type=None, config=None):
     """The Qwen4 n-gram RAM residency hint.
@@ -159,10 +165,10 @@ LAY = {
         "Loads its own NVFP4 file, not the current GGUF, so output changes. Needs 24 GB or more of VRAM, more than this card has. Single author. Saint only ever suggests the untouched base weights, never the default edited checkpoint.",
         "Suits a 24 GB or larger card running Qwen4-35B-A3B where a small output change is acceptable. Skip it on this machine; " + _NOT_MEASURED + "."),
     "engine:basalt": _lay(
-        "An engine for Blackwell-generation NVIDIA cards that keeps MoE experts in system RAM and serves its own .basalt weight packs.",
-        "Verified on this machine: after the Dec 14 reboot the NVFP4 pack of Qwen4-35B-A3B reached 276.05 tok/s on the SVG+JS prompt under a 13 GiB memory cap (run p31b-cap13g-20261214-025106), and the all-VRAM STQ 2.75-bit pack reached 322.5 with identical output across reps; the STQ 3.0-bit pack measured 273.7 on Dec 12 before the reboot.",
-        "Blackwell cards (compute capability 12.x) on Linux only. Its own weight packs change output versus the current GGUF, so it stays opt-in and labeled. Smaller packs are faster but agree with the full model's top token less often (93.7, 91.2 and 90.0 percent).",
-        "Suits a Blackwell card running Qwen4-35B-A3B where a labeled output change is acceptable. Skip it on older cards or when the output must stay token-identical."),
+        "An engine for Blackwell-generation NVIDIA cards that keeps MoE experts in system RAM and serves its own .basalt weight packs; Basalt 0.9.0 (github.com/jesdga95/basalt, pack huggingface.co/jesdga/Mistral-5-Nano-Basalt) also runs Mistral 5 Nano (95B).",
+        "Verified on this machine: after the Dec 14 reboot the NVFP4 pack of Qwen4-35B-A3B reached 276.05 tok/s on the SVG+JS prompt under a 13 GiB memory cap (run p31b-cap13g-20261214-025106), and the all-VRAM STQ 2.75-bit pack reached 322.5 with identical output across reps. Reported for Basalt 0.9.0 (catalog/advice-only, not live-benchmarked by Saint): Mistral 5 Nano (95B) at about 80 tok/s chat and about 143 tok/s structured output on an RTX 5060 Ti 16 GB VRAM by combining expert offloading with speculative decoding.",
+        "Basalt 0.9.0 Mistral 5 Nano requires about 47 GB of system RAM for expert weights, so it will NOT fit in 14-16 GB RAM machines like Laplace without huge swap (which would slow it down sharply). Blackwell cards (compute capability 12.x) on Linux for the verified packs; its own weight packs change output versus the current GGUF. Smaller packs agree with the full model's top token less often (93.7, 91.2 and 90.0 percent).",
+        "Suits a Blackwell card running Qwen4-35B-A3B (live-verified here), or a 16 GB RTX 5060 Ti paired with roughly 48 GB or more of system RAM for the Basalt 0.9.0 Mistral 5 Nano 95B setup (reported, catalog/advice-only). Skip on 14-16 GB RAM machines like Laplace or when output must stay token-identical."),
     "engine:vllm": _lay(
         "A Python serving engine built to run many requests at the same time.",
         "Strong when several users or agent loops share one model. Automatic prefix caching helps repeated long prompts. Supports NVFP4 and FP8 weight files, per the Dec 11 2026 research pass.",
@@ -249,10 +255,10 @@ LAY = {
         "Meant for edge devices, not desktop GPUs, and its weight format is unverified in the same pass. " + _NOT_MEASURED + ".",
         "Suits Jetson-class edge devices. Skip it on a desktop card."),
     "engine:strata": _lay(
-        "A per-model engine with a curated weight pack for Qwen4-35B-A3B and one prior-gen model.",
-        "Tuned for decode-bound chat and agents on 5090 and 3090 cards, per the Dec 11 2026 research pass.",
-        "Weak for huge prompts and on the 16 GB Balanced profile (issue 7953 in the same pass). License unverified. Its curated pack changes output. " + _NOT_MEASURED + ".",
-        "Suits a 5090 or 3090 running supported models for chat and agents. Skip it for long prompts or a 16 GB card."),
+        "A curated local inference engine with weight packs for Qwen4-35B-A3B and prior-gen models, plus Strata 0.2.36 support for large MoE models like Mistral 5 Nano on 8 GB or more of VRAM.",
+        "Tuned for decode-bound chat and agents on 5090 and 3090 cards per the Dec 11 2026 research pass. Strata 0.2.36 is reported to run large MoE models like Mistral 5 Nano on 8 GB+ GPUs with long context (catalog/advice-only, not live-benchmarked by Saint).",
+        "The earlier 16 GB Balanced profile was weak for huge prompts (issue 7953 in the Dec 11 pass), and 8 GB+ long-context runs of Mistral 5 Nano on Strata 0.2.36 are project-reported rather than measured by Saint here. Its curated pack changes output, and license terms should be checked upstream. " + _NOT_MEASURED + " for Strata 0.2.36.",
+        "Suits a 5090 or 3090 for chat and agents, or an 8 GB+ VRAM GPU owner willing to test Strata 0.2.36 Mistral 5 Nano with long context. Treat the 8 GB+ Mistral 5 Nano claim as advice-only until measured on your own card."),
     "engine:seppia": _lay(
         "A beta engine that reaches 1M tokens of context on a 24 GB card with its own KV compression.",
         "Very long context on modest VRAM, and it reads GGUF or EXL3 weights without conversion, per the Dec 11 2026 research pass.",
@@ -313,8 +319,8 @@ LAY = {
     "method:speculative_drafting": _lay(
         "A drafter guesses the next few tokens and the target model verifies them, so accepted guesses cost almost nothing.",
         "Faster decode when the guesses land; every kept token is the target's own greedy token, and the ngram-mod level measured token-identical on 6 out of 6 prompts in the Dec 10 one-repetition sweep, a result that did not repeat in P14 and P5.",
-        "On a MoE model each drafted token the target checks pulls more experts through memory, so a verify step costs more than a plain step; long drafts can lose; and the Dec 10 identity result did not repeat in the later 3-repetition P14 and P5 runs, so it is unproven and off the lossless Update 2 bar. Needs a restart.",
-        "Suits decode-bound chat with decent acceptance. Skip it when measured acceptance stays below break-even; the draft guard then says off."),
+        "On a MoE model each drafted token the target checks pulls more experts through memory, so a verify step costs more than a plain step; long drafts can lose; and the Dec 10 identity result did not repeat in the later 3-repetition P14 and P5 runs, so it is unproven and off the lossless Update 2 bar. Also, " + TREE_DRAFT_LONG_CONTEXT_NOTE + ". Needs a restart.",
+        "Suits decode-bound chat with decent acceptance at moderate context lengths. Skip it when measured acceptance stays below break-even, or at 32K-40K+ context when context KV attention is not separated from the draft-tree mask."),
 
     # ---------------- knobs (knobs.py) ------------------------------------
     "knob:verify_width": _lay(
@@ -556,6 +562,21 @@ LAY.update({
         "Frees significant memory during generation which can allow longer contexts or larger models on the same hardware, and it is opt-in so you only use it when you want the memory savings.",
         "It changes output compared to the standard KV cache, it needs an engine build that has it (the atomic llama.cpp fork), it cannot stack with another KV cache type or attention change because they share the same KV layout lane, and it is not measured on this machine yet.",
         "Suits someone who needs more context or a larger model on limited memory and accepts that output will differ; skip it when output must stay token-identical or when your engine build does not include TurboQuant support."),
+    "engine:ult": _lay(
+        "Ult v0.2 is a Windows-first fast local inference engine whose C++ server is currently Windows-focused, with project-reported about 60 tok/s on Qwen4-35B-A3B and fast speculative decoding on small models.",
+        "Reported fast local decode (about 60 tok/s on Qwen4-35B-A3B) and fast speculative decoding on small models; this entry is catalog/advice-only and the numbers come from project reports, not Saint measurements.",
+        "The C++ server is Windows-focused right now, Linux support is not live-benchmarked by Saint, and real speed depends on GPU, weight format and draft acceptance. Catalog/advice-only: not live-benchmarked on Linux yet, and " + _NOT_MEASURED + ".",
+        "Suits Windows users who want to try a fast C++ local server themselves; Linux users should treat it strictly as advice-only until it is benchmarked on Linux. Skip it if you need Saint-verified Linux numbers today."),
+    "engine:qwengine-2": _lay(
+        "Qwengine 2.0 is a high-VRAM NVIDIA-only inference engine using DFlash2 plus a suffix cache, aimed at big GPUs like the RTX 3090, 4090 and 5090.",
+        "DFlash2 drafting plus suffix caching helps repeated code and agent loops, with a project-reported ~40% suffix-cache hit rate on repeated code; catalog/advice-only and " + _NOT_MEASURED + ".",
+        "NVIDIA-only and big-GPU oriented (24 to 32 GB VRAM cards like 3090/4090/5090), so its results are not directly comparable to 16 GB cards; a ~40% suffix-cache hit rate also means the benefit drops when code or context does not repeat. Catalog/advice-only and not live-benchmarked on Linux by Saint.",
+        "Suits owners of 24 GB or larger NVIDIA cards running repetitive coding or agent workloads. Skip it on 16 GB cards or non-NVIDIA hardware. Saint never recommends the default abliterated qwengine checkpoint; only untouched base weights via --model-dir may ever be suggested."),
+    "hint:tree_draft_long_context": _lay(
+        "A policy warning that tree-based speculative decoding can lose speed once the conversation reaches long context (32K-40K+ tokens).",
+        "It keeps you from turning on tree drafting and accidentally getting slower decode at long context, and points to separating context KV attention from the draft-tree mask as the fix.",
+        "Verify passes over draft trees attend over the whole KV cache plus candidate tree branches; when context KV attention is not separated from the draft-tree mask, long 32K-40K+ contexts inflate attention work per verify step. Advice-only policy note, " + _NOT_MEASURED + ".",
+        "Anyone using or recommending tree-based drafting (for example DFlash2 trees or EAGLE trees) on long prompts; skip tree drafting at 32K-40K+ tokens unless the engine separates context KV attention from the draft-tree mask."),
     "method:thinking_budget": _lay(
         "A runtime cap or nudge on how long a reasoning model thinks before answering, set with the server flag --reasoning-budget N (a token budget for thinking) or a --logit-bias on the end-of-thinking token.",
         "Shorter thinking means a faster finished answer, it requires zero weight edits to the model, it is opt-in and easy to undo by restarting without the flag, and it applies at server start so no mid-session changes are needed.",
@@ -670,8 +691,17 @@ LAY_EXPLANATIONS = {
         "It can help supported Qwen4 users because its engine and weight pack are tailored to that model.",
         "Its specialized kernels, NVFP4 weights, DFlash2, and prefix cache target Qwen4 inference; performance is not measured on this machine."),
     "engine:basalt": (
-        "It can help a supported Blackwell setup by running model packs designed for that GPU generation.",
-        "Basalt places experts and uses pack-specific kernels for Blackwell; the cited results are workload-specific and do not establish a general speedup."),
+        "It can help a Blackwell setup run large MoE models by keeping experts in system RAM, and Basalt 0.9.0 reportedly runs Mistral 5 Nano 95B on a 16 GB RTX 5060 Ti via expert offloading plus speculative decoding.",
+        "Basalt uses pack-specific Blackwell kernels and host-RAM expert offload; Qwen4 numbers are live-verified here, while Basalt 0.9.0 Mistral 5 Nano (about 80 tok/s chat, 143 tok/s structured, ~47 GB RAM needed) is author-reported and not live-benchmarked by Saint."),
+    "engine:ult": (
+        "It can give Windows users a fast local C++ inference option with reported strong decode and small-model speculative speed.",
+        "Ult v0.2 uses a native C++ server with speculative decoding; its ~60 tok/s Qwen4-35B-A3B figure is project-reported, Windows-focused, and not measured or live-benchmarked on Linux by Saint."),
+    "engine:qwengine-2": (
+        "It can speed up repeated-code workloads on high-VRAM NVIDIA cards through DFlash2 and suffix cache hits.",
+        "Qwengine 2.0 pairs DFlash2 drafting with a cross-request suffix cache (reported ~40% hit rate on repeated code); it targets 3090/4090/5090-class VRAM, is catalog/advice-only, and is not measured by Saint."),
+    "hint:tree_draft_long_context": (
+        "It helps you avoid slower decoding at long context when using tree-based speculative drafting.",
+        "Draft-tree verification must mask KV positions across context and tree branches; without separating context KV attention from the draft-tree mask, attention cost grows at 32K-40K+ tokens. This warning is advice-only and not measured on this machine."),
     "engine:vllm": (
         "It can help when many requests share a server because it is designed to serve them together.",
         "Continuous batching and automatic prefix caching can reuse accelerator work across requests; performance is not measured on this machine."),
@@ -724,8 +754,8 @@ LAY_EXPLANATIONS = {
         "It can help edge-device users because it targets Jetson-class hardware rather than desktop servers.",
         "Its runtime targets embedded NVIDIA accelerators and their resource limits; desktop performance is not measured here."),
     "engine:strata": (
-        "It can help supported chat workloads because its curated engine and packs target those models and GPUs.",
-        "The curated runtime targets decode-bound workloads; long-prompt behavior and performance are not measured on this machine."),
+        "It can help supported chat workloads, and Strata 0.2.36 is reported to run large MoE models like Mistral 5 Nano on 8 GB+ GPUs with long context.",
+        "The curated runtime targets decode-bound workloads; the Strata 0.2.36 Mistral 5 Nano 8 GB+ long-context capability is catalog/advice-only and its performance is not measured on this machine."),
     "engine:seppia": (
         "It can help users who need unusually long prompts to fit on a modest-memory GPU.",
         "Its KV compression reduces cache residency per token, increasing feasible context; stability and speed are not measured here."),

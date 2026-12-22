@@ -25,10 +25,12 @@ class TestCatalogCounts(unittest.TestCase):
         # row and the unverified watch-list row folded out), plus the
         # P17 additions (Buckwell, Atomic Chat fork, PrismML fork, MLX-VLM)
         # and five explicit additions from the engine lineup (ollama, lm-studio,
-        # mlx-lm, localai, tgi), so the counts are 25 + 15 = 40.
-        self.assertEqual(len(catalog.GENERAL_ENGINES), 25)
-        self.assertEqual(len(catalog.SPECIALIZED_ENGINES), 15)
-        self.assertEqual(len(catalog.CATALOG), 40)
+        # mlx-lm, localai, tgi), plus Ult v0.2 in general and Qwengine 2.0
+        # in specialized (Dec 22 2026 catalog additions), so the counts are
+        # 26 + 16 = 42.
+        self.assertEqual(len(catalog.GENERAL_ENGINES), 26)
+        self.assertEqual(len(catalog.SPECIALIZED_ENGINES), 16)
+        self.assertEqual(len(catalog.CATALOG), 42)
 
     def test_names_are_unique_and_scoped(self):
         names = [r["name"] for r in catalog.CATALOG]
@@ -114,9 +116,9 @@ class TestAdviceOnly(unittest.TestCase):
         out = engine_recommender.semi_trusted_catalog()
         self.assertIn("advice only", out["advice"])
         self.assertIn("never installs", out["advice"])
-        self.assertEqual(len(out["general"]), 25)
-        self.assertEqual(len(out["specialized"]), 14)
-        self.assertIn("25 general-purpose + 14 specialized/per-model",
+        self.assertEqual(len(out["general"]), 26)
+        self.assertEqual(len(out["specialized"]), 15)
+        self.assertIn("26 general-purpose + 15 specialized/per-model",
                       out["text"])
         self.assertIn("qwengine", out["text"])
         self.assertIn("--model-dir", out["text"])
@@ -127,7 +129,7 @@ class TestAdviceOnly(unittest.TestCase):
         sensor = {"os": "linux", "features": {"basalt": True}}
         out = engine_recommender.semi_trusted_catalog(sensor)
         self.assertIn("buckwell", out["text"])
-        self.assertIn("25 general-purpose + 15 specialized/per-model",
+        self.assertIn("26 general-purpose + 16 specialized/per-model",
                       out["text"])
         self.assertTrue(any(row["name"] == "buckwell"
                             for row in out["specialized"]))
