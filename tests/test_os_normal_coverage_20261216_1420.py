@@ -588,6 +588,8 @@ class NormalOutputCoverageTests(unittest.TestCase):
             ("cli-ui",): self.run_cli_ui_nontty,
             ("describe",): lambda n: self.run_cli(["describe"], n),
             ("ascend",): lambda n: self.run_cli(["ascend"], n),
+            ("studio",): lambda n: self.run_cli(
+                ["studio", "--summary", "--no-scan", "--model", g], n),
             ("share",): lambda n: self.run_cli(["share", "--no-plan"], n),
             ("import",): lambda n: self.run_cli(["import", self.saint_code], n),
         }

@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, graph-bar, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, autofit, speedcheck, ab33-replay, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, loop-plan, loop-drafting, memtruth, output-labels, identity, optane-snapshot, optane-experts, cliff-replay, profile-slow, profile-store, specdecode, restart-manager, metrics-source, dio-check, headroom, draft-policy, spec-candidates, cost-model, spec-policy, spec-run, time-to-answer, speed-levers, turboquant, upgrade-stacker, prompt-cache, reuse-hints, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, buckwell, cli-ui, cuda-runtime-check, ascend. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, graph-bar, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, autofit, speedcheck, ab33-replay, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, loop-plan, loop-drafting, memtruth, output-labels, identity, optane-snapshot, optane-experts, cliff-replay, profile-slow, profile-store, specdecode, restart-manager, metrics-source, dio-check, headroom, draft-policy, spec-candidates, cost-model, spec-policy, spec-run, time-to-answer, speed-levers, turboquant, upgrade-stacker, prompt-cache, reuse-hints, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, buckwell, cli-ui, cuda-runtime-check, ascend, studio. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -311,9 +311,17 @@ START_EXAMPLES = """examples:
 """
 
 UI_EXAMPLES = """examples:
-  saint-tuner ui
-  saint-tuner ui --port 9000 --no-browser
-  saint-tuner ui --open
+  saint-tuner cli-ui
+  saint-tuner studio
+  saint-tuner ui --port 9000
+"""
+
+STUDIO_EXAMPLES = """examples:
+  saint-tuner studio
+  saint-tuner studio --model ~/models/model.gguf --summary
+  saint-tuner studio --model ~/models/moe.gguf --moe --context 8192 --cpu-layers 14 --json
+  saint-tuner studio --model ~/models/dense.gguf --dense --gpu-layers 28 --export-spec
+  saint-tuner studio --include-hardware --qr --summary
 """
 
 CLI_UI_EXAMPLES = """examples:
@@ -338,8 +346,11 @@ def prog_name():
     return base if base in ("saint-tuner", "saint-observer") else "saint-tuner"
 
 
-TOP_DESCRIPTION = """Saint (v0.2.0): the multi-engine, multi-OS tool for local inference. Manual start.
+TOP_DESCRIPTION = """Saint (v0.2.0): terminal-native multi-engine, multi-OS tool for local inference.
 
+Run saint or Saint on a terminal to open the interactive terminal menu (Auto-Ascend,
+Custom Build Studio via 'saint studio', and offline Import and Inspect via 'saint import').
+When stdin or stdout is not a terminal, bare saint prints this CLI help and exits.
 Multi-engine: Saint recommends and checks engines through the engine recommender, the
 engine catalog and the engine adapters, not only llama.cpp. Linux is verified live; Windows
 and macOS are simulated until after release, and Saint says so.
@@ -393,7 +404,7 @@ def usage_error_os_notes(argv):
     try:
         from . import oslayer
         if command in ("npu-check", "igpu-check", "cpu-topology", "nvfp4-hints",
-                       "loop-plan", "loop-drafting", "output-labels", "identity", "headroom", "draft-policy", "cost-model", "autofit", "spec-candidates", "speedcheck", "ab33-replay", "spec-policy", "reuse-hints", "graph-bar", "cuda-runtime-check", "ascend", "share", "import"):
+                       "loop-plan", "loop-drafting", "output-labels", "identity", "headroom", "draft-policy", "cost-model", "autofit", "spec-candidates", "speedcheck", "ab33-replay", "spec-policy", "reuse-hints", "graph-bar", "cuda-runtime-check", "ascend", "studio", "share", "import"):
             sensor = oslayer.detect(which=lambda _name: None,
                                     read_text=lambda _path: None,
                                     run=lambda _argv: None)
@@ -512,6 +523,9 @@ def usage_error_os_notes(argv):
             return joined(oslayer.engine_notes(sensor))
         if command == "ascend":
             return joined(oslayer.engine_notes(sensor))
+        if command == "studio":
+            from . import terminal_studio
+            return joined(terminal_studio.os_studio_notes(sensor))
         if command in ("share", "import"):
             return joined([oslayer.detected_os_phrase(sensor)] + list(oslayer.engine_notes(sensor)))
         if command == "buckwell":
@@ -1138,20 +1152,13 @@ def build_parser(prog=None):
                     help="where --apply writes (default: $SAINT_STATE_DIR, else "
                          "$XDG_STATE_HOME/saint-inference-tuner/apply)")
 
-    ui = sp.add_parser("ui", help="local web UI (manual start, loopback only, zero external resources)",
-                       description="Serve the Saint web UI from the Python standard library only: one page with "
-                                   "your hardware and models, the guided plan, the memory size slider, the "
-                                   "Basalt knob controls, the "
-                                   "measured base vs update 1 "
-                                   "vs update 2 table, profile-slow, roofline, cliff-replay, the gpu-unlock "
-                                   "advisor (commands revealed only after a checkbox) and a sanitize-and-preview "
-                                   "export. It binds 127.0.0.1 unless you pass --allow-non-local, serves no file "
-                                   "from disk, never deletes "
-                                   "anything, and never runs a printed command; the only writes it can make "
-                                   "are the memory size setting and the Basalt knob settings, and only "
-                                   "after your confirm in the page. "
-                                   "Manual start only; nothing is "
-                                   "enabled on boot. Stop with Ctrl-C. Exit code: 0 ok, 2 bad input.",
+    ui = sp.add_parser("ui", help="legacy manual loopback preview command (terminal menu is the default)",
+                       description="Legacy manual-only local preview command kept for compatibility. "
+                                   "The primary Saint v0.2.0 interface is the terminal menu (saint, saint "
+                                   "cli-ui, saint studio, saint ascend). This loopback-only command binds "
+                                   "127.0.0.1 by default, serves no file from disk, and never deletes "
+                                   "anything. Its optional settings writes require confirmation in the page. "
+                                   "Nothing is enabled on boot. Stop with Ctrl-C. Exit code: 0 ok, 2 bad input.",
                        epilog=_ex(UI_EXAMPLES, prog), formatter_class=_Fmt)
     ui.add_argument("--host", default="127.0.0.1", metavar="HOST",
                     help="address to bind (default: %(default)s; only 127.0.0.1, localhost or ::1 "
@@ -2129,6 +2136,66 @@ def build_parser(prog=None):
     ad.add_argument("--full", action="store_true",
                     help="print the full per-check detail and technical values")
 
+    from . import terminal_studio as _tstudio
+    st = sp.add_parser(
+        "studio",
+        help="interactive Custom Build Studio with live tradeoff bars and reproducible specs",
+        description=("Explore and dial in a custom model build in the terminal: model selection, "
+                     "MemoryMax RAM cap, context length, stock f16 KV vs opt-in q8_0/q4_0 KV "
+                     "(changes output), GPU/CPU layer split (MoE -ngl 99 --n-cpu-moe N; dense "
+                     "-ngl N with zero --n-cpu-moe), and engine comparison across the 42-engine "
+                     "catalog. Redraws VRAM fit, RAM/SSD spill and context-cliff tradeoff bars. "
+                     "Exports deterministic JSON manifests with SHA-256 spec digests and offline "
+                     "SAINT1 codes that omit hardware specs, paths, usernames and hostnames by "
+                     "default. Linux is live-verified; Windows and macOS are simulated; unknown "
+                     "OS prints: Saint could not confirm support on this machine, so it will "
+                     "not recommend this."),
+        epilog=_ex(STUDIO_EXAMPLES, prog), formatter_class=_Fmt)
+    st.add_argument("--model", default=None, metavar="PATH",
+                    help="explicit model file (GGUF header read read-only when present)")
+    st.add_argument("--dirs", action="append", default=None, metavar="DIR",
+                    help="extra folder to scan for local models (repeatable)")
+    st.add_argument("--no-scan", action="store_true",
+                    help="skip local model directory scan and use --model or defaults")
+    mode_grp = st.add_mutually_exclusive_group()
+    mode_grp.add_argument("--moe", dest="moe", action="store_true", default=None,
+                          help="treat model as MoE and use -ngl 99 --n-cpu-moe N")
+    mode_grp.add_argument("--dense", dest="moe", action="store_false",
+                          help="treat model as dense and emit -ngl N with zero --n-cpu-moe")
+    st.add_argument("--context", type=int, default=None,
+                    choices=list(_tstudio.CONTEXT_CHOICES), metavar="TOKENS",
+                    help="context tokens: 2048, 4096, 8192, 16384, 32768 or 65536")
+    st.add_argument("--memory-cap-gib", "--cap-gib", type=float, default=None, metavar="GIB",
+                    help="MemoryMax RAM cap in GiB (wraps Linux launch in systemd-run scope)")
+    st.add_argument("--kv-type", default=None, choices=list(_tstudio.KV_CHOICES), metavar="KV",
+                    help="KV cache type: f16 stock default, q8_0 or q4_0 (changes output)")
+    st.add_argument("--quant-label", default=None, metavar="QUANT",
+                    help="weight quant label (default: model quant; alternate quant changes output)")
+    st.add_argument("--gpu-layers", type=int, default=None, metavar="N",
+                    help="dense model -ngl GPU layer count")
+    st.add_argument("--cpu-layers", type=int, default=None, metavar="N",
+                    help="MoE model --n-cpu-moe CPU expert layer count")
+    st.add_argument("--engine", default=None, choices=list(_tstudio.ENGINE_NAMES), metavar="NAME",
+                    help="engine from the 42-engine catalog (default: llama.cpp)")
+    st.add_argument("--ssd-streaming", action="store_true",
+                    help="force MoE SSD expert streaming mode for tradeoff exploration")
+    st.add_argument("--include-hardware", action="store_true",
+                    help="opt-in: include GPU name, VRAM, RAM and OS summary in the SAINT1 code")
+    st.add_argument("--technical", action="store_true",
+                    help="show canonical profile and technical detail")
+    st.add_argument("--summary", action="store_true",
+                    help="print one non-interactive Studio summary with tradeoff bars and exit")
+    st.add_argument("--json", action="store_true",
+                    help="print one deterministic JSON manifest on stdout and exit")
+    st.add_argument("--export-spec", action="store_true",
+                    help="print the reproducible JSON spec manifest (with SAINT1 code) and exit")
+    st.add_argument("--qr", action="store_true",
+                    help="include Unicode half-block terminal QR for the SAINT1 code")
+    st.add_argument("--vram-gib", type=float, default=None, metavar="GIB",
+                    help="lab planning override for total VRAM GiB (estimates only, not exported by default)")
+    st.add_argument("--ram-gib", type=float, default=None, metavar="GIB",
+                    help="lab planning override for total RAM GiB (estimates only, not exported by default)")
+
     sh = sp.add_parser(
         "share",
         help="offline SAINT1-... setup code and QR SVG from the Ascend plan (zero network)",
@@ -2952,6 +3019,9 @@ def _main(argv=None):
         return _engine_catalog_main(a, ap)
     if cmd == "ascend":
         return _ascend_main(a, ap)
+    if cmd == "studio":
+        from . import terminal_studio
+        return terminal_studio.cmd_studio(a)
     if cmd == "share":
         from . import share_profile
         return share_profile.cmd_share(a)
@@ -3106,29 +3176,15 @@ def _graphical_desktop_available(env=None):
 
 
 def _boot_web_start_menu(out=None):
-    from . import web_ui
-    out = out if out is not None else sys.stdout
-    host = "127.0.0.1"
-    port = int(getattr(web_ui, "DEFAULT_PORT", 8765))
-    url = "http://%s:%d/" % (host, port)
-    print("Saint v0.2.0 - Boot-Up Web Start Menu", file=out)
-    print("Local URL: %s" % url, file=out)
-    print("Press Ctrl+C to stop", file=out)
-    serve_args = argparse.Namespace(
-        host=host, port=port, dirs=None, allow_non_local=False,
-        launch_browser=True, no_browser=False)
-    return web_ui.serve(serve_args, out=out)
+    """Deprecated compatibility name; bare start now opens only the terminal UI."""
+    return _main(["cli-ui"])
 
 
 def _dispatch_bare_start(flags):
     flags = list(flags or [])
-    force_cli = ("--cli" in flags) or ("--no-browser" in flags)
     stdin_tty = sys.stdin is not None and sys.stdin.isatty()
     stdout_tty = sys.stdout is not None and sys.stdout.isatty()
-    if (not force_cli and stdin_tty and stdout_tty
-            and _graphical_desktop_available()):
-        return _boot_web_start_menu()
-    if force_cli or (stdin_tty and stdout_tty):
+    if stdin_tty and stdout_tty:
         return _main(["cli-ui"])
     return _main([])
 

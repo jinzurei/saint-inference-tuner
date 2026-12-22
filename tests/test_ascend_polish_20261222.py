@@ -335,32 +335,22 @@ def test_graphical_desktop_helper_rules():
 
 
 @pytest.mark.parametrize("program", ["saint", "Saint"])
-def test_bare_gui_invocation_boots_web_menu_and_opens_browser(monkeypatch, program, capsys):
+def test_bare_gui_invocation_boots_terminal_menu_only(monkeypatch, program):
+    from saint_observer import cli_ui
     monkeypatch.setattr(sys, "argv", [program])
     monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
     monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    monkeypatch.setenv("DISPLAY", ":0")
+    monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-1")
     monkeypatch.setattr(cli, "_graphical_desktop_available", lambda: True)
-    seen = {}
-
-    class FakeServer:
-        server_address = ("127.0.0.1", 8765)
-
-        def serve_forever(self, poll_interval):
-            raise KeyboardInterrupt
-
-        def server_close(self):
-            pass
-
-    opened = []
-    monkeypatch.setattr(web_ui, "make_server", lambda *a, **kw: FakeServer())
-    monkeypatch.setattr(web_ui, "default_deps", lambda dirs=None: {})
-    monkeypatch.setattr(web_ui, "open_browser", lambda url: opened.append(url))
+    cli_seen, web_seen, browser_seen = [], [], []
+    monkeypatch.setattr(cli_ui, "cmd_cli_ui", lambda a: cli_seen.append(a) or 0)
+    monkeypatch.setattr(web_ui, "serve", lambda *a, **kw: web_seen.append(a) or 0)
+    monkeypatch.setattr(web_ui, "open_browser", lambda url: browser_seen.append(url))
     rc = cli.main(None)
     assert rc == 0
-    out = capsys.readouterr().out
-    assert "http://127.0.0.1:8765/" in out
-    assert "Press Ctrl+C to stop" in out
-    assert opened == ["http://127.0.0.1:8765/"]
+    assert len(cli_seen) == 1 and cli_seen[0].command == "cli-ui"
+    assert web_seen == [] and browser_seen == []
 
 
 @pytest.mark.parametrize("argv", [["--cli"], ["--no-browser"], ["Saint"]])
@@ -382,17 +372,18 @@ def test_bare_cli_flags_and_headless_fallback_to_cli_ui(monkeypatch, argv):
         assert seen == [["cli-ui"]]
 
 
-def test_bare_gui_serve_flag_and_subcommand_ascend_direct(monkeypatch):
+def test_bare_gui_never_serves_and_subcommand_ascend_direct(monkeypatch):
+    from saint_observer import cli_ui
     monkeypatch.setattr(sys, "argv", ["Saint"])
     monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
     monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
     monkeypatch.setattr(cli, "_graphical_desktop_available", lambda: True)
-    served = []
+    served, seen = [], []
     monkeypatch.setattr(web_ui, "serve", lambda args, out=None: served.append(args) or 0)
+    monkeypatch.setattr(cli_ui, "cmd_cli_ui", lambda a: seen.append(a.command) or 0)
     assert cli.main(None) == 0
-    assert len(served) == 1
-    assert served[0].host == "127.0.0.1"
-    assert served[0].launch_browser is True and served[0].no_browser is False
+    assert served == []
+    assert seen == ["cli-ui"]
 
     from saint_observer import why_coverage
     assert "ascend" in why_coverage.SELF_EXPLAINED
