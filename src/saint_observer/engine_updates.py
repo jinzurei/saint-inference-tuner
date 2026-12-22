@@ -3,15 +3,19 @@
 Offline-first by construction: importing this module or running normal Saint
 commands never contacts the network. Only an explicit update check (CLI
 ``saint check-updates`` / ``saint engines --check-updates`` or the confirmed
-terminal menu entry) calls ``scan`` with network allowed. Uses stdlib urllib
-only, never installs or edits the catalog, and never deletes files.
+terminal menu entry) calls ``scan`` with network allowed. Network fetches use
+stdlib urllib only; local versions come from package metadata or read-only
+known-binary ``--version`` probes. Never installs or edits the catalog, and
+never deletes files.
 """
+import glob
 import importlib.metadata
 import json
 import os
 import re
 import shutil
 import socket
+import subprocess
 import sys
 import textwrap
 import time
@@ -24,12 +28,22 @@ from .engines import catalog as engine_catalog
 CACHE_TTL_SECONDS = 6 * 60 * 60
 DEFAULT_TIMEOUT = 5.0
 MAX_TIMEOUT = 120.0
+LOCAL_PROBE_TIMEOUT = 2.5
 
 STATUS_UP_TO_DATE = "up to date"
 STATUS_UPDATE_AVAILABLE = "update available"
 STATUS_CATALOG_BEHIND = "catalog behind"
 STATUS_UNAVAILABLE = "offline/unavailable"
 STATUS_NO_CHECK = "no upstream check"
+STATUS_UNPINNED = "upstream checked, catalog unpinned"
+STATUS_NO_RELEASES = "no upstream releases or tags"
+STATUS_NOT_FOUND = "upstream not found"
+
+DEFAULT_LOCAL_BINARIES = {
+    "llama.cpp": ("llama-server", "llama-cli"),
+    "ollama": ("ollama",),
+    "tensorfold": ("tensorfold",),
+}
 
 REPORT_ONLY_NOTE = (
     "Report only: Saint reports upstream releases and never edits the catalog, "
@@ -44,6 +58,10 @@ class UpdateFetchError(Exception):
 
 class RateLimitError(UpdateFetchError):
     """The upstream API reported rate limiting."""
+
+
+class NoReleasesError(UpdateFetchError):
+    """The upstream repository is reachable but has no releases or tags."""
 
 
 def cache_path(env=None):
@@ -88,24 +106,83 @@ def compare_versions(a, b):
 
 
 def _classify(baseline, installed, latest):
-    if _version_numbers(baseline) is not None and compare_versions(baseline, latest) < 0:
+    base_known = _version_numbers(baseline) is not None
+    inst_known = _version_numbers(installed) is not None
+    if base_known and compare_versions(baseline, latest) < 0:
         detail = ("catalog baseline %s is older than upstream latest %s"
                   % (baseline, latest))
-        if (_version_numbers(installed) is not None
-                and compare_versions(installed, latest) < 0):
+        if inst_known and compare_versions(installed, latest) < 0:
             detail += ("; locally installed version %s is also behind"
                        % installed)
         return STATUS_CATALOG_BEHIND, detail
-    if (_version_numbers(installed) is not None
-            and compare_versions(installed, latest) < 0):
-        return STATUS_UPDATE_AVAILABLE, (
-            "installed version %s is older than upstream latest %s"
-            % (installed, latest))
+    if inst_known and compare_versions(installed, latest) < 0:
+        detail = ("installed version %s is older than upstream latest %s"
+                  % (installed, latest))
+        if not base_known:
+            detail += " (catalog baseline is unpinned)"
+        return STATUS_UPDATE_AVAILABLE, detail
+    if not base_known:
+        detail = ("catalog unpinned; upstream %s checked, no catalog currency "
+                  "claim" % latest)
+        if inst_known:
+            detail += " (local %s not behind)" % installed
+        return STATUS_UNPINNED, detail
     return STATUS_UP_TO_DATE, (
         "no newer upstream version than the catalog baseline / local install")
 
 
-def _local_installed_version(name, meta):
+def _local_binary_candidates(name, meta, env):
+    configured = meta.get("local_binaries")
+    if configured is None:
+        configured = DEFAULT_LOCAL_BINARIES.get(name, ())
+    env = os.environ if env is None else env
+    path_env = env.get("PATH")
+    home = env.get("HOME") or os.path.expanduser("~")
+    candidates = []
+    for bin_name in configured:
+        try:
+            found = shutil.which(bin_name, path=path_env)
+        except Exception:
+            found = None
+        if found:
+            candidates.append(found)
+        if name == "llama.cpp" and bin_name == "llama-server":
+            pattern = os.path.join(home, "llama.cpp", "opt", "llama-*",
+                                   "llama-server")
+            def build_key(path):
+                match = re.search(r"llama-b(\d+)", path)
+                return int(match.group(1)) if match else 0
+            candidates.extend(sorted(glob.glob(pattern), key=build_key,
+                                     reverse=True))
+    out, seen = [], set()
+    for path in candidates:
+        if isinstance(path, str) and path and path not in seen:
+            seen.add(path)
+            out.append(path)
+        if len(out) >= 6:
+            break
+    return out
+
+
+def _parse_local_binary_version(text, name, meta):
+    pattern = meta.get("local_version_regex")
+    if pattern:
+        match = re.search(pattern, text)
+        if not match:
+            return None
+        if match.groups():
+            return meta.get("local_version_prefix", "") + match.group(1)
+        return match.group(0)
+    if name == "llama.cpp":
+        match = (re.search(r"\bbuild\s+(\d+)\b", text)
+                 or re.search(r"\bb(\d{4,})\b", text))
+        return ("b" + match.group(1)) if match else None
+    match = re.search(
+        r"(?<![A-Za-z0-9])v?\d+\.\d+(?:\.\d+)?(?:[-+][0-9A-Za-z.]+)?", text)
+    return match.group(0) if match else None
+
+
+def _local_installed_version(name, meta, env=None, runner=None):
     pkg = meta.get("python_package") or meta.get("pypi_package")
     if not pkg and meta.get("kind") == "pypi":
         pkg = meta.get("package")
@@ -117,7 +194,27 @@ def _local_installed_version(name, meta):
             return importlib.metadata.version(pkg)
         except Exception:
             pass
-    return None
+    run = runner or subprocess.run
+    versions = []
+    for path in _local_binary_candidates(name, meta, env):
+        try:
+            proc = run([path, "--version"], stdin=subprocess.DEVNULL,
+                       stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                       text=True, timeout=LOCAL_PROBE_TIMEOUT, check=False)
+        except Exception:
+            continue
+        if getattr(proc, "returncode", 0) != 0:
+            continue
+        text = "%s\n%s" % (getattr(proc, "stdout", "") or "",
+                           getattr(proc, "stderr", "") or "")
+        version = _parse_local_binary_version(text, name, meta)
+        if version:
+            versions.append(version)
+    best = None
+    for version in versions:
+        if best is None or compare_versions(version, best) > 0:
+            best = version
+    return best
 
 
 _ORIGINAL_URLOPEN = urllib.request.urlopen
@@ -163,7 +260,7 @@ def _http_json(url, timeout, github=False, env=None, urlopen_fn=None):
         resp = opener(req, timeout=timeout)
     except urllib.error.HTTPError as exc:
         code = getattr(exc, "code", None)
-        if github and code == 404:
+        if code == 404:
             raise
         rate_limited = code == 429
         if code == 403:
@@ -276,7 +373,9 @@ def fetch_latest(meta, timeout=DEFAULT_TIMEOUT, env=None, urlopen_fn=None):
     tags = _http_json(base + "/tags", timeout, github=True,
                       env=env, urlopen_fn=urlopen_fn)
     if not isinstance(tags, list) or not tags:
-        raise UpdateFetchError("GitHub repo has neither a latest release nor tags")
+        raise NoReleasesError(
+            "upstream repo %s/%s is reachable on GitHub but has neither a "
+            "latest release nor tags" % (owner, repo))
     first = tags[0]
     if not isinstance(first, dict) or not first.get("name"):
         raise UpdateFetchError("GitHub /tags entry had no name")
@@ -315,10 +414,16 @@ def _error_status(exc, timeout, token_env):
         return ("rate limit",
                 "rate limit reached on upstream API (HTTP 403/429); set "
                 "GITHUB_TOKEN or GH_TOKEN or retry after the reset window")
+    if isinstance(exc, NoReleasesError):
+        return (STATUS_NO_RELEASES, str(exc)[:220])
     code = getattr(exc, "code", None)
     if code in (403, 429) and isinstance(exc, urllib.error.HTTPError):
         return ("rate limit" if code == 429 else "offline/unavailable",
                 "rate limit or forbidden HTTP %s from upstream API" % code)
+    if code == 404:
+        return (STATUS_NOT_FOUND,
+                "upstream returned HTTP 404 Not Found (repository or package "
+                "missing, private, or moved; not a local network failure)")
     reason = getattr(exc, "reason", None)
     if isinstance(exc, (socket.timeout, TimeoutError)) or isinstance(reason, (socket.timeout, TimeoutError)):
         return ("timeout", "timed out after %.1fs waiting for upstream API" % timeout)
@@ -337,7 +442,7 @@ def _error_status(exc, timeout, token_env):
 def scan(refresh=False, timeout=DEFAULT_TIMEOUT, cache_file=None,
          metadata=None, catalog_rows=None, env=None, now=None,
          urlopen_fn=None, installed_versions=None, os_sensor=None,
-         offline_only=False):
+         offline_only=False, local_probe_fn=None):
     """Scan every cataloged engine for upstream updates.
 
     Reads cache at XDG_CACHE_HOME/saint/engine_updates.json (or ~/.cache) with
@@ -346,6 +451,7 @@ def scan(refresh=False, timeout=DEFAULT_TIMEOUT, cache_file=None,
     """
     env = os.environ if env is None else env
     metadata = engine_catalog.UPDATE_METADATA if metadata is None else metadata
+    probe = local_probe_fn or _local_installed_version
     if catalog_rows is None:
         names = [row["name"] for row in engine_catalog.CATALOG]
         baselines = {r["name"]: r.get("version") for r in engine_catalog.CATALOG}
@@ -368,7 +474,7 @@ def scan(refresh=False, timeout=DEFAULT_TIMEOUT, cache_file=None,
         if installed_versions is not None and name in installed_versions:
             installed = installed_versions[name]
         else:
-            installed = _local_installed_version(name, meta)
+            installed = probe(name, meta)
         base_row = {
             "engine": name,
             "name": name,
@@ -439,7 +545,9 @@ def scan(refresh=False, timeout=DEFAULT_TIMEOUT, cache_file=None,
             changed_cache = True
         except Exception as exc:
             reason, detail = _error_status(exc, timeout, env)
-            row = dict(base_row, status=STATUS_UNAVAILABLE, reason=reason,
+            status = (reason if reason in (STATUS_NO_RELEASES, STATUS_NOT_FOUND)
+                      else STATUS_UNAVAILABLE)
+            row = dict(base_row, status=status, reason=reason,
                        detail=detail, error_kind=reason)
             if isinstance(cached, dict) and cached.get("latest_version"):
                 row["stale_cached_version"] = cached.get("latest_version")
@@ -520,17 +628,22 @@ def render_text(report, width=None):
         report.get("cache_path", ""),
         int(report.get("cache_ttl_seconds", CACHE_TTL_SECONDS) / 3600),
         ", refresh bypassed cache" if report.get("refresh") else ""))
+    verbose_detail_statuses = (
+        STATUS_UNAVAILABLE, STATUS_NOT_FOUND, STATUS_NO_CHECK,
+    )
     for row in report.get("engines") or ():
         latest = row.get("latest_version") or "unknown"
-        date = row.get("latest_date") or "date n/a"
+        date = str(row.get("latest_date") or "date n/a")[:10]
         local = row.get("installed_version") or "not detected"
-        line = "%s [%s]: catalog %s | latest %s (%s) %s | local %s" % (
-            row["engine"], row["status"], row.get("catalog_version") or "unpinned",
-            latest, date, row.get("latest_url") or "", local)
-        emit(line)
-        emit("detail: %s" % (row.get("detail") or ""), indent="    ")
-        for note in row.get("notes") or ():
-            emit("note: %s" % note, indent="    ")
+        emit("%s [%s] %s -> %s (%s)" % (
+            row["engine"], row["status"],
+            row.get("catalog_version") or "unpinned", latest, date))
+        notes = [str(n) for n in (row.get("notes") or ())]
+        extra = (" | note: " + "; ".join(notes)) if notes else ""
+        if row.get("status") in verbose_detail_statuses:
+            extra = " | %s" % (row.get("detail") or "no detail") + extra
+        emit("local %s | %s%s" % (
+            local, row.get("latest_url") or "url n/a", extra))
     emit(REPORT_ONLY_NOTE)
     return "\n".join(lines)
 

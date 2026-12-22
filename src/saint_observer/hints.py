@@ -275,10 +275,10 @@ LAY = {
         "Its own README warns it is a super early beta, so expect rough edges and crash risk. A business-source license applies above a revenue line. " + _NOT_MEASURED + ".",
         "Suits someone who needs very long context on 24 GB and accepts beta risk. Skip it when stability matters."),
     "engine:tensorfold": _lay(
-        "A Zig engine with no Python, for Apple Metal, NVIDIA CUDA and AMD.",
-        "A non-Python option that covers Mac and AMD users, with multi-model support, per the Dec 11 2026 research pass.",
-        "Its own TFQ weight format means conversion and changed output; drafting details are unverified in the same pass. " + _NOT_MEASURED + ".",
-        "Suits Mac or AMD users who want a no-Python engine. Skip it when drafting speed is the goal."),
+        "A Zig inference engine and local server for Apple Silicon, NVIDIA and AMD GPUs that reads model checkpoints directly without Python or MLX.",
+        "Serving needs no Python or MLX runtime. It offers OpenAI and Anthropic compatible APIs, runs on Metal, CUDA and HIP backends, and loads published BF16, FP8, NVFP4 and MLX checkpoints directly. TensorFold is Apache-2.0.",
+        "Not live-verified by Saint. Windows native builds are source-only, Hopper (sm_90) GPUs have no kernels, and general GGUF loading is not documented in the main guide. Custom TFQ or requantized checkpoints are opt-in and change output relative to BF16, and big models need substantial memory. Model weights have their own licenses.",
+        "Suits Apple Silicon Mac, Linux NVIDIA or Linux AMD ROCm users who want a self-contained binary with OpenAI or Anthropic compatible local endpoints. Skip it on Hopper data-center cards, when arbitrary GGUF files must load unchanged, or when prebuilt Windows binaries are required. " + _NOT_MEASURED + "."),
     "engine:qengine": _lay(
         "A one-author engine for Qwen3.8 models on a single RTX card, Linux only.",
         "Purpose-built for Qwen3.8-27B with DFlash2 drafting, per the Dec 11 2026 research pass.",
@@ -776,8 +776,8 @@ LAY_EXPLANATIONS = {
         "It can help users who need unusually long prompts to fit on a modest-memory GPU.",
         "Its KV compression reduces cache residency per token, increasing feasible context; stability and speed are not measured here."),
     "engine:tensorfold": (
-        "It can help Mac or AMD users who need an engine that does not depend on Python.",
-        "A compiled Zig runtime supports its own formats and backends; performance for this workload is not measured here."),
+        "It can help Apple Silicon, Linux NVIDIA and Linux AMD users run a local OpenAI or Anthropic compatible server without a Python or MLX runtime.",
+        "The compiled Zig binary loads published checkpoints directly and runs Metal, CUDA or HIP kernels; accepted drafts are checked against the engine's no-draft reference, and performance here is not measured by Saint."),
     "engine:qengine": (
         "It can help owners of its supported Qwen3.8 model because the engine is specialized for that model.",
         "Model-specific DFlash2 drafting proposes tokens for target verification; performance is not measured on this machine."),

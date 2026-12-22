@@ -1143,10 +1143,9 @@ def build_parser(prog=None):
     st.add_argument("--memory-cap-gib", type=float, default=None,
                     metavar="N",
                     help="override the memory cap of the printed engine launch "
-                         "scope, in GiB; the default scales with your detected "
-                         "RAM (total minus a desktop reserve), and values "
-                         "above the hard ceiling (total RAM minus 0.5 GiB) "
-                         "are refused")
+                         "scope, in GiB; default scales with your RAM (total "
+                         "minus a desktop reserve), and values above the hard "
+                         "ceiling (total RAM minus 0.5 GiB) are refused")
     st.add_argument("--swift", action="store_true",
                     help="opt in to the Swift pack in the Basalt advice: a "
                          "fine-tune of the stock attention weights (different "
@@ -2068,9 +2067,11 @@ def build_parser(prog=None):
         help="explicit engine update check (network only on this command, report only)",
         description=("Check upstream releases or tags for every cataloged engine "
                      "and PyPI versions where configured, compare with the "
-                     "cataloged baseline and locally detected Python package "
-                     "version, and report up to date, update available, catalog "
-                     "behind, no upstream check or offline/unavailable. Uses a "
+                     "cataloged baseline and locally detected Python package or "
+                     "known binary version (--version, read-only), and report "
+                     "up to date, update available, catalog behind, upstream "
+                     "checked catalog unpinned, no upstream releases or tags, "
+                     "upstream not found, no upstream check or offline/unavailable. Uses a "
                      "6 hour local cache (XDG_CACHE_HOME or ~/.cache) bypassable "
                      "with --refresh. GitHub requests use GITHUB_TOKEN or GH_TOKEN "
                      "when set and never print tokens. Normal tuning, ascend, "

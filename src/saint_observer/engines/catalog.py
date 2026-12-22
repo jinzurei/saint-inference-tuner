@@ -18,7 +18,9 @@ and earlier Mistral 5 Nano on 8 GB+ GPUs notes) and Basalt (0.9.0, Mistral 5
 Nano 95B on an RTX 5060 Ti 16 GB needing about 47 GB of system RAM for
 expert weights) carry reported-update notes that are not Saint live
 measurements. Project Maya (v1.2.35) and LLM-SMDX are Dec 22 2026
-catalog/advice-only rows, not live-verified by Saint. DoSA / DoSA++ is
+catalog/advice-only rows, not live-verified by Saint. TensorFold is
+refreshed to v1.4.8 (ashhart/TensorFold) as an advice-only row that is not
+live-verified by Saint. DoSA / DoSA++ is
 long-context advice on the SGLang and vLLM rows, never a standalone engine.
 Report rows folded out, with the reason:
   - ExLlamaV2 is legacy; the report points at its successor ExLlamaV3.
@@ -403,14 +405,58 @@ SPECIALIZED_ENGINES = (
               "above 1M revenue); README warns super early beta; Qwen4-35B-"
               "A3B and Inkling-2-Mini scope"),
     _row("tensorfold", SPECIALIZED, "community",
-         "Apple Metal, NVIDIA CUDA, AMD (HIP, vulkan_tf on Windows); Zig "
-         "binary, no Python",
-         "own TFQ quants",
-         "--no-drafts flag exists; drafting details not verified",
-         "Mac and AMD users who want a non-Python engine; multi-model incl. "
-         "Qwen4-35B-A3B support (v1.3.10)",
+         "Zig binary; Apple Silicon macOS Metal (M1 to M5; Llama family needs "
+         "M5 tensor units); Linux NVIDIA CUDA archives (release images sm_80, "
+         "sm_86, sm_120, sm_121; sm_86 image also runs on sm_89 RTX 4090; no "
+         "Hopper sm_90 kernels); Linux AMD ROCm/HIP; Windows NVIDIA CUDA and "
+         "opt-in HIP from source only (Zig 0.17.0, CUDA 13.x, MSVC cl.exe); "
+         "standalone Vulkan vulkan_tf packaging doc covers a separate Qwen4 "
+         "archive and is not a v1.4.8 release asset",
+         "reads published Hugging Face or local checkpoints directly (BF16, "
+         "FP8, NVFP4, MXFP4, MLX 4/6/8-bit, EXL3/TR3 per model table and device "
+         "docs), plus custom TFQ3 and TFQ v6 (.tffp6) expert quants and "
+         "oQ/XSFP4 conversions; no general GGUF format listed in README or "
+         "supported-models.md (GGUF code is scoped to vulkan_tf and specific "
+         "Metal/Gemma paths)",
+         "MTP, DFlash2 and DSpark drafters on supported model/backend pairs "
+         "(--drafter, --drafter-bits); --no-drafts runs the plain reference; "
+         "run-guide requires accepted drafts to equal that same engine's "
+         "no-draft reference",
+         "no-Python, no-MLX serving from a Zig binary for Apple Silicon Metal, "
+         "Linux NVIDIA CUDA and Linux AMD ROCm/HIP with OpenAI and Anthropic "
+         "compatible endpoints; project-reported v1.4.8 highlights include "
+         "lossless Metal 4 NAX and MXFP4 paths and native Gemma 4 26B-A4B MoE "
+         "CUDA Blackwell sm_120 fast paths (supported-models.md still lists "
+         "Gemma 4 26B-A4B as Python-only, so verify the specific recipe)",
          "https://github.com/ashhart/TensorFold",
-         note="Apache-2.0"),
+         note="TensorFold v1.4.8 (published 2026-12-21, Apache-2.0; upstream "
+              "ashhart/TensorFold, repo description: LLM Inference Engine for "
+              "Metal, CUDA and Vulkan). Advice only: Saint does not install, "
+              "download, launch or benchmark TensorFold, and TensorFold is "
+              "not live-verified by Saint. Requirements: macOS Apple Silicon "
+              "via Homebrew or macos-arm64 archive; Linux NVIDIA archives "
+              "require glibc 2.28+ and NVIDIA driver R580+ (CUDA 13.0) on "
+              "x86_64 or aarch64; Linux AMD ROCm/HIP per runbook; Windows "
+              "PowerShell builds from source (no v1.4.8 Windows release "
+              "asset). Model weights have their own licenses. Persistent "
+              "tensorfold start requires a nonempty TENSORFOLD_API_KEY. "
+              "Output label is stock weights by default because published "
+              "checkpoints in the HF cache or a local checkpoint directory "
+              "load directly without conversion; custom TFQ/oQ/XSFP4 requant "
+              "checkpoints are opt-in and changes output relative to BF16 "
+              "(run-guide: different quantizations and backends can produce "
+              "different outputs). Pros: native Zig serving without Python or "
+              "MLX, OpenAI (/v1/chat/completions, /v1/completions, "
+              "/v1/responses) and Anthropic (/v1/messages) APIs, /v1/models, "
+              "MCP support, Apple Metal and CUDA reach. Cons: Hopper sm_90 "
+              "unsupported, Windows source build only, no general GGUF path "
+              "in the main docs, and model/hardware support is specific and "
+              "memory-hungry. v1.4.8 notes describe lossless Metal 4 NAX and "
+              "MXFP4 upgrades for DeepSeek-V4.1 and NemoChonk Flash-422B, but "
+              "known-issues.md and supported-models.md say no release binary "
+              "serves DeepSeek checkpoints until whole-model gate #827 passes "
+              "and Metal support is experimental opt-in. All features and "
+              "figures here are project-reported, not Saint measurements."),
     _row("qengine", SPECIALIZED, "specialized",
          "Qwen3.8 models only; RTX 3000 to 5000, Linux only (WSL2 worked "
          "for the tester; 2080 Ti build fails, needs sm_80 BF16)",
@@ -577,6 +623,16 @@ for _row_obj in CATALOG:
         _row_obj["version"] = "v0.2.38"
     elif _row_obj["name"] == "project-maya":
         _row_obj["version"] = "v1.2.35"
+    elif _row_obj["name"] == "tensorfold":
+        _row_obj["version"] = "v1.4.8"
+        _row_obj["label"] = "stock weights by default (advice only)"
+        _row_obj["requirements"] = (
+            "macOS Apple Silicon (Homebrew or macos-arm64 archive); Linux "
+            "NVIDIA linux-x86_64 or linux-aarch64 archives with glibc 2.28+ "
+            "and NVIDIA driver R580+ (CUDA 13.0); Linux AMD ROCm/HIP per "
+            "upstream runbook; Windows PowerShell from source with Zig "
+            "0.17.0, CUDA 13.x and MSVC cl.exe; model weights have their own "
+            "licenses; TENSORFOLD_API_KEY for persistent start")
 
 
 DOSA_SGLANG_REPO = "https://github.com/llm-sys/dosa-sglang"
@@ -664,8 +720,8 @@ for _row_obj in CATALOG:
         _row_obj["note"] = (_row_obj.get("note", "") + " " if _row_obj.get("note") else "") + _d["note"]
 
 
-def _gh_meta(owner_repo, baseline="unpinned", notes=()):
-    return {
+def _gh_meta(owner_repo, baseline="unpinned", notes=(), local_binaries=()):
+    meta = {
         "kind": "github",
         "repo": owner_repo,
         "owner": owner_repo.split("/", 1)[0],
@@ -675,6 +731,9 @@ def _gh_meta(owner_repo, baseline="unpinned", notes=()):
         "release_url": "https://github.com/%s/releases" % owner_repo,
         "notes": list(notes),
     }
+    if local_binaries:
+        meta["local_binaries"] = list(local_binaries)
+    return meta
 
 
 def _pypi_meta(package, baseline="unpinned"):
@@ -706,7 +765,8 @@ _DOSA_UPDATE_NOTE = (
     "release: " + DOSA_HUB_URL)
 
 UPDATE_METADATA = {
-    "llama.cpp": _gh_meta("ggml-org/llama.cpp", "unpinned"),
+    "llama.cpp": _gh_meta("ggml-org/llama.cpp", "unpinned",
+                         local_binaries=("llama-server", "llama-cli")),
     "ik_llama.cpp": _gh_meta("ikawrakow/ik_llama.cpp", "unpinned"),
     "vllm": _gh_meta("vllm-project/vllm", "unpinned", (_DOSA_UPDATE_NOTE,)),
     "sglang": _gh_meta("sgl-project/sglang", "unpinned", (_DOSA_UPDATE_NOTE,)),
@@ -727,14 +787,14 @@ UPDATE_METADATA = {
         "AtomicBot-ai/atomic-llama-cpp-turboquant", "unpinned"),
     "prismml-llama.cpp": _gh_meta("PrismML-Eng/llama.cpp", "unpinned"),
     "mlx-vlm": _pypi_meta("mlx-vlm", "unpinned"),
-    "ollama": _gh_meta("ollama/ollama", "unpinned"),
+    "ollama": _gh_meta("ollama/ollama", "unpinned", local_binaries=("ollama",)),
     "lm-studio": _none_meta(
         "unpinned",
         "no upstream check: LM Studio is a closed-source desktop app and "
         "the catalog source URL is not a verified public release feed",
         "https://github.com/LMStudio-AI/LM-Studio"),
     "mlx-lm": _pypi_meta("mlx-lm", "unpinned"),
-    "localai": _gh_meta("localai/localai", "unpinned"),
+    "localai": _gh_meta("mudler/LocalAI", "unpinned"),
     "tgi": _gh_meta("huggingface/text-generation-inference", "unpinned"),
     "ult": _none_meta(
         "v0.2",
@@ -746,7 +806,12 @@ UPDATE_METADATA = {
     "basalt": _gh_meta("jesdga95/basalt", "0.9.0"),
     "strata": _gh_meta("Niko1221/Strata", "v0.2.38"),
     "seppia": _gh_meta("sfumato-ai/seppia", "unpinned"),
-    "tensorfold": _gh_meta("ashhart/TensorFold", "v1.3.10"),
+    "tensorfold": _gh_meta(
+        "ashhart/TensorFold", "v1.4.8",
+        ("Advice only, not live-verified by Saint: stock checkpoints load "
+         "directly; custom TFQ or requant weights are opt-in and changes "
+         "output relative to BF16.",),
+        local_binaries=("tensorfold",)),
     "qengine": _none_meta(
         "unpinned",
         "no upstream check: no verified public release repository URL; "
@@ -944,8 +1009,12 @@ def catalog_text(catalog=CATALOG):
     for row in catalog:
         lines.append("")
         lines.append("%s [%s, %s]" % (row["name"], row.get("scope", ""), row.get("tier", "")))
+        if row.get("version"):
+            lines.append("  version: %s" % row["version"])
         lines.append("  label: %s" % row.get("label", "changes output"))
         lines.append("  hardware: %s" % row.get("hardware", ""))
+        if row.get("requirements"):
+            lines.append("  requirements: %s" % row["requirements"])
         lines.append("  weight formats: %s" % row.get("formats", ""))
         lines.append("  speculative decoding: %s" % row.get("spec_decoding", ""))
         lines.append("  wins when: %s" % row.get("wins_when", ""))

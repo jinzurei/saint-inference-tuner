@@ -21,6 +21,9 @@ ALLOWED_STATUSES = {
     engine_updates.STATUS_CATALOG_BEHIND,
     engine_updates.STATUS_UNAVAILABLE,
     engine_updates.STATUS_NO_CHECK,
+    engine_updates.STATUS_UNPINNED,
+    engine_updates.STATUS_NO_RELEASES,
+    engine_updates.STATUS_NOT_FOUND,
 }
 
 
@@ -71,6 +74,13 @@ def test_metadata_covers_every_catalog_engine_and_no_dosa_row():
             raise AssertionError("unexpected kind %r" % kind)
     assert catalog.UPDATE_METADATA["strata"]["baseline"] == "v0.2.38"
     assert catalog.UPDATE_METADATA["project-maya"]["baseline"] == "v1.2.35"
+    tf_meta = catalog.UPDATE_METADATA["tensorfold"]
+    assert tf_meta["baseline"] == "v1.4.8"
+    assert tf_meta["catalog_version"] == "v1.4.8"
+    assert tf_meta["repo"] == "ashhart/TensorFold"
+    assert tf_meta["kind"] == "github"
+    assert tf_meta["release_url"] == "https://github.com/ashhart/TensorFold/releases"
+    assert catalog.UPDATE_METADATA["localai"]["repo"] == "mudler/LocalAI"
     assert not any("dosa" in n.lower() for n in catalog.UPDATE_METADATA)
     assert all("DoSA" in n for n in catalog.UPDATE_METADATA["sglang"]["notes"])
 
@@ -266,7 +276,6 @@ def test_cache_hit_ttl_refresh_and_xdg_cache_home(tmp_path, monkeypatch):
     (_http_error("https://api.github.com", 429), "rate limit"),
     (_http_error("https://api.github.com", 403, hdrs={"X-RateLimit-Remaining": "0"},
                  body=b'{"message": "API rate limit exceeded"}'), "rate limit"),
-    (_http_error("https://api.github.com", 404), "offline/unavailable"),
 ])
 def test_offline_timeout_and_rate_limit_graceful_cli_exit_0(
         tmp_path, monkeypatch, failure, expect_fragment):
@@ -291,6 +300,29 @@ def test_offline_timeout_and_rate_limit_graceful_cli_exit_0(
         none_rows = [r for r in data["engines"] if r["upstream_kind"] == "none"]
         assert all(r["status"] == "no upstream check" for r in none_rows)
         assert "DoSA" in json.dumps(data["results"]["sglang"]["notes"])
+
+
+def test_http_404_is_upstream_not_found_not_offline(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "xdg"))
+
+    def fake_urlopen(req, timeout=None):
+        raise _http_error(req.full_url, 404, body=b'{"message": "Not Found"}')
+
+    with mock.patch.object(urllib.request, "urlopen", side_effect=fake_urlopen):
+        out = io.StringIO()
+        import contextlib
+        with contextlib.redirect_stdout(out):
+            rc = cli.main(["check-updates", "--json", "--refresh"])
+        assert rc == 0
+        data = json.loads(out.getvalue())
+        net_rows = [r for r in data["engines"] if r["upstream_kind"] != "none"]
+        assert net_rows
+        for row in net_rows:
+            assert row["status"] == "upstream not found"
+            assert row["reason"] == "upstream not found"
+            assert "offline" not in row["status"].lower()
+            assert "offline" not in row["detail"].lower()
+            assert "HTTP 404" in row["detail"]
 
 
 def test_invalid_arguments_exit_nonzero(tmp_path, monkeypatch):
@@ -387,3 +419,210 @@ def test_menu_entry_exists_and_only_checks_online_after_yes(tmp_path):
         assert sc.call_count == 1 and u.call_count == 0
         assert "llama.cpp" in out2.getvalue()
         assert all(len(l) <= 80 for l in out2.getvalue().splitlines()[-10:])
+
+
+def test_unpinned_catalog_never_claims_up_to_date(tmp_path):
+    names = ("unpinned-none", "unpinned-same-local", "unpinned-old-local",
+             "unpinned-newer-local", "pinned-same")
+    metas = {
+        n: _gh_meta("v1.2.0" if n == "pinned-same" else "unpinned")
+        for n in names
+    }
+
+    def fake_urlopen(req, timeout=None):
+        return FakeResponse({"tag_name": "v1.2.0"})
+
+    cache_file = str(tmp_path / "unpinned-cache.json")
+    installed = {
+        "unpinned-none": None,
+        "unpinned-same-local": "v1.2.0",
+        "unpinned-old-local": "v1.1.0",
+        "unpinned-newer-local": "v1.3.0",
+        "pinned-same": "v1.2.0",
+    }
+    rep = engine_updates.scan(
+        refresh=True, cache_file=cache_file, metadata=metas,
+        catalog_rows=[{"name": n} for n in names], urlopen_fn=fake_urlopen,
+        installed_versions=installed, now=100.0,
+        os_sensor={"os": "linux", "features": {}})
+    res = rep["results"]
+    assert res["unpinned-none"]["status"] == "upstream checked, catalog unpinned"
+    assert res["unpinned-same-local"]["status"] == "upstream checked, catalog unpinned"
+    assert res["unpinned-newer-local"]["status"] == "upstream checked, catalog unpinned"
+    assert res["unpinned-old-local"]["status"] == "update available"
+    assert res["pinned-same"]["status"] == "up to date"
+    assert "no catalog currency claim" in res["unpinned-none"]["detail"]
+
+    def forbid_network(req, timeout=None):
+        raise AssertionError("fresh cache should be used")
+
+    cached = engine_updates.scan(
+        refresh=False, cache_file=cache_file, metadata=metas,
+        catalog_rows=[{"name": n} for n in names], urlopen_fn=forbid_network,
+        installed_versions=installed, now=200.0,
+        os_sensor={"os": "linux", "features": {}})
+    assert cached["results"]["unpinned-none"]["status"] == "upstream checked, catalog unpinned"
+    assert cached["results"]["unpinned-none"]["from_cache"] is True
+
+
+def test_no_releases_or_tags_status_distinct_for_repo_shapes(tmp_path):
+    names = ("powerinfer", "bitnet.cpp", "hyperqwen", "buckwell")
+    metas = {n: catalog.UPDATE_METADATA[n] for n in names}
+    seen = []
+
+    def fake_urlopen(req, timeout=None):
+        seen.append(req.full_url)
+        if req.full_url.endswith("/releases/latest"):
+            raise _http_error(req.full_url, 404, body=b'{"message": "Not Found"}')
+        assert req.full_url.endswith("/tags")
+        return FakeResponse([])
+
+    rep = engine_updates.scan(
+        refresh=True, cache_file=str(tmp_path / "empty-tags.json"),
+        metadata=metas, catalog_rows=[{"name": n} for n in names],
+        urlopen_fn=fake_urlopen, local_probe_fn=lambda n, m: None,
+        os_sensor={"os": "linux", "features": {}}, now=100.0)
+    for name in names:
+        row = rep["results"][name]
+        assert row["status"] == "no upstream releases or tags"
+        assert row["reason"] == "no upstream releases or tags"
+        assert row["latest_version"] is None
+        assert "offline" not in row["status"].lower()
+        assert "offline" not in row["detail"].lower()
+        assert "neither a latest release nor tags" in row["detail"]
+    assert len(seen) == 2 * len(names)
+
+    offline = engine_updates.scan(
+        refresh=True, cache_file=str(tmp_path / "offline.json"),
+        metadata={"powerinfer": metas["powerinfer"]},
+        catalog_rows=[{"name": "powerinfer"}], offline_only=True,
+        local_probe_fn=lambda n, m: None, now=100.0,
+        os_sensor={"os": "linux", "features": {}})
+    assert offline["results"]["powerinfer"]["status"] == "offline/unavailable"
+
+
+def test_local_binary_version_probe_read_only_and_build_aware():
+    import subprocess
+
+    class Proc:
+        def __init__(self, stdout="", stderr="", returncode=0):
+            self.stdout = stdout
+            self.stderr = stderr
+            self.returncode = returncode
+
+    calls = []
+
+    def fake_runner(argv, **kwargs):
+        calls.append((argv, kwargs))
+        if argv[0].endswith("llama-b12977/llama-server"):
+            return Proc("version: 1.1.1-dev (build 12977, commit 1579b0254)\n")
+        return Proc("version: 1.0.0-dev (build 12728, commit ea7229481)\n")
+
+    with mock.patch.object(engine_updates.shutil, "which",
+                           side_effect=lambda b, path=None: "/usr/local/bin/" + b), \
+            mock.patch.object(engine_updates.glob, "glob",
+                              return_value=["/home/u/llama.cpp/opt/llama-b12977/llama-server"]):
+        ver = engine_updates._local_installed_version(
+            "llama.cpp", {"local_binaries": ["llama-server", "llama-cli"]},
+            env={"HOME": "/home/u", "PATH": "/usr/local/bin"},
+            runner=fake_runner)
+    assert ver == "b12977"
+    assert calls
+    for argv, kwargs in calls:
+        assert argv[1:] == ["--version"]
+        assert kwargs.get("timeout") == engine_updates.LOCAL_PROBE_TIMEOUT
+        assert kwargs.get("shell") in (None, False)
+
+    def only_path_runner(argv, **kwargs):
+        return Proc("version: 1.0.0-dev (build 12728, commit ea7229481)\n")
+
+    with mock.patch.object(engine_updates.shutil, "which",
+                          return_value="/usr/local/bin/llama-server"), \
+            mock.patch.object(engine_updates.glob, "glob", return_value=[]):
+        assert engine_updates._local_installed_version(
+            "llama.cpp", {"local_binaries": ["llama-server"]},
+            runner=only_path_runner) == "b12728"
+
+    def timeout_runner(argv, **kwargs):
+        raise subprocess.TimeoutExpired(argv, kwargs.get("timeout", 1))
+
+    with mock.patch.object(engine_updates.shutil, "which",
+                          return_value="/usr/local/bin/llama-server"), \
+            mock.patch.object(engine_updates.glob, "glob", return_value=[]):
+        assert engine_updates._local_installed_version(
+            "llama.cpp", {"local_binaries": ["llama-server"]},
+            runner=timeout_runner) is None
+
+    with mock.patch.object(engine_updates.shutil, "which",
+                          return_value="/usr/local/bin/ollama"), \
+            mock.patch.object(engine_updates, "_local_binary_candidates",
+                              return_value=["/usr/local/bin/ollama"]):
+        assert engine_updates._local_installed_version(
+            "ollama", {"local_binaries": ["ollama"]},
+            runner=lambda *a, **k: Proc("ollama version is 0.12.6")) == "0.12.6"
+
+    def never_run(*a, **k):
+        raise AssertionError("package metadata probe should not run binaries")
+
+    with mock.patch.object(engine_updates.importlib.metadata, "version",
+                          return_value="2.3.4"):
+        assert engine_updates._local_installed_version(
+            "mlx-lm", {"kind": "pypi", "package": "mlx-lm"},
+            runner=never_run) == "2.3.4"
+
+
+def test_scan_uses_local_probe_and_classifies_against_latest(tmp_path):
+    def fake_urlopen(req, timeout=None):
+        return FakeResponse({"tag_name": "b12980", "published_at": "2026-12-22T00:00:00Z",
+                             "html_url": "https://github.com/ggml-org/llama.cpp/releases/tag/b12980"})
+
+    with mock.patch.object(engine_updates, "_local_installed_version",
+                           return_value="b12977") as probe:
+        rep = engine_updates.scan(
+            refresh=True, cache_file=str(tmp_path / "c.json"),
+            metadata={"llama.cpp": catalog.UPDATE_METADATA["llama.cpp"]},
+            catalog_rows=[{"name": "llama.cpp"}], urlopen_fn=fake_urlopen,
+            os_sensor={"os": "linux", "features": {}}, now=10.0)
+        assert probe.called
+    row = rep["results"]["llama.cpp"]
+    assert row["installed_version"] == "b12977"
+    assert row["latest_version"] == "b12980"
+    assert row["status"] == "update available"
+
+
+def test_render_text_compact_keeps_required_fields(tmp_path):
+    def fake_urlopen(req, timeout=None):
+        if "/pypi/" in req.full_url:
+            return FakeResponse({
+                "info": {"version": "1.4.8"},
+                "urls": [{"upload_time_iso_8601": "2026-12-21T23:21:04Z"}],
+            })
+        return FakeResponse({"tag_name": "v1.4.8",
+                             "published_at": "2026-12-21T23:21:04Z"})
+
+    rep = engine_updates.scan(
+        refresh=True, cache_file=str(tmp_path / "all.json"),
+        urlopen_fn=fake_urlopen, local_probe_fn=lambda n, m: None,
+        os_sensor={"os": "linux", "features": {}}, now=100.0)
+    wide = engine_updates.render_text(rep, width=1000).splitlines()
+    body = wide[4:-1]
+    assert len(rep["engines"]) == 44
+    # Header is title (1) + two os_summary lines (2) + cache line (1).
+    assert len(wide) - 4 - 1 == 2 * len(rep["engines"])
+    for idx, row in enumerate(rep["engines"]):
+        chunk = "\n".join(body[2 * idx:2 * idx + 2])
+        assert row["engine"] in chunk
+        assert row["status"] in chunk
+        assert row["catalog_version"] in chunk
+        assert (row["latest_version"] or "unknown") in chunk
+        assert (row["latest_date"] or "date n/a")[:10] in chunk
+        assert (row["latest_url"] or "url n/a") in chunk
+        assert "local not detected" in chunk
+        if row["status"] in ("offline/unavailable", "upstream not found",
+                             "no upstream check"):
+            assert (row.get("detail") or "")[:20] in chunk
+    narrow = engine_updates.render_text(rep, width=80)
+    narrow_lines = narrow.splitlines()
+    assert all(len(l) <= 80 for l in narrow_lines)
+    assert len(narrow_lines) < 140, len(narrow_lines)
+    assert EM_DASH not in narrow and EN_DASH not in narrow

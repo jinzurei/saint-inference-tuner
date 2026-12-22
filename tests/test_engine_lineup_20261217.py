@@ -52,7 +52,9 @@ class TestLineupCompleteness(unittest.TestCase):
                         "spec_decoding", "wins_when", "source", "label"):
                 self.assertTrue(row.get(key), "%s: missing %r" % (row["name"], key))
             self.assertTrue(row["source"].startswith(("https://", "http://")))
-            self.assertEqual(row["label"], "changes output")
+            expected = ("stock weights by default (advice only)"
+                        if row["name"] == "tensorfold" else "changes output")
+            self.assertEqual(row["label"], expected, row["name"])
 
     def test_every_row_has_lay_with_min_length(self):
         for row in catalog.CATALOG:

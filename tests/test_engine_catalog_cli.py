@@ -41,7 +41,9 @@ class EngineCatalogCommandTests(unittest.TestCase):
         self.assertTrue(any(row["name"] == "buckwell" for row in rows))
         for row in rows:
             self.assertTrue(row["tier"], row["name"])
-            self.assertEqual(row["label"], "changes output", row["name"])
+            expected = ("stock weights by default (advice only)"
+                        if row["name"] == "tensorfold" else "changes output")
+            self.assertEqual(row["label"], expected, row["name"])
 
     def test_web_catalog_provider_is_read_only_advice(self):
         with mock.patch("saint_observer.oslayer.detect", return_value=SENSOR):
