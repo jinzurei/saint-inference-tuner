@@ -159,6 +159,9 @@ ASCEND_EXAMPLES = """examples:
   saint-tuner ascend --model ~/models/model.gguf --active-gib 2.0 --measured-tps 40
   saint-tuner ascend --dry-run
   saint-tuner ascend --no-prompt
+  saint-tuner ascend --launch
+  saint-tuner ascend --no-progress
+  saint-tuner ascend --full
   saint-tuner ascend --yes
   saint-tuner ascend --yes --apply-dir ~/.config/saint-tuner/ascend
 """
@@ -2037,21 +2040,21 @@ def build_parser(prog=None):
 
     ad = sp.add_parser(
         "ascend",
-        help="read-only full upgrade scanner for this machine",
-        description=("Run every read-only upgrade check on the machine in one pass "
-                     "(os, find-models/start, memory, engine-catalog/engine-recommender, "
-                     "upgrade-stacker, speed-levers, idle-hardware (iGPU, NPU, Optane, "
-                     "second GPU), autofit, bandwidth-pool, cold-experts, cpu-topology, "
-                     "cuda-runtime-check, prompt-cache, roofline, plus opt-in gpu-unlock "
-                     "and the output-changing hints), and print one ranked, grouped upgrade "
-                     "plan. It never installs, downloads, starts, applies or edits anything; "
-                     "each check is run in-process and never spawns an engine. Tier 1 is "
-                     "stock-weight / lossless, tier 2 is opt-in opt-in changes-output, and "
-                     "tier 3 is opt-in at-your-own-risk hardware. Windows and macOS are "
-                     "simulated until after release; Linux is verified live. On an unknown "
-                     "OS, Saint prints exactly: Saint could not confirm support on this "
-                     "machine, so it will not recommend this. Tier 1 (safe stock-weight "
-                     "profile) can be written only after explicit y on a TTY, or via --yes."),
+        help="one-command upgrade scan with live progress, Best of Saint summary, and safe apply",
+        description=("Run every upgrade check in one read-only pass "
+                     "(os, find-models, memory cap, engine-catalog/engine-recommender, "
+                     "autofit, big-MoE SSD streaming, context/quant balance, cold-experts, "
+                     "prompt-cache, roofline, idle hardware, and opt-in output levers) with "
+                     "a live TTY progress bar and a dynamic Best of Saint summary. Tier 1 "
+                     "is stock-weight / lossless, tier 2 is opt-in changes output, and "
+                     "tier 3 is manual at-your-own-risk hardware. Nothing is written or "
+                     "launched on --dry-run or --json. Piped stdin never prompts or launches "
+                     "(explicit --yes can still save the stock Tier 1 profile). After "
+                     "Apply? y/N saves a profile, timestamped backups and an OS-appropriate "
+                     "launcher script with undo instructions, an installed engine can be "
+                     "offered a separate Launch now? y/N prompt. Windows and macOS are "
+                     "simulated; Linux is live. Unknown OS prints exactly: Saint could not "
+                     "confirm support on this machine, so it will not recommend this."),
         epilog=_ex(ASCEND_EXAMPLES, prog), formatter_class=_Fmt)
     ad.add_argument("--model", metavar="PATH", default=None,
                     help="optional local GGUF model for the model-aware checks")
@@ -2104,6 +2107,12 @@ def build_parser(prog=None):
                     help="non-interactive confirmation for Tier 1 (never applies Tier 2 or Tier 3)")
     ad.add_argument("--apply-dir", metavar="PATH", default=None,
                     help="directory where the applied profile, timestamped backups and audit log are written (default: SAINT_ASCEND_DIR or ~/.config/saint-tuner/ascend)")
+    ad.add_argument("--launch", action="store_true",
+                    help="offer Launch now? y/N after Apply decision when the recommended engine binary is installed (never auto-launches)")
+    ad.add_argument("--no-progress", action="store_true",
+                    help="disable the live TTY progress bar (non-TTY and --json already emit no progress)")
+    ad.add_argument("--full", action="store_true",
+                    help="print the full per-check detail and technical values")
 
     from . import buckwell_cli
     from .engines import buckwell
@@ -2222,7 +2231,7 @@ def build_parser(prog=None):
                                     "the read-only specdecode counter comparison, local metrics-path fallback parsing, direct-I/O recorded-pair keep-or-revert check, caller-supplied speculation memory headroom check, read-only per-workload draft policy from caller-supplied sweep records, read-only speculative decoding candidates from caller-supplied build inputs, read-only per-step draft length policy and live early stop replay from caller-supplied observations, snapshot contents, restore-proof, verify and speedup helpers, caller-supplied n-gram RAM residency and prefix reuse hints, the read-only "
                                     "copy-only local agent-CLI launch snippets, "
                                     "server adapter contract check, the preview-only daily observer report, "
-                                    "find-models, the full read-only upgrade plan (ascend), dry-run log rotation, the describe JSON manifest, and one "
+                                    "find-models, the Ascend upgrade plan with confirmed apply (ascend), dry-run log rotation, the describe JSON manifest, and one "
                                     "observer sample printed once. "
                                     "Advice only by default: "
                                     "nothing is started, stopped or changed, and every save asks for your "
@@ -2996,6 +3005,8 @@ def main(argv=None):
     if not argv or any(arg in ("-h", "--help") for arg in argv):
         return _main(argv)
     from . import why_coverage
+    if argv[0] in why_coverage.SELF_EXPLAINED:
+        return _main(argv)
     feature = why_coverage.CLI_FEATURES.get(argv[0])
     wording_only = False
     if feature is None and argv[0] in why_coverage.WORDING_PASS_CLI \

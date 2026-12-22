@@ -72,10 +72,10 @@ WHY_COVERAGE = {
         "Reads model metadata and caller-supplied memory budgets to estimate fit and whole-layer residency; input embedding tables are counted in host memory, and with --technical the strict answer (no streaming) is shown too.",
     ),
     "ascend": (
-        "It runs every read-only upgrade check on the machine in one pass and ranks the result into one plan.",
-        "One command covers the whole machine; nothing is applied, started or downloaded.",
-        "The plan is advice only and depends on the checks that succeed; unavailable checks are reported honestly.",
-        "Aggregates os, find-models/start, memory, engine-catalog/engine-recommender, upgrade-stacker, speed-levers, idle-hardware, autofit, bandwidth-pool, cold-experts, cpu-topology, cuda-runtime-check, prompt-cache, roofline, gpu-unlock and the output-changing hints; tiers 1, 2 and 3 are stock-weight, opt-in changes-output and at-your-own-risk hardware.",
+        "It runs every upgrade check on the machine in one pass with a live progress bar and builds a Best of Saint summary for your OS, hardware and model.",
+        "Stock weights and KV f16 stay the default, nothing applies or launches on --dry-run and piped input never launches, and launcher files get timestamped backups and undo lines.",
+        "Estimates are not live speed measurements, SSD streaming can be slow on cold reads, and launch needs an installed binary plus a separate y.",
+        "Aggregates os, find-models, memory cap, engine catalog plus installed adapters, autofit, big-MoE SSD streaming, context/quant balance, cold-experts, prompt-cache and roofline; Linux is live, Windows and macOS use simulated launch notes (.ps1 vs .sh, PowerShell vs zsh, no systemd-run scope on Windows/macOS).",
     ),
     "cuda-runtime-check": (
         "It checks whether an engine binary can see the GPU, so you can spot a CUDA runtime mismatch before you launch.",
@@ -345,7 +345,7 @@ WORDING_PASS = {
 for _k, _v in WORDING_PASS.items():
     pass  # kept separate so the audited WHY_COVERAGE registry is unchanged
 MENU_COMMAND = {"benchmarks": "bench-engines", "export": "export-results", "snapshot-describe": "snapshot describe", "snapshot-verify": "snapshot verify", "snapshot-speedup": "snapshot speedup", "snapshot-restore-proof": "snapshot restore-proof"}
-SELF_EXPLAINED = ('cache-miss-warning', 'cliff-sampler')
+SELF_EXPLAINED = ('cache-miss-warning', 'cliff-sampler', 'ascend')
 WORDING_PASS_CLI = ('run', 'once', 'check', 'report', 'rotate-logs', 'apply', 'rollback', 'gguf-audit', 'weight-audit', 'weight-tune', 'snapshot', 'bench-engines', 'export-results', 'ab33-replay', 'start', 'ui', 'tune', 'basalt', 'os', 'memtruth', 'identity', 'profile-store', 'specdecode', 'spec-run', 'restart-manager', 'metrics-source', 'buckwell', 'engine-recommender', 'launch-snippets', 'cli-ui', 'describe')
 
 CLI_FEATURES = {

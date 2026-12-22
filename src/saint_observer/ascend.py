@@ -1,14 +1,15 @@
-"""saint-tuner ascend: one read-only pass over every upgrade check on the machine.
+"""saint-tuner ascend: one pass over every upgrade check on the machine.
 
-The single-command full upgrade scanner for Saint v0.2.0. It runs or aggregates
-every read-only upgrade check (os, find-models/start, memory, engine-catalog,
-upgrade-stacker, speed-levers, idle-hardware, autofit, bandwidth-pool, cold-experts,
-cpu-topology, cuda-runtime-check, prompt-cache, roofline, plus opt-in gpu-unlock and
-the output-changing hints), returns one ranked, grouped upgrade plan, and never
-applies anything.
+run_ascend is always read-only: it runs or aggregates every upgrade check in-process
+and returns one ranked, grouped plan plus a launch plan as data. cmd_ascend prints a
+live progress bar on TTYs and a machine-tailored Ascend Summary by default, keeps full
+per-check detail under --technical or --full, and can write a Tier 1 profile plus an
+OS-appropriate launcher script only after an interactive y (or explicit --yes
+for the Tier 1 profile). Launching a local engine is never automatic: it needs an interactive 'Launch now? y/N' answer of y and an
+installed binary. --dry-run, --json and --no-prompt never apply or launch.
 
 Tier 1: Stock-weight / lossless upgrades (nothing changes model output).
-Tier 2: Opt-in "changes output" upgrades (explicit opt-in, never applied by ascend).
+Tier 2: Opt-in "changes output" upgrades (explicit opt-in only).
 Tier 3: Opt-in at-your-own-risk hardware upgrades (each with a warning, a fallback,
 and a note that applying needs explicit yes per GPU and per part; the wording never
 removes legal liability).
@@ -19,6 +20,8 @@ so it will not recommend this.
 """
 import json
 import os
+import shlex
+import subprocess
 from pathlib import Path
 
 TIER_STOCK = 1
@@ -31,8 +34,9 @@ TIER_LABEL = {
     TIER_HARDWARE: "Opt-in at-your-own-risk hardware upgrades",
 }
 
-ADVICE_ONLY = ("advice only: ascend never installs, downloads, starts, applies or "
-              "edits anything; it prints the plan and recommends nothing changes.")
+ADVICE_ONLY = ("plan checks are read-only and start nothing; applying the saved "
+               "Tier 1 profile or launching an installed engine happens only after "
+               "separate explicit confirmation (never on --dry-run or --json)")
 
 
 MIN_AUTO_MODEL_BYTES = 10 * 1024 * 1024
@@ -47,6 +51,113 @@ NO_MODEL_GUIDANCE = (
     "Ollama, LM Studio or Hugging Face model folder), or pass --dirs DIR "
     "to tell ascend where your models live."
 )
+
+PROGRESS_STAGES = (
+    "Detecting operating system",
+    "Detecting GPU and memory hardware",
+    "Scanning local models",
+    "Checking OS support",
+    "Checking model search folders",
+    "Selecting the best local model",
+    "Computing memory cap",
+    "Checking CPU topology",
+    "Checking installed engine adapters",
+    "Recommending local engine",
+    "Checking engine upgrade stack",
+    "Reviewing speed levers",
+    "Probing idle hardware",
+    "Computing autofit split",
+    "Computing bandwidth bounds",
+    "Analyzing cold experts",
+    "Checking CUDA runtime guidance",
+    "Planning prompt cache",
+    "Estimating roofline ceiling",
+    "Checking opt-in output-changing hints",
+    "Checking GPU power-limit safety",
+    "Checking idle hardware parts",
+    "Planning big-MoE SSD streaming",
+    "Balancing context vs quant",
+    "Building Ascend Summary",
+)
+
+
+def _is_tty(stream):
+    try:
+        return bool(stream is not None and stream.isatty())
+    except (AttributeError, OSError, ValueError):
+        return False
+
+
+def format_progress_bar(done, total, label, width=20):
+    """One ASCII-only progress bar line (no carriage return or ANSI codes)."""
+    total = max(1, int(total or 1))
+    done_i = max(0, min(total, int(done)))
+    width = max(4, int(width or 20))
+    filled = int(round(width * done_i / float(total)))
+    bar = "#" * filled + "-" * (width - filled)
+    text = "[%s] %d/%d  %s" % (bar, done_i, total, label or "")
+    return text[:200]
+
+
+class AscendProgressBar:
+    """Single-line '\\r' refresh progress bar that writes only on TTYs when enabled."""
+
+    def __init__(self, total=len(PROGRESS_STAGES), stream=None, enabled=None, width=20):
+        import sys
+        self.total = max(1, int(total or len(PROGRESS_STAGES)))
+        self.stream = stream if stream is not None else sys.stdout
+        self.enabled = (_is_tty(self.stream) if enabled is None else bool(enabled))
+        self.width = width
+        self.count = 0
+        self._last_len = 0
+        self._finished = False
+
+    def update(self, done, total=None, label=""):
+        if self._finished or not self.enabled:
+            return
+        if total is not None and total:
+            self.total = max(1, int(total))
+        self.count = max(0, min(self.total, int(done)))
+        text = format_progress_bar(self.count, self.total, label, self.width)
+        pad = " " * max(0, self._last_len - len(text))
+        self.stream.write("\r" + text + pad)
+        self.stream.flush()
+        self._last_len = max(self._last_len, len(text))
+
+    def advance(self, label=""):
+        self.update(min(self.total, self.count + 1), self.total, label)
+
+    def finish(self, label="Checking complete"):
+        if self._finished:
+            return
+        self._finished = True
+        if not self.enabled:
+            return
+        self.count = self.total
+        text = format_progress_bar(self.total, self.total, label, self.width)
+        pad = " " * max(0, self._last_len - len(text))
+        self.stream.write("\r" + text + pad + "\n")
+        self.stream.flush()
+        self._last_len = 0
+
+
+def _progress_reporter(progress):
+    def report(index, total, label):
+        if progress is None:
+            return
+        try:
+            if callable(progress):
+                try:
+                    progress(index, total, label)
+                except TypeError:
+                    progress(label)
+            elif hasattr(progress, "update"):
+                progress.update(index, total, label)
+            elif hasattr(progress, "advance"):
+                progress.advance(label)
+        except Exception:
+            return
+    return report
 
 
 def _item_value(item, key, default=None):
@@ -272,7 +383,8 @@ def _os_phrase_and_notes(sensor, engine_features=None):
 def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
                engine_path=None, prompts=None, restarts_seen=0,
                active_gib=None, bandwidth_gbs=None, measured_tps=None,
-               acceptance=None, draft_cost=None, draft_k=None):
+               acceptance=None, draft_cost=None, draft_k=None,
+               progress=None, progress_stream=None):
     """Run every upgrade check once, in-process, read-only, and return the plan.
 
     Never installs, downloads, starts, applies or edits anything. Any check that
@@ -286,6 +398,27 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
     from saint_observer import prompt_cache, roofline_cmd, bandwidth_pool
     from saint_observer import context_quant as context_quant_mod
 
+    import sys as _sys
+    own_bar = None
+    if progress is False:
+        progress = None
+    elif progress is None and progress_stream is not None:
+        own_bar = AscendProgressBar(total=len(PROGRESS_STAGES), stream=progress_stream)
+        progress = own_bar
+    elif progress is None and progress_stream is None:
+        if not getattr(args, "json", False) and not getattr(args, "no_progress", False) and _is_tty(_sys.stdout):
+            own_bar = AscendProgressBar(total=len(PROGRESS_STAGES), stream=_sys.stdout)
+            progress = own_bar
+    report_progress = _progress_reporter(progress)
+    stage_state = {"index": 0}
+
+    def stage():
+        stage_state["index"] += 1
+        idx = stage_state["index"]
+        label = PROGRESS_STAGES[idx - 1] if idx <= len(PROGRESS_STAGES) else "Checking"
+        report_progress(idx, len(PROGRESS_STAGES), label)
+
+    stage()
     goal_arg = getattr(args, "goal", None)
     goal_norm = str(goal_arg).strip().lower() if goal_arg is not None and str(goal_arg).strip() else None
     big_moe_arg = bool(getattr(args, "big_moe", False))
@@ -299,6 +432,7 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
     os_name = (sensor or {}).get("os", "unknown")
     confirmed_os = os_name in ("linux", "windows", "macos")
 
+    stage()
     machine = {"gpu_name": None, "vram_mb": None, "ram_mb": None}
     if hw is None:
         try:
@@ -320,6 +454,7 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
     selected_model = None
     scan_cache = None
     model_auto_selected = False
+    stage()
     if model_path is None and confirmed_os:
         selected_model, scan_cache = auto_select_model(
             dirs=dirs, hardware=hw, scan_fn=find_models.scan)
@@ -357,6 +492,11 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
         "no_model_message": None if model_path else NO_MODEL_GUIDANCE,
         "ssd_moe": None,
         "context_quant": None,
+        "memory_cap": None,
+        "autofit_summary": None,
+        "engine_pick": None,
+        "launch_plan": None,
+        "scan_summary": None,
         "machine": machine,
         "n_checks": 0,
         "n_available": 0,
@@ -399,6 +539,7 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
             details={"os": "unknown", "phrase": oslayer.UNKNOWN_PHRASE},
         )
 
+    stage()
     plan["checks"].append(_run_check("os", os_check, TIER_STOCK))
 
     def find_models_check():
@@ -436,6 +577,7 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
             tier=TIER_STOCK,
         )
 
+    stage()
     plan["checks"].append(_run_check("find-models", find_models_check, TIER_STOCK))
 
     def model_selection_check():
@@ -466,12 +608,22 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
             details={"model_path": None, "model_auto_selected": False},
         )
 
+    plan["scan_summary"] = _scan_summary(scan_cache, model_auto_selected)
+    stage()
     plan["checks"].append(_run_check("model-selection", model_selection_check, TIER_STOCK))
 
     # ---- memory -----------------------------------------------------------
     def memory_check():
         mem = memory_cap.machine_memory()
         cap = memory_cap.assess(mem["total_mib"])
+        rec_cap = ((cap.get("recommended_gib") or cap.get("cap_gib")) if cap else None)
+        plan["memory_cap"] = {
+            "cap_gib": rec_cap if rec_cap is not None else _ram_cap_gib(),
+            "total_gib": mem.get("total_gib"),
+            "available_gib": mem.get("available_gib"),
+            "safe_max_gib": mem.get("safe_max_gib"),
+            "hard_ceiling_gib": mem.get("hard_ceiling_gib"),
+        }
         return _check_record(
             "memory", "ok", "",
             why="Reads total/available RAM, tmpfs and swap, then picks a cap Saint can use.",
@@ -488,6 +640,7 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
                         "vram_total_gib": mem["vram_total_gib"]},
         )
 
+    stage()
     plan["checks"].append(_run_check("memory", memory_check, TIER_STOCK))
 
     # ---- cpu topology ---------------------------------------------------
@@ -510,6 +663,7 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
                         "is_hybrid": topological_cpu.get("is_hybrid")},
         )
 
+    stage()
     plan["checks"].append(_run_check("cpu-topology", cpu_check, TIER_STOCK))
 
     # ---- engine-recommender / engine-catalog ------------------------------
@@ -534,6 +688,8 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
             result = engine_recommender.semi_trusted_catalog(sensor, machine=machine, model=model_facts)
             choice = result.get("choice") or {}
             engines_tuple = list(result.get("general", ())) + list(result.get("specialized", ()))
+            plan["engine_pick"] = _choose_engine(
+                sensor, machine, model_path, _model_format_for(model_path, selected_model), result)
             return _check_record(
                 "engine-recommender", "ok", "",
                 why="Advice engine choice for the machine; never installs, downloads, or switches anything.",
@@ -543,10 +699,13 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
                 technical="advice-only engine choice: %s (%s)" % (
                     choice.get("engine") or "withheld", choice.get("status") or "unknown"),
                 tier=TIER_STOCK,
-                details={"choice": choice, "engines": len(engines_tuple)},
+                details={"choice": choice, "engines": len(engines_tuple),
+                         "top_engine": plan["engine_pick"]["name"]},
             )
         result = engine_recommender.semi_trusted_catalog(sensor)
         engines_tuple = list(result.get("general", ())) + list(result.get("specialized", ()))
+        plan["engine_pick"] = _choose_engine(
+            sensor, machine, model_path, _model_format_for(model_path, selected_model), result)
         return _check_record(
             "engine-recommender", "ok", "",
             why="Advice engine catalog, never installs, downloads, or switches anything.",
@@ -555,9 +714,12 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
             measured_label="advice only, not measured by Saint yet",
             technical="%d engines in the catalog." % len(engines_tuple),
             tier=TIER_STOCK,
-            details={"engines": len(engines_tuple), "choice": None},
+            details={"engines": len(engines_tuple), "choice": None,
+                     "top_engine": (plan.get("engine_pick") or {}).get("name")},
         )
 
+    stage()
+    stage()
     plan["checks"].append(_run_check("engine-recommender", engine_check, TIER_STOCK))
 
     # ---- upgrade-stacker -------------------------------------------------
@@ -583,6 +745,7 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
                         "neutral_combined": (neutral.get("combined") or {}).get("label", "none")},
         )
 
+    stage()
     plan["checks"].append(_run_check("upgrade-stacker", stacker_check, TIER_STOCK))
 
     # ---- speed-levers ---------------------------------------------------
@@ -602,6 +765,7 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
                         "os": report.get("os", "unknown")},
         )
 
+    stage()
     plan["checks"].append(_run_check("speed-levers", speed_check, TIER_STOCK))
 
     # ---- idle-hardware -------------------------------------------------
@@ -623,6 +787,7 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
                                    "detail": it.get("detail", "")} for it in items]},
         )
 
+    stage()
     plan["checks"].append(_run_check("idle-hardware", idle_hardware_check, TIER_STOCK))
 
     def _ram_cap_gib():
@@ -676,6 +841,7 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
         plan_data = autofit.plan(
             facts, vram_total_mib, cap_gib, requested_context=context_arg,
             total_ram_mib=machine.get("ram_mb"), goal=goal_norm, big_moe=big_moe_arg)
+        plan["autofit_summary"] = _autofit_summary(plan_data, model_path)
         src_note = "auto-selected from local models" if model_auto_selected else "supplied model"
         return _check_record(
             "autofit", "ok", "",
@@ -694,6 +860,7 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
                      "fits": plan_data.get("fits")},
         )
 
+    stage()
     plan["checks"].append(_run_check("autofit", autofit_check, TIER_STOCK))
 
     # ---- bandwidth-pool -------------------------------------------------
@@ -716,6 +883,7 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
             details={"links": links, "bounds": bounds, "silicon_section": silicon},
         )
 
+    stage()
     plan["checks"].append(_run_check("bandwidth-pool", bandwidth_check, TIER_STOCK))
 
     # ---- cold-experts ----------------------------------------------------
@@ -752,6 +920,7 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
                      "expert_bytes_total": plan_data.expert_bytes_total},
         )
 
+    stage()
     plan["checks"].append(_run_check("cold-experts", cold_check, TIER_STOCK))
 
     # ---- cuda-runtime-check ----------------------------------------------
@@ -805,6 +974,7 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
                      "bundled": result.get("bundled")},
         )
 
+    stage()
     plan["checks"].append(_run_check("cuda-runtime-check", cuda_check, TIER_STOCK))
 
     # ---- prompt-cache ----------------------------------------------------
@@ -858,6 +1028,7 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
                      "expected_prefill_saved_tokens": analysis.get("expected_prefill_saved_tokens", 0)},
         )
 
+    stage()
     plan["checks"].append(_run_check("prompt-cache", prompt_check, TIER_STOCK))
 
     # ---- roofline ---------------------------------------------------------
@@ -925,6 +1096,7 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
                      "guard": result.get("guard")},
         )
 
+    stage()
     plan["checks"].append(_run_check("roofline", roofline_check, TIER_STOCK))
 
     # ---- tier 2 output-changing hints ------------------------------------
@@ -1032,6 +1204,7 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
             ))
         return recs
 
+    stage()
     tier2_records = tier2_hint(
         getattr(args, "spec_type", "ngram"),
         getattr(args, "shared_prefix_tokens", 512),
@@ -1100,6 +1273,7 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
             ))
         return recs
 
+    stage()
     tier3_records = _run_list_check("gpu-unlock", gpu_unlock_check, TIER_HARDWARE, False)
     plan["checks"].extend(tier3_records)
 
@@ -1129,6 +1303,7 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
             ))
         return recs
 
+    stage()
     ok_idle = _run_list_check("idle-hardware-parts", idle_part_check, TIER_HARDWARE, False)
     plan["checks"].extend(ok_idle)
 
@@ -1192,6 +1367,7 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
             details=det,
         )
 
+    stage()
     plan["checks"].append(_run_check("ssd-moe", ssd_moe_check, TIER_STOCK))
 
     def context_quant_check():
@@ -1226,6 +1402,7 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
             details=det,
         )
 
+    stage()
     plan["checks"].append(_run_check("context-quant", context_quant_check, TIER_STOCK))
 
     # ---- group by tier --------------------------------------------------
@@ -1235,15 +1412,23 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
     plan["n_checks"] = len(plan["checks"])
     plan["n_available"] = sum(1 for r in plan["checks"] if r["status"] == "ok")
     plan["n_unavailable"] = sum(1 for r in plan["checks"] if r["status"] != "ok")
+    if plan.get("engine_pick") is None:
+        plan["engine_pick"] = _fallback_engine_pick(plan, sensor)
+    if plan.get("memory_cap") is None:
+        plan["memory_cap"] = {"cap_gib": cap_gib_eff, "total_gib": ram_total_eff / 1024.0}
+    stage()
+    plan["launch_plan"] = _build_launch_plan(plan, args, engine_path=engine_path)
 
+    if own_bar is not None:
+        own_bar.finish()
     return plan
 
 
-def render_text(plan, technical=False):
-    """Plain text render of the plan."""
+def _render_full_text(plan, technical=False):
+    """Full per-check text render of the plan (used by --technical and --full)."""
     lines = [
         "saint-tuner ascend - full read-only upgrade plan",
-        "advice only: never installs, downloads, starts, applies or edits anything",
+        "read-only plan checks: nothing installed, downloaded or started; apply and launch below ask separately",
         "",
         plan.get("os_phrase", ""),
         "",
@@ -1309,9 +1494,65 @@ def render_text(plan, technical=False):
             if technical and rec.get("technical"):
                 lines.append("    technical: %s" % rec["technical"])
         lines.append("")
+    launch = plan.get("launch_plan") or {}
+    if launch.get("command"):
+        lines.append("ready-to-run command: %s" % launch["command"])
     lines.append("checks: %d ok, %d unavailable" % (plan["n_available"], plan["n_unavailable"]))
     lines.append(plan.get("advice", ADVICE_ONLY))
     return "\n".join(lines)
+
+
+def _scan_summary(scan_result, model_auto_selected=False):
+    from saint_observer import ascend_summary
+    return ascend_summary.scan_summary(scan_result, model_auto_selected=model_auto_selected)
+
+
+def _model_format_for(model_path, selected_model=None):
+    from saint_observer import ascend_summary
+    return ascend_summary.model_format_for(model_path, selected_model)
+
+
+def _autofit_summary(plan_data, model_path):
+    from saint_observer import ascend_summary
+    return ascend_summary.autofit_summary(plan_data, model_path)
+
+
+def _choose_engine(sensor, machine, model_path, model_format, result):
+    from saint_observer import ascend_summary
+    return ascend_summary.choose_engine(sensor, machine, model_path, model_format, result)
+
+
+def _fallback_engine_pick(plan, sensor):
+    from saint_observer import ascend_summary
+    return ascend_summary.fallback_engine_pick(plan, sensor)
+
+
+def find_engine_binary(engine_name=None, binary_names=None, engine_path=None,
+                       os_name=None, which=None):
+    """Public injectable binary lookup; returns a path or None, never runs it."""
+    from saint_observer import ascend_summary
+    return ascend_summary.find_engine_binary(
+        engine_name, binary_names=binary_names, engine_path=engine_path,
+        os_name=os_name, which=which)
+
+
+def _build_launch_plan(plan, args, engine_path=None):
+    from saint_observer import ascend_summary
+    return ascend_summary.build_launch_plan(
+        plan, args, engine_path=engine_path, binary_finder=find_engine_binary)
+
+
+def render_summary(plan):
+    """Public dynamic Best of Saint summary renderer."""
+    from saint_observer import ascend_summary
+    return ascend_summary.render_summary(plan)
+
+
+def render_text(plan, technical=False, full=False):
+    """Dynamic summary by default; full per-check text with technical=True/full=True."""
+    if technical or full:
+        return _render_full_text(plan, technical=True)
+    return render_summary(plan)
 
 
 def render_json(plan):
@@ -1362,7 +1603,8 @@ def _profile_payload(plan, tier1_recs, machine, timestamp, opt_in_changes_output
             })
     model = plan.get("model_path")
     machine = plan.get("machine") or {}
-    launch = "saint-tuner start --model %s" % model if model else "saint-tuner find-models"
+    launch_plan = plan.get("launch_plan") or {}
+    launch = launch_plan.get("command") or ("saint-tuner start --model %s" % model if model else "saint-tuner find-models")
     return {
         "version": "saint-tuner ascend Tier 1",
         "timestamp": timestamp,
@@ -1377,6 +1619,9 @@ def _profile_payload(plan, tier1_recs, machine, timestamp, opt_in_changes_output
         "opt_in_changes_output": bool(opt_in_changes_output),
         "tier2_recommendations": tier2,
         "recommended_launch_command": launch,
+        "recommended_engine": (plan.get("engine_pick") or {}).get("name"),
+        "memory_cap_gib": (plan.get("memory_cap") or {}).get("cap_gib"),
+        "launch_argv": list(launch_plan.get("argv") or []),
         "recommended_profile": {
             "model_path": model,
             "command": launch,
@@ -1385,49 +1630,202 @@ def _profile_payload(plan, tier1_recs, machine, timestamp, opt_in_changes_output
     }
 
 
+def _unique_backup_path(directory, stem, suffix, timestamp):
+    base = os.path.join(directory, "%s.backup-%s%s" % (stem, timestamp, suffix))
+    if not os.path.exists(base):
+        return base
+    n = 1
+    while True:
+        candidate = os.path.join(directory, "%s.backup-%s-%d%s" % (stem, timestamp, n, suffix))
+        if not os.path.exists(candidate):
+            return candidate
+        n += 1
+
+
+def _launcher_script_text(plan, launcher_name):
+    from saint_observer import ascend_summary
+    launch = plan.get("launch_plan") or {}
+    is_windows = plan.get("os") == "windows"
+    lines = []
+    if not is_windows:
+        lines.append("#!/bin/sh")
+    if launch.get("ready") and launch.get("argv"):
+        lines.append("# Generated by saint-tuner ascend. Stock weights by default.")
+        lines.append("# Profile rollback: see ascend-audit.jsonl backup_path or the undo line printed by ascend.")
+        if is_windows:
+            lines.append(ascend_summary.format_command(launch["argv"], os_name="windows"))
+        else:
+            lines.append("exec %s" % shlex.join(str(a) for a in launch["argv"]))
+    else:
+        msg = "No confirmed model and OS plan. Re-run saint-tuner ascend --model /path/to/model.gguf"
+        lines.append("# %s" % msg)
+        if is_windows:
+            lines.append("Write-Host '%s'" % msg.replace("'", "''"))
+        else:
+            lines.append("printf '%s\n' '%s'" % ("%s", msg.replace("'", "'\''")))
+        lines.append("exit 2")
+    return "\n".join(lines) + "\n"
+
+
 def _write_profile(plan, args, apply_dir, out, tier2_opt_in=False, tier2_recs=None):
     import shutil
-    import sys
+    from saint_observer import apply as _apply_mod
     os.makedirs(apply_dir, exist_ok=True)
     profile_path = os.path.join(apply_dir, "ascend-profile.json")
     audit_path = os.path.join(apply_dir, "ascend-audit.jsonl")
+    is_windows = plan.get("os") == "windows"
+    launcher_ext = ".ps1" if is_windows else ".sh"
     timestamp = _timestamp()
     tier1_recs = plan.get("sections", {}).get(TIER_STOCK, [])
     backup_path = None
     if os.path.exists(profile_path):
-        backup_path = os.path.join(apply_dir, "ascend-profile.backup-%s.json" % timestamp)
+        backup_path = _unique_backup_path(apply_dir, "ascend-profile", ".json", timestamp)
         shutil.copy2(profile_path, backup_path)
+
+    script_text = _launcher_script_text(
+        plan, "ascend-launch" + launcher_ext)
+    launcher_path = None
+    attempt = 0
+    while launcher_path is None:
+        if attempt == 0:
+            name = "ascend-launch" + launcher_ext
+        elif attempt == 1:
+            name = "ascend-launch-%s%s" % (timestamp, launcher_ext)
+        else:
+            name = "ascend-launch-%s-%d%s" % (timestamp, attempt - 1, launcher_ext)
+        candidate = os.path.join(apply_dir, name)
+        try:
+            _apply_mod.write_new(candidate, script_text,
+                                 mode=0o644 if is_windows else 0o755)
+            launcher_path = candidate
+        except FileExistsError:
+            attempt += 1
+
     profile = _profile_payload(plan, tier1_recs, plan.get("machine") or {}, timestamp,
                               opt_in_changes_output=tier2_opt_in, tier2_recs=tier2_recs)
+    restore_cmd = ('cp "%s" "%s"' % (backup_path, profile_path)) if backup_path else None
+    disable_cmd = 'mv "%s" "%s.disabled"' % (profile_path, profile_path)
+    profile["launcher_script"] = launcher_path
+    profile["launcher_backup_path"] = None
+    profile["rollback"] = {
+        "restore_command": restore_cmd,
+        "disable_command": disable_cmd,
+        "audit_log": audit_path,
+    }
     with open(profile_path, "w") as fh:
         json.dump(profile, fh, indent=2)
-    tier = "3" if tier2_opt_in else "1"
+
     tier_name = "tier2" if tier2_opt_in else "tier1"
     line = {
         "timestamp": timestamp,
         "action": "apply",
         "profile_path": profile_path,
         "backup_path": backup_path,
+        "launcher_path": launcher_path,
+        "launcher_backup_path": None,
         "tier": tier_name,
     }
     if tier2_opt_in:
         line["opt_in_changes_output"] = True
     with open(audit_path, "a") as fh:
         fh.write(json.dumps(line) + "\n")
-    undo = "cp \"%s\" \"%s\"" % (backup_path, profile_path) if backup_path else "mv \"%s\" \"%s.disabled\"" % (profile_path, profile_path)
+
+    undo = restore_cmd or disable_cmd
     print("saved profile: %s" % profile_path, file=out)
+    print("launcher script: %s" % launcher_path, file=out)
     if backup_path:
         print("backup: %s" % backup_path, file=out)
     print("audit log: %s" % audit_path, file=out)
     print("undo: %s" % undo, file=out)
     return profile_path, backup_path, audit_path
 
+def _ask_yes_no(prompt_text, out, input_fn=None):
+    reader = input_fn or input
+    label = prompt_text.rstrip() + " "
+    print(label, file=out, end="", flush=True)
+    try:
+        answer = reader()
+    except (KeyboardInterrupt, EOFError, StopIteration):
+        print(file=out)
+        return ""
+    return str(answer or "").strip()
 
-def cmd_ascend(args, out=None, err=None, sensor=None):
-    """Entry point for `saint-tuner ascend`; exit 0 on success, 2 on bad input."""
+
+def _spawn_engine(argv):
+    """Run the confirmed engine command in the foreground. Isolated for test mocks."""
+    return subprocess.run(list(argv), check=False)
+
+
+def _offer_launch(plan, args, out, engine_path=None, input_fn=None):
+    """Offer an interactive launch only when binary exists and user answers y."""
+    from saint_observer import ascend_summary
+
+    launch = plan.get("launch_plan") or {}
+    if not launch or not plan.get("os_confirmed"):
+        print("Launch skipped: OS support was not confirmed. %s" % (launch.get("command") or ""), file=out)
+        return False
+    if not launch.get("ready"):
+        print("Launch skipped: no confirmed model and OS plan. Re-run with --model PATH. %s"
+              % (launch.get("command") or ""), file=out)
+        return False
+
+    found = find_engine_binary(
+        launch.get("engine"),
+        binary_names=launch.get("binary_names") or [],
+        engine_path=engine_path,
+        os_name=plan.get("os"),
+    )
+    if not found:
+        print("Engine binary for %s was not found on PATH or known local paths; nothing was launched."
+              % (launch.get("engine") or "recommended engine"), file=out)
+        print("Exact command to run once installed: %s" % launch.get("command"), file=out)
+        print("Install guidance: %s" % (launch.get("install_hint") or "Install the engine binary and add it to PATH."), file=out)
+        print("OS launch differences: %s" % (launch.get("os_note") or ""), file=out)
+        return False
+
+    launch_argv = list(launch.get("argv") or [])
+    if not launch_argv:
+        print("Launch skipped: no launch command was built.", file=out)
+        return False
+    try:
+        from saint_observer import engines
+        kind = engines.by_name(launch.get("engine")).kind
+    except Exception:
+        kind = "binary"
+    if kind != "python" or os.path.basename(launch_argv[0]) == os.path.basename(found):
+        launch_argv[0] = found
+    exact_command = ascend_summary.format_command(launch_argv, os_name=plan.get("os"))
+
+    answer = _ask_yes_no("Launch now? y/N", out, input_fn=input_fn)
+    if answer.lower() not in ("y", "yes"):
+        print("Launch skipped (user did not confirm y). Exact command: %s" % exact_command, file=out)
+        return False
+
+    try:
+        result = _spawn_engine(launch_argv)
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        print("Launch failed (%s: %s). Exact command: %s" % (type(exc).__name__, exc, exact_command), file=out)
+        print("Install guidance: %s" % (launch.get("install_hint") or ""), file=out)
+        return False
+    code = getattr(result, "returncode", None)
+    if isinstance(code, int):
+        print("Engine process finished (exit code %d). Exact command: %s" % (code, exact_command), file=out)
+    else:
+        print("Launch command completed. Exact command: %s" % exact_command, file=out)
+    print("OS launch note: %s" % (launch.get("os_note") or ""), file=out)
+    try:
+        setattr(args, "_launched", True)
+    except Exception:
+        pass
+    return True
+
+
+def cmd_ascend(args, out=None, err=None, sensor=None, stdin=None, input_fn=None):
+    """Entry point for saint-tuner ascend: read-only scan, optional confirmed apply/launch."""
     import sys
-    out = out or sys.stdout
-    err = err or sys.stderr
+    out = out if out is not None else sys.stdout
+    err = err if err is not None else sys.stderr
+    stdin = stdin if stdin is not None else sys.stdin
     model_path = getattr(args, "model", None)
     dirs = list(getattr(args, "dirs", None) or [])
     prompts = list(getattr(args, "prompt", None) or [])
@@ -1440,6 +1838,16 @@ def cmd_ascend(args, out=None, err=None, sensor=None):
     acceptance = getattr(args, "acceptance", None)
     draft_cost = getattr(args, "draft_cost", None)
     draft_k = getattr(args, "draft_k", None)
+    json_mode = bool(getattr(args, "json", False))
+    technical_mode = bool(getattr(args, "technical", False))
+    full_mode = bool(getattr(args, "full", False))
+    dry_run = bool(getattr(args, "dry_run", False))
+    no_prompt = bool(getattr(args, "no_prompt", False))
+    no_progress = bool(getattr(args, "no_progress", False))
+    yes = bool(getattr(args, "yes", False))
+    launch_requested = bool(getattr(args, "launch", False))
+    apply_dir = getattr(args, "apply_dir", None) or _default_apply_dir()
+
     if prompt_file:
         from saint_observer.prompt_cache import read_prompt_file
         for path in prompt_file:
@@ -1448,23 +1856,30 @@ def cmd_ascend(args, out=None, err=None, sensor=None):
             except OSError as exc:
                 print("saint-tuner ascend: cannot read %s: %s" % (path, exc), file=err)
                 return 2
-    plan = run_ascend(args, sensor=sensor, model_path=model_path, dirs=dirs,
-                      engine_path=engine_path,
-                      prompts=prompts, restarts_seen=restarts_seen,
-                      active_gib=active_gib, bandwidth_gbs=bandwidth_gbs,
-                      measured_tps=measured_tps, acceptance=acceptance,
-                      draft_cost=draft_cost, draft_k=draft_k)
-    json_mode = getattr(args, "json", False)
-    technical_mode = getattr(args, "technical", False)
-    dry_run = getattr(args, "dry_run", False)
-    no_prompt = getattr(args, "no_prompt", False)
-    yes = getattr(args, "yes", False)
-    apply_dir = getattr(args, "apply_dir", None) or _default_apply_dir()
+
+    bar = AscendProgressBar(
+        total=len(PROGRESS_STAGES), stream=out,
+        enabled=(not json_mode and not no_progress and _is_tty(out)))
+    try:
+        plan = run_ascend(
+            args, sensor=sensor, model_path=model_path, dirs=dirs,
+            engine_path=engine_path, prompts=prompts, restarts_seen=restarts_seen,
+            active_gib=active_gib, bandwidth_gbs=bandwidth_gbs,
+            measured_tps=measured_tps, acceptance=acceptance,
+            draft_cost=draft_cost, draft_k=draft_k,
+            progress=(bar if bar.enabled else False))
+    finally:
+        bar.finish()
+
+    if plan.get("engine_pick") is None:
+        plan["engine_pick"] = _fallback_engine_pick(plan, sensor or {"os": plan.get("os", "unknown")})
+    if plan.get("launch_plan") is None:
+        plan["launch_plan"] = _build_launch_plan(plan, args, engine_path=engine_path)
 
     if json_mode:
         print(render_json(plan), file=out)
-    elif technical_mode:
-        print(render_text(plan, technical=True) + "\n\n" + render_technical_text(plan), file=out)
+    elif technical_mode or full_mode:
+        print(render_text(plan, technical=True, full=True) + "\n\n" + render_technical_text(plan), file=out)
     else:
         print(render_text(plan), file=out)
 
@@ -1472,39 +1887,50 @@ def cmd_ascend(args, out=None, err=None, sensor=None):
         return 0
 
     os_confirmed = bool(plan.get("os_confirmed"))
-    stdin_tty = bool(getattr(sys.stdin, "isatty", lambda: False)())
-    auto_yes = yes and not dry_run and not json_mode
+    stdin_tty = _is_tty(stdin)
 
-    if auto_yes:
+    if yes:
         if not os_confirmed:
             print("No changes applied: Saint could not confirm support on this machine.", file=out)
             return 0
         _write_profile(plan, args, apply_dir, out)
         print("Tier 3 (hardware) stays manual: per-GPU/per-part tweaks are never auto-applied; apply each explicitly with its own rollback command.", file=out)
+        if launch_requested and stdin_tty:
+            _offer_launch(plan, args, out, engine_path=engine_path, input_fn=input_fn)
+        elif launch_requested:
+            print("Launch skipped: standard input is not a terminal, so launch needs an interactive y. Command is shown above.", file=out)
         return 0
 
     if not os_confirmed:
+        print("No changes applied: Saint could not confirm support on this machine.", file=out)
         return 0
     if not stdin_tty:
+        print("Standard input is not a terminal, so nothing was applied or launched. Run interactively for prompts or --dry-run for a read-only plan.", file=out)
         return 0
 
-    try:
-        answer = input("Apply? y/N ")
-    except (KeyboardInterrupt, EOFError):
-        answer = ""
-    if answer.strip().lower() not in ("y", "yes"):
+    answer = _ask_yes_no("Apply? y/N", out, input_fn=input_fn)
+    applied = answer.lower() in ("y", "yes")
+    if not applied:
         print("No changes applied.", file=out)
-        return 0
+        if not launch_requested:
+            return 0
+    else:
+        _write_profile(plan, args, apply_dir, out)
 
-    _write_profile(plan, args, apply_dir, out)
+    if launch_requested:
+        _offer_launch(plan, args, out, engine_path=engine_path, input_fn=input_fn)
+        if applied:
+            print("Opt-in \"changes output\" Tier 2 tweaks stay off in --launch mode; rerun without --launch to review them separately.", file=out)
+    else:
+        t2_answer = _ask_yes_no(
+            "Include opt-in \"changes output\" tweaks? This changes model output. y/N",
+            out, input_fn=input_fn)
+        if t2_answer.lower() in ("y", "yes"):
+            tier2_recs = plan.get("sections", {}).get(TIER_OUTPUT, [])
+            _write_profile(plan, args, apply_dir, out, tier2_opt_in=True, tier2_recs=tier2_recs)
+        if applied:
+            _offer_launch(plan, args, out, engine_path=engine_path, input_fn=input_fn)
 
-    try:
-        t2_answer = input("Include opt-in \"changes output\" tweaks? This changes model output. y/N ")
-    except (KeyboardInterrupt, EOFError):
-        t2_answer = ""
-    if t2_answer.strip().lower() in ("y", "yes"):
-        tier2_recs = plan.get("sections", {}).get(TIER_OUTPUT, [])
-        _write_profile(plan, args, apply_dir, out, tier2_opt_in=True, tier2_recs=tier2_recs)
-
-    print("Tier 3 (hardware) stays manual: per-GPU/per-part tweaks are never auto-applied; apply each explicitly with its own rollback command.", file=out)
+    if applied:
+        print("Tier 3 (hardware) stays manual: per-GPU/per-part tweaks are never auto-applied; apply each explicitly with its own rollback command.", file=out)
     return 0
