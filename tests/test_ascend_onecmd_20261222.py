@@ -431,12 +431,15 @@ def test_apply_y_launch_y_runs_exact_tuned_command(guard_processes_and_probes, t
     assert rc == 0
     assert guard_processes_and_probes.call_count == 1
     launched_argv = list(guard_processes_and_probes.call_args.args[0])
-    assert launched_argv[0] == FAKE_BINARY
+    assert launched_argv[:4] == ["systemd-run", "--user", "--scope", "-p"]
+    assert launched_argv[4].startswith("MemoryMax=")
+    assert launched_argv[5] == FAKE_BINARY
     assert MODEL_PATH in launched_argv
 
     profile = json.loads((apply_dir / "ascend-profile.json").read_text())
     assert profile["opt_in_changes_output"] is False
-    assert profile["launch_argv"] == launched_argv
+    assert launched_argv[-len(profile["launch_argv"]):] == (
+        [FAKE_BINARY] + profile["launch_argv"][1:])
     script_path = apply_dir / "ascend-launch.sh"
     assert script_path.exists()
     script_text = script_path.read_text()

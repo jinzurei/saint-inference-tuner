@@ -52,7 +52,8 @@ CORE_KEYS = (
     "load_mode", "kv_cache_k", "kv_cache_v", "quant_label", "ssd_streaming",
     "stock_only", "opt_in_flags",
 )
-OPTIONAL_KEYS = ("model_family", "size_gib", "hardware")
+OPTIONAL_KEYS = ("model_family", "size_gib", "hardware", "model_layers",
+                 "nonexpert_gib", "expert_gib")
 ALL_KEYS = frozenset(CORE_KEYS + OPTIONAL_KEYS)
 HARDWARE_KEYS = frozenset({"gpu_name", "vram_gib", "ram_gib", "os_name"})
 ENGINE_ALLOWLIST = frozenset(ALLOWED_ENGINES)
@@ -245,6 +246,17 @@ def validate_profile(data):
         if not _is_num(sz) or sz <= 0 or sz > 4096:
             raise ShareProfileError("size_gib must be a number between 0.01 and 4096 GiB")
         clean["size_gib"] = round(float(sz), 2)
+    if "model_layers" in data:
+        ml = data["model_layers"]
+        if not _is_int(ml) or ml < 1 or ml > 1000:
+            raise ShareProfileError("model_layers must be an integer between 1 and 1000")
+        clean["model_layers"] = int(ml)
+    for key in ("nonexpert_gib", "expert_gib"):
+        if key in data:
+            val = data[key]
+            if not _is_num(val) or val < 0 or val > 16384:
+                raise ShareProfileError("%s must be a number between 0 and 16384 GiB" % key)
+            clean[key] = round(float(val), 3)
     if "hardware" in data:
         clean["hardware"] = _validate_hardware(data["hardware"])
     if clean["stock_only"] and profile_changes_output(clean):
@@ -260,6 +272,7 @@ _WIRE_TO_KEY = {
     "k": "kv_cache_k", "v": "kv_cache_v", "q": "quant_label",
     "s": "ssd_streaming", "o": "stock_only", "f": "opt_in_flags",
     "z": "model_family", "w": "size_gib", "h": "hardware",
+    "t": "model_layers", "x": "nonexpert_gib", "y": "expert_gib",
 }
 _KEY_TO_WIRE = {v: k for k, v in _WIRE_TO_KEY.items()}
 _WIRE_HW_TO_KEY = {"g": "gpu_name", "v": "vram_gib", "r": "ram_gib", "o": "os_name"}
@@ -418,18 +431,51 @@ def decode_profile(code):
     return clean
 
 
+def _layer_split(p):
+    """Resolve -ngl all-layer sentinels (99+) with --n-cpu-moe expert offload.
+
+    Returns (total_model_layers, effective_gpu_layers, effective_cpu_moe_layers).
+    -ngl 99 means all model layers, not 99 extra layers on top of --n-cpu-moe."""
+    ml = p.get("model_layers")
+    g = int(p["gpu_layers"])
+    c = int(p["cpu_layers"])
+    all_layers = g >= 99 or (ml is not None and g > ml)
+    if ml is not None:
+        total = int(ml)
+    elif all_layers:
+        total = max(40, c)
+    else:
+        total = max(1, g + c)
+    if all_layers:
+        eff_cpu = min(c, total)
+        eff_gpu = max(0, total - eff_cpu)
+    else:
+        eff_gpu = min(g, total) if ml is not None else g
+        eff_cpu = min(c, max(0, total - eff_gpu)) if ml is not None else c
+    return total, eff_gpu, eff_cpu
+
+
+def _normalized_layers(profile):
+    p = dict(profile)
+    total, eff_gpu, eff_cpu = _layer_split(p)
+    p["gpu_layers"] = eff_gpu
+    p["cpu_layers"] = eff_cpu
+    return p, total
+
+
 def profile_to_flags(profile):
     """Verified llama-server CLI flags for a validated profile (no model path)."""
     p = validate_profile(profile)
+    _, eff_gpu, eff_cpu = _layer_split(p)
     flags = [
         "-c", str(p["context_length"]),
-        "-ngl", str(p["gpu_layers"]),
+        "-ngl", str(eff_gpu),
         "-lm", p["load_mode"],
         "-ctk", p["kv_cache_k"],
         "-ctv", p["kv_cache_v"],
     ]
-    if p["cpu_layers"] > 0:
-        flags += ["--n-cpu-moe", str(p["cpu_layers"])]
+    if eff_cpu > 0:
+        flags += ["--n-cpu-moe", str(eff_cpu)]
     extra = []
     for key in p["opt_in_flags"]:
         extra.extend(OPT_IN_FLAG_ARGV[key])
@@ -461,11 +507,12 @@ def kv_gib_estimate(context_length, kv_k="f16", kv_v="f16"):
 def adapt_to_hardware(profile, local_hw=None):
     """Compute the Safe Auto-Adapted Build for this machine, never launching it."""
     p = validate_profile(profile)
+    pn, model_total = _normalized_layers(p)
     hw = local_hardware_summary(local_hw)
     ram_gib = max(1.0, float(hw["ram_gib"]))
     vram_gib = max(0.0, float(hw["vram_gib"]))
     local_os = hw["os_name"]
-    safe = dict(p)
+    safe = dict(pn)
     adjustments = []
 
     ceiling = math.floor(min(ram_gib * 0.80, ram_gib - 1.0) * 2.0) / 2.0
@@ -477,8 +524,10 @@ def adapt_to_hardware(profile, local_hw=None):
             "consume more than about 80%% of your RAM and starve your desktop."
             % (p["memory_cap_gib"], ceiling))
 
-    total_layers = p["gpu_layers"] + p["cpu_layers"]
+    total_layers = model_total
     size_gib = p.get("size_gib")
+    expert_gib = p.get("expert_gib")
+    nonexpert_gib = float(p.get("nonexpert_gib") or 0.0)
     vram_budget = max(0.0, vram_gib * 0.85 - 0.8)
     ctx_ok = []
     kv_cap_budget = max(0.5, vram_budget * 0.25)
@@ -504,20 +553,22 @@ def adapt_to_hardware(profile, local_hw=None):
 
     ctx_kv = kv_gib_estimate(safe["context_length"], p["kv_cache_k"], p["kv_cache_v"])
     if vram_gib > 0 and total_layers > 0:
-        if size_gib:
+        if expert_gib is not None and expert_gib > 0:
+            per_layer = expert_gib / float(total_layers)
+        elif size_gib:
             per_layer = size_gib / float(total_layers)
         else:
             per_layer = 0.4
-        avail_for_layers = max(0.0, vram_budget - ctx_kv)
+        avail_for_layers = max(0.0, vram_budget - ctx_kv - (nonexpert_gib if expert_gib else 0.0))
         max_gpu_layers = min(total_layers, int(avail_for_layers / max(per_layer, 0.05)))
-        if p["gpu_layers"] > max_gpu_layers:
+        if pn["gpu_layers"] > max_gpu_layers:
             safe["gpu_layers"] = max_gpu_layers
-            safe["cpu_layers"] = total_layers - max_gpu_layers
+            safe["cpu_layers"] = max(0, total_layers - max_gpu_layers)
             adjustments.append(
                 "Shifted GPU/CPU split from %d GPU / %d CPU layers to %d GPU / "
                 "%d CPU layers so weights plus KV fit in your %.1f GiB VRAM."
-                % (p["gpu_layers"], p["cpu_layers"], max_gpu_layers,
-                   total_layers - max_gpu_layers, vram_gib))
+                % (pn["gpu_layers"], pn["cpu_layers"], safe["gpu_layers"],
+                   safe["cpu_layers"], vram_gib))
 
     if local_os not in ENGINE_OS_COMPAT.get(p["engine"], ("linux",)):
         safe["engine"] = "llama.cpp"
@@ -535,13 +586,14 @@ def _fmt_kv_pair(k, v):
 
 def inspect_profile(profile_or_code, local_hw=None):
     """Plain-English Build Inspector + strict hardware safety comparison."""
-    p = (decode_profile(profile_or_code) if isinstance(profile_or_code, (str, bytes))
-         else validate_profile(profile_or_code))
+    raw_p = (decode_profile(profile_or_code) if isinstance(profile_or_code, (str, bytes))
+             else validate_profile(profile_or_code))
+    p, total_layers = _normalized_layers(raw_p)
     hw = local_hardware_summary(local_hw)
     ram_gib = float(hw["ram_gib"])
     vram_gib = float(hw["vram_gib"])
     local_os = hw["os_name"]
-    safe, adjustments = adapt_to_hardware(p, hw)
+    safe, adjustments = adapt_to_hardware(raw_p, hw)
 
     changes_output = profile_changes_output(p)
     stock_label = ("changes output (opt-in levers active)" if changes_output
@@ -550,9 +602,14 @@ def inspect_profile(profile_or_code, local_hw=None):
     safe_flags = profile_to_flags(safe)
 
     kv_gib = kv_gib_estimate(p["context_length"], p["kv_cache_k"], p["kv_cache_v"])
-    total_layers = p["gpu_layers"] + p["cpu_layers"]
     size_gib = p.get("size_gib")
-    if size_gib:
+    expert_gib = p.get("expert_gib")
+    if expert_gib is not None and expert_gib > 0 and total_layers > 0:
+        nonexpert_gib = float(p.get("nonexpert_gib") or 0.0)
+        gpu_frac = min(1.0, p["gpu_layers"] / float(total_layers))
+        weight_gpu_gib = nonexpert_gib * gpu_frac + expert_gib * gpu_frac
+        weight_cpu_gib = expert_gib * (p["cpu_layers"] / float(total_layers))
+    elif size_gib:
         weight_gpu_gib = size_gib * (p["gpu_layers"] / float(max(1, total_layers))) if total_layers else 0.0
         weight_cpu_gib = size_gib - weight_gpu_gib
     else:
@@ -713,7 +770,7 @@ def inspect_profile(profile_or_code, local_hw=None):
 
 
 # ---------------------------------------------------------------------------
-# Pure-Python QR Code generator (ISO/IEC 18004, byte mode, versions 1..10, L/M)
+# Pure-Python QR Code generator (ISO/IEC 18004, byte mode, versions 1..40, L/M)
 # ---------------------------------------------------------------------------
 
 def _gf_tables():
@@ -733,19 +790,35 @@ def _gf_tables():
 
 _GF_EXP, _GF_LOG = _gf_tables()
 
-# Standard ECC codewords per block and block counts for versions 1..10.
+# Standard ECC codewords per block and block counts for versions 1..40 (index 0 unused).
 _ECC_CODEWORDS_PER_BLOCK = {
-    "L": (0, 7, 10, 15, 20, 26, 18, 20, 24, 30, 18),
-    "M": (0, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26),
+    "L": (0, 7, 10, 15, 20, 26, 18, 20, 24, 30, 18, 20, 24, 26, 30, 22, 24, 28, 30, 28,
+          28, 28, 28, 30, 30, 26, 28, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30),
+    "M": (0, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26, 30, 22, 22, 24, 24, 28, 28, 26, 26,
+          26, 26, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28),
 }
 _NUM_EC_BLOCKS = {
-    "L": (0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 4),
-    "M": (0, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5),
+    "L": (0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 4, 4, 4, 4, 4, 6, 6, 6, 6, 7,
+          8, 8, 9, 9, 10, 12, 12, 12, 13, 14, 15, 16, 17, 18, 19, 19, 20, 21, 22, 24, 25),
+    "M": (0, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5, 5, 8, 9, 9, 10, 10, 11, 13, 14,
+          16, 17, 17, 18, 20, 21, 23, 25, 26, 28, 29, 31, 33, 35, 37, 38, 40, 43, 45, 47, 49),
 }
-_ALIGNMENT_POS = {
-    1: (), 2: (6, 18), 3: (6, 22), 4: (6, 26), 5: (6, 30),
-    6: (6, 34), 7: (6, 22, 38), 8: (6, 24, 42), 9: (6, 26, 46), 10: (6, 28, 50),
-}
+
+
+def _alignment_positions(version):
+    if version <= 1:
+        return ()
+    num = version // 7 + 2
+    step = 26 if version == 32 else ((version * 4 + num * 2 + 1) // (num * 2 - 2)) * 2
+    pos = [6]
+    cur = 17 + 4 * version - 7
+    for _ in range(num - 1):
+        pos.insert(1, cur)
+        cur -= step
+    return tuple(pos)
+
+
+_ALIGNMENT_POS = {v: _alignment_positions(v) for v in range(1, 41)}
 _MASKS = (
     lambda r, c: (r + c) % 2 == 0,
     lambda r, c: r % 2 == 0,
@@ -941,7 +1014,7 @@ def _penalty(m, size):
     return score
 
 
-def qr_matrix(text, ecc="L", min_version=None, max_version=10):
+def qr_matrix(text, ecc="L", min_version=None, max_version=40):
     """Return a QR matrix (list of lists of bool) for text in byte mode, level L or M."""
     if isinstance(text, str):
         data = text.encode("utf-8")
@@ -954,8 +1027,8 @@ def qr_matrix(text, ecc="L", min_version=None, max_version=10):
         raise ValueError("QR ECC level must be L or M for SAINT share codes")
     level_idx = 1 if level == "L" else 0
 
-    lo = max(1, int(min_version or 1))
-    hi = max(lo, min(10, int(max_version or 10)))
+    lo = max(1, min(40, int(min_version or 1)))
+    hi = max(lo, min(40, int(max_version if max_version is not None else 40)))
     chosen = None
     for v in range(lo, hi + 1):
         data_cw, ec_per_block, groups, _ = _rs_block_groups(v, level)
@@ -965,7 +1038,7 @@ def qr_matrix(text, ecc="L", min_version=None, max_version=10):
             chosen = (v, data_cw, ec_per_block, groups, cc_bits)
             break
     if chosen is None:
-        raise ValueError("text is too long for a Version 1-10 QR at ECC level %s" % level)
+        raise ValueError("text is too long for a Version 1-%d QR at ECC level %s" % (hi, level))
 
     version, data_cw, ec_per_block, groups, cc_bits = chosen
     bits = []
@@ -1156,16 +1229,54 @@ def build_profile_from_plan(plan):
         base["context_length"] = max(512, min(131072, int(ctx)))
     except (TypeError, ValueError):
         pass
+    model_info = plan.get("model_selected_info") or {}
+    model_layers = None
+    if isinstance(sp_split.get("n_layers"), int) and not isinstance(sp_split.get("n_layers"), bool) and sp_split["n_layers"] > 0:
+        model_layers = int(sp_split["n_layers"])
+    expert_gib = None
+    nonexpert_gib = None
+    model_path = model_info.get("path") or ssd.get("model_path")
+    if model_path and isinstance(model_path, str) and model_path.lower().endswith(".gguf") and os.path.isfile(model_path):
+        try:
+            from . import autofit
+            facts = autofit.model_facts_from_gguf(model_path)
+            layers = facts.get("layers") or []
+            exp_bytes = sum(float(l.get("expert_bytes") or 0.0) for l in layers)
+            if exp_bytes > 0:
+                model_layers = len(layers)
+                gib = float(1 << 30)
+                expert_gib = round(exp_bytes / gib, 3)
+                other_gib = float(facts.get("other_bytes") or 0.0) / gib
+                host_gib = float(facts.get("host_table_bytes") or 0.0) / gib
+                nonexpert_gib = round(max(0.0, other_gib - host_gib), 3)
+        except Exception:
+            pass
+
     gpu_n = af_top.get("n_gpu_layers") if af_top.get("n_gpu_layers") is not None else stock.get("gpu_layers")
     cpu_n = af_top.get("n_cpu_layers") if af_top.get("n_cpu_layers") is not None else stock.get("cpu_layers")
+    if cpu_n is None and ssd.get("active") and sp_split.get("n_cpu_moe") is not None:
+        cpu_n = sp_split["n_cpu_moe"]
+    cpu_val = max(0, int(cpu_n)) if cpu_n is not None else 0
     if sp_split.get("ngl") is not None and ssd.get("active"):
-        base["gpu_layers"] = max(0, min(1000, int(sp_split["ngl"])))
+        ngl = int(sp_split["ngl"])
+        if ngl >= 99 and model_layers:
+            gpu_moe = sp_split.get("n_gpu_moe_layers")
+            gpu_val = int(gpu_moe) if isinstance(gpu_moe, int) and gpu_moe >= 0 else (model_layers - cpu_val)
+        else:
+            gpu_val = ngl
+        base["gpu_layers"] = max(0, min(model_layers or 1000, gpu_val))
     elif gpu_n is not None:
         base["gpu_layers"] = max(0, min(1000, int(gpu_n)))
     if cpu_n is not None:
-        base["cpu_layers"] = max(0, min(1000, int(cpu_n)))
-    elif ssd.get("active") and sp_split.get("n_cpu_moe") is not None:
-        base["cpu_layers"] = max(0, min(1000, int(sp_split["n_cpu_moe"])))
+        base["cpu_layers"] = max(0, min(model_layers or 1000, cpu_val))
+    if model_layers:
+        base["model_layers"] = int(model_layers)
+        if base["gpu_layers"] > model_layers:
+            base["gpu_layers"] = max(0, model_layers - min(base["cpu_layers"], model_layers))
+        base["cpu_layers"] = min(base["cpu_layers"], int(model_layers))
+    if expert_gib is not None:
+        base["expert_gib"] = expert_gib
+        base["nonexpert_gib"] = float(nonexpert_gib or 0.0)
 
     cap = (plan.get("memory_cap") or {}).get("cap_gib")
     if cap is not None:
@@ -1183,7 +1294,6 @@ def build_profile_from_plan(plan):
     if quant in QUANT_ALLOWLIST:
         base["quant_label"] = quant
     base["ssd_streaming"] = bool(ssd.get("active"))
-    model_info = plan.get("model_selected_info") or {}
     if model_info.get("size_gib"):
         try:
             base["size_gib"] = max(0.1, min(4096.0, float(model_info["size_gib"])))
@@ -1259,20 +1369,30 @@ def cmd_share(args, out=None, err=None, local_hw=None, sensor=None):
         print("\n".join(os_share_notes(sensor)), file=err)
         return 2
 
-    svg = qr_svg(code, ecc="L")
+    qr_note = None
+    try:
+        svg = qr_svg(code, ecc="L")
+    except ValueError as exc:
+        svg = None
+        qr_note = "QR omitted: %s. Copy the SAINT1 code text above or below instead." % exc
     changes_output = profile_changes_output(decoded)
+    notes = os_share_notes(sensor)
     if getattr(args, "json", False):
-        print(json.dumps({
+        payload = {
             "ok": True,
             "code": code,
             "profile": decoded,
             "qr_svg": svg,
             "changes_output": changes_output,
             "include_hardware_specs": include_hw,
+            "os_notes": notes,
+            "os_phrase": notes[0] if notes else "",
             "privacy_note": ("Hardware summary included by explicit opt-in; no paths, usernames or hostnames."
                              if include_hw else "No hardware specs, file paths, usernames or hostnames included."),
-        }, indent=2, sort_keys=True))
-        print("\n".join(os_share_notes(sensor)), file=out)
+        }
+        if qr_note:
+            payload["qr_note"] = qr_note
+        print(json.dumps(payload, indent=2, sort_keys=True), file=out)
         return 0
 
     lines = [
@@ -1283,10 +1403,12 @@ def cmd_share(args, out=None, err=None, local_hw=None, sensor=None):
         "Import on another machine: saint import %s" % code,
         "Nothing was applied, launched or written by this command.",
     ]
-    if getattr(args, "qr", False):
+    if qr_note:
+        lines.append(qr_note)
+    elif getattr(args, "qr", False):
         lines.append("Terminal QR (scan with a phone or camera):")
         lines.append(qr_terminal(code, ecc="L"))
-    lines.extend(os_share_notes(sensor))
+    lines.extend(notes)
     print("\n".join(lines), file=out)
     return 0
 
@@ -1331,19 +1453,23 @@ def cmd_import(args, out=None, err=None, local_hw=None, sensor=None):
     except ShareProfileError as exc:
         msg = "Import rejected (nothing applied or launched): %s" % exc
         if getattr(args, "json", False):
-            print(json.dumps({"ok": False, "error": str(exc), "applied": False, "launched": False}, indent=2))
+            print(json.dumps({"ok": False, "error": str(exc), "applied": False, "launched": False,
+                              "os_notes": os_share_notes(sensor)}, indent=2), file=out)
         else:
             print("error: %s" % msg, file=err)
             print("\n".join(os_share_notes(sensor)), file=err)
         return 2
 
     report["code"] = code.strip()
-    report["qr_svg"] = qr_svg(code.strip(), ecc="L")
+    try:
+        report["qr_svg"] = qr_svg(code.strip(), ecc="L")
+    except ValueError as exc:
+        report["qr_svg"] = None
+        report["qr_note"] = "QR omitted: %s. Copy the SAINT1 code text instead." % exc
     report["os_notes"] = os_share_notes(sensor)
     if getattr(args, "json", False):
-        report["os_phrase"] = report["os_notes"][0]
-        print(json.dumps(report, indent=2, sort_keys=True))
-        print("\n".join(report["os_notes"]), file=out)
+        report["os_phrase"] = report["os_notes"][0] if report["os_notes"] else ""
+        print(json.dumps(report, indent=2, sort_keys=True), file=out)
         return 0
 
     lines = [
@@ -1354,7 +1480,7 @@ def cmd_import(args, out=None, err=None, local_hw=None, sensor=None):
         "Never auto-applied or auto-launched: importing only inspects and compares. To run anything, review the safe command and start it yourself with explicit confirmation%s."
         % (" plus separate confirmation for changes output" if report["changes_output"] else ""),
     ]
-    if getattr(args, "qr", False):
+    if getattr(args, "qr", False) and report.get("qr_svg"):
         lines.append(qr_terminal(code.strip(), ecc="L"))
     lines.extend(report["os_notes"])
     print("\n".join(lines), file=out)
