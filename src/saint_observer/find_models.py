@@ -61,6 +61,7 @@ MODEL_EXTENSIONS = {
     ".onnx": "onnx",
     ".ggml": "ggml",
     ".basalt": "basalt",
+    ".strata": "strata",
 }
 # .bin is a model file only inside a known model cache layout.
 CACHE_SOURCES = ("ollama", "lm-studio", "huggingface")
@@ -174,6 +175,16 @@ FORMAT_LAY = {
         "cons": "Not an inference format for local chat runners and "
                 "often full precision, so it is large.",
         "who": "People training or inspecting models with PyTorch.",
+    },
+    "strata": {
+        "what": "A .strata model weight file, a packed layer or expert "
+                "weight format used by local layered runners.",
+        "pros": "Can hold large model weights in a single local file that "
+                "layered runners read without converting from source checkpoints.",
+        "cons": "Only engines and tools built for the .strata format read "
+                "it directly, and llama.cpp does not load it natively.",
+        "who": "People running local models with an engine or workflow "
+               "that explicitly uses .strata weight files.",
     },
     "basalt": {
         "what": "A Basalt weight pack (.basalt), the packed model format "

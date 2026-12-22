@@ -35,6 +35,148 @@ ADVICE_ONLY = ("advice only: ascend never installs, downloads, starts, applies o
               "edits anything; it prints the plan and recommends nothing changes.")
 
 
+MIN_AUTO_MODEL_BYTES = 10 * 1024 * 1024
+AUTO_MODEL_EXTS = (".gguf", ".strata", ".basalt")
+AUTO_MODEL_FORMATS = ("gguf", "strata", "basalt")
+
+NO_MODEL_GUIDANCE = (
+    "No runnable local model was found automatically. Saint looked for real "
+    ".gguf, .strata or .basalt files of at least 10 MiB and skipped "
+    "ggml-vocab files, 0-byte stubs, .pth checkpoints and venv folders. "
+    "Pass --model /path/to/model.gguf, or place a model in ~/models (or an "
+    "Ollama, LM Studio or Hugging Face model folder), or pass --dirs DIR "
+    "to tell ascend where your models live."
+)
+
+
+def _item_value(item, key, default=None):
+    if isinstance(item, dict):
+        return item.get(key, default)
+    return getattr(item, key, default)
+
+
+def _is_venv_or_junk_path(path):
+    low_base = os.path.basename(path).lower()
+    if "ggml-vocab" in low_base:
+        return True
+    parts = [p.lower() for p in os.path.normpath(path).split(os.sep) if p]
+    for part in parts[:-1]:
+        if part in ("venv", ".venv", "site-packages") or part.startswith("venv-") \
+                or part.endswith("-venv") or part.startswith(".venv-"):
+            return True
+    return False
+
+
+def auto_model_entry(item, min_size_bytes=MIN_AUTO_MODEL_BYTES):
+    """Return (path, size_bytes, fmt) when item is a usable model, else None."""
+    path = _item_value(item, "path")
+    if not path or not isinstance(path, (str, os.PathLike)):
+        return None
+    path = str(path)
+    base = os.path.basename(path).lower()
+    ext = os.path.splitext(base)[1]
+    fmt = str(_item_value(item, "format") or "").lower().lstrip(".")
+    if _is_venv_or_junk_path(path) or ext in (".pth", ".pt") or fmt == "pytorch":
+        return None
+    if ext:
+        if ext not in AUTO_MODEL_EXTS:
+            return None
+    elif fmt not in AUTO_MODEL_FORMATS:
+        return None
+    size = _item_value(item, "size_bytes")
+    if not isinstance(size, (int, float)) or isinstance(size, bool):
+        size = None
+    if size is None and os.path.isfile(path):
+        try:
+            size = os.stat(path).st_size
+        except OSError:
+            return None
+    if size is None or size < min_size_bytes or size <= 0:
+        return None
+    actual_fmt = ext.lstrip(".") if ext in AUTO_MODEL_EXTS else (fmt or ext.lstrip("."))
+    return path, int(size), actual_fmt
+
+
+def select_local_model(scan_result, min_size_bytes=MIN_AUTO_MODEL_BYTES):
+    """Pick the largest runnable local .gguf/.strata/.basalt model >= 10 MiB.
+
+    Returns a dict {path, size_bytes, format, label, fit} or None. Accepts a
+    find_models.ScanResult, a dict with 'models', or a list of models.
+    """
+    if scan_result is None:
+        return None
+    if isinstance(scan_result, dict):
+        models = scan_result.get("models")
+    elif isinstance(scan_result, (list, tuple)):
+        models = scan_result
+    else:
+        models = getattr(scan_result, "models", None)
+    eligible = []
+    for item in models or ():
+        entry = auto_model_entry(item, min_size_bytes=min_size_bytes)
+        if entry is None:
+            continue
+        path, size, fmt = entry
+        fmt_rank = {"gguf": 0, "strata": 1, "basalt": 2}.get(fmt, 3)
+        fit = _item_value(item, "fit") or {}
+        eligible.append(((-size, fmt_rank, path), {
+            "path": path,
+            "size_bytes": size,
+            "size_gib": round(size / float(1 << 30), 3),
+            "format": fmt,
+            "label": _item_value(item, "label") or os.path.basename(path),
+            "fit": dict(fit) if isinstance(fit, dict) else {},
+        }))
+    if not eligible:
+        return None
+    eligible.sort(key=lambda pair: pair[0])
+    return eligible[0][1]
+
+
+def auto_select_model(dirs=None, hardware=None, scan_fn=None,
+                      min_size_bytes=MIN_AUTO_MODEL_BYTES):
+    """Discover local models with find_models.scan and pick the best one.
+
+    Returns (selected_dict_or_None, scan_result_or_None).
+    """
+    from saint_observer import find_models
+    scan_fn = scan_fn or find_models.scan
+    roots = list(dirs or ())
+    try:
+        try:
+            result = scan_fn(dirs=roots or None, hardware=hardware)
+        except TypeError:
+            result = scan_fn(dirs=roots or None)
+    except Exception:
+        return None, None
+    return select_local_model(result, min_size_bytes=min_size_bytes), result
+
+
+def _fallback_model_facts(model_path, size_bytes=None):
+    """Approximate facts for non-GGUF packs so planners can still advise."""
+    if size_bytes is None and os.path.isfile(model_path):
+        try:
+            size_bytes = os.path.getsize(model_path)
+        except OSError:
+            size_bytes = None
+    size = float(size_bytes or (40 * (1 << 30)))
+    n_layers = 40
+    per_exp = size * 0.75 / n_layers
+    return {
+        "name": os.path.basename(str(model_path)),
+        "path": str(model_path),
+        "architecture": "",
+        "file_bytes": size,
+        "other_bytes": size * 0.25,
+        "host_table_bytes": 0,
+        "active_share": 8.0 / 256.0,
+        "layers": [{"index": i, "expert_bytes": per_exp, "passes": 1}
+                   for i in range(n_layers)],
+        "kv": {"layers": n_layers, "kv_heads": 4, "head_dim": 128},
+        "approximate_from_file_size": True,
+    }
+
+
 def _fmt_gib(gib):
     if gib is None:
         return "unknown"
@@ -142,6 +284,12 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
     from saint_observer import idle_hardware, gpu_unlock, hints, upgrade_stacker
     from saint_observer import engine_recommender, engines as engines_pkg
     from saint_observer import prompt_cache, roofline_cmd, bandwidth_pool
+    from saint_observer import context_quant as context_quant_mod
+
+    goal_arg = getattr(args, "goal", None)
+    goal_norm = str(goal_arg).strip().lower() if goal_arg is not None and str(goal_arg).strip() else None
+    big_moe_arg = bool(getattr(args, "big_moe", False))
+    context_arg = getattr(args, "context", None)
 
     if sensor is None:
         try:
@@ -167,6 +315,28 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
             "ram_mb": (hw or {}).get("ram_total_mib"),
         }
 
+    if model_path is None and getattr(args, "model", None):
+        model_path = getattr(args, "model")
+    selected_model = None
+    scan_cache = None
+    model_auto_selected = False
+    if model_path is None and confirmed_os:
+        selected_model, scan_cache = auto_select_model(
+            dirs=dirs, hardware=hw, scan_fn=find_models.scan)
+        if selected_model is not None:
+            model_path = selected_model["path"]
+            model_auto_selected = True
+
+    model_note = None
+    if model_auto_selected:
+        model_note = ("model auto-selected from local models: %s (%.2f GiB, %s)"
+                      % (model_path, selected_model["size_bytes"] / float(1 << 30),
+                         selected_model["format"]))
+    elif model_path:
+        model_note = "model supplied explicitly: %s" % model_path
+    else:
+        model_note = NO_MODEL_GUIDANCE
+
     plan = {
         "advice_only": True,
         "starts_nothing": True,
@@ -181,6 +351,12 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
         "advice": ADVICE_ONLY,
         "unknown_os_phrase": oslayer.UNKNOWN_PHRASE,
         "model_path": model_path,
+        "model_auto_selected": model_auto_selected,
+        "model_selected_info": selected_model,
+        "model_note": model_note,
+        "no_model_message": None if model_path else NO_MODEL_GUIDANCE,
+        "ssd_moe": None,
+        "context_quant": None,
         "machine": machine,
         "n_checks": 0,
         "n_available": 0,
@@ -228,14 +404,17 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
     def find_models_check():
         if confirmed_os:
             roots = list(dirs or [])
-            if model_path:
-                if os.path.isdir(os.path.expanduser(str(model_path))):
-                    roots = [os.path.expanduser(str(model_path))]
-                else:
-                    parent = os.path.dirname(os.path.expanduser(str(model_path)))
-                    if parent:
-                        roots = [parent]
-            result = find_models.scan(dirs=roots, hardware=hw)
+            if model_auto_selected and scan_cache is not None:
+                result = scan_cache
+            else:
+                if model_path:
+                    if os.path.isdir(os.path.expanduser(str(model_path))):
+                        roots = [os.path.expanduser(str(model_path))]
+                    else:
+                        parent = os.path.dirname(os.path.expanduser(str(model_path)))
+                        if parent:
+                            roots = [parent]
+                result = find_models.scan(dirs=roots, hardware=hw)
             n_found = len(result.models) if result and result.models else 0
             return _check_record(
                 "find-models", "ok", "",
@@ -259,6 +438,36 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
 
     plan["checks"].append(_run_check("find-models", find_models_check, TIER_STOCK))
 
+    def model_selection_check():
+        if model_path:
+            how = ("auto-selected from local models (largest real .gguf, "
+                   ".strata or .basalt of at least 10 MiB)"
+                   if model_auto_selected else "passed explicitly with --model")
+            return _check_record(
+                "model-selection", "ok", "",
+                why="Picks one concrete model so model-aware checks can run together.",
+                pros="Saves you from repeating --model on every check.",
+                cons="Largest file is a size heuristic, not a measured speed or quality ranking.",
+                measured_label="measured by Saint (local model file scan, read-only)" if model_auto_selected else "advice only, user-supplied model path",
+                technical="model %s (%s)" % (model_path, how),
+                tier=TIER_STOCK,
+                details={"model_path": model_path,
+                         "model_auto_selected": model_auto_selected,
+                         "selection": selected_model},
+            )
+        return _check_record(
+            "model-selection", "unavailable", NO_MODEL_GUIDANCE,
+            why="Model-aware checks need a model path to read headers and sizes.",
+            pros="Explains exactly where to place models or how to pass --model.",
+            cons="Without a model those checks cannot compute per-model numbers.",
+            measured_label="measured by Saint (local model scan found no eligible file)",
+            technical=NO_MODEL_GUIDANCE,
+            tier=TIER_STOCK,
+            details={"model_path": None, "model_auto_selected": False},
+        )
+
+    plan["checks"].append(_run_check("model-selection", model_selection_check, TIER_STOCK))
+
     # ---- memory -----------------------------------------------------------
     def memory_check():
         mem = memory_cap.machine_memory()
@@ -271,11 +480,11 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
             measured_label="measured by Saint (RAM/VRAM, source: saint-tuner memory)",
             technical="total %s, available %s, recommended cap %s, safe max %s, hard ceiling %s" % (
                 _fmt_gib(mem["total_gib"]), _fmt_gib(mem["available_gib"]),
-                _fmt_gib(cap.get("recommended_cap_gib") if cap else None),
+                _fmt_gib((cap.get("recommended_gib") or cap.get("cap_gib")) if cap else None),
                 _fmt_gib(mem["safe_max_gib"]), _fmt_gib(mem["hard_ceiling_gib"])),
             tier=TIER_STOCK,
             details={"total_gib": mem["total_gib"], "available_gib": mem["available_gib"],
-                        "recommended_cap_gib": cap.get("recommended_cap_gib") if cap else None,
+                        "recommended_cap_gib": ((cap.get("recommended_gib") or cap.get("cap_gib")) if cap else None),
                         "vram_total_gib": mem["vram_total_gib"]},
         )
 
@@ -416,20 +625,33 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
 
     plan["checks"].append(_run_check("idle-hardware", idle_hardware_check, TIER_STOCK))
 
+    def _ram_cap_gib():
+        ram_mib = machine.get("ram_mb") or (hw or {}).get("ram_total_mib")
+        if ram_mib:
+            try:
+                assessed = memory_cap.assess(ram_mib)
+                return (assessed.get("cap_gib")
+                        or assessed.get("recommended_gib")
+                        or assessed.get("recommended_cap_gib"))
+            except Exception:
+                pass
+        return float(ram_mib) / 1024.0 * 0.65 if ram_mib else None
+
     # ---- autofit --------------------------------------------------------
     def autofit_check():
         if model_path is None:
             return _check_record(
-                "autofit", "unavailable", "no local model supplied (--model)",
+                "autofit", "unavailable", "no local model supplied (--model) and none auto-selected. " + NO_MODEL_GUIDANCE,
                 why="Read-only fit verdict for a local model.",
                 pros="Fits the model against VRAM without changing anything.",
-                cons="Requires --model.",
+                cons="Needs --model or an eligible local model found by scanning.",
                 measured_label="advice only, not measured by Saint yet",
                 tier=TIER_STOCK,
+                details={"model_path": None, "model_auto_selected": False},
             )
         from saint_observer import autofit
         facts = autofit.model_facts_from_gguf(model_path)
-        vram_total_mib = machine.get("vram_mb") or 0
+        vram_total_mib = machine.get("vram_mb") or (hw or {}).get("vram_total_mib") or 0
         if not vram_total_mib:
             return _check_record(
                 "autofit", "unavailable", "could not read VRAM from the machine probe",
@@ -438,13 +660,9 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
                 cons="Requires a readable VRAM probe.",
                 measured_label="advice only, not measured by Saint yet",
                 tier=TIER_STOCK,
+                details={"model_path": model_path, "model_auto_selected": model_auto_selected},
             )
-        cap_gib = None
-        if machine.get("ram_mb"):
-            try:
-                cap_gib = memory_cap.assess(machine.get("ram_mb")).get("recommended_cap_gib")
-            except Exception:
-                cap_gib = None
+        cap_gib = _ram_cap_gib()
         if cap_gib is None:
             return _check_record(
                 "autofit", "unavailable", "could not compute a recommended cap from RAM",
@@ -453,20 +671,27 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
                 cons="Needs a readable RAM probe.",
                 measured_label="advice only, not measured by Saint yet",
                 tier=TIER_STOCK,
+                details={"model_path": model_path, "model_auto_selected": model_auto_selected},
             )
-        plan_data = autofit.plan(facts, vram_total_mib, cap_gib)
+        plan_data = autofit.plan(
+            facts, vram_total_mib, cap_gib, requested_context=context_arg,
+            total_ram_mib=machine.get("ram_mb"), goal=goal_norm, big_moe=big_moe_arg)
+        src_note = "auto-selected from local models" if model_auto_selected else "supplied model"
         return _check_record(
             "autofit", "ok", "",
             why="Read-only fit verdict for the local model against VRAM.",
             pros="Recommends a fit plan without changing anything.",
             cons="Only advice, not measured by Saint yet.",
             measured_label="advice only, not measured by Saint yet",
-            technical="%s candidates fitting, %s rejected." % (
+            technical="%s candidates fitting, %s rejected; model %s (%s)." % (
                 len(plan_data.get("candidates") or []),
-                len(plan_data.get("rejected") or [])),
+                len(plan_data.get("rejected") or []), model_path, src_note),
             tier=TIER_STOCK,
-            details={"candidates": len(plan_data.get("candidates") or []),
-                        "rejected": len(plan_data.get("rejected") or [])},
+            details={"model_path": model_path,
+                     "model_auto_selected": model_auto_selected,
+                     "candidates": len(plan_data.get("candidates") or []),
+                     "rejected": len(plan_data.get("rejected") or []),
+                     "fits": plan_data.get("fits")},
         )
 
     plan["checks"].append(_run_check("autofit", autofit_check, TIER_STOCK))
@@ -497,29 +722,34 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
     def cold_check():
         if model_path is None:
             return _check_record(
-                "cold-experts", "unavailable", "no local model supplied (--model)",
+                "cold-experts", "unavailable", "no local model supplied (--model) and none auto-selected",
                 why="Read-only advice for cold-expert pinning.",
                 pros="Reads the model, never applies anything.",
-                cons="Requires --model.",
+                cons="Needs --model or an auto-selected local GGUF model.",
                 measured_label="advice only, not measured by Saint yet",
                 tier=TIER_STOCK,
+                details={"model_path": None, "model_auto_selected": False},
             )
         from saint_observer import cold_expert_tuner
         plan_data = cold_expert_tuner.analyze(model_path)
+        src_note = "auto-selected from local models" if model_auto_selected else "supplied model"
         return _check_record(
             "cold-experts", "ok", "",
             why="Read-only cold-expert caching advice; never pins anything.",
             pros="Reads the model; no number is invented.",
             cons="Advice only, not measured by Saint yet.",
             measured_label="measured by Saint (cold-expert plan, source: saint-tuner cold-experts)",
-            technical="%s experts, %d moe layers, %s MiB total expert bytes" % (
+            technical="%s experts, %s moe layers, %.1f MiB total expert bytes; model %s (%s)" % (
                 plan_data.n_expert_used or "unknown",
-                plan_data.n_moe_layers or "unknown",
-                _fmt_gib(plan_data.expert_bytes_total / (1 << 20))),
+                plan_data.n_moe_layers or 0,
+                plan_data.expert_bytes_total / (1 << 20),
+                model_path, src_note),
             tier=TIER_STOCK,
-            details={"n_expert_used": plan_data.n_expert_used,
-                        "n_moe_layers": plan_data.n_moe_layers,
-                        "expert_bytes_total": plan_data.expert_bytes_total},
+            details={"model_path": model_path,
+                     "model_auto_selected": model_auto_selected,
+                     "n_expert_used": plan_data.n_expert_used,
+                     "n_moe_layers": plan_data.n_moe_layers,
+                     "expert_bytes_total": plan_data.expert_bytes_total},
         )
 
     plan["checks"].append(_run_check("cold-experts", cold_check, TIER_STOCK))
@@ -527,13 +757,32 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
     # ---- cuda-runtime-check ----------------------------------------------
     def cuda_check():
         if not engine_path:
+            if model_path:
+                src_note = ("model auto-selected from local models"
+                            if model_auto_selected else "model passed with --model")
+                return _check_record(
+                    "cuda-runtime-check", "ok", "",
+                    why="Gives CUDA runtime compatibility guidance for the selected model without spawning any engine.",
+                    pros="Read-only and never runs --list-devices on an unrequested binary; names the model it applies to.",
+                    cons="Binary-specific libcudart resolution is not probed until you pass --engine-path PATH.",
+                    measured_label="advice only, not measured by Saint yet",
+                    technical="model %s (%s); pass --engine-path PATH to check ldd libcudart and bundled CUDA runtime" % (
+                        model_path, src_note),
+                    tier=TIER_STOCK,
+                    details={"model_path": model_path,
+                             "model_auto_selected": model_auto_selected,
+                             "engine_path": None,
+                             "status": "advice-only-model-context",
+                             "advice": "Match your llama.cpp CUDA build and cudart major version to the GPU driver; pass --engine-path PATH for a per-binary check."},
+                )
             return _check_record(
-                "cuda-runtime-check", "unavailable", "no engine path supplied (--engine-path)",
+                "cuda-runtime-check", "unavailable", "no engine path supplied (--engine-path) and no model available",
                 why="Reads the engine's bundled vs system CUDA runtime.",
                 pros="Advice only; never launches anything.",
                 cons="Requires --engine-path.",
                 measured_label="advice only, not measured by Saint yet",
                 tier=TIER_STOCK,
+                details={"model_path": None},
             )
         from saint_observer import cuda_runtime
         result = cuda_runtime.check(engine_path)
@@ -543,14 +792,17 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
             pros="Reads the engine once to report bundled vs system CUDA.",
             cons="Depends on engine path; may be unavailable when engine is missing.",
             measured_label="measured by Saint (bundled vs system runtime, source: saint-tuner cuda-runtime-check)",
-            technical="status %s; system cudart %s, bundled %s" % (
+            technical="status %s; system cudart %s, bundled %s; model %s" % (
                 result.get("status", "unknown"),
                 result.get("system_cudart") or "unknown",
-                result.get("bundled") or "unknown"),
+                result.get("bundled") or "unknown",
+                model_path or "not specified"),
             tier=TIER_STOCK,
-            details={"status": result.get("status"),
-                        "system_cudart": result.get("system_cudart"),
-                        "bundled": result.get("bundled")},
+            details={"model_path": model_path,
+                     "model_auto_selected": model_auto_selected,
+                     "status": result.get("status"),
+                     "system_cudart": result.get("system_cudart"),
+                     "bundled": result.get("bundled")},
         )
 
     plan["checks"].append(_run_check("cuda-runtime-check", cuda_check, TIER_STOCK))
@@ -558,66 +810,119 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
     # ---- prompt-cache ----------------------------------------------------
     def prompt_check():
         local_prompts = list(prompts or ())
-        if not local_prompts:
+        if not local_prompts and not model_path:
             return _check_record(
-                "prompt-cache", "unavailable", "no prompts supplied (--prompt or --prompt-file)",
+                "prompt-cache", "unavailable", "no prompts supplied (--prompt or --prompt-file) and no model selected",
                 why="Reads recent prompts to suggest cache-reuse flags.",
                 pros="Read-only; never sends or edits anything.",
-                cons="Requires prompts.",
+                cons="Requires prompts or a model for baseline cache guidance.",
                 measured_label="advice only, not measured by Saint yet",
                 tier=TIER_STOCK,
             )
         report = prompt_cache.build_report(local_prompts, restarts_seen=restarts_seen, sensor=sensor)
         analysis = report.get("analysis") or {}
+        src_note = ("model auto-selected from local models"
+                    if model_auto_selected else "model passed with --model") if model_path else "no model"
+        if not local_prompts:
+            return _check_record(
+                "prompt-cache", "ok", "",
+                why="Baseline prompt-cache advice for the selected model when no sample prompts are given.",
+                pros="Ready --cache-prompt guidance without inventing user prompts or claiming measured prefill savings.",
+                cons="Shared-prefix savings are not estimated until you pass --prompt or --prompt-file.",
+                measured_label="advice only, not measured by Saint yet",
+                technical="0 user prompts supplied; baseline cache guidance for model %s (%s)" % (
+                    model_path, src_note),
+                tier=TIER_STOCK,
+                details={"model_path": model_path,
+                         "model_auto_selected": model_auto_selected,
+                         "prompts_supplied": False,
+                         "n_requests": 0,
+                         "baseline_flags": ["--cache-prompt"]},
+            )
         return _check_record(
             "prompt-cache", "ok", "",
             why="Read-only advice for cache-reuse flags.",
             pros="Recommends --cache-prompt / --n-cache-reuse / --slot-save-path when they fit.",
             cons="Advice only; not measured by Saint yet.",
             measured_label="measured by Saint (prompt analysis, source: saint-tuner prompt-cache)",
-            technical="%d requests, median shared prefix %.2f, prefill tokens reusable %d" % (
+            technical="%d requests, median shared prefix %.2f, prefill tokens reusable %d; model %s (%s)" % (
                 analysis.get("n_requests", 0),
                 analysis.get("median_shared_prefix", 0.0),
-                analysis.get("expected_prefill_saved_tokens", 0)),
+                analysis.get("expected_prefill_saved_tokens", 0),
+                model_path or "not specified", src_note),
             tier=TIER_STOCK,
-            details={"n_requests": analysis.get("n_requests", 0),
-                        "median_shared_prefix": analysis.get("median_shared_prefix", 0.0),
-                        "expected_prefill_saved_tokens": analysis.get("expected_prefill_saved_tokens", 0)},
+            details={"model_path": model_path,
+                     "model_auto_selected": model_auto_selected,
+                     "n_requests": analysis.get("n_requests", 0),
+                     "median_shared_prefix": analysis.get("median_shared_prefix", 0.0),
+                     "expected_prefill_saved_tokens": analysis.get("expected_prefill_saved_tokens", 0)},
         )
 
     plan["checks"].append(_run_check("prompt-cache", prompt_check, TIER_STOCK))
 
     # ---- roofline ---------------------------------------------------------
     def roofline_check():
-        if active_gib is None:
+        effective_active = active_gib
+        active_estimated = False
+        if effective_active is None and model_path:
+            try:
+                from saint_observer import autofit
+                mf = autofit.model_facts_from_gguf(model_path)
+                exp_total = sum(float(l.get("expert_bytes") or 0)
+                                for l in mf.get("layers") or ())
+                share = mf.get("active_share") or 1.0
+                active_bytes = float(mf.get("other_bytes") or 0) + exp_total * share
+                if active_bytes <= 0:
+                    active_bytes = float(mf.get("file_bytes") or 0)
+                if active_bytes <= 0 and os.path.isfile(model_path):
+                    active_bytes = float(os.path.getsize(model_path))
+                if active_bytes > 0:
+                    effective_active = active_bytes / float(1 << 30)
+                    active_estimated = True
+            except Exception:
+                if os.path.isfile(model_path):
+                    size = os.path.getsize(model_path)
+                    if size > 0:
+                        effective_active = size / float(1 << 30)
+                        active_estimated = True
+        if effective_active is None:
             return _check_record(
-                "roofline", "unavailable", "no --active-gib supplied",
+                "roofline", "unavailable", "no --active-gib supplied and no model size available to estimate it",
                 why="Read-only roofline advice.",
                 pros="Advice only.",
-                cons="Requires --active-gib.",
+                cons="Requires --active-gib or a local model to size active weights.",
                 measured_label="advice only, not measured by Saint yet",
                 tier=TIER_STOCK,
+                details={"model_path": model_path},
             )
-        result = roofline_cmd.analyze(model=model_path, active_gib=active_gib,
+        result = roofline_cmd.analyze(model=model_path, active_gib=effective_active,
                                        bandwidth_gbs=bandwidth_gbs,
                                        gpu=machine.get("gpu_name"),
                                        measured_tps=measured_tps,
                                        acceptance=acceptance, draft_cost=draft_cost,
                                        draft_k=draft_k or roofline_cmd.DEFAULT_DRAFT_K,
                                        os_sensor=sensor)
+        src_note = ("model auto-selected from local models"
+                    if model_auto_selected else "model passed with --model") if model_path else "explicit --active-gib"
+        basis = "active GiB estimated from model header/size" if active_estimated else "active GiB supplied with --active-gib"
+        ceiling_desc = result.get("ceiling") or "unknown (pass --bandwidth-gbs or a known GPU name for a numeric ceiling)"
         return _check_record(
             "roofline", "ok", "",
             why="Read-only roofline advice with a guard and OS notes.",
-            pros="Advice only; not measured on this machine.",
-            cons="Depends on --active-gib and the GPU name.",
+            pros="Advice only; uses the selected model for active-weight size when --active-gib is omitted.",
+            cons="Depends on bandwidth source and estimated active bytes per token; not measured.",
             measured_label="advice only, not measured by Saint yet",
-            technical="ceiling %s, fraction reached %s" % (
-                result.get("ceiling") or "unknown",
-                result.get("fraction_reached") or "unknown"),
+            technical="active_gib %.3f (%s); model %s (%s); ceiling %s" % (
+                effective_active, basis, model_path or "not specified",
+                src_note, ceiling_desc),
             tier=TIER_STOCK,
-            details={"ceiling": result.get("ceiling"),
-                        "fraction_reached": result.get("fraction_reached"),
-                        "guard": result.get("guard")},
+            details={"model_path": model_path,
+                     "model_auto_selected": model_auto_selected,
+                     "active_gib": round(effective_active, 4),
+                     "active_gib_estimated": active_estimated,
+                     "ceiling": result.get("ceiling"),
+                     "fraction_reached": result.get("fraction_reached"),
+                     "guard": result.get("guard")},
         )
 
     plan["checks"].append(_run_check("roofline", roofline_check, TIER_STOCK))
@@ -827,6 +1132,102 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
     ok_idle = _run_list_check("idle-hardware-parts", idle_part_check, TIER_HARDWARE, False)
     plan["checks"].extend(ok_idle)
 
+    # ---- big-MoE SSD streaming and context/quant balancer ----------------
+    from saint_observer import autofit as _autofit_mod
+    vram_detected = machine.get("vram_mb") or (hw or {}).get("vram_total_mib")
+    ram_detected = machine.get("ram_mb") or (hw or {}).get("ram_total_mib")
+    vram_eff = float(vram_detected) if vram_detected else 8192.0
+    ram_total_eff = float(ram_detected) if ram_detected else 32768.0
+    cap_gib_eff = _ram_cap_gib() or (ram_total_eff / 1024.0 * 0.65)
+    explicit_ssd = bool(big_moe_arg or goal_norm == "ssd-moe")
+
+    facts_for_upgrades = None
+    if model_path:
+        try:
+            facts_for_upgrades = _autofit_mod.model_facts_from_gguf(model_path)
+        except Exception:
+            facts_for_upgrades = _fallback_model_facts(
+                model_path,
+                size_bytes=(selected_model or {}).get("size_bytes"))
+
+    def ssd_moe_check():
+        if facts_for_upgrades is None and not explicit_ssd:
+            return _check_record(
+                "ssd-moe", "unavailable", NO_MODEL_GUIDANCE,
+                why="Big-MoE SSD streaming needs a model size to compute the expert and cache split.",
+                pros="Triggers automatically on models larger than VRAM + RAM or via --goal ssd-moe / --big-moe.",
+                cons="Without a model file it cannot size layers or KV cache.",
+                measured_label="advice only, not measured by Saint yet",
+                tier=TIER_STOCK,
+                changes_output=False,
+                details={"active": False, "model_path": None},
+            )
+        facts_in = facts_for_upgrades or _fallback_model_facts("<pass --model PATH>")
+        path_in = model_path or "<pass --model PATH>"
+        data = _autofit_mod.ssd_moe_plan(
+            facts_in, vram_total_mib=vram_eff, cap_gib=cap_gib_eff,
+            total_ram_mib=ram_total_eff, context=context_arg,
+            model_path=path_in, goal=goal_norm, big_moe=big_moe_arg)
+        if not vram_detected or not ram_detected:
+            data["assumed_memory_note"] = (
+                "VRAM or RAM probe was incomplete; used assumed VRAM %.1f GiB "
+                "and RAM %.1f GiB for this estimate." % (
+                    vram_eff / 1024.0, ram_total_eff / 1024.0))
+        plan["ssd_moe"] = data
+        render_lines = _autofit_mod.render_ssd_moe(data, technical=False)
+        if data.get("assumed_memory_note"):
+            render_lines.insert(2, "  note: " + data["assumed_memory_note"])
+        det = dict(data)
+        det["render_lines"] = render_lines
+        det["model_auto_selected"] = model_auto_selected
+        return _check_record(
+            "ssd-moe", "ok", "",
+            why=data["why"],
+            pros=data["pros"],
+            cons=data["cons"],
+            measured_label="estimated from model size and memory budgets, not measured by Saint",
+            technical=data["technical"],
+            tier=TIER_STOCK,
+            changes_output=False,
+            details=det,
+        )
+
+    plan["checks"].append(_run_check("ssd-moe", ssd_moe_check, TIER_STOCK))
+
+    def context_quant_check():
+        if facts_for_upgrades is None:
+            return _check_record(
+                "context-quant", "unavailable",
+                "no model available for context/quant sizing. " + NO_MODEL_GUIDANCE,
+                why="Context/quant balancing needs model weight and KV dimensions.",
+                pros="Compares IQ4_NL, Q4_K_M, Q6_K and Q8_0 across 4096 to 32768 context.",
+                cons="Without a model file quant weights and KV size are unknown.",
+                measured_label="advice only, not measured by Saint yet",
+                tier=TIER_STOCK,
+                changes_output=False,
+                details={"model_path": None},
+            )
+        data = context_quant_mod.balance_context_quant(
+            facts_for_upgrades, vram_mib=vram_eff, ram_mib=ram_total_eff,
+            cap_gib=cap_gib_eff, context=context_arg)
+        data["model_auto_selected"] = model_auto_selected
+        plan["context_quant"] = data
+        det = dict(data)
+        det["render_lines"] = context_quant_mod.render_context_quant(data, technical=False)
+        return _check_record(
+            "context-quant", "ok", "",
+            why=data["why"],
+            pros=data["pros"],
+            cons=data["cons"],
+            measured_label="estimated from nominal quant bit-widths and memory budgets, not measured by Saint",
+            technical=data["technical"],
+            tier=TIER_STOCK,
+            changes_output=False,
+            details=det,
+        )
+
+    plan["checks"].append(_run_check("context-quant", context_quant_check, TIER_STOCK))
+
     # ---- group by tier --------------------------------------------------
     for rec in plan["checks"]:
         plan["sections"][rec["tier"]].append(rec)
@@ -866,6 +1267,12 @@ def render_text(plan, technical=False):
         machine.get("gpu_name") or "unknown GPU",
         _fmt_gib((vram / 1024.0) if vram else 0.0),
         _fmt_gib((ram / 1024.0) if ram else 0.0)))
+    if plan.get("model_auto_selected") and plan.get("model_path"):
+        lines.append("model: %s (auto-selected from local models)" % plan["model_path"])
+    elif plan.get("model_path"):
+        lines.append("model: %s (from --model)" % plan["model_path"])
+    else:
+        lines.append(plan.get("no_model_message") or NO_MODEL_GUIDANCE)
     lines.append("")
 
     for tier in (TIER_STOCK, TIER_OUTPUT, TIER_HARDWARE):
@@ -895,6 +1302,10 @@ def render_text(plan, technical=False):
                 lines.append("    apply: %s" % rec["apply_note"])
             if rec.get("changes_output"):
                 lines.append("    changes output: opt-in")
+            extra_lines = (rec.get("details") or {}).get("render_lines")
+            if extra_lines:
+                for line in extra_lines:
+                    lines.append("    " + line)
             if technical and rec.get("technical"):
                 lines.append("    technical: %s" % rec["technical"])
         lines.append("")

@@ -32,6 +32,7 @@ import os
 import re
 
 from saint_observer import cost_model, loop_plan, memory_cap
+from saint_observer import context_quant as _context_quant
 
 MIB = float(1 << 20)
 GIB = float(1 << 30)
@@ -768,9 +769,393 @@ def _split_text(candidate, facts=None):
             % (gpu_n, cpu_n))
 
 
+SSD_MOE_LAY = {
+    "what": (
+        "Big-MoE SSD streaming mode: keeps non-expert weights and the KV "
+        "cache on the GPU, caches as many CPU expert bytes in RAM page "
+        "cache as fit, and streams the remaining cold experts from the "
+        "model file on SSD through mmap."
+    ),
+    "pros": (
+        "Can run a MoE model larger than VRAM plus RAM at all, keeps stock "
+        "weights and an f16 KV cache by default, and needs no weight edits "
+        "or conversion."
+    ),
+    "cons": (
+        "SSD read speed and random-read latency bottleneck decode, so "
+        "extreme spills can drop to very low tok/s (not measured by Saint "
+        "here); the model file and swap/pagefile need a large SSD storage "
+        "footprint, and sustained CPU, GPU and SSD load heats up laptops "
+        "and drains batteries."
+    ),
+    "who": (
+        "Laptop and desktop users trying oversized MoE models that exceed "
+        "VRAM plus RAM and have a fast NVMe SSD plus patience for slow "
+        "decode."
+    ),
+}
+
+SSD_MOE_OS_NOTES = (
+    "Linux: mmap uses the kernel page cache and evicts cold pages under "
+    "memory pressure; cgroup MemoryMax or systemd scope limits can force "
+    "eviction sooner, and --mmap avoids O_DIRECT alignment constraints.",
+    "Windows: llama.cpp maps the file with memory-mapped I/O through the "
+    "NTFS cache manager and standby list; Windows memory compression and "
+    "the pagefile (C:\\pagefile.sys) can add stalls or grow the storage "
+    "footprint under RAM pressure.",
+    "macOS: on Apple silicon unified memory there is no hard VRAM vs RAM "
+    "wall, but Metal has a recommendedMaxWorkingSetSize limit and mmap "
+    "pages compete with Metal buffers for physical RAM, so heavy spills "
+    "trigger compressed memory or swap on the SSD.",
+)
+
+
+def model_exceeds_vram_ram(facts, vram_total_mib, ram_total_mib):
+    """True when the model file (or weight sum) exceeds VRAM + RAM bytes."""
+    model_bytes = float(facts.get("file_bytes") or 0)
+    if model_bytes <= 0:
+        model_bytes = (float(facts.get("other_bytes") or 0)
+                       + sum(float(l.get("expert_bytes") or 0)
+                             for l in facts.get("layers") or ()))
+    budget_bytes = (max(0.0, float(vram_total_mib or 0))
+                    + max(0.0, float(ram_total_mib or 0))) * MIB
+    return model_bytes > budget_bytes
+
+
+def _ssd_command_text(argv):
+    return " ".join(('"%s"' % a) if " " in str(a) else str(a) for a in argv)
+
+
+def ssd_moe_plan(facts, vram_total_mib=None, cap_gib=None,
+                 total_ram_mib=None, context=None, model_path=None,
+                 goal=None, big_moe=False, bandwidths=None,
+                 requested_context=None, **kwargs):
+    """Compute an oversized-MoE SSD streaming split (mmap, cold experts, KV).
+
+    Triggered by the caller or reported active when the model exceeds
+    VRAM + RAM (auto_triggered), or when goal='ssd-moe' or big_moe=True.
+    Stock weights and f16 KV are the default; quantized KV alternatives
+    are labeled 'changes output'. Pure arithmetic: never launches a server.
+    """
+    if isinstance(facts, (str, bytes, os.PathLike)):
+        model_path = str(facts)
+        facts = model_facts_from_gguf(model_path)
+    if vram_total_mib is None:
+        vram_total_mib = kwargs.get("vram_mib")
+    vram_total_mib = float(vram_total_mib or 0)
+    if vram_total_mib <= 0:
+        raise ValueError("vram_total_mib must be positive for SSD MoE planning")
+    ram_mib = total_ram_mib if total_ram_mib is not None else kwargs.get("ram_mib")
+    if ram_mib is None:
+        ram_mib = float(cap_gib) * 1024.0 if cap_gib is not None else vram_total_mib * 2.0
+    ram_total_gib = float(ram_mib) / 1024.0
+    if cap_gib is None:
+        cap_gib = max(1.0, ram_total_gib * 0.65)
+    cap_gib = float(cap_gib)
+
+    model_bytes = float(facts.get("file_bytes") or 0)
+    if model_bytes <= 0:
+        model_bytes = (float(facts.get("other_bytes") or 0)
+                       + sum(float(l.get("expert_bytes") or 0)
+                             for l in facts.get("layers") or ()))
+    moe_facts = sum(float(l.get("expert_bytes") or 0)
+                    for l in facts.get("layers") or ()) > 0
+    auto_triggered = bool(moe_facts and model_exceeds_vram_ram(
+        facts, vram_total_mib, ram_mib))
+    goal_norm = str(goal or "").strip().lower()
+    explicit_goal = goal_norm == "ssd-moe"
+    explicit_flag = bool(big_moe)
+    triggered_by = []
+    if auto_triggered:
+        triggered_by.append("model exceeds VRAM plus RAM")
+    if explicit_goal:
+        triggered_by.append("--goal ssd-moe")
+    if explicit_flag:
+        triggered_by.append("--big-moe")
+
+    ctx_raw = context if context is not None else requested_context
+    ctx = int(ctx_raw) if ctx_raw is not None else 4096
+    if isinstance(ctx_raw, bool) or ctx <= 0:
+        raise ValueError("context must be a positive integer")
+
+    layers = facts.get("layers") or []
+    by_bytes = [float(l.get("expert_bytes") or 0) for l in layers]
+    total_expert_gib = sum(by_bytes) / GIB
+    moe = total_expert_gib > 0
+    n_layers = len(layers)
+    kv_type = "f16"
+    kv_gib_val = kv_mib(facts, kv_type, ctx)
+    kv_gib = kv_gib_val / 1024.0
+    compute_mib = COMPUTE_BUFFER_MIB + _context_overhead_mib(facts, ctx)
+    if _context_overhead_mib(facts, ctx) > 0:
+        compute_mib += SAFETY_MARGIN_MIB
+    compute_gib = compute_mib / 1024.0
+
+    host_gib = float(facts.get("host_table_bytes") or 0) / GIB
+    other_gib = float(facts["other_bytes"]) / GIB
+    gpu_other_gib = max(0.0, other_gib - host_gib)
+    vram_gib = vram_total_mib / 1024.0
+    vram_budget_gib = max(0.0, vram_gib - VRAM_SLACK_MIB / 1024.0
+                          - compute_gib - kv_gib)
+    expert_layer_gib = [b / GIB for b in by_bytes]
+
+    n_cpu_moe = 0
+    ngl = 99
+    if moe:
+        for cand_cpu in range(n_layers + 1):
+            gpu_exp_gib = sum(expert_layer_gib[cand_cpu:])
+            if gpu_other_gib + gpu_exp_gib <= vram_budget_gib:
+                n_cpu_moe = cand_cpu
+                break
+        else:
+            n_cpu_moe = n_layers
+        gpu_exp_gib = sum(expert_layer_gib[n_cpu_moe:])
+        cpu_weight_gib = sum(expert_layer_gib[:n_cpu_moe])
+        fits_nonexpert_vram = (gpu_other_gib + compute_gib + kv_gib
+                               <= vram_gib - VRAM_SLACK_MIB / 1024.0)
+        if not fits_nonexpert_vram and gpu_other_gib > 0:
+            avail_for_dense = max(0.0, vram_budget_gib - gpu_exp_gib)
+            frac = min(1.0, avail_for_dense / gpu_other_gib)
+            ngl = max(0, min(99, int(n_layers * frac)))
+            nonexp_gpu_gib = gpu_other_gib * (ngl / max(1, n_layers))
+        else:
+            nonexp_gpu_gib = gpu_other_gib
+        fits_vram = (nonexp_gpu_gib + gpu_exp_gib + compute_gib + kv_gib
+                     <= vram_gib - VRAM_SLACK_MIB / 1024.0 + 1e-6)
+        n_gpu_moe_layers = n_layers - n_cpu_moe
+    else:
+        dense_cpu_gib = max(0.0, (gpu_other_gib - vram_budget_gib)
+                            * (vram_gib / max(gpu_other_gib, 1e-6)))
+        avail_dense_gib = max(0.0, vram_budget_gib)
+        frac = min(1.0, avail_dense_gib / max(gpu_other_gib, 1e-6))
+        ngl = max(0, min(99, int(round(n_layers * frac)))) if n_layers else 99
+        nonexp_gpu_gib = gpu_other_gib * frac
+        cpu_weight_gib = max(0.0, gpu_other_gib - nonexp_gpu_gib)
+        fits_vram = (nonexp_gpu_gib + compute_gib + kv_gib
+                     <= vram_gib - VRAM_SLACK_MIB / 1024.0 + 1e-6)
+        n_gpu_moe_layers = 0
+
+    usable_ram_gib = min(cap_gib, ram_total_gib * 0.75)
+    page_cache_budget_gib = max(0.0, usable_ram_gib - RAM_BASE_MMAP_GIB)
+    ram_cached_expert_gib = min(cpu_weight_gib, page_cache_budget_gib)
+    ssd_spill_gib = max(0.0, cpu_weight_gib - ram_cached_expert_gib)
+    page_cache_share = (ram_cached_expert_gib / cpu_weight_gib
+                        if cpu_weight_gib > 0 else 1.0)
+
+    active_share = facts.get("active_share")
+    share = (float(active_share) if isinstance(active_share, (int, float))
+             and 0 < float(active_share) <= 1 else 1.0)
+    active_cpu_gib_per_tok = cpu_weight_gib * (share if moe else 1.0)
+    ssd_read_gib_per_tok = (active_cpu_gib_per_tok * (1.0 - page_cache_share))
+    bw = dict(bandwidths or {})
+    sata_bw_gbs = float(bw.get("sata_bw_gbs", 0.55))
+    nvme_bw_gbs = float(bw.get("nvme_bw_gbs", 3.5))
+    sata_bound_tps = ((sata_bw_gbs * 1e9) / (ssd_read_gib_per_tok * GIB)
+                      if ssd_read_gib_per_tok > 0 else None)
+    nvme_bound_tps = ((nvme_bw_gbs * 1e9) / (ssd_read_gib_per_tok * GIB)
+                      if ssd_read_gib_per_tok > 0 else None)
+
+    flags = ["--mmap"]
+    if moe:
+        flags += ["--n-cpu-moe", str(n_cpu_moe)]
+    flags += ["-ngl", str(ngl), "-c", str(ctx), "-ctk", "f16", "-ctv", "f16"]
+    path_label = str(model_path or facts.get("path") or "<model.gguf>")
+    launch_argv = ["llama-server", "-m", path_label] + flags
+
+    kv_q8_mib = kv_mib(facts, "q8_0", ctx)
+    kv_q8_gib = kv_q8_mib / 1024.0
+    why = (
+        "It helps because a model bigger than VRAM plus RAM can still run "
+        "without editing weights: hot non-expert weights and KV stay in "
+        "VRAM, mmap keeps the expert file mapped on disk, and the OS page "
+        "cache holds the experts that fit in RAM while cold experts fault "
+        "in from SSD only when routed.")
+    pros = SSD_MOE_LAY["pros"]
+    cons = SSD_MOE_LAY["cons"]
+    technical = (
+        "VRAM budget for non-expert weights + KV = %.2f GiB (%.2f GiB total "
+        "- %.2f GiB compute/context buffer - %.2f GiB f16 KV at context %d, "
+        "less %.1f MiB driver slack). Placement picks the smallest "
+        "--n-cpu-moe count whose remaining expert layers fit VRAM (%d of %d "
+        "expert layers on CPU). RAM side: usable RAM budget %.2f GiB (min "
+        "of cap %.2f GiB and 75%% of total RAM %.2f GiB) minus %.1f GiB "
+        "calibrated mmap base leaves %.2f GiB for page cache of %.2f GiB "
+        "CPU-resident weights, so %.2f GiB streams from SSD. Active-share "
+        "%.4f gives %.3f GiB expected SSD reads per token under uniform "
+        "routing; sequential-bandwidth upper bounds are arithmetic only "
+        "and random expert reads are usually slower." % (
+            vram_budget_gib, vram_gib, compute_gib, kv_gib, ctx,
+            VRAM_SLACK_MIB, n_cpu_moe, n_layers, usable_ram_gib, cap_gib,
+            ram_total_gib, RAM_BASE_MMAP_GIB, page_cache_budget_gib,
+            cpu_weight_gib, ssd_spill_gib, share, ssd_read_gib_per_tok))
+
+    return {
+        "model": facts.get("name"),
+        "model_path": path_label,
+        "active": bool(auto_triggered or explicit_goal or explicit_flag),
+        "auto_triggered": auto_triggered,
+        "explicit": bool(explicit_goal or explicit_flag),
+        "triggered_by": triggered_by,
+        "is_moe": moe,
+        "goal": "ssd-moe" if (explicit_goal or auto_triggered) else goal,
+        "model_gib": round(model_bytes / GIB, 2),
+        "vram_gib": round(vram_gib, 2),
+        "ram_total_gib": round(ram_total_gib, 2),
+        "context": ctx,
+        "kv": {
+            "type": kv_type,
+            "gib": round(kv_gib, 3),
+            "mib": round(kv_gib_val, 1),
+            "changes_output": False,
+            "label": None,
+            "opt_in_q8_0": {
+                "gib": round(kv_q8_gib, 3),
+                "flags": ["-ctk", "q8_0", "-ctv", "q8_0"],
+                "changes_output": True,
+                "label": CHANGES_OUTPUT,
+            },
+        },
+        "split": {
+            "n_layers": n_layers,
+            "n_gpu_moe_layers": n_gpu_moe_layers if moe else None,
+            "n_cpu_moe": n_cpu_moe if moe else None,
+            "cpu_moe_layers": n_cpu_moe if moe else 0,
+            "ngl": ngl,
+            "nonexpert_gpu_gib": round(nonexp_gpu_gib, 2),
+            "compute_buffer_gib": round(compute_gib, 2),
+            "kv_gib": round(kv_gib, 3),
+            "cpu_weight_gib": round(cpu_weight_gib, 2),
+        },
+        "mmap": {
+            "enabled": True,
+            "flag": "--mmap",
+            "page_cache_budget_gib": round(page_cache_budget_gib, 2),
+            "ram_cached_expert_gib": round(ram_cached_expert_gib, 2),
+            "ssd_spill_gib": round(ssd_spill_gib, 2),
+            "page_cache_share": round(page_cache_share, 3),
+        },
+        "cold_expert": {
+            "hot_ram_gib": round(ram_cached_expert_gib, 2),
+            "cold_ssd_gib": round(ssd_spill_gib, 2),
+            "active_share": share,
+            "active_cpu_gib_per_token": round(active_cpu_gib_per_tok, 4),
+            "ssd_read_gib_per_token": round(ssd_read_gib_per_tok, 4),
+            "policy": "keep early/hot and shared experts in VRAM or RAM page "
+                      "cache first; stream only cold expert slices from SSD",
+        },
+        "disk_bounds": {
+            "basis": "optimistic sequential-bandwidth arithmetic bounds, not measured",
+            "sata_bw_gbs": sata_bw_gbs,
+            "nvme_bw_gbs": nvme_bw_gbs,
+            "sata_upper_tps": (round(sata_bound_tps, 2)
+                               if sata_bound_tps is not None else None),
+            "nvme_upper_tps": (round(nvme_bound_tps, 2)
+                               if nvme_bound_tps is not None else None),
+        },
+        "fits_vram": bool(fits_vram),
+        "flags": flags,
+        "launch_flags": flags,
+        "launch_argv": launch_argv,
+        "command": _ssd_command_text(launch_argv),
+        "kv_flags": ["-ctk", "f16", "-ctv", "f16"],
+        "changes_output": False,
+        "stock_weights": True,
+        "never_launches": ("Saint never silently launches your server: these "
+                           "are printed flags for you to review and run yourself."),
+        "lay": dict(SSD_MOE_LAY),
+        "why": why,
+        "pros": pros,
+        "cons": cons,
+        "technical": technical,
+        "os_notes": list(SSD_MOE_OS_NOTES),
+        "laptop_notes": [
+            "SSD read bottleneck: random expert reads per token are limited "
+            "by SSD latency and throughput, so a SATA SSD or DRAM-less SSD "
+            "is much slower than NVMe and worst-case cold cache is slower still.",
+            "Storage footprint: keep the full model file on an SSD with "
+            "extra free space for filesystem slack, context slots and "
+            "OS swap/pagefile growth during spills.",
+            "Laptop thermals and battery: sustained GPU + CPU + SSD activity "
+            "raises chassis temperatures, fan noise and battery drain and "
+            "can trigger thermal throttling that cuts speed further.",
+            "Expected low tok/s on extreme spills: when most active expert "
+            "bytes miss RAM every token, expect low tok/s (and on very "
+            "large spills or SATA SSDs, around one token per second or "
+            "worse, not measured by Saint here).",
+        ],
+        "notes": [
+            "Weights stay stock and KV stays f16 by default (changes_output False). "
+            "Moving work between CPU and GPU can still change floating-point "
+            "reduction order on some builds, so verify with the output md5 check.",
+            "KV quant option q8_0 (flags -ctk q8_0 -ctv q8_0) saves %.2f GiB "
+            "KV memory but changes output; opt-in only, never default."
+            % (kv_gib - kv_q8_gib),
+            "If your llama.cpp build uses -lm mmap instead of the --mmap "
+            "switch, pass -lm mmap; Saint never launches it for you.",
+        ],
+    }
+
+
+def render_ssd_moe(plan_dict, technical=False):
+    """Plain-text lines for an ssd_moe_plan dict."""
+    lines = []
+    active = plan_dict.get("active")
+    header = "big-MoE SSD streaming mode (@shimbalak)"
+    if not active:
+        lines.append("%s: not triggered (model fits VRAM + RAM or no model; pass --goal ssd-moe or --big-moe to force it)" % header)
+        return lines
+    trigger = ", ".join(plan_dict.get("triggered_by") or ())
+    lines.append("%s: ACTIVE (%s)" % (header, trigger or "explicit"))
+    lines.append("  model size %.1f GiB vs VRAM %.1f GiB + RAM %.1f GiB" % (
+        plan_dict["model_gib"], plan_dict["vram_gib"], plan_dict["ram_total_gib"]))
+    sp = plan_dict["split"]
+    mp = plan_dict["mmap"]
+    kv = plan_dict["kv"]
+    if plan_dict.get("is_moe"):
+        lines.append("  expert split: %s MoE layers on GPU, --n-cpu-moe %s keeps %d on CPU; -ngl %s for non-expert layers" % (
+            sp["n_gpu_moe_layers"], sp["n_cpu_moe"], sp["cpu_moe_layers"], sp["ngl"]))
+    else:
+        lines.append("  non-MoE note: this layout uses -ngl %s dense GPU layers (CPU MoE flags are for MoE models only)" % sp["ngl"])
+    lines.append("  mmap / cold-expert split: --mmap on; RAM page cache can hold about %.2f GiB of %.2f GiB CPU-resident weights (%d%%), leaving about %.2f GiB streamed cold from SSD" % (
+        mp["ram_cached_expert_gib"], mp["ram_cached_expert_gib"] + mp["ssd_spill_gib"],
+        int(round(100.0 * mp["page_cache_share"])), mp["ssd_spill_gib"]))
+    lines.append("  KV cache: %s, %.2f GiB at context %d (stock default, changes_output False); opt-in q8_0 KV saves memory but %s" % (
+        kv["type"], kv["gib"], plan_dict["context"], kv["opt_in_q8_0"]["label"]))
+    lines.append("  ready-to-run launch flags: %s" % " ".join(plan_dict["launch_flags"]))
+    lines.append("  ready-to-run command (you run it, never Saint): %s" % plan_dict["command"])
+    lines.append("  %s" % plan_dict["never_launches"])
+    ce = plan_dict["cold_expert"]
+    lines.append("  cold-expert traffic estimate: %.4f GiB active CPU weight reads per token, about %.4f GiB expected from SSD on cache miss path (routing varies)" % (
+        ce["active_cpu_gib_per_token"], ce["ssd_read_gib_per_token"]))
+    db = plan_dict["disk_bounds"]
+    if db.get("sata_upper_tps") is not None and db.get("nvme_upper_tps") is not None:
+        lines.append("  SSD sequential-bandwidth upper bounds (optimistic ceiling, not measured): %.2f tok/s at %.2f GB/s SATA and %.2f tok/s at %.2f GB/s NVMe; random reads are often lower" % (
+            db["sata_upper_tps"], db["sata_bw_gbs"], db["nvme_upper_tps"], db["nvme_bw_gbs"]))
+    lines.append("  why it helps: %s" % plan_dict["why"])
+    lines.append("  pros: %s" % plan_dict["pros"])
+    lines.append("  cons: %s" % plan_dict["cons"])
+    for note in plan_dict.get("laptop_notes", []):
+        lines.append("  laptop trade-off: %s" % note)
+    for note in plan_dict.get("notes", []):
+        lines.append("  note: %s" % note)
+    for note in plan_dict.get("os_notes", []):
+        lines.append("  OS difference: %s" % note)
+    if technical:
+        lines.append("  technical: %s" % plan_dict["technical"])
+    return lines
+
+
+def balance_context_quant(*args, **kwargs):
+    return _context_quant.balance_context_quant(*args, **kwargs)
+
+
+def render_context_quant(*args, **kwargs):
+    return _context_quant.render_context_quant(*args, **kwargs)
+
+
 def plan(facts, vram_total_mib, cap_gib, bandwidths=None,
          requested_context=None, active_share=None, total_ram_mib=None,
-         keep=3, streaming=True):
+         keep=3, streaming=True, goal=None, big_moe=False):
     """The auto-fit plan: the ranked fitting candidates, the plain
     over-the-limit warning when nothing fits, and the fixes for that case.
 
@@ -784,6 +1169,12 @@ def plan(facts, vram_total_mib, cap_gib, bandwidths=None,
     header's expert_used_count / expert_count when the facts carry it,
     else 1.0 (every expert byte read per token, the old default)."""
     _check_facts(facts)
+    ssd_block = ssd_moe_plan(
+        facts, vram_total_mib, cap_gib=cap_gib, total_ram_mib=total_ram_mib,
+        context=requested_context, goal=goal, big_moe=big_moe)
+    ctxq_block = balance_context_quant(
+        facts, vram_mib=vram_total_mib, cap_gib=cap_gib,
+        ram_mib=total_ram_mib, context=requested_context)
     if active_share is None:
         active_share = facts.get("active_share") or 1.0
     if _is_dense_facts(facts):
@@ -802,6 +1193,8 @@ def plan(facts, vram_total_mib, cap_gib, bandwidths=None,
                          "no speedup is estimated or claimed"),
             "notes": [],
             "dense_advice": _dense_advice(),
+            "ssd_moe": ssd_block,
+            "context_quant": ctxq_block,
         }
     fitting, rejected = candidates(
         facts, vram_total_mib, cap_gib, bandwidths=bandwidths,
@@ -878,6 +1271,8 @@ def plan(facts, vram_total_mib, cap_gib, bandwidths=None,
         "strict": strict,
         "lossless_top": lossless[0] if lossless else None,
         "measured_speed": out_measured,
+        "ssd_moe": ssd_block,
+        "context_quant": ctxq_block,
     }
     if top is not None:
         out["needed_cap_gib"] = top["ram_gib"]
@@ -992,6 +1387,19 @@ def _strict_lines(plan_dict):
     return out
 
 
+def _render_upgrade_tail(plan_dict, technical=False):
+    out = []
+    ssd = plan_dict.get("ssd_moe")
+    if ssd and ssd.get("active"):
+        out.append("")
+        out.extend(render_ssd_moe(ssd, technical=technical))
+    ctxq = plan_dict.get("context_quant")
+    if ctxq:
+        out.append("")
+        out.extend(render_context_quant(ctxq, technical=technical))
+    return out
+
+
 def render_plan(plan_dict, technical=False):
     """The plan as plain text: what it did, the split, the expected
     speed (labeled), and the RAM and VRAM it will use. technical=True
@@ -1004,6 +1412,7 @@ def render_plan(plan_dict, technical=False):
                      "speedup is estimated or claimed")
         for fix in plan_dict["dense_advice"]:
             lines.append("  - " + fix)
+        lines.extend(_render_upgrade_tail(plan_dict, technical=technical))
         return lines
     if not plan_dict.get("fits"):
         over = plan_dict.get("over_limit") or {}
@@ -1018,6 +1427,7 @@ def render_plan(plan_dict, technical=False):
             lines.append("  - " + fix)
         if technical:
             lines.extend(_strict_lines(plan_dict))
+        lines.extend(_render_upgrade_tail(plan_dict, technical=technical))
         return lines
     top = plan_dict["top"]
     # Lossless by default: when the fastest fit changes output, the
@@ -1111,4 +1521,5 @@ def render_plan(plan_dict, technical=False):
                                 ", streamed fit" if c.get("streamed") else ""))
     if technical:
         lines.extend(_strict_lines(plan_dict))
+    lines.extend(_render_upgrade_tail(plan_dict, technical=technical))
     return lines

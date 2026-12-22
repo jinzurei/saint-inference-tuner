@@ -34,6 +34,10 @@ OS_DIFFERENCES = (
     "Linux direct-I/O availability depends on the filesystem, Windows "
     "direct-I/O behavior depends on its filesystem and build, and macOS "
     "uses different file and memory behavior.",
+    "  SSD MoE streaming and context/quant balance: Linux uses mmap page "
+    "cache (Windows uses NTFS mapped-file cache and standby list, macOS "
+    "shares unified memory with Metal); Q6_K or Q8_0 pushing extra layers "
+    "to CPU causes decode slowdown on all three when VRAM runs out.",
     "  Unknown OS: support cannot be confirmed, so the plan is withheld.",
 )
 
@@ -110,6 +114,11 @@ def cmd_autofit(args, sensor=None, out=None, err=None):
         raw_context = getattr(args, "context", None)
         context = (None if raw_context is None or not str(raw_context).strip() else
                    _positive_context(raw_context))
+        goal = getattr(args, "goal", None)
+        goal = str(goal).strip().lower() if goal is not None and str(goal).strip() else None
+        if goal is not None and goal != "ssd-moe":
+            raise ValueError("unsupported --goal %r (supported: ssd-moe)" % goal)
+        big_moe = bool(getattr(args, "big_moe", False))
         if not os.path.isfile(model):
             raise ValueError("GGUF model file is missing or is not a regular file: %s"
                              % model)
@@ -121,7 +130,8 @@ def cmd_autofit(args, sensor=None, out=None, err=None):
             return 0
         plan = autofit.plan(
             facts, vram_mib, cap_gib,
-            requested_context=context, total_ram_mib=total_ram_mib)
+            requested_context=context, total_ram_mib=total_ram_mib,
+            goal=goal, big_moe=big_moe)
     except (ValueError, OSError, EOFError, struct.error) as exc:
         print("autofit: %s" % exc, file=err)
         print(NEEDS_INPUTS, file=err)
