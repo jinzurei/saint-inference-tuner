@@ -237,7 +237,8 @@ class DescribeTests(unittest.TestCase):
         self.assertEqual(
             [flag["name"] for flag in command["flags"]],
             ["--model", "--vram-mib", "--cap-gib",
-             "--total-ram-mib", "--context", "--technical"])
+             "--total-ram-mib", "--context", "--goal", "--big-moe",
+             "--technical"])
         codes = {entry["code"]: entry["subcommands"]
                  for entry in manifest["exit_codes"]}
         self.assertIn("autofit", codes[0])

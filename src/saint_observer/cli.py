@@ -152,6 +152,8 @@ BUCKWELL_EXAMPLES = """examples:
 ASCEND_EXAMPLES = """examples:
   saint-tuner ascend
   saint-tuner ascend --model ~/models/model.gguf
+  saint-tuner ascend --goal ssd-moe --big-moe --context 8192
+  saint-tuner autofit --model ~/models/model.gguf --vram-mib 16384 --cap-gib 14 --goal ssd-moe
   saint-tuner ascend --dirs ~/models --json
   saint-tuner ascend --technical
   saint-tuner ascend --model ~/models/model.gguf --active-gib 2.0 --measured-tps 40
@@ -1005,7 +1007,11 @@ def build_parser(prog=None):
     af.add_argument("--total-ram-mib", type=float, default=None, metavar="MIB",
                     help="optional total system RAM in MiB, supplied by you")
     af.add_argument("--context", type=int, default=None, metavar="TOKENS",
-                    help="optional requested context size in tokens")
+                    help="optional requested context size in tokens (also targets the context/quant balancer)")
+    af.add_argument("--goal", default=None, metavar="GOAL",
+                    help="optional goal: ssd-moe forces big-MoE SSD streaming mode")
+    af.add_argument("--big-moe", action="store_true",
+                    help="force big-MoE SSD streaming mode (mmap, cold experts, KV split)")
     af.add_argument("--technical", action="store_true", default=False,
                     help="show optional technical detail inline (the strict no-streaming answer)")
 
@@ -2084,6 +2090,12 @@ def build_parser(prog=None):
                     help="thinking budget tokens for a reasoning model")
     ad.add_argument("--n-cpu-moe", action="store_true",
                     help="opt-in: keep some MoE experts on CPU (changes output)")
+    ad.add_argument("--goal", default=None, metavar="GOAL",
+                    help="optional goal: ssd-moe forces big-MoE SSD streaming mode")
+    ad.add_argument("--big-moe", action="store_true",
+                    help="force big-MoE SSD streaming mode (mmap, cold experts, KV split)")
+    ad.add_argument("--context", type=int, default=None, metavar="TOKENS",
+                    help="optional target context tokens for the context/quant balancer")
     ad.add_argument("--dry-run", action="store_true",
                     help="print the full plan and never prompt or write anything")
     ad.add_argument("--no-prompt", action="store_true",
