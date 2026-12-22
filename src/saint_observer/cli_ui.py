@@ -64,6 +64,7 @@ import os
 import re
 import shutil
 import sys
+import textwrap
 import types
 
 from . import apply as _apply
@@ -235,23 +236,44 @@ def _paint(line, color_code, ok_color):
     return color_code + line + RESET
 
 
-def _frame_span(body_lines):
+def _frame_span(body_lines, fit_terminal=False):
     span = _frame_width()
+    if fit_terminal:
+        return span
     longest = max((len(str(line)) for line in body_lines), default=0)
     return max(span, longest + 4, 40)
 
 
-def _hermes_frame(title, body_lines, stream=None):
+def _wrap_body_lines(body_lines, width):
+    width = max(1, int(width))
+    out = []
+    for raw in body_lines:
+        text = str(raw)
+        if not text.strip():
+            out.append("")
+            continue
+        indent = text[:len(text) - len(text.lstrip(" "))]
+        wrapper = textwrap.TextWrapper(
+            width=width, initial_indent=indent, subsequent_indent=indent,
+            break_long_words=True, break_on_hyphens=False,
+            expand_tabs=False, replace_whitespace=False)
+        wrapped = wrapper.wrap(text.strip(" "))
+        out.extend(wrapped or [""])
+    return out
+
+
+def _hermes_frame(title, body_lines, stream=None, fit_terminal=False):
     """Hermes-inspired framed panel: double-line box, diamond ornaments
     and an arch-like title band.
 
     Unicode borders (U+2554/2557/2551/255A/255D) and diamond ornaments are
     used only when the stream can render Unicode safely; otherwise plain
-    ASCII. All content lines stay intact; the panel widens to fit narrow
-    terminals. No religious text is used."""
+    ASCII. With fit_terminal=True the panel stays within the terminal width
+    and wraps long lines inside the border instead of widening. No religious
+    text is used."""
     color = _color_ok(stream)
     ok = _unicode_ok(stream)
-    span = _frame_span(body_lines)
+    span = _frame_span(body_lines, fit_terminal=fit_terminal)
     if ok:
         rule = "═"
         deco = "◆"
@@ -267,10 +289,15 @@ def _hermes_frame(title, body_lines, stream=None):
     lines.append(_paint(top_l + rule * (span - 2) + top_r, BRONZE, color))
     lines.append(_paint(band + deco + rule * (inner - 2) + deco + band, BRONZE, color))
     if title:
-        title_line = _center(str(title), inner)
+        if fit_terminal:
+            title_line = _center(str(title)[:inner], inner)
+        else:
+            title_line = _center(str(title), inner)
         lines.append(_paint(band + title_line + band, GOLD + BOLD, color))
     lines.append(_paint(band + rule * inner + band, BRONZE, color))
-    for line in body_lines:
+    body_iter = (_wrap_body_lines(body_lines, inner - 1) if fit_terminal
+                 else body_lines)
+    for line in body_iter:
         line = str(line)
         content = " " + line
         pad = inner - len(content)
@@ -580,7 +607,8 @@ class CliUi:
             "4. Quit",
         ]
         if self.tty_present():
-            for line in _hermes_frame("Simple view menu", options, self.out):
+            for line in _hermes_frame("Simple view menu", options, self.out,
+                                     fit_terminal=True):
                 self.write(line)
             return
         for line in options:
@@ -658,15 +686,21 @@ class CliUi:
                 body = self.render_simple(plan).splitlines()
                 if body and body[0] == "Saint CLI UI - Simple view":
                     body = body[1:]
-                for line in _hermes_frame("Saint CLI UI - Simple view", body, self.out):
+                for line in _hermes_frame("Saint CLI UI - Simple view", body,
+                                         self.out, fit_terminal=True):
                     self.write(line)
             else:
                 self.write(self.render_simple(plan))
             self.simple_menu()
-            choice = self.ask_choice("Enter a number [1-7]: ", 1, 7)
-            if choice is None:
+            raw_choice = self.ask("Enter a number [1-7]: ")
+            if raw_choice is not None and raw_choice.strip().lower() in ("q", "quit"):
+                return 0
+            if raw_choice is None or not raw_choice.strip().isdigit() or not (1 <= int(raw_choice.strip()) <= 7):
+                if raw_choice is not None:
+                    self.write("Please enter a number from 1 to 7.")
                 self.write("No selection made. Exiting.")
                 return 0
+            choice = int(raw_choice.strip())
             if choice == 1:
                 if self.run_expert() == "quit":
                     return 0
@@ -700,7 +734,7 @@ class CliUi:
             context=None, kv_type=None, memory_cap_gib=None,
             gpu_layers=None, cpu_layers=None, engine=None,
             ssd_streaming=False, moe=None, quant_label=None,
-            vram_gib=None, ram_gib=None)
+            vram_gib=None, ram_gib=None, load_mode=None)
         rc = terminal_studio.cmd_studio(
             args, out=self.out, err=self.err, stdin=self.stdin,
             sensor=self.deps.sensor(), is_tty=self.tty_present())
@@ -714,7 +748,8 @@ class CliUi:
             self.write("Import cancelled. Nothing was applied or launched.")
             return 0
         args = types.SimpleNamespace(
-            code=raw.strip(), code_or_file=None, file=None, json=False, qr=False)
+            code=raw.strip(), code_or_file=None, file=None, json=False, qr=False,
+            technical=self.technical)
         rc = share_profile.cmd_import(
             args, out=self.out, err=self.err, sensor=self.deps.sensor())
         self.write("Import inspection only: nothing was auto-applied or auto-launched.")

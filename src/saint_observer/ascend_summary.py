@@ -4,9 +4,12 @@ All functions here are read-only and return plain JSON-serializable data or text
 Stock weights and KV f16 stay the default; rows that alter model output are labeled
 "changes output". Launch commands are built as data and never executed here.
 """
+import glob
 import os
+import re
 import shlex
 import shutil
+import subprocess
 
 STOCK_ENGINES_EXCLUDED = ("qwengine", "basalt", "buckwell")
 
@@ -101,6 +104,104 @@ def find_engine_binary(engine_name=None, binary_names=None, engine_path=None,
                 except OSError:
                     continue
     return None
+
+
+def parse_llama_build_number(version_text):
+    """Extract the numeric llama.cpp build number from --version text."""
+    m = re.search(r"\bbuild\s+(\d+)", str(version_text or ""), flags=re.IGNORECASE)
+    if m:
+        return int(m.group(1))
+    m = re.search(r"\bb(\d{3,6})\b", str(version_text or ""))
+    return int(m.group(1)) if m else None
+
+
+def read_llama_build_number(binary_path, runner=None, timeout=5):
+    """Read a llama-server build number via --version only (never loads a model)."""
+    run = runner or subprocess.run
+    try:
+        proc = run([str(binary_path), "--version"], capture_output=True,
+                   text=True, timeout=timeout, check=False)
+    except Exception:
+        return None
+    out = "%s\n%s" % (getattr(proc, "stdout", "") or "",
+                      getattr(proc, "stderr", "") or "")
+    return parse_llama_build_number(out)
+
+
+def llama_server_candidates(current_path=None, home=None, which=None, glob_fn=None):
+    """Collect candidate llama-server paths from PATH and standard install dirs."""
+    home_dir = os.path.expanduser("~") if home is None else str(home)
+    which_fn = which or shutil.which
+    glob_f = glob_fn or glob.glob
+    raw = []
+    path_hit = _safe_which(which_fn, "llama-server")
+    if path_hit:
+        raw.append(path_hit)
+    if current_path:
+        raw.append(str(current_path))
+    raw.append(os.path.join(home_dir, ".local", "bin", "llama-server"))
+    raw.extend(sorted(glob_f(os.path.join(
+        home_dir, "llama.cpp", "opt", "llama-b*", "llama-server"))))
+    raw.extend(sorted(glob_f(os.path.join(
+        home_dir, "llama.cpp", "build*", "bin", "llama-server"))))
+    seen = []
+    for item in raw:
+        if not item:
+            continue
+        path = os.path.abspath(os.path.expanduser(str(item)))
+        if path not in seen:
+            seen.append(path)
+    return seen
+
+
+def prefer_newest_llama_server(current_path=None, engine_path=None,
+                               candidates=None, version_reader=None,
+                               home=None, which=None, runner=None):
+    """Return (chosen_path, note_or_None), preferring the newest llama.cpp build.
+
+    Explicit engine_path stays top priority and is never probed. Otherwise
+    candidates are checked with --version only; the newest known build wins
+    when the current/PATH build is older or its build number is unreadable.
+    """
+    if engine_path:
+        return os.path.expanduser(str(engine_path)), None
+    reader = version_reader or (
+        lambda p: read_llama_build_number(p, runner=runner))
+    paths = list(candidates) if candidates is not None else llama_server_candidates(
+        current_path=current_path, home=home, which=which)
+    uniq = []
+    for p in paths:
+        if p and p not in uniq:
+            uniq.append(p)
+    builds = {}
+    for p in uniq:
+        try:
+            exists = os.path.isfile(p)
+        except OSError:
+            exists = False
+        if not exists:
+            continue
+        try:
+            b = reader(p)
+        except Exception:
+            b = None
+        if isinstance(b, int) and not isinstance(b, bool) and b > 0:
+            builds[p] = b
+    if not builds:
+        return current_path, None
+    cur_build = builds.get(current_path) if current_path else None
+    best_build = max(builds.values())
+    if cur_build is not None and cur_build >= best_build:
+        return current_path, None
+    best_paths = sorted(p for p, b in builds.items() if b == best_build)
+    best_path = best_paths[0]
+    if cur_build is not None:
+        why = "PATH build b%d is older" % cur_build
+    else:
+        why = "newest installed build and PATH build number was not readable"
+    note = ("Chose llama-server build b%d (%s) because %s (--version only, no model loaded)."
+            % (best_build, best_path, why))
+    return best_path, note
 
 
 def scan_summary(scan_result, model_auto_selected=False):
@@ -401,6 +502,9 @@ def os_launch_note(os_name):
         return "Windows is simulated only: run in PowerShell (or the generated .ps1), check execution policy for local scripts. " + common
     if os_name == "macos":
         return "macOS is simulated only: launch from zsh/Terminal (or the generated .sh); unified memory means large RAM use can trigger swap. " + common
+    if os_name != "linux":
+        from saint_observer import oslayer
+        return oslayer.UNKNOWN_PHRASE
     return common
 
 
@@ -470,9 +574,12 @@ def memory_cap_note(plan, cap=None):
         return ("Simulated Windows note (not live-tested): no systemd-run on "
                 "Windows; the %s GiB memory cap maps to a Job Object memory "
                 "limit in a native wrapper (simulated only)." % cap_s)
-    return ("Simulated macOS note (not live-tested): no systemd-run on macOS; "
-            "the %s GiB memory cap is an advisory budget on unified memory "
-            "(simulated only)." % cap_s)
+    if os_name == "macos":
+        return ("Simulated macOS note (not live-tested): no systemd-run on macOS; "
+                "the %s GiB memory cap is an advisory budget on unified memory "
+                "(simulated only)." % cap_s)
+    from saint_observer import oslayer
+    return oslayer.UNKNOWN_PHRASE
 
 
 def apply_tier2_argv(base_argv, extra_flags, os_name=None):
@@ -504,7 +611,8 @@ def apply_tier2_argv(base_argv, extra_flags, os_name=None):
     return argv
 
 
-def build_launch_plan(plan, args, engine_path=None, binary_finder=None):
+def build_launch_plan(plan, args, engine_path=None, binary_finder=None,
+                      llama_selector=None):
     binary_finder = binary_finder or find_engine_binary
     pick = plan.get("engine_pick") or {}
     engine_name = pick.get("name") or "llama.cpp"
@@ -561,6 +669,7 @@ def build_launch_plan(plan, args, engine_path=None, binary_finder=None):
         engine_name, binary_names=lookup_names, engine_path=engine_path, os_name=os_name)
 
     argv = list(base)
+    kind = "binary"
     if engine_path and binary_path:
         argv[0] = binary_path
     elif binary_path:
@@ -571,6 +680,21 @@ def build_launch_plan(plan, args, engine_path=None, binary_finder=None):
             kind = "binary"
         if kind != "python" or os.path.basename(str(base[0])) == os.path.basename(str(binary_path)):
             argv[0] = binary_path
+
+    binary_note = None
+    if (engine_name == "llama.cpp" and not engine_path
+            and os_name in (None, "linux")
+            and binary_path is not None and os.path.isfile(str(binary_path))):
+        selector = llama_selector or prefer_newest_llama_server
+        try:
+            chosen_bin, binary_note = selector(binary_path, engine_path=None)
+        except Exception:
+            chosen_bin, binary_note = binary_path, None
+        if (chosen_bin and os.path.isfile(str(chosen_bin))
+                and chosen_bin != binary_path):
+            binary_path = chosen_bin
+            if argv and kind != "python":
+                argv[0] = binary_path
 
     spec_port = 18080
     try:
@@ -594,12 +718,15 @@ def build_launch_plan(plan, args, engine_path=None, binary_finder=None):
         command_note = "Command flags are a sketch because this engine CLI is not verified in the local adapter."
     else:
         command_note = "Tuned flags come from the stock-weight autofit or SSD streaming plan."
+    if binary_note:
+        command_note = (command_note + " " + binary_note).strip()
 
     return {
         "engine": engine_name,
         "model_path": model_path,
         "binary_names": binary_names,
         "binary_path": binary_path,
+        "binary_note": binary_note,
         "binary_installed": bool(binary_path),
         "argv": argv,
         "scoped_argv": scoped_argv,
@@ -765,7 +892,10 @@ def render_summary(plan):
     vram_txt = ("%.1f GiB" % (float(vram_mb) / 1024.0)) if vram_mb else "unknown"
     ram_txt = ("%.1f GiB" % (float(ram_mb) / 1024.0)) if ram_mb else "unknown"
     lines.append("  GPU: %s | VRAM: %s | RAM: %s" % (machine.get("gpu_name") or "unknown GPU", vram_txt, ram_txt))
-    lines.append("  OS differences: Linux uses CUDA/ROCm and separate VRAM + RAM; Windows uses WDDM paging and PowerShell/.exe (simulated); macOS uses Apple unified memory and Metal (simulated).")
+    if plan.get("os_confirmed", os_name in ("linux", "windows", "macos")):
+        lines.append("  OS differences: Linux uses CUDA/ROCm and separate VRAM + RAM; Windows uses WDDM paging and PowerShell/.exe (simulated); macOS uses Apple unified memory and Metal (simulated).")
+    else:
+        lines.append("  OS support comparison: Linux is live-verified; Windows and macOS are simulated notes only, not this machine.")
 
     lines.append("")
     lines.append("Model:")
@@ -798,19 +928,23 @@ def render_summary(plan):
 
     launch = plan.get("launch_plan") or {}
     lines.append("")
-    lines.append("Ready-to-run command (stock default, printed only until you confirm):")
-    if launch.get("command"):
-        lines.append("  %s" % launch["command"])
-        if not launch.get("ready"):
-            lines.append("  Note: replace <MODEL_PATH> / pass --model with a real model and confirm OS support before running.")
+    if not plan.get("os_confirmed", os_name in ("linux", "windows", "macos")):
+        lines.append("Launch recommendation withheld:")
+        lines.append("  " + oslayer.UNKNOWN_PHRASE)
     else:
-        lines.append("  saint-tuner find-models")
-    if launch.get("command_note"):
-        lines.append("  Command note: %s" % launch["command_note"])
-    lines.append("  Memory cap wrapper: %s" % (launch.get("memory_cap_note") or memory_cap_note(plan)))
-    if launch.get("memory_cap_active") and launch.get("capped_command"):
-        lines.append("  Capped launch command: %s" % launch["capped_command"])
-    lines.append("  Launch OS notes: %s" % launch.get("os_note", os_launch_note(os_name)))
+        lines.append("Ready-to-run command (stock default, printed only until you confirm):")
+        if launch.get("command"):
+            lines.append("  %s" % launch["command"])
+            if not launch.get("ready"):
+                lines.append("  Note: replace <MODEL_PATH> / pass --model with a real model and confirm OS support before running.")
+        else:
+            lines.append("  saint-tuner find-models")
+        if launch.get("command_note"):
+            lines.append("  Command note: %s" % launch["command_note"])
+        lines.append("  Memory cap wrapper: %s" % (launch.get("memory_cap_note") or memory_cap_note(plan)))
+        if launch.get("memory_cap_active") and launch.get("capped_command"):
+            lines.append("  Capped launch command: %s" % launch["capped_command"])
+        lines.append("  Launch OS notes: %s" % launch.get("os_note", os_launch_note(os_name)))
 
     cold = _check_by_name(plan, "cold-experts")
     roof = _check_by_name(plan, "roofline")

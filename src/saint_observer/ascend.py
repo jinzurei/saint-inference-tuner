@@ -1603,7 +1603,7 @@ def _render_full_text(plan, technical=False):
                 lines.append("    technical: %s" % rec["technical"])
         lines.append("")
     launch = plan.get("launch_plan") or {}
-    if launch.get("command"):
+    if launch.get("command") and plan.get("os_confirmed", True):
         lines.append("ready-to-run command: %s" % launch["command"])
     lines.append("checks: %d ok, %d unavailable" % (plan["n_available"], plan["n_unavailable"]))
     lines.append(plan.get("advice", ADVICE_ONLY))
@@ -1890,12 +1890,16 @@ def _offer_launch(plan, args, out, engine_path=None, input_fn=None):
               % (launch.get("command") or ""), file=out)
         return False
 
-    found = find_engine_binary(
-        launch.get("engine"),
-        binary_names=launch.get("binary_names") or [],
-        engine_path=engine_path,
-        os_name=plan.get("os"),
-    )
+    found = None
+    if not engine_path and launch.get("binary_path"):
+        found = launch.get("binary_path")
+    if not found:
+        found = find_engine_binary(
+            launch.get("engine"),
+            binary_names=launch.get("binary_names") or [],
+            engine_path=engine_path,
+            os_name=plan.get("os"),
+        )
     if not found:
         print("Engine binary for %s was not found on PATH or known local paths; nothing was launched."
               % (launch.get("engine") or "recommended engine"), file=out)

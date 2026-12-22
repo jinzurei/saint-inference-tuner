@@ -2167,6 +2167,9 @@ def build_parser(prog=None):
                     help="context tokens: 2048, 4096, 8192, 16384, 32768 or 65536")
     st.add_argument("--memory-cap-gib", "--cap-gib", type=float, default=None, metavar="GIB",
                     help="MemoryMax RAM cap in GiB (wraps Linux launch in systemd-run scope)")
+    st.add_argument("--load-mode", dest="load_mode", default=None,
+                    choices=["auto", "mmap", "mmap+mlock"],
+                    help="override model load mode (-lm); default matches the ascend recommendation")
     st.add_argument("--kv-type", default=None, choices=list(_tstudio.KV_CHOICES), metavar="KV",
                     help="KV cache type: f16 stock default, q8_0 or q4_0 (changes output)")
     st.add_argument("--quant-label", default=None, metavar="QUANT",
@@ -2236,6 +2239,8 @@ def build_parser(prog=None):
     sh.add_argument("--qr", action="store_true",
                     help="also print a Unicode half-block terminal QR code")
     sh.add_argument("--json", action="store_true", help="print JSON with code and QR SVG")
+    sh.add_argument("--technical", action="store_true",
+                    help="include the full per-OS engine notes block in text output")
 
     im = sp.add_parser(
         "import",
@@ -2253,6 +2258,8 @@ def build_parser(prog=None):
     im.add_argument("--qr", action="store_true",
                     help="also print the code's QR as Unicode half-blocks")
     im.add_argument("--json", action="store_true", help="print full inspector JSON")
+    im.add_argument("--technical", action="store_true",
+                    help="include the full per-OS engine notes block in text output")
 
     from . import buckwell_cli
     from .engines import buckwell

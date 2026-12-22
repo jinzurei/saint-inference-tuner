@@ -210,22 +210,77 @@ def scan_models(dirs=None, scan_fn=None):
         return []
 
 
-def os_studio_notes(sensor=None):
+def os_studio_notes(sensor=None, technical=False):
     if sensor is None:
         try:
             sensor = oslayer.detect()
         except Exception:
             sensor = {"os": "unknown", "features": {}}
-    lines = list(share_profile.os_share_notes(sensor))
+    phrase = oslayer.detected_os_phrase(sensor)
+    os_name = sensor.get("os") if isinstance(sensor, dict) else "unknown"
+    if not technical:
+        if os_name in ("linux", "windows", "macos"):
+            return [phrase, "OS framing: Linux is live-verified; Windows and macOS notes are simulated."]
+        return [phrase]
+    lines = list(share_profile.os_share_notes(sensor, technical=True))
     lines.append(
         "OS framing: Linux launches and systemd MemoryMax caps are live-verified; "
         "Windows and macOS launch and memory-cap notes are simulated until tested "
         "on real machines.")
-    os_name = sensor.get("os") if isinstance(sensor, dict) else "unknown"
     if os_name not in ("linux", "windows", "macos"):
         if UNKNOWN_PHRASE not in lines:
             lines.append(UNKNOWN_PHRASE)
     return lines
+
+
+def _default_memory_cap_gib(ram_gib):
+    total_mib = int(round(max(1.0, float(ram_gib)) * 1024.0))
+    try:
+        from . import memory_cap
+        assessed = memory_cap.assess(total_mib)
+        cap = assessed.get("cap_gib") or assessed.get("recommended_gib")
+        if cap is not None:
+            return float(cap)
+    except Exception:
+        pass
+    try:
+        from . import memory_cap
+        return float(memory_cap.default_cap_gib(total_mib))
+    except Exception:
+        return max(4.0, min(13.0, round(float(ram_gib) * 0.65, 1)))
+
+
+def _default_model_choice(models, dirs=None, scan_fn=None, auto_select_fn=None):
+    """Pick studio's default model: ascend auto-select, then first .gguf LLM.
+
+    Never falls back to .safetensors (for example an image LoRA) unless the user
+    explicitly passed --model.
+    """
+    _outer_dirs = dirs
+    try:
+        if auto_select_fn is not None:
+            res = auto_select_fn(dirs=dirs)
+            sel = res[0] if isinstance(res, tuple) else res
+        else:
+            def _scan(dirs=None, hardware=None):
+                chosen_dirs = dirs if dirs is not None else _outer_dirs
+                if scan_fn is not None:
+                    return scan_fn(chosen_dirs)
+                from . import find_models
+                return find_models.scan(dirs=chosen_dirs or None,
+                                        hardware=hardware)
+            sel, _scan_result = ascend.auto_select_model(dirs=dirs, scan_fn=_scan)
+        if isinstance(sel, dict) and sel.get("path"):
+            path = str(sel["path"])
+            if not path.lower().endswith(".safetensors"):
+                return path
+    except Exception:
+        pass
+    for m in models or ():
+        path = m.get("path") if isinstance(m, dict) else None
+        if path and str(path).lower().endswith(".gguf"):
+            return str(path)
+    return None
 
 
 def _sensor_os_kind(sensor):
@@ -247,7 +302,7 @@ class StudioSession:
                  context=4096, kv_type="f16", memory_cap_gib=None,
                  gpu_layers=None, cpu_layers=None, engine="llama.cpp",
                  ssd_streaming=False, include_hardware=False, technical=False,
-                 local_hw=None, sensor=None, models=None):
+                 local_hw=None, sensor=None, models=None, load_mode=None):
         self.sensor = sensor if sensor is not None else oslayer.detect()
         self.os_name = _sensor_os_kind(self.sensor)
         hw = share_profile.local_hardware_summary(local_hw)
@@ -268,6 +323,13 @@ class StudioSession:
         default_size = 24.0 if self.is_moe else 12.0
         self.size_gib = round(max(0.01, float(
             size_gib or info.get("size_gib") or default_size)), 2)
+        try:
+            ctx_int = int(context)
+        except (TypeError, ValueError):
+            ctx_int = 4096
+        self.context = ctx_int if ctx_int in CONTEXT_CHOICES else 4096
+        self.kv_type = kv_type if kv_type in KV_CHOICES else "f16"
+
         if self.is_moe:
             default_exp = info.get("expert_gib")
             self.expert_gib = round(float(
@@ -287,7 +349,7 @@ class StudioSession:
             self.cpu_layers = 0
             self.gpu_layers = max(0, min(self.model_layers, int(
                 gpu_layers if gpu_layers is not None
-                else min(self.model_layers, 32))))
+                else self._default_dense_gpu_layers())))
 
         quant = (quant_label or info.get("quant_label") or "Q4_K_M")
         if quant not in share_profile.QUANT_ALLOWLIST:
@@ -296,16 +358,13 @@ class StudioSession:
         self.native_quant = (native_quant or info.get("quant_label") or "Q4_K_M")
         if self.native_quant not in share_profile.QUANT_ALLOWLIST:
             self.native_quant = "Q4_K_M"
-        try:
-            ctx_int = int(context)
-        except (TypeError, ValueError):
-            ctx_int = 4096
-        self.context = ctx_int if ctx_int in CONTEXT_CHOICES else 4096
-        self.kv_type = kv_type if kv_type in KV_CHOICES else "f16"
         ram_gib = max(4.0, float(self.hw.get("ram_gib") or 16.0))
-        default_cap = max(4.0, min(13.0, round(ram_gib * 0.65, 1)))
+        default_cap = _default_memory_cap_gib(ram_gib)
         self.memory_cap_gib = round(max(1.0, min(1024.0, float(
             memory_cap_gib if memory_cap_gib is not None else default_cap))), 2)
+        default_lm = "mmap" if self.is_moe else "auto"
+        self.load_mode = (load_mode if load_mode in share_profile.LOAD_MODES
+                          else default_lm)
         self.engine = engine if engine in ENGINE_NAMES else "llama.cpp"
         self.ssd_streaming_opt = bool(ssd_streaming)
         self.include_hardware = bool(include_hardware)
@@ -319,6 +378,31 @@ class StudioSession:
         info = _model_info_from_path(path)
         self.apply_model_info(info)
         return info
+
+    def _default_dense_gpu_layers(self):
+        """All dense layers on GPU when they fit VRAM; lower only for VRAM fit."""
+        ml = max(1, int(self.model_layers))
+        vram_total = max(0.0, float(self.hw.get("vram_gib") or 0.0))
+        if vram_total <= 0:
+            return ml
+        kv_gib = share_profile.kv_gib_estimate(
+            self.context, self.kv_type, self.kv_type)
+        budget = vram_total * 0.95
+        overhead = SAFE_OVERHEAD_GIB
+        if float(self.size_gib) + kv_gib + overhead <= budget:
+            return ml
+        avail_weights = max(0.0, budget - kv_gib - overhead)
+        per_layer = max(0.01, float(self.size_gib) / float(ml))
+        fit_layers = int(avail_weights / per_layer)
+        return max(0, min(ml - 1, fit_layers))
+
+    def partial_offload_note(self):
+        if not self.is_moe and self.gpu_layers < self.model_layers:
+            n_cpu = self.model_layers - self.gpu_layers
+            return ("Partial offload: %d of %d layers left on CPU; partial offload "
+                    "can change speed and floating point results."
+                    % (n_cpu, self.model_layers))
+        return None
 
     def apply_model_info(self, info, is_moe=None):
         self.model_path = info.get("path")
@@ -347,7 +431,8 @@ class StudioSession:
             self.expert_gib = 0.0
             self.nonexpert_gib = 0.0
             self.cpu_layers = 0
-            self.gpu_layers = min(self.model_layers, max(0, min(32, self.gpu_layers or 32)))
+            self.gpu_layers = self._default_dense_gpu_layers()
+        self.load_mode = "mmap" if self.is_moe else (self.load_mode if hasattr(self, "load_mode") else "auto")
 
     def changes_output(self):
         return (self.kv_type != "f16"
@@ -363,7 +448,8 @@ class StudioSession:
             "gpu_layers": int(self.gpu_layers),
             "cpu_layers": int(self.cpu_layers),
             "memory_cap_gib": round(float(self.memory_cap_gib), 2),
-            "load_mode": "mmap" if (self.is_moe and self.ssd_streaming_enabled()) else "auto",
+            "load_mode": (self.load_mode if self.load_mode in share_profile.LOAD_MODES
+                          else ("mmap" if self.is_moe else "auto")),
             "kv_cache_k": self.kv_type,
             "kv_cache_v": self.kv_type,
             "quant_label": self.quant_label,
@@ -489,7 +575,8 @@ class StudioSession:
 
     def os_framing(self):
         if self.os_name == "linux":
-            return "Linux live-verified for llama.cpp flags and MemoryMax launch scope."
+            return ("Linux live-verified for llama.cpp flags and MemoryMax launch scope; "
+                    "Windows and macOS are simulated (not live-tested).")
         if self.os_name in ("windows", "macos"):
             return ("Windows and macOS notes are simulated (not live-tested); "
                     "Linux is the live-verified platform.")
@@ -514,15 +601,17 @@ class StudioSession:
         digest = hashlib.sha256(digest_payload).hexdigest()
         m = self.metrics()
         co = self.changes_output()
-        notes = os_studio_notes(self.sensor)
+        notes = os_studio_notes(self.sensor, technical=self.technical)
         launch_note = ("Run from the model directory or substitute the full model path; "
                        "model filename shown without directory for privacy.")
+        partial_note = self.partial_offload_note()
         if self.is_moe:
             why = ("Why it helps: -ngl 99 keeps non-expert layers on GPU and "
                    "offloads %d MoE expert layers to RAM." % self.cpu_layers)
         else:
-            why = ("Why it helps: -ngl %d selects dense GPU layers directly with "
-                   "dense layer placement only." % self.gpu_layers)
+            why = ("Why it helps: -ngl %d puts all %d dense layers on GPU so decode stays on the GPU."
+                   % (self.gpu_layers, self.model_layers) if not partial_note else
+                   "Why it helps: -ngl %d fits GPU memory. %s" % (self.gpu_layers, partial_note))
         pros = [
             "Deterministic SHA-256 spec digest and checksummed offline SAINT1 code.",
             ("Stock weights and f16 KV preserve stock output defaults."
@@ -534,6 +623,8 @@ class StudioSession:
         ]
         if m["ssd_streaming"]:
             cons.append("SSD-bound streaming makes decode depend on disk latency and page-cache hits.")
+        if partial_note:
+            cons.append(partial_note)
         payload = {
             "schema_version": 1,
             "kind": STUDIO_KIND,
@@ -607,10 +698,14 @@ class StudioSession:
             self.context, self.kv_type, m["vram_total_gib"],
             unicode_ok=unicode_ok))
         lines.append("Speed: " + m["speed_label"])
+        partial_note = self.partial_offload_note()
         if self.is_moe:
             lines.append("Why it helps: -ngl 99 keeps all non-expert layers on GPU while --n-cpu-moe %d moves only expert weights to host RAM, protecting KV VRAM headroom." % self.cpu_layers)
+        elif partial_note:
+            lines.append("Why it helps: -ngl %d places dense layers that fit on GPU." % self.gpu_layers)
+            lines.append(partial_note)
         else:
-            lines.append("Why it helps: -ngl %d places dense layers directly on GPU so layer offload is explicit and predictable." % self.gpu_layers)
+            lines.append("Why it helps: -ngl %d puts all %d dense layers on GPU so layer offload is explicit and predictable." % (self.gpu_layers, self.model_layers))
         pros = [
             "Offline checksummed SAINT1 export and exact allowlisted flags.",
             ("Stock weights and f16 KV default to stock-preserving output."
@@ -619,6 +714,8 @@ class StudioSession:
         cons = ["Estimates are planning math, never a measured tok/s guarantee."]
         if m["ssd_streaming"]:
             cons.append("SSD spill streams cold experts from disk, so decode speed can drop sharply.")
+        if partial_note:
+            cons.append(partial_note)
         if self.changes_output():
             cons.append("Active KV or quant setting changes output; confirm separately before applying.")
         lines.append("Pros: " + "; ".join(pros))
@@ -627,7 +724,6 @@ class StudioSession:
         lines.append("Copy-ready launch command: " + self.launch_command())
         lines.append(self.memory_cap_note())
         lines.append("Launch model note: run from the model directory or replace %s with your local path." % self.model_filename)
-        lines.append("OS framing: " + self.os_framing())
         if self.is_moe and self.gpu_layers < 0:
             lines.append("Layer split warning: invalid GPU layer count.")
         code = self.export_code()
@@ -643,7 +739,7 @@ class StudioSession:
             lines.append(json.dumps({"profile": dict(self.profile()),
                                      "flags": self.flags(),
                                      "metrics": m}, sort_keys=True))
-        lines.extend(os_studio_notes(self.sensor))
+        lines.extend(os_studio_notes(self.sensor, technical=technical))
         return "\n".join(lines)
 
 
@@ -858,9 +954,15 @@ def cmd_studio(args, out=None, err=None, stdin=None, local_hw=None, sensor=None,
     elif model_arg and not no_scan and getattr(args, "interactive_scan", False):
         models = scan_models(dirs=dirs, scan_fn=scan_fn)
 
-    model_info = _model_info_from_path(model_arg) if model_arg else (
-        _model_info_from_path(models[0]["path"]) if models else None)
-    chosen_path = model_arg or (models[0]["path"] if models else None)
+    if model_arg:
+        chosen_path = model_arg
+    elif models:
+        chosen_path = _default_model_choice(
+            models, dirs=dirs, scan_fn=scan_fn,
+            auto_select_fn=getattr(args, "auto_select_fn", None))
+    else:
+        chosen_path = None
+    model_info = _model_info_from_path(chosen_path) if chosen_path else None
     if chosen_path and not any(m.get("path") == chosen_path for m in models):
         models.insert(0, {"path": chosen_path,
                           "label": os.path.basename(chosen_path), "size_gib": 0.0})
@@ -889,13 +991,14 @@ def cmd_studio(args, out=None, err=None, stdin=None, local_hw=None, sensor=None,
             quant_label=getattr(args, "quant_label", None),
             engine=engine_arg, ssd_streaming=bool(getattr(args, "ssd_streaming", False)),
             include_hardware=include_hw, technical=technical,
-            local_hw=hw, sensor=sensor, models=models)
+            local_hw=hw, sensor=sensor, models=models,
+            load_mode=getattr(args, "load_mode", None))
         session.hw = hw
         session.os_name = os_kind
         # Re-validate profile and export early so invalid flags fail cleanly.
         session.manifest(include_qr=False)
     except (ValueError, share_profile.ShareProfileError) as exc:
-        notes = os_studio_notes(sensor)
+        notes = os_studio_notes(sensor, technical=technical)
         if json_mode:
             print(json.dumps({"ok": False, "error": str(exc), "os_notes": notes},
                              indent=2, sort_keys=True), file=out)
@@ -920,7 +1023,7 @@ def cmd_studio(args, out=None, err=None, stdin=None, local_hw=None, sensor=None,
             text = session.render(unicode_ok=uni, technical=technical, qr=include_qr)
         except share_profile.ShareProfileError as exc:
             print("error: %s" % exc, file=err)
-            print("\n".join(os_studio_notes(sensor)), file=err)
+            print("\n".join(os_studio_notes(sensor, technical=technical)), file=err)
             return 2
         print(text, file=out)
         return 0

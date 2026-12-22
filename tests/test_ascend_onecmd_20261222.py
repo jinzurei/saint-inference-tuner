@@ -283,9 +283,10 @@ def test_summary_dynamic_across_os(system, os_id):
     os_needles = ("Ascend Summary", "GPU:", "VRAM:", "RAM:", "Best local engine:",
                    "why it helps:", "pros:", "cons:", "Memory cap:", "Autofit split:",
                    "dynamic context vs quant balance", "sweet spot",
-                   'Opt-in "changes output" levers', "Ready-to-run command",
-                   "Readiness:", "Plan ready to apply:", "Linux", "Windows", "macOS",
-                   "changes output")
+                   'Opt-in "changes output" levers',
+                   "Readiness:", "Plan ready to apply:", "changes output")
+    if os_id != "unknown":
+        os_needles += ("Ready-to-run command", "Linux", "Windows", "macOS")
     for needle in os_needles:
         assert needle in text, needle
         assert needle in piped, needle
@@ -300,6 +301,9 @@ def test_summary_dynamic_across_os(system, os_id):
     else:
         assert plan["unknown_os_phrase"] in text
         assert "Plan ready to apply: no" in text
+        for banned in ("Ready-to-run command", "ready-to-run command",
+                       "Simulated macOS note"):
+            assert banned not in text and banned not in piped
     assert "\r" not in piped
     _assert_clean(text)
     _assert_clean(piped)

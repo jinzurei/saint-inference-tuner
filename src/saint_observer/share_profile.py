@@ -1303,50 +1303,75 @@ def build_profile_from_plan(plan):
         pass
     model_info = plan.get("model_selected_info") or {}
     model_layers = None
-    if isinstance(sp_split.get("n_layers"), int) and not isinstance(sp_split.get("n_layers"), bool) and sp_split["n_layers"] > 0:
+    if (ssd.get("active") and isinstance(sp_split.get("n_layers"), int)
+            and not isinstance(sp_split.get("n_layers"), bool) and sp_split["n_layers"] > 1):
         model_layers = int(sp_split["n_layers"])
     expert_gib = None
     nonexpert_gib = None
+    dense_gguf = False
     model_path = model_info.get("path") or ssd.get("model_path")
     if model_path and isinstance(model_path, str) and model_path.lower().endswith(".gguf") and os.path.isfile(model_path):
         try:
             from . import autofit
             facts = autofit.model_facts_from_gguf(model_path)
+            if not model_info.get("size_gib") and facts.get("file_bytes"):
+                base["size_gib"] = max(0.1, min(4096.0, float(facts["file_bytes"]) / float(1 << 30)))
             layers = facts.get("layers") or []
             exp_bytes = sum(float(l.get("expert_bytes") or 0.0) for l in layers)
+            kv_layers = (facts.get("kv") or {}).get("layers")
+            real_layers = int(kv_layers) if isinstance(kv_layers, int) and not isinstance(kv_layers, bool) and kv_layers > 0 else None
             if exp_bytes > 0:
-                model_layers = len(layers)
+                model_layers = real_layers or (len(layers) if layers else model_layers)
                 gib = float(1 << 30)
                 expert_gib = round(exp_bytes / gib, 3)
                 other_gib = float(facts.get("other_bytes") or 0.0) / gib
                 host_gib = float(facts.get("host_table_bytes") or 0.0) / gib
                 nonexpert_gib = round(max(0.0, other_gib - host_gib), 3)
+            else:
+                dense_gguf = True
+                stock_layers = stock.get("n_layers")
+                if real_layers:
+                    model_layers = real_layers
+                elif isinstance(stock_layers, int) and not isinstance(stock_layers, bool) and stock_layers > 1:
+                    model_layers = int(stock_layers)
+                elif len(layers) > 1:
+                    model_layers = len(layers)
         except Exception:
             pass
+    if not model_layers and isinstance(stock.get("n_layers"), int) and not stock.get("moe") and stock["n_layers"] > 1:
+        model_layers = int(stock["n_layers"])
+        dense_gguf = True
 
     gpu_n = af_top.get("n_gpu_layers") if af_top.get("n_gpu_layers") is not None else stock.get("gpu_layers")
     cpu_n = af_top.get("n_cpu_layers") if af_top.get("n_cpu_layers") is not None else stock.get("cpu_layers")
     if cpu_n is None and ssd.get("active") and sp_split.get("n_cpu_moe") is not None:
         cpu_n = sp_split["n_cpu_moe"]
-    cpu_val = max(0, int(cpu_n)) if cpu_n is not None else 0
-    if sp_split.get("ngl") is not None and ssd.get("active"):
-        ngl = int(sp_split["ngl"])
-        if ngl >= 99 and model_layers:
-            gpu_moe = sp_split.get("n_gpu_moe_layers")
-            gpu_val = int(gpu_moe) if isinstance(gpu_moe, int) and gpu_moe >= 0 else (model_layers - cpu_val)
-        else:
-            gpu_val = ngl
-        base["gpu_layers"] = max(0, min(model_layers or 1000, gpu_val))
-    elif gpu_n is not None:
-        base["gpu_layers"] = max(0, min(1000, int(gpu_n)))
-    if cpu_n is not None:
-        base["cpu_layers"] = max(0, min(model_layers or 1000, cpu_val))
-    if model_layers:
-        base["model_layers"] = int(model_layers)
-        if base["gpu_layers"] > model_layers:
-            base["gpu_layers"] = max(0, model_layers - min(base["cpu_layers"], model_layers))
-        base["cpu_layers"] = min(base["cpu_layers"], int(model_layers))
-    if expert_gib is not None:
+    if dense_gguf:
+        model_layers = int(model_layers) if model_layers else int(gpu_n or 36)
+        base["gpu_layers"] = model_layers
+        base["cpu_layers"] = 0
+        base["model_layers"] = model_layers
+        base["ssd_streaming"] = False
+    else:
+        cpu_val = max(0, int(cpu_n)) if cpu_n is not None else 0
+        if sp_split.get("ngl") is not None and ssd.get("active"):
+            ngl = int(sp_split["ngl"])
+            if ngl >= 99 and model_layers:
+                gpu_moe = sp_split.get("n_gpu_moe_layers")
+                gpu_val = int(gpu_moe) if isinstance(gpu_moe, int) and gpu_moe >= 0 else (model_layers - cpu_val)
+            else:
+                gpu_val = ngl
+            base["gpu_layers"] = max(0, min(model_layers or 1000, gpu_val))
+        elif gpu_n is not None:
+            base["gpu_layers"] = max(0, min(1000, int(gpu_n)))
+        if cpu_n is not None:
+            base["cpu_layers"] = max(0, min(model_layers or 1000, cpu_val))
+        if model_layers:
+            base["model_layers"] = int(model_layers)
+            if base["gpu_layers"] > model_layers:
+                base["gpu_layers"] = max(0, model_layers - min(base["cpu_layers"], model_layers))
+            base["cpu_layers"] = min(base["cpu_layers"], int(model_layers))
+    if expert_gib is not None and not dense_gguf:
         base["expert_gib"] = expert_gib
         base["nonexpert_gib"] = float(nonexpert_gib or 0.0)
 
@@ -1365,7 +1390,8 @@ def build_profile_from_plan(plan):
     quant = ctxq.get("current_quant")
     if quant in QUANT_ALLOWLIST:
         base["quant_label"] = quant
-    base["ssd_streaming"] = bool(ssd.get("active"))
+    if not dense_gguf:
+        base["ssd_streaming"] = bool(ssd.get("active"))
     if model_info.get("size_gib"):
         try:
             base["size_gib"] = max(0.1, min(4096.0, float(model_info["size_gib"])))
@@ -1374,7 +1400,7 @@ def build_profile_from_plan(plan):
     return validate_profile(base)
 
 
-def os_share_notes(sensor=None):
+def os_share_notes(sensor=None, technical=False):
     from . import oslayer
     if sensor is None:
         try:
@@ -1382,14 +1408,19 @@ def os_share_notes(sensor=None):
         except Exception:
             sensor = {"os": "unknown", "features": {}}
     phrase = oslayer.detected_os_phrase(sensor)
-    lines = [phrase] + list(oslayer.engine_notes(sensor))
-    return lines
+    if not technical:
+        os_name = sensor.get("os") if isinstance(sensor, dict) else "unknown"
+        if os_name in ("linux", "windows", "macos"):
+            return [phrase, "OS framing: Linux is live-verified; Windows and macOS notes are simulated."]
+        return [phrase]
+    return [phrase] + list(oslayer.engine_notes(sensor))
 
 
 def cmd_share(args, out=None, err=None, local_hw=None, sensor=None):
     """CLI handler for `saint share`: build a SAINT1 code from Ascend or flags."""
     out = out if out is not None else sys.stdout
     err = err if err is not None else sys.stderr
+    technical = bool(getattr(args, "technical", False))
     sensor_os = (sensor or {}).get("os") if isinstance(sensor, dict) else None
 
     if not getattr(args, "no_plan", False):
@@ -1438,7 +1469,7 @@ def cmd_share(args, out=None, err=None, local_hw=None, sensor=None):
         decoded = decode_profile(code)
     except ShareProfileError as exc:
         print("error: %s" % exc, file=err)
-        print("\n".join(os_share_notes(sensor)), file=err)
+        print("\n".join(os_share_notes(sensor, technical=technical)), file=err)
         return 2
 
     qr_note = None
@@ -1448,7 +1479,7 @@ def cmd_share(args, out=None, err=None, local_hw=None, sensor=None):
         svg = None
         qr_note = "QR omitted: %s. Copy the SAINT1 code text above or below instead." % exc
     changes_output = profile_changes_output(decoded)
-    notes = os_share_notes(sensor)
+    notes = os_share_notes(sensor, technical=technical)
     if getattr(args, "json", False):
         payload = {
             "ok": True,
@@ -1473,6 +1504,9 @@ def cmd_share(args, out=None, err=None, local_hw=None, sensor=None):
         "Stock / output label: %s" % ("changes output (opt-in settings present)" if changes_output else "stock weights and f16 KV (no output change)"),
         "Privacy: %s" % ("PC hardware summary included by explicit opt-in (never paths, usernames or hostnames)." if include_hw else "Privacy-first: no PC hardware specs, file paths, usernames or hostnames included."),
         "Import on another machine: saint import %s" % code,
+        "Why it helps: packs one allowlisted build recipe into a checksummed code you can copy or scan offline.",
+        "Pros: zero network, no PC hardware specs by default, and strict allowlisted flags on import.",
+        "Cons: recipient hardware can differ, so review the Safe Auto-Adapted flags after import; estimates are not measured speed.",
         "Nothing was applied, launched or written by this command.",
     ]
     if qr_note:
@@ -1489,6 +1523,7 @@ def cmd_import(args, out=None, err=None, local_hw=None, sensor=None):
     """CLI handler for `saint import <code_or_file>`: inspect only, never applies."""
     out = out if out is not None else sys.stdout
     err = err if err is not None else sys.stderr
+    technical = bool(getattr(args, "technical", False))
     target = getattr(args, "code", None)
     if target is None:
         target = getattr(args, "code_or_file", None)
@@ -1496,7 +1531,7 @@ def cmd_import(args, out=None, err=None, local_hw=None, sensor=None):
         target = args.file
     if not target or not isinstance(target, str):
         print("error: provide a SAINT1-... code or a file containing one", file=err)
-        print("\n".join(os_share_notes(sensor)), file=err)
+        print("\n".join(os_share_notes(sensor, technical=technical)), file=err)
         return 2
 
     text = target.strip()
@@ -1526,10 +1561,10 @@ def cmd_import(args, out=None, err=None, local_hw=None, sensor=None):
         msg = "Import rejected (nothing applied or launched): %s" % exc
         if getattr(args, "json", False):
             print(json.dumps({"ok": False, "error": str(exc), "applied": False, "launched": False,
-                              "os_notes": os_share_notes(sensor)}, indent=2), file=out)
+                              "os_notes": os_share_notes(sensor, technical=technical)}, indent=2), file=out)
         else:
             print("error: %s" % msg, file=err)
-            print("\n".join(os_share_notes(sensor)), file=err)
+            print("\n".join(os_share_notes(sensor, technical=technical)), file=err)
         return 2
 
     report["code"] = code.strip()
@@ -1538,7 +1573,7 @@ def cmd_import(args, out=None, err=None, local_hw=None, sensor=None):
     except ValueError as exc:
         report["qr_svg"] = None
         report["qr_note"] = "QR omitted: %s. Copy the SAINT1 code text instead." % exc
-    report["os_notes"] = os_share_notes(sensor)
+    report["os_notes"] = os_share_notes(sensor, technical=technical)
     if getattr(args, "json", False):
         report["os_phrase"] = report["os_notes"][0] if report["os_notes"] else ""
         print(json.dumps(report, indent=2, sort_keys=True), file=out)
@@ -1549,6 +1584,7 @@ def cmd_import(args, out=None, err=None, local_hw=None, sensor=None):
         "Imported Build vs Safe for Your Machine was computed against this machine's detected VRAM (%.1f GiB), RAM (%.1f GiB) and OS (%s)."
         % (report["local_hardware"]["vram_gib"], report["local_hardware"]["ram_gib"], report["local_hardware"]["os_name"]),
         "Safe Auto-Adapted flags: %s" % " ".join(report["safe_flags"]),
+        "Why it helps: inspects the shared flags and adapts them to local VRAM, RAM and OS limits before anything could run.",
         "Never auto-applied or auto-launched: importing only inspects and compares. To run anything, review the safe command and start it yourself with explicit confirmation%s."
         % (" plus separate confirmation for changes output" if report["changes_output"] else ""),
     ]
