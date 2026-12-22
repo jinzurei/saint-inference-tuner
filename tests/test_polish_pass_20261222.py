@@ -148,3 +148,118 @@ def test_ascend_summary_placement_lines_drop_lossless_claim():
     assert "Memory and placement (stock weights and f16 KV defaults):" in lines[0]
     assert "lossless" not in text.lower()
     assert share_profile.MOE_PLACEMENT_NOTE in text
+
+
+def test_studio_dense_vs_moe_split_badge_wording(capsys):
+    from saint_observer import cli
+
+    sensor = _linux_sensor()
+    hw = {"gpu_name": "Test GPU", "vram_gib": 15.9, "ram_gib": 32.0}
+    dense = ts.StudioSession(
+        model="/models/Qwen3-8B-Q4_K_M.gguf", is_moe=False, model_layers=36,
+        size_gib=4.68, quant_label="Q4_K_M", native_quant="Q4_K_M",
+        context=4096, kv_type="f16", local_hw=hw, sensor=sensor)
+    assert dense.output_badge() == ts.STOCK_BADGE
+    assert dense.output_badge() == "STOCK: stock weights and f16 KV"
+    assert "greedy output not guaranteed" not in dense.output_badge()
+    dense_text = dense.render(unicode_ok=False)
+    _assert_no_dashes(dense_text)
+    assert "Output badge: STOCK: stock weights and f16 KV" in dense_text
+    assert "greedy output not guaranteed" not in dense_text
+    assert share_profile.MOE_PLACEMENT_NOTE not in dense_text
+    dense_manifest = dense.manifest()
+    assert dense_manifest["output_status"] == "stock weights and f16 KV"
+    assert dense_manifest["placement_output_note"] is None
+
+    moe = ts.StudioSession(
+        model="/models/Qwen4-MoE-Q4_K_M.gguf", is_moe=True, model_layers=40,
+        size_gib=20.0, quant_label="Q4_K_M", native_quant="Q4_K_M",
+        context=4096, kv_type="f16", cpu_layers=14, local_hw=hw, sensor=sensor)
+    assert moe.has_cpu_moe_split() is True
+    assert moe.output_badge() == ts.MOE_STOCK_BADGE
+    assert moe.output_badge() == (
+        "STOCK: stock weights and f16 KV (greedy output not guaranteed)")
+    moe_text = moe.render(unicode_ok=False)
+    _assert_no_dashes(moe_text)
+    assert "Output badge: " + ts.MOE_STOCK_BADGE in moe_text
+    assert share_profile.MOE_PLACEMENT_NOTE in moe_text
+    moe_manifest = moe.manifest()
+    assert "greedy output not guaranteed" in moe_manifest["output_status"]
+    assert moe_manifest["placement_output_note"] == share_profile.MOE_PLACEMENT_NOTE
+
+    moe_no_split = ts.StudioSession(
+        model="/models/Qwen4-MoE-Q4_K_M.gguf", is_moe=True, model_layers=40,
+        size_gib=20.0, quant_label="Q4_K_M", native_quant="Q4_K_M",
+        context=4096, kv_type="f16", cpu_layers=0, local_hw=hw, sensor=sensor)
+    assert moe_no_split.has_cpu_moe_split() is False
+    assert moe_no_split.output_badge() == ts.STOCK_BADGE
+    assert share_profile.MOE_PLACEMENT_NOTE not in moe_no_split.render(unicode_ok=False)
+    assert moe_no_split.manifest()["placement_output_note"] is None
+
+    moe_quant_opt_in = ts.StudioSession(
+        model="/models/Qwen4-MoE.gguf", is_moe=True, model_layers=40,
+        size_gib=20.0, quant_label="Q8_0", native_quant="Q4_K_M",
+        context=4096, kv_type="f16", cpu_layers=14, local_hw=hw, sensor=sensor)
+    assert moe_quant_opt_in.output_badge() == ts.OPT_IN_BADGE
+
+    rc = cli.main([
+        "studio", "--model", "/models/Qwen3-8B-Q4_K_M.gguf", "--dense",
+        "--summary", "--no-scan", "--vram-gib", "15.9", "--ram-gib", "32",
+    ])
+    assert rc == 0
+    dense_cli = capsys.readouterr().out
+    assert "Output badge: " + ts.STOCK_BADGE in dense_cli
+    assert "greedy output not guaranteed" not in dense_cli
+
+    rc = cli.main([
+        "studio", "--model", "/models/Qwen4-MoE.gguf", "--moe",
+        "--cpu-layers", "14", "--summary", "--no-scan",
+        "--vram-gib", "15.9", "--ram-gib", "32",
+    ])
+    assert rc == 0
+    moe_cli = capsys.readouterr().out
+    assert "Output badge: " + ts.MOE_STOCK_BADGE in moe_cli
+    assert share_profile.MOE_PLACEMENT_NOTE in moe_cli
+
+
+def test_share_import_and_ascend_dense_caveat_scope():
+    hw = {"gpu_name": "GPU", "vram_gib": 16.0, "ram_gib": 16.0, "os_name": "linux"}
+    base = share_profile.default_share_profile(hw)
+    base.update({"context_length": 4096, "gpu_layers": 32, "cpu_layers": 0,
+                 "kv_cache_k": "f16", "kv_cache_v": "f16",
+                 "load_mode": "mmap", "model_layers": 32})
+    dense_rep = share_profile.inspect_profile(base, local_hw=hw)
+    assert "CPU MoE placement" not in dense_rep["stock_label"]
+    assert share_profile.MOE_PLACEMENT_NOTE not in dense_rep["plain_text"]
+    assert "greedy output" not in dense_rep["plain_text"]
+    assert "CPU MoE expert placement" not in dense_rep["plain_text"]
+
+    dense_enc = web_ui.encode_share_response(
+        dict(base, engine="llama.cpp"), local_hw=hw)
+    assert "CPU MoE placement" not in dense_enc["stock_label"]
+
+    moe_split = dict(base, model_layers=40, gpu_layers=99, cpu_layers=14,
+                     expert_gib=11.0)
+    moe_rep = share_profile.inspect_profile(moe_split, local_hw=hw)
+    assert "CPU MoE placement can change greedy output" in moe_rep["stock_label"]
+    assert share_profile.MOE_PLACEMENT_NOTE in moe_rep["plain_text"]
+    moe_enc = web_ui.encode_share_response(moe_split, local_hw=hw)
+    assert "CPU MoE placement can change greedy output" in moe_enc["stock_label"]
+
+    moe_unsplit = dict(moe_split, cpu_layers=0)
+    moe_unsplit_rep = share_profile.inspect_profile(moe_unsplit, local_hw=hw)
+    assert "greedy output" not in moe_unsplit_rep["stock_label"]
+    assert share_profile.MOE_PLACEMENT_NOTE not in moe_unsplit_rep["plain_text"]
+
+    dense_plan = {
+        "machine": {"vram_mb": 16000, "ram_mb": 32000},
+        "autofit_summary": {"fits": True, "split": "32 GPU / 0 CPU"},
+        "context_quant": {"stock_recommendation": {
+            "quant": "Q4_K_M", "context": 4096, "gpu_layers": 32, "cpu_layers": 0}},
+        "sections": {},
+    }
+    dense_ascend = "\n".join(ascend_summary._placement_summary_lines(dense_plan))
+    assert share_profile.MOE_PLACEMENT_NOTE not in dense_ascend
+    dense_plan["context_quant"]["stock_recommendation"]["cpu_layers"] = 14
+    moe_ascend = "\n".join(ascend_summary._placement_summary_lines(dense_plan))
+    assert share_profile.MOE_PLACEMENT_NOTE in moe_ascend

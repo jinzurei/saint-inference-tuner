@@ -361,8 +361,9 @@ def _web_ascend_payload(params=None, dirs=None):
         "Placement %s GPU / %s CPU layers at context %s tokens uses stock weights only."
         % (gpu_layers if gpu_layers is not None else "?",
            cpu_layers if cpu_layers is not None else "?", split_context or "?"),
-        _sp_card.MOE_PLACEMENT_NOTE,
     ]
+    if cpu_layers and int(cpu_layers) > 0:
+        stock_points.append(_sp_card.MOE_PLACEMENT_NOTE)
     cap_gib = cap_info.get("cap_gib") or af.get("cap_gib")
     if cap_gib is not None:
         stock_points.append("Memory cap %.1f GiB; saved only after your explicit confirmation." % float(cap_gib))
@@ -527,7 +528,8 @@ def tuning_preview(params=None, local_hw=None):
         why_parts.append("Stock f16 KV cache keeps attention values at full precision.")
         pros.append("Stock weights and f16 KV stay unchanged in precision.")
         cons.append("Uses more VRAM than quantized KV at long contexts.")
-        cons.append(share_profile.MOE_PLACEMENT_NOTE)
+        if cpu_layers > 0:
+            cons.append(share_profile.MOE_PLACEMENT_NOTE)
     elif kv_mode in ("q8_0", "q4_0"):
         why_parts.append("Quantized KV cache (%s) stores each cached token in fewer bytes so longer context or more GPU layers fit in VRAM, but it changes output." % kv_mode)
         pros.append("Saves KV memory (%.2f GiB at this context) to push the slowdown cliff further right." % kv_gib)
@@ -625,7 +627,10 @@ def encode_share_response(data=None, local_hw=None):
         "profile": decoded,
         "qr_svg": svg,
         "changes_output": co,
-        "stock_label": ("changes output" if co else "stock weights and f16 KV (CPU MoE placement can change greedy output)"),
+        "stock_label": ("changes output" if co else
+                        ("stock weights and f16 KV (CPU MoE placement can change greedy output)"
+                         if share_profile.has_cpu_moe_split(decoded)
+                         else "stock weights and f16 KV")),
         "include_hardware_specs": include_hw,
         "privacy_note": (
             "Included GPU/VRAM/RAM/OS summary by explicit opt-in; never paths, usernames or hostnames."
@@ -2658,7 +2663,7 @@ html[data-view] .boot-tab-visible.expert-only { display: block; }
       "Context: " + p.context_length + " tokens  |  Split: " + p.gpu_layers + " GPU / " + p.cpu_layers + " CPU",
       "Memory cap: " + p.memory_cap_gib + " GiB  |  Load mode: -lm " + p.load_mode,
       "KV cache: " + p.kv_cache_k + "/" + p.kv_cache_v + "  |  SSD streaming: " + (p.ssd_streaming ? "on" : "off"),
-      "Output status: " + (lastShareProfile && p.stock_only === false ? "changes output" : "Stock weights + f16 KV (CPU MoE placement can change greedy output)"),
+      "Output status: " + (lastShareProfile && p.stock_only === false ? "changes output" : (Number(p.cpu_layers || 0) > 0 ? "Stock weights + f16 KV (CPU MoE placement can change greedy output)" : "Stock weights + f16 KV")),
       "Checksum: " + (lastShareCode ? lastShareCode.slice(-8) : ""),
       "Offline SAINT1 code - no paths, usernames or hostnames included."
     ];

@@ -18,7 +18,8 @@ from .engines import catalog as engine_catalog
 CONTEXT_CHOICES = share_profile.CONTEXT_CHOICES
 KV_CHOICES = ("f16", "q8_0", "q4_0")
 ENGINE_NAMES = tuple(row["name"] for row in engine_catalog.CATALOG)
-STOCK_BADGE = "STOCK: stock weights and f16 KV (greedy output not guaranteed)"
+STOCK_BADGE = "STOCK: stock weights and f16 KV"
+MOE_STOCK_BADGE = STOCK_BADGE + " (greedy output not guaranteed)"
 OPT_IN_BADGE = "OPT-IN: changes output"
 UNKNOWN_PHRASE = oslayer.UNKNOWN_PHRASE
 STUDIO_KIND = "saint-custom-build-spec"
@@ -489,8 +490,13 @@ class StudioSession:
         return (self.kv_type != "f16"
                 or self.quant_label != self.native_quant)
 
+    def has_cpu_moe_split(self):
+        return bool(self.is_moe and int(self.cpu_layers) > 0)
+
     def output_badge(self):
-        return OPT_IN_BADGE if self.changes_output() else STOCK_BADGE
+        if self.changes_output():
+            return OPT_IN_BADGE
+        return MOE_STOCK_BADGE if self.has_cpu_moe_split() else STOCK_BADGE
 
     def profile(self):
         prof = {
@@ -687,8 +693,10 @@ class StudioSession:
             "changes_output": co,
             "stock_only": not co,
             "output_badge": self.output_badge(),
-            "output_status": "changes output" if co else "stock weights and f16 KV (greedy output not guaranteed with CPU offload)",
-            "placement_output_note": (share_profile.MOE_PLACEMENT_NOTE if self.is_moe else None),
+            "output_status": ("changes output" if co else
+                              ("stock weights and f16 KV (greedy output not guaranteed with CPU offload)"
+                               if self.has_cpu_moe_split() else "stock weights and f16 KV")),
+            "placement_output_note": (share_profile.MOE_PLACEMENT_NOTE if self.has_cpu_moe_split() else None),
             "memory_cap_gib": float(self.memory_cap_gib),
             "launch_argv": self.launch_argv(),
             "launch_command": self.launch_command(),
@@ -753,7 +761,8 @@ class StudioSession:
         partial_note = self.partial_offload_note()
         if self.is_moe:
             lines.append("Why it helps: -ngl 99 keeps all non-expert layers on GPU while --n-cpu-moe %d moves only expert weights to host RAM, protecting KV VRAM headroom." % self.cpu_layers)
-            lines.append("Output note: " + share_profile.MOE_PLACEMENT_NOTE)
+            if self.has_cpu_moe_split():
+                lines.append("Output note: " + share_profile.MOE_PLACEMENT_NOTE)
         elif partial_note:
             lines.append("Why it helps: -ngl %d places dense layers that fit on GPU." % self.gpu_layers)
             lines.append(partial_note)
@@ -762,7 +771,7 @@ class StudioSession:
         pros = [
             "Offline checksummed SAINT1 export and exact allowlisted flags.",
             ("Stock weights and f16 KV stay unchanged (MoE CPU placement can still change greedy output)."
-             if (self.is_moe and not self.changes_output()) else
+             if (self.has_cpu_moe_split() and not self.changes_output()) else
              ("Stock weights and f16 KV default to stock-preserving precision."
               if not self.changes_output() else "Smaller KV or alternate quant trades memory for context capacity.")),
         ]

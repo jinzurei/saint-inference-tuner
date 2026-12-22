@@ -480,6 +480,11 @@ def is_moe_profile(profile):
             or float(profile.get("expert_gib") or 0.0) > 0)
 
 
+def has_cpu_moe_split(profile):
+    """True when --n-cpu-moe places one or more expert layers on CPU."""
+    return int(profile.get("cpu_layers") or 0) > 0
+
+
 def _moe_weight_estimates(p, total_layers, cpu_layers):
     """Estimate (nonexpert_gpu, expert_total, gpu_experts, cpu_experts) GiB.
 
@@ -696,10 +701,11 @@ def inspect_profile(profile_or_code, local_hw=None):
 
     changes_output = profile_changes_output(p)
     moe = is_moe_profile(p)
+    cpu_moe_split = has_cpu_moe_split(p)
     stock_label = (
         "changes output (opt-in levers active)" if changes_output
         else ("stock weights and KV f16 (CPU MoE placement can change greedy output)"
-              if moe else "stock weights and KV f16 (stock quant and KV precision)"))
+              if cpu_moe_split else "stock weights and KV f16 (stock quant and KV precision)"))
     flags = profile_to_flags(p)
     safe_flags = profile_to_flags(safe)
 
@@ -807,12 +813,12 @@ def inspect_profile(profile_or_code, local_hw=None):
     ]
     if not changes_output:
         pros.append("Keeps stock weights and f16 KV unchanged; CPU MoE expert placement can still shift greedy output."
-                    if moe else "Keeps stock weights and f16 KV so model output is not intentionally changed.")
+                    if cpu_moe_split else "Keeps stock weights and f16 KV so model output is not intentionally changed.")
     cons = [
         "Moving layers between GPU and CPU changes speed and can add CPU offload overhead.",
         "Estimates here are planning math, not measured tokens per second on your machine.",
     ]
-    if moe:
+    if cpu_moe_split:
         cons.append("Placing MoE experts on CPU (--n-cpu-moe) can change greedy output versus stock llama.cpp defaults (GPU vs CPU float order).")
     if p["ssd_streaming"]:
         cons.append("SSD streaming reads cold experts from disk and can drop decode speed sharply.")
@@ -836,7 +842,7 @@ def inspect_profile(profile_or_code, local_hw=None):
             p["memory_cap_gib"])),
         "Exact flags and parameters: %s" % " ".join(flags),
         "Output status: %s." % stock_label,
-        (MOE_PLACEMENT_NOTE if moe else
+        (MOE_PLACEMENT_NOTE if cpu_moe_split else
          "Stock weights and KV f16 stay unchanged; exact token identity is never assumed without a paired check."),
         ("Estimated memory footprint on this machine: about %.2f GiB VRAM (weights plus KV plus compute) and about %.2f GiB RAM working set plus bounded page cache (%.2f GiB of CPU expert file pages stream from SSD through mmap on page-cache misses; mmap pages are reclaimable, so they do not all have to fit in RAM at once)."
          % (vram_need_gib, ram_need_gib, mmap_spill_gib)
@@ -1558,7 +1564,7 @@ def cmd_share(args, out=None, err=None, local_hw=None, sensor=None):
         "Stock / output label: %s" % (
             "changes output (opt-in settings present)" if changes_output
             else ("stock weights and f16 KV (CPU MoE placement can change greedy output)"
-                  if is_moe_profile(decoded) else "stock weights and f16 KV")),
+                  if has_cpu_moe_split(decoded) else "stock weights and f16 KV")),
         "Privacy: %s" % ("PC hardware summary included by explicit opt-in (never paths, usernames or hostnames)." if include_hw else "Privacy-first: no PC hardware specs, file paths, usernames or hostnames included."),
         "Import on another machine: saint import %s" % code,
         "Why it helps: packs one allowlisted build recipe into a checksummed code you can copy or scan offline.",

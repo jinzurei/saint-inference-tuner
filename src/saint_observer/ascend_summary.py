@@ -791,7 +791,18 @@ def _placement_summary_lines(plan):
     cur_q = ctxq.get("current_quant") or "current quant"
     from saint_observer import share_profile as _sp
     lines = ["Memory and placement (stock weights and f16 KV defaults):"]
-    lines.append("  Placement output note: " + _sp.MOE_PLACEMENT_NOTE)
+    stock_rec = ctxq.get("stock_recommendation") or {}
+    ssd_split = ssd.get("split") or {}
+    af_top = af.get("top") or {}
+    n_cpu_moe = 0
+    if ssd.get("active"):
+        n_cpu_moe = ssd_split.get("n_cpu_moe") or 0
+    if not n_cpu_moe:
+        n_cpu_moe = af_top.get("n_cpu_moe") or af.get("n_cpu_moe") or 0
+    if not n_cpu_moe:
+        n_cpu_moe = stock_rec.get("cpu_layers") or 0
+    if n_cpu_moe and int(n_cpu_moe) > 0:
+        lines.append("  Placement output note: " + _sp.MOE_PLACEMENT_NOTE)
     lines.append("  Memory cap: %s RAM budget for model weights (VRAM %s, total RAM %s, safe max %s)."
                  % (cap_txt, vram_txt, ram_txt, _fmt_opt_gib(cap.get("safe_max_gib"))))
     if af:

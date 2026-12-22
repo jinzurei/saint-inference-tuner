@@ -302,7 +302,7 @@ def test_summary_bars_ssd_label_qr_and_technical(capsys):
     assert rc == 0
     for needle in ("VRAM fit bar", "RAM pressure & SSD spill bar",
                    "Context-vs-Quant tradeoff / cliff graph",
-                   "SSD-bound (unmeasured", ts.STOCK_BADGE,
+                   "SSD-bound (unmeasured", ts.MOE_STOCK_BADGE,
                    "Why it helps", "Pros:", "Cons:", "sweet spot",
                    "Technical detail"):
         assert needle in out, needle
@@ -395,7 +395,7 @@ def test_interactive_studio_redraws_on_knob_change_and_toggles():
         sensor=make_sensor("linux"), local_hw=LAPTOP_HW, is_tty=True)
     text = out.getvalue()
     assert rc == 0
-    assert text.index(ts.STOCK_BADGE) < text.index("OPT-IN: changes output")
+    assert text.index(ts.MOE_STOCK_BADGE) < text.index("OPT-IN: changes output")
     assert "--n-cpu-moe 10" in text
     assert "16384" in text
     assert "Technical detail" in text
