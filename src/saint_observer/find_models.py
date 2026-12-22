@@ -3,14 +3,18 @@
 Scans the places a local model usually lives on a PC and reports what it
 finds in plain English: the Ollama library (~/.ollama/models, resolving
 each manifest to the model blob it points at), LM Studio
-(~/.cache/lm-studio and ~/.lmstudio), the Hugging Face cache
-(~/.cache/huggingface), ~/models, ~/Downloads, plus any folders the user
-adds with --dirs.
+(~/.cache/lm-studio, ~/.lmstudio and their models subfolders), the Hugging Face cache
+(~/.cache/huggingface), /mnt/models and /mnt/models/models, ~/models, ~/Downloads,
+~/strata* folders and /mnt/models/strata-data when present, plus any folders
+the user adds with --dirs or SAINT_MODEL_DIRS.
 
-Matched files: .gguf, .safetensors, .mlx, .exl2, .onnx and .ggml
+Matched files: .gguf, .safetensors, .mlx, .exl2, .onnx, .ggml, .basalt and .strata
 anywhere in the searched trees; .bin only inside a known model cache
 layout (Ollama, LM Studio, Hugging Face); .pt and .pth only in known
-model folders (the caches, ~/models, or a folder the user named).
+model folders (the caches, ~/models, or a folder the user named), never
+inside Python virtualenvs, site-packages or dist-packages. Zero-byte
+.gguf and tiny *projection*.gguf stubs are skipped, and default scans
+skip sub-10-MiB .gguf stubs in auto-discovered folders.
 Multi-part GGUF shards (name-00001-of-0000N.gguf) are grouped as one
 model with the sizes summed.
 
@@ -43,6 +47,15 @@ GIB = 1024.0 * MIB
 
 DEFAULT_MAX_DEPTH = 6
 
+# Auto-discovered .gguf files smaller than this are stubs unless a caller
+# opts in (or passes the folder explicitly). Fake home= trees and explicit
+# dirs= folders keep tiny synthetic files by default.
+STUB_GGUF_MIN_BYTES = 10 * 1024 * 1024
+
+# Directory names never walked: Python package trees and build folders.
+SKIP_DIR_NAMES = {"site-packages", "dist-packages", "__pycache__",
+                  "node_modules"}
+
 # The OS features the model fit verdicts talk about, each explained per feature.
 FIND_MODELS_OS_FEATURES = ("hard_memory_cap", "job_object_memory_cap", "basalt",
                            "llama_cpp_cuda", "llama_cpp_metal", "mlx")
@@ -61,6 +74,7 @@ MODEL_EXTENSIONS = {
     ".onnx": "onnx",
     ".ggml": "ggml",
     ".basalt": "basalt",
+    ".strata": "strata",
 }
 # .bin is a model file only inside a known model cache layout.
 CACHE_SOURCES = ("ollama", "lm-studio", "huggingface")
@@ -175,6 +189,15 @@ FORMAT_LAY = {
                 "often full precision, so it is large.",
         "who": "People training or inspecting models with PyTorch.",
     },
+    "strata": {
+        "what": "A Strata model file, the packed format Saint uses "
+                "for multi-engine weights packs.",
+        "pros": "One file per packed model, with engine metadata in "
+                "the header, ready for the engine runner.",
+        "cons": "Only Saint's engine paths read it; no other runner "
+                "loads it directly.",
+        "who": "People who use Saint's packed Strata engine packs.",
+    },
     "basalt": {
         "what": "A Basalt weight pack (.basalt), the packed model format "
                 "of the Basalt engine for NVIDIA Blackwell cards.",
@@ -244,9 +267,18 @@ def size_human(size_bytes):
 
 def default_search_dirs(home=None):
     """The usual model places as (source, path) pairs. home defaults to
-    the current user's home directory; tests pass a fake one."""
-    home = home if home is not None else os.path.expanduser("~")
-    return [
+    the current user's home directory; tests pass a fake one.
+
+    Linux additions: /mnt/models, /mnt/models/models, ~/.lmstudio/models,
+    ~/.cache/lm-studio/models, and ~/strata* model folders (a glob of home
+    directories starting with "strata", plus /mnt/models/strata-data if it
+    exists). SAINT_MODEL_DIRS (os.pathsep separated) is also honored. Only
+    folders that exist are added; missing ones are skipped during the
+    scan, as today."""
+    user_home = os.path.expanduser("~")
+    is_default_home = home is None or home == user_home
+    home = home if home is not None else user_home
+    out = [
         ("ollama", os.path.join(home, ".ollama", "models")),
         ("lm-studio", os.path.join(home, ".cache", "lm-studio")),
         ("lm-studio", os.path.join(home, ".lmstudio")),
@@ -254,6 +286,41 @@ def default_search_dirs(home=None):
         ("models-dir", os.path.join(home, "models")),
         ("downloads", os.path.join(home, "Downloads")),
     ]
+    def _add(source, path):
+        path = os.path.expanduser(path)
+        if os.path.isdir(path):
+            out.append((source, path))
+    if is_default_home:
+        _add("mnt-models", "/mnt/models")
+        _add("mnt-models", "/mnt/models/models")
+        _add("lm-studio", os.path.join(home, ".lmstudio", "models"))
+        _add("lm-studio", os.path.join(home, ".cache", "lm-studio", "models"))
+        if os.path.isdir("/mnt/models/strata-data"):
+            out.append(("strata-data", "/mnt/models/strata-data"))
+    else:
+        _add("lm-studio", os.path.join(home, ".lmstudio", "models"))
+        _add("lm-studio", os.path.join(home, ".cache", "lm-studio", "models"))
+    for entry in sorted(os.listdir(home)) if os.path.isdir(home) else []:
+        if entry.startswith("strata"):
+            path = os.path.join(home, entry)
+            if os.path.isdir(path):
+                out.append(("strata-home", path))
+    for env_path in os.environ.get("SAINT_MODEL_DIRS", "").split(os.pathsep):
+        env_path = env_path.strip()
+        if env_path:
+            path = os.path.expanduser(env_path)
+            if os.path.isdir(path):
+                out.append(("env", path))
+    # De-duplicate on the real folder, keeping the first source.
+    seen = set()
+    roots = []
+    for source, path in out:
+        real = os.path.realpath(path)
+        if real in seen:
+            continue
+        seen.add(real)
+        roots.append((source, path))
+    return roots
 
 
 def _default_nvidia_smi(argv):
@@ -484,16 +551,64 @@ def _extension_for(name, source):
         return MODEL_EXTENSIONS[ext]
     if ext == ".bin" and source in CACHE_SOURCES:
         return "bin"
+    if ext == ".pth" and low == "distutils-precedence.pth":
+        return None
     if ext in (".pt", ".pth") and source in MODELDIR_SOURCES:
         return "pytorch"
     return None
 
 
-def _walk_tree(root, source, max_depth, notes, seen_dirs, found):
+def _is_vocab_fixture(path, size):
+    """True for tiny tokenizer/vocab fixture .gguf files that are not real models.
+
+    A name matching ggml-vocab-*.gguf is always a fixture; a .gguf under 10
+    MiB that sits inside a "models/ggml-vocab" path or a llama.cpp fixture
+    "models" folder is also a fixture."""
+    name = os.path.basename(path).lower()
+    if name.startswith("ggml-vocab-") and name.endswith(".gguf"):
+        return True
+    if name.endswith(".gguf") and size < 10 * MIB:
+        low = path.lower()
+        if "models/ggml-vocab" in low:
+            return True
+        parts = low.split(os.sep)
+        if "llama.cpp" in parts and "models" in parts:
+            return True
+    return False
+
+
+def _is_venv_dir(path):
+    """True for a Python virtualenv folder (pyvenv.cfg or venv/venv- name)."""
+    base = os.path.basename(path).lower()
+    if base == "venv" or base.startswith("venv-"):
+        return True
+    return os.path.isfile(os.path.join(path, "pyvenv.cfg"))
+
+
+def _is_stub_gguf(name, size, min_size_bytes):
+    """True when a .gguf file is an empty file, a tiny speed-projection
+    file, or below min_size_bytes."""
+    if not name.lower().endswith(".gguf"):
+        return False
+    if size == 0:
+        return True
+    stem = os.path.splitext(name.lower())[0]
+    if size < STUB_GGUF_MIN_BYTES and "projection" in stem:
+        return True
+    if min_size_bytes is not None and size < min_size_bytes:
+        return True
+    return False
+
+
+def _walk_tree(root, source, max_depth, notes, seen_dirs, found,
+               min_size_bytes=None):
     """Collect (path, size, format, source) under root, read-only."""
     root = os.path.abspath(root)
     if not os.path.isdir(root):
         notes.append("not found, skipped: %s" % root)
+        return
+    if os.path.basename(root) in SKIP_DIR_NAMES or _is_venv_dir(root):
+        notes.append("skipped Python environment folder: %s" % root)
         return
     real = os.path.realpath(root)
     if real in seen_dirs:
@@ -515,9 +630,12 @@ def _walk_tree(root, source, max_depth, notes, seen_dirs, found):
         for d in dirnames:
             if depth + 1 > max_depth:
                 continue
-            if d.startswith(".") and d not in (".ollama",):
+            if d in SKIP_DIR_NAMES or (d.startswith(".") and d != ".ollama"):
                 continue
             full = os.path.join(dirpath, d)
+            if _is_venv_dir(full):
+                notes.append("skipped Python virtualenv folder: %s" % full)
+                continue
             rpath = os.path.realpath(full)
             if rpath in seen_dirs:          # a link loop or a repeat
                 continue
@@ -533,6 +651,14 @@ def _walk_tree(root, source, max_depth, notes, seen_dirs, found):
                 size = os.stat(path).st_size
             except OSError:
                 notes.append("could not stat %s, skipped" % path)
+                continue
+            if _is_vocab_fixture(path, size):
+                notes.append("filtered tokenizer fixture: %s (%s)"
+                             % (path, size_human(size)))
+                continue
+            if _is_stub_gguf(name, size, min_size_bytes):
+                notes.append("filtered stub GGUF: %s (%s)"
+                             % (path, size_human(size)))
                 continue
             found.append({"path": path, "size": size, "format": fmt,
                           "source": source})
@@ -633,7 +759,7 @@ def _group_shards(found):
 
 
 def scan(dirs=None, home=None, max_depth=DEFAULT_MAX_DEPTH, hardware=None,
-         moe_check=None, autofit_fn=None):
+         moe_check=None, autofit_fn=None, min_size_bytes=None):
     """Find the local models on this PC. Read-only; never raises for a
     missing or unreadable folder.
 
@@ -645,7 +771,13 @@ def scan(dirs=None, home=None, max_depth=DEFAULT_MAX_DEPTH, hardware=None,
     only consulted for GGUF files that would otherwise be "too-big".
     autofit_fn: (path, hardware) -> reason text or None for a too-big
     GGUF; the default builds MoE fit plans or dense advice from the GGUF
-    header.
+    header. min_size_bytes: optional minimum size for .gguf files in
+    auto-discovered folders. When None, real default scans (home=None)
+    drop .gguf files under 10 MiB there, while explicit dirs= folders and
+    fake home= trees keep small files; pass 0 to disable that floor.
+    Zero-byte .gguf and sub-10-MiB *projection*.gguf files are always
+    dropped. Python virtualenvs, site-packages, dist-packages,
+    __pycache__ and node_modules are never walked.
     """
     if not isinstance(max_depth, int) or isinstance(max_depth, bool) \
             or max_depth < 1:
@@ -672,7 +804,11 @@ def scan(dirs=None, home=None, max_depth=DEFAULT_MAX_DEPTH, hardware=None,
                              os.path.expanduser(path)))})
         if source == "ollama":
             _scan_ollama(path, notes, found)
-        _walk_tree(path, source, max_depth, notes, seen_dirs, found)
+        floor = min_size_bytes
+        if floor is None and source != "custom" and home is None:
+            floor = STUB_GGUF_MIN_BYTES
+        _walk_tree(path, source, max_depth, notes, seen_dirs, found,
+                   min_size_bytes=floor)
 
     merged = _group_shards(found)
     # Dedupe on the real path: the same file reachable from two roots

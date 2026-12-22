@@ -2977,6 +2977,10 @@ def _main(argv=None):
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
+    if not argv:
+        program = os.path.basename(sys.argv[0] or "")
+        if program == "saint" and sys.stdin.isatty() and sys.stdout.isatty():
+            argv = ["cli-ui"]
     if not argv or any(arg in ("-h", "--help") for arg in argv):
         return _main(argv)
     from . import why_coverage
