@@ -947,7 +947,7 @@ class CliUi:
             is_reasoning_model=False, budget_tokens=None, n_cpu_moe=False,
         )
         ascend.cmd_ascend(args, out=self.out, err=self.err, sensor=sensor,
-                          stdin=self.stdin)
+                          stdin=self.stdin, input_fn=self.stdin.readline)
         return bool(getattr(args, "_launched", False))
 
     def show_findings(self):

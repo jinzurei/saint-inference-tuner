@@ -515,6 +515,19 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
             "vram_mb": (hw or {}).get("vram_total_mib"),
             "ram_mb": (hw or {}).get("ram_total_mib"),
         }
+    if not machine.get("vram_mb"):
+        try:
+            v_mib, v_name, v_note = find_models.non_nvidia_vram_mib(
+                hw=hw, sensor=sensor)
+            if v_mib:
+                machine["vram_mb"] = v_mib
+                if not machine.get("gpu_name") and v_name:
+                    machine["gpu_name"] = v_name
+                machine["vram_source_note"] = v_note
+                if hw is not None and isinstance(hw, dict) and not hw.get("vram_total_mib"):
+                    hw["vram_total_mib"] = v_mib
+        except Exception:
+            pass
 
     if model_path is None and getattr(args, "model", None):
         model_path = getattr(args, "model")
@@ -680,12 +693,44 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
     plan["checks"].append(_run_check("model-selection", model_selection_check, TIER_STOCK))
 
     # ---- memory -----------------------------------------------------------
+    def _saved_cap_gib():
+        try:
+            return memory_cap.saved_setting_gib()
+        except Exception:
+            return None
+
+    def _ram_cap_gib():
+        ram_mib = machine.get("ram_mb") or (hw or {}).get("ram_total_mib")
+        cap_override = (getattr(args, "memory_cap", None)
+                        or getattr(args, "memory_cap_gib", None))
+        saved_cap = _saved_cap_gib()
+        if ram_mib:
+            try:
+                assessed = memory_cap.assess(
+                    ram_mib, override=cap_override, saved=saved_cap)
+                return (assessed.get("cap_gib")
+                        or assessed.get("recommended_gib")
+                        or assessed.get("recommended_cap_gib"))
+            except Exception:
+                pass
+        if saved_cap is not None:
+            try:
+                return float(saved_cap)
+            except (TypeError, ValueError):
+                pass
+        return float(ram_mib) / 1024.0 * 0.65 if ram_mib else None
+
     def memory_check():
         mem = memory_cap.machine_memory()
-        cap = memory_cap.assess(mem["total_mib"])
-        rec_cap = ((cap.get("recommended_gib") or cap.get("cap_gib")) if cap else None)
+        saved_cap = _saved_cap_gib()
+        cap_override = (getattr(args, "memory_cap", None)
+                        or getattr(args, "memory_cap_gib", None))
+        cap = memory_cap.assess(mem["total_mib"], override=cap_override, saved=saved_cap)
+        chosen_cap = (cap.get("cap_gib") if cap else None)
         plan["memory_cap"] = {
-            "cap_gib": rec_cap if rec_cap is not None else _ram_cap_gib(),
+            "cap_gib": chosen_cap if chosen_cap is not None else _ram_cap_gib(),
+            "saved_gib": saved_cap,
+            "active": bool((chosen_cap if chosen_cap is not None else _ram_cap_gib()) is not None),
             "total_gib": mem.get("total_gib"),
             "available_gib": mem.get("available_gib"),
             "safe_max_gib": mem.get("safe_max_gib"),
@@ -856,18 +901,6 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
 
     stage()
     plan["checks"].append(_run_check("idle-hardware", idle_hardware_check, TIER_STOCK))
-
-    def _ram_cap_gib():
-        ram_mib = machine.get("ram_mb") or (hw or {}).get("ram_total_mib")
-        if ram_mib:
-            try:
-                assessed = memory_cap.assess(ram_mib)
-                return (assessed.get("cap_gib")
-                        or assessed.get("recommended_gib")
-                        or assessed.get("recommended_cap_gib"))
-            except Exception:
-                pass
-        return float(ram_mib) / 1024.0 * 0.65 if ram_mib else None
 
     # ---- autofit --------------------------------------------------------
     def autofit_check():
@@ -1453,6 +1486,7 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
         data = context_quant_mod.balance_context_quant(
             facts_for_upgrades, vram_mib=vram_eff, ram_mib=ram_total_eff,
             cap_gib=cap_gib_eff, context=context_arg,
+            current_quant=facts_for_upgrades.get("quant_label"),
             layer_budget=_autofit_layer_budget(plan.get("autofit_summary")))
         data["model_auto_selected"] = model_auto_selected
         plan["context_quant"] = data
@@ -1488,7 +1522,8 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
     if plan.get("engine_pick") is None:
         plan["engine_pick"] = _fallback_engine_pick(plan, sensor)
     if plan.get("memory_cap") is None:
-        plan["memory_cap"] = {"cap_gib": cap_gib_eff, "total_gib": ram_total_eff / 1024.0}
+        plan["memory_cap"] = {"cap_gib": cap_gib_eff, "total_gib": ram_total_eff / 1024.0,
+                              "active": True}
     stage()
     plan["launch_plan"] = _build_launch_plan(plan, args, engine_path=engine_path)
 
@@ -1735,10 +1770,13 @@ def _launcher_script_text(plan, launcher_name):
     if launch.get("ready") and launch.get("argv"):
         lines.append("# Generated by saint-tuner ascend. Stock weights by default.")
         lines.append("# Profile rollback: see ascend-audit.jsonl backup_path or the undo line printed by ascend.")
+        cap_note = launch.get("memory_cap_note") or ascend_summary.memory_cap_note(plan)
+        lines.append("# %s" % cap_note.replace("\n", " "))
         if is_windows:
             lines.append(ascend_summary.format_command(launch["argv"], os_name="windows"))
         else:
-            lines.append("exec %s" % shlex.join(str(a) for a in launch["argv"]))
+            exec_argv = launch.get("scoped_argv") or launch["argv"]
+            lines.append("exec %s" % shlex.join(str(a) for a in exec_argv))
     else:
         msg = "No confirmed model and OS plan. Re-run saint-tuner ascend --model /path/to/model.gguf"
         lines.append("# %s" % msg)
@@ -1903,6 +1941,68 @@ def _offer_launch(plan, args, out, engine_path=None, input_fn=None):
     return True
 
 
+def _is_safe_flag_token(token):
+    import re
+    s = str(token or "")
+    if not s or len(s) > 200:
+        return False
+    if not re.fullmatch(r"[A-Za-z0-9_.,=+:/@-]+", s):
+        return False
+    bad = ("rm", "sudo", "power", "clock", "voltage", "exec")
+    if s in bad:
+        return False
+    return True
+
+
+def _tier2_launcher_flags(tier2_recs):
+    """Extract safe allowlisted launcher tokens from approved Tier 2 recs."""
+    flags = []
+
+    def add_tokens(raw):
+        if not isinstance(raw, (list, tuple)) or not raw:
+            return
+        toks = [str(t) for t in raw]
+        if all(_is_safe_flag_token(t) for t in toks):
+            flags.extend(toks)
+
+    for rec in tier2_recs or ():
+        details = rec.get("details") if isinstance(rec.get("details"), dict) else {}
+        for src in (rec, details):
+            for key in ("launcher_flags", "launch_flags", "argv", "flags"):
+                add_tokens(src.get(key))
+        kv = details.get("kv") or rec.get("kv")
+        if kv in ("q8_0", "q4_0") and not any(
+                flags[i:i + 2] == ["-ctk", kv] for i in range(len(flags) - 1)):
+            flags.extend(["-ctk", kv, "-ctv", kv])
+        ncm = details.get("n_cpu_moe")
+        if isinstance(ncm, int) and not isinstance(ncm, bool) and ncm > 0:
+            flags.extend(["--n-cpu-moe", str(ncm)])
+    return flags
+
+
+def _merge_tier2_into_launch(plan, extra_flags):
+    from saint_observer import ascend_summary
+    launch = plan.get("launch_plan") or {}
+    if not launch or not extra_flags:
+        return launch
+    base = list(launch.get("argv") or [])
+    merged = ascend_summary.apply_tier2_argv(base, extra_flags, os_name=plan.get("os"))
+    os_name = plan.get("os")
+    launch["argv"] = merged
+    launch["command"] = ascend_summary.format_command(merged, os_name=os_name)
+    launch["changes_output"] = True
+    launch["tier2_opt_in"] = True
+    launch["tier2_merged_flags"] = list(extra_flags)
+    note = launch.get("command_note") or ""
+    launch["command_note"] = (note + " Approved Tier 2 flags merged (changes output).").strip()
+    launch["scoped_argv"] = ascend_summary.scoped_argv_for(plan, merged)
+    launch["capped_argv"] = launch["scoped_argv"]
+    launch["capped_command"] = ascend_summary.format_command(
+        launch["scoped_argv"], os_name=os_name)
+    plan["launch_plan"] = launch
+    return launch
+
+
 def cmd_ascend(args, out=None, err=None, sensor=None, stdin=None, input_fn=None):
     """Entry point for saint-tuner ascend: read-only scan, optional confirmed apply/launch."""
     import sys
@@ -1995,24 +2095,28 @@ def cmd_ascend(args, out=None, err=None, sensor=None, stdin=None, input_fn=None)
     applied = answer.lower() in ("y", "yes")
     if not applied:
         print("No changes applied.", file=out)
-        if not launch_requested:
-            return 0
-    else:
-        _write_profile(plan, args, apply_dir, out)
+        if launch_requested:
+            print("Launch skipped: Apply was refused, so nothing launches even with --launch.", file=out)
+        return 0
 
     if launch_requested:
+        _write_profile(plan, args, apply_dir, out)
         _offer_launch(plan, args, out, engine_path=engine_path, input_fn=input_fn)
-        if applied:
-            print("Opt-in \"changes output\" Tier 2 tweaks stay off in --launch mode; rerun without --launch to review them separately.", file=out)
+        print("Opt-in \"changes output\" Tier 2 tweaks stay off in --launch mode; rerun without --launch to review them separately.", file=out)
     else:
         t2_answer = _ask_yes_no(
             "Include opt-in \"changes output\" tweaks? This changes model output. y/N",
             out, input_fn=input_fn)
         if t2_answer.lower() in ("y", "yes"):
             tier2_recs = plan.get("sections", {}).get(TIER_OUTPUT, [])
+            extra_flags = _tier2_launcher_flags(tier2_recs)
+            _merge_tier2_into_launch(plan, extra_flags)
             _write_profile(plan, args, apply_dir, out, tier2_opt_in=True, tier2_recs=tier2_recs)
-        if applied:
-            _offer_launch(plan, args, out, engine_path=engine_path, input_fn=input_fn)
+            if extra_flags:
+                print("Merged approved Tier 2 flags (changes output): %s" % " ".join(extra_flags), file=out)
+        else:
+            _write_profile(plan, args, apply_dir, out)
+        _offer_launch(plan, args, out, engine_path=engine_path, input_fn=input_fn)
 
     if applied:
         print("Tier 3 (hardware) stays manual: per-GPU/per-part tweaks are never auto-applied; apply each explicitly with its own rollback command.", file=out)

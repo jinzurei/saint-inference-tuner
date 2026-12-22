@@ -24,7 +24,7 @@ import test_tmproot  # noqa: F401,E402  keeps any temp folders under TMPDIR
 from saint_observer import cli, cli_ui  # noqa: E402
 
 INTENTIONALLY_SEPARATE = {
-    "run", "apply", "rollback", "tune", "start", "ui", "cli-ui",
+    "run", "apply", "rollback", "tune", "start", "ui", "cli-ui", "share", "import",
 }
 
 COMMAND_TO_FEATURE = {

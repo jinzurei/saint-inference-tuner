@@ -38,6 +38,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 from dataclasses import dataclass, field
 
 from . import theme
@@ -354,8 +355,47 @@ def _meminfo(path):
     return out
 
 
+def non_nvidia_vram_mib(hw=None, sensor=None, drm_cards=None, sys_root="/sys"):
+    """Read VRAM from AMD/Intel DRM cards, sensor GPU rows, or Apple unified RAM.
+
+    Returns (vram_mib, gpu_name, note) or (None, None, reason). Read-only."""
+    for row in (sensor or {}).get("gpus") or ():
+        if not isinstance(row, dict):
+            continue
+        vb = row.get("vram_total_bytes")
+        vm = row.get("vram_total_mib") or row.get("memory_total_mib") or row.get("vram_mib")
+        val = float(vm) if isinstance(vm, (int, float)) and vm > 0 else (
+            float(vb) / float(1 << 20) if isinstance(vb, (int, float)) and vb > 0 else None)
+        if val and val > 0:
+            return val, row.get("name") or row.get("driver") or None, (
+                "non-NVIDIA VRAM from sensor (%s)" % (row.get("vendor") or "gpu"))
+    cards = drm_cards
+    if cards is None and sys.platform.startswith("linux"):
+        try:
+            from . import silicon_probe
+            cards = silicon_probe.read_drm_cards(sys_root=sys_root)
+        except Exception:
+            cards = []
+    vram_sum = 0.0
+    names = []
+    for card in cards or ():
+        vb = card.get("vram_total_bytes")
+        if isinstance(vb, (int, float)) and vb > 0:
+            vram_sum += float(vb) / float(1 << 20)
+            names.append(card.get("driver") or card.get("name") or "gpu")
+    if vram_sum > 0:
+        return vram_sum, (", ".join(sorted(set(names))) if names else None), (
+            "non-NVIDIA VRAM from DRM mem_info_vram_total")
+    if sys.platform == "darwin":
+        ram = (hw or {}).get("ram_total_mib")
+        if isinstance(ram, (int, float)) and ram > 0:
+            return float(ram), "Apple Silicon unified memory", (
+                "Apple unified memory: using system RAM as shared GPU memory budget")
+    return None, None, "no non-NVIDIA VRAM found"
+
+
 def detect_hardware(nvidia_smi=None, meminfo_path="/proc/meminfo",
-                    tmpfs_fn=None):
+                    tmpfs_fn=None, drm_cards=None):
     """GPU and RAM facts for the fit verdicts and the hardware header.
 
     nvidia_smi is a callable taking the query argv and returning stdout
@@ -437,6 +477,17 @@ def detect_hardware(nvidia_smi=None, meminfo_path="/proc/meminfo",
         if hw["ram_total_mib"] is None:
             hw["notes"].append("RAM size could not be read from %s"
                                % meminfo_path)
+    if not hw.get("vram_total_mib") and (drm_cards is not None or nvidia_smi is None):
+        v_mib, v_name, v_note = non_nvidia_vram_mib(
+            hw=hw, drm_cards=drm_cards)
+        if v_mib:
+            hw["vram_total_mib"] = v_mib
+            if v_name and not hw.get("gpu_name"):
+                hw["gpu_name"] = v_name
+            hw["vram_source"] = "non_nvidia"
+            hw["notes"].append(v_note)
+            if v_mib and v_name and "unified" in str(v_name).lower():
+                hw["unified_memory"] = True
     if tmpfs_fn is None:
         def tmpfs_fn():
             from . import silicon_probe
@@ -502,6 +553,7 @@ class FoundModel:
     fit: dict = field(default_factory=dict)
     lay: dict = field(default_factory=dict)
     pack: dict = field(default_factory=dict)
+    quant: str = None
 
     def to_dict(self):
         return {
@@ -515,6 +567,7 @@ class FoundModel:
             "fit": dict(self.fit),
             "lay": dict(self.lay),
             "pack": dict(self.pack),
+            "quant": self.quant,
         }
 
 
@@ -862,6 +915,13 @@ def scan(dirs=None, home=None, max_depth=DEFAULT_MAX_DEPTH, hardware=None,
         pack = {}
         if item["format"] == "basalt":
             pack = _basalt_pack_info(item["path"])
+        quant_label = None
+        if item["format"] == "gguf":
+            try:
+                from . import gguf_bytes
+                quant_label = gguf_bytes.quant_for_file(item["path"])
+            except Exception:
+                quant_label = None
         models.append(FoundModel(
             path=item["path"],
             size_bytes=item["size"],
@@ -872,6 +932,7 @@ def scan(dirs=None, home=None, max_depth=DEFAULT_MAX_DEPTH, hardware=None,
             fit={"verdict": verdict, "reason": reason},
             lay=_lay(item["format"]),
             pack=pack,
+            quant=quant_label,
         ))
     models.sort(key=lambda m: -m.size_bytes)
     return ScanResult(models=models, notes=notes, searched=searched,

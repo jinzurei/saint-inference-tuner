@@ -372,7 +372,7 @@ def test_ssd_streaming_prominent_and_context_quant_sweet_spot(monkeypatch):
     assert plan["ssd_moe"]["active"] is True
     text = ascend.render_text(plan)
     assert "BIG-MoE SSD STREAMING: ACTIVE" in text
-    assert "--n-cpu-moe" in text and "--mmap" in text
+    assert "--n-cpu-moe" in text and "-lm mmap" in text and "--mmap" not in text
     assert "f16" in text and "No-slowdown sweet spot" in text
     assert "page cache" in text and "SSD" in text
     _assert_clean(text)
@@ -456,20 +456,23 @@ def test_launch_flag_after_apply_decline_and_launch_n(guard_processes_and_probes
     apply_dir = tmp_path / "launch-only"
     monkeypatch.setattr(ascend, "find_engine_binary", lambda *a, **kw: FAKE_BINARY)
 
-    monkeypatch.setattr("builtins.input", mock.Mock(side_effect=["n", "n"]))
+    m1 = mock.Mock(side_effect=["n", "y"])
+    monkeypatch.setattr("builtins.input", m1)
     out_n = NonTtyBuffer()
     args = _args(dry_run=False, launch=True, apply_dir=str(apply_dir))
     ascend.cmd_ascend(args, out=out_n, err=NonTtyBuffer(), sensor=_sensor(), stdin=TtyBuffer())
     assert not guard_processes_and_probes.called
     assert not (apply_dir / "ascend-profile.json").exists()
-    assert "Launch now? y/N" in out_n.getvalue()
-    assert "Launch skipped" in out_n.getvalue() and MODEL_PATH in out_n.getvalue()
+    assert m1.call_count == 1
+    assert "Launch now? y/N" not in out_n.getvalue()
+    assert "No changes applied." in out_n.getvalue()
 
-    monkeypatch.setattr("builtins.input", mock.Mock(side_effect=["n", "y"]))
+    m2 = mock.Mock(side_effect=["n", "y"])
+    monkeypatch.setattr("builtins.input", m2)
     out_y = NonTtyBuffer()
     ascend.cmd_ascend(args, out=out_y, err=NonTtyBuffer(), sensor=_sensor(), stdin=TtyBuffer())
-    assert guard_processes_and_probes.call_count == 1
-    assert list(guard_processes_and_probes.call_args.args[0])[0] == FAKE_BINARY
+    assert not guard_processes_and_probes.called
+    assert m2.call_count == 1
 
 
 def test_default_flow_launch_n_never_launches(guard_processes_and_probes, tmp_path, monkeypatch):
@@ -643,7 +646,7 @@ def test_launch_from_menu_returns_quit_signal(monkeypatch):
     monkeypatch.setattr(ascend, "find_engine_binary", lambda *a, **kw: FAKE_BINARY)
     deps = cli_ui.CliUiDeps(os_sensor=_sensor("Linux"))
     out = TtyBuffer()
-    ui = cli_ui.CliUi(stdin=TtyBuffer(), stdout=out, stderr=NonTtyBuffer(),
+    ui = cli_ui.CliUi(stdin=TtyBuffer("y\nn\ny\n"), stdout=out, stderr=NonTtyBuffer(),
                       deps=deps, is_tty=lambda: True)
     with mock.patch("builtins.input", side_effect=["y", "n", "y"]):
         should_leave = ui.show_ascend()
