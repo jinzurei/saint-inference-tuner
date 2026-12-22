@@ -184,6 +184,7 @@ def _normalize_facts(facts, model_path=None, model_size_bytes=None,
         "architecture": raw.get("architecture") or "",
         "file_bytes": float(file_bytes),
         "other_bytes": float(other_bytes),
+        "host_table_bytes": float(raw.get("host_table_bytes") or 0),
         "active_share": raw.get("active_share"),
         "layers": layer_rows,
         "moe": moe,
@@ -208,13 +209,70 @@ def _load_facts_input(facts, model_path, **kw):
     return _normalize_facts(facts, model_path=model_path, **kw)
 
 
+def apply_layer_budget(result, layer_budget):
+    """Pin stock_recommendation to an autofit layer budget for its context.
+
+    Shared by autofit.plan and ascend so the context/quant stock pick and the
+    autofit placement never quote different GPU/CPU counts for the same model
+    and context. Candidate rows themselves keep their per-row math.
+    """
+    if not isinstance(result, dict) or not isinstance(layer_budget, dict):
+        return result
+    try:
+        gpu_n = int(layer_budget.get("gpu_layers", layer_budget.get("n_gpu_layers")))
+        cpu_n = int(layer_budget.get("cpu_layers", layer_budget.get("n_cpu_layers")))
+    except (TypeError, ValueError):
+        return result
+    if gpu_n < 0 or cpu_n < 0:
+        return result
+    context_val = layer_budget.get("context")
+    try:
+        context_val = int(context_val) if context_val is not None else None
+    except (TypeError, ValueError):
+        context_val = None
+    if (context_val is not None and result.get("contexts")
+            and context_val not in result["contexts"]):
+        return result
+    cur_q = result.get("current_quant")
+    quant = layer_budget.get("quant") or cur_q
+    base_row = None
+    for row in result.get("candidates") or ():
+        if row.get("quant") == quant and (context_val is None or row.get("context") == context_val):
+            base_row = row
+            break
+    if base_row is None:
+        for row in result.get("candidates") or ():
+            if row.get("quant") == cur_q:
+                base_row = row
+                break
+    stock = dict(base_row or {})
+    stock.update({
+        "quant": quant,
+        "context": context_val if context_val is not None else stock.get("context"),
+        "gpu_layers": gpu_n,
+        "cpu_layers": cpu_n,
+        "n_cpu_moe": cpu_n if stock.get("moe", True) else None,
+        "changes_output": False,
+        "fits": True,
+        "fast_side": True,
+        "decode_slowdown": False,
+        "layer_budget_source": "autofit",
+    })
+    result["stock_recommendation"] = stock
+    budget_info = {"gpu_layers": gpu_n, "cpu_layers": cpu_n,
+                   "context": stock["context"], "quant": quant}
+    result["autofit_layer_budget"] = budget_info
+    result["active_split"] = dict(budget_info)
+    return result
+
+
 def balance_context_quant(facts=None, vram_mib=None, ram_mib=None,
                           cap_gib=None, context=None, current_quant=None,
                           model_path=None, bandwidths=None,
                           vram_total_mib=None, total_ram_mib=None,
                           model_size_bytes=None, model_size_gib=None,
                           kv_layers=None, kv_heads=None, head_dim=None,
-                          is_moe=None, **kwargs):
+                          is_moe=None, layer_budget=None, **kwargs):
     """Evaluate QUANTS across context tiers (or context) for VRAM + RAM.
 
     facts may be an autofit facts dict or a GGUF path. vram_mib and RAM
@@ -233,6 +291,8 @@ def balance_context_quant(facts=None, vram_mib=None, ram_mib=None,
         ram_budget = ram_total * 0.75
     else:
         ram_budget = vram * 4.0
+    ram_cap_gib = ram_budget / 1024.0
+    from saint_observer import autofit as _af
     norm = _load_facts_input(
         facts, model_path, model_size_bytes=model_size_bytes,
         model_size_gib=model_size_gib, kv_layers=kv_layers,
@@ -268,32 +328,46 @@ def balance_context_quant(facts=None, vram_mib=None, ram_mib=None,
         if moe:
             other_mib = norm["other_bytes"] * ratio / MIB
             exp_mib = [b * ratio / MIB for b in layer_expert]
+            host_mib = norm["host_table_bytes"] * ratio / MIB
         else:
             embed_mib = scaled_file * 0.08 / MIB
             block_pool = max(0.0, scaled_file / MIB - embed_mib)
             per_block = block_pool / max(1, n_layers)
             other_mib = embed_mib
             exp_mib = [per_block for _ in range(n_layers)]
+            host_mib = 0.0
+        gpu_other_mib = max(0.0, other_mib - host_mib)
+        vram_facts = {
+            "layers": norm["layers"],
+            "kv": kv_shape,
+            "other_bytes": gpu_other_mib * MIB,
+            "architecture": norm["architecture"],
+        }
+        gpu_budget = max(0.0, vram - _af.VRAM_SLACK_MIB)
 
         for ctx in contexts:
-            kv_mib_val = (2.0 * kv_shape["layers"] * kv_shape["kv_heads"]
-                          * kv_shape["head_dim"] * ctx * 2.0 / MIB)
-            compute_mib = 900.0 + 0.08 * ctx
-            if "qwen4" in str(norm["architecture"]).lower():
-                compute_mib += 1024.0
-            gpu_budget = vram * 0.90
-            fixed_vram = other_mib + kv_mib_val + compute_mib
+            kv_mib_val = _af.kv_mib(vram_facts, "f16", ctx)
+            overhead_mib = _af._context_overhead_mib(vram_facts, ctx)
+            compute_mib = (_af.COMPUTE_BUFFER_MIB + overhead_mib
+                           + (_af.SAFETY_MARGIN_MIB if overhead_mib > 0 else 0.0))
+            fixed_vram = gpu_other_mib + kv_mib_val + compute_mib
             max_cpu = len(exp_mib)
             cpu_n = max_cpu
             for cand_cpu in range(max_cpu + 1):
                 gpu_part = sum(exp_mib[cand_cpu:])
-                if fixed_vram + gpu_part <= gpu_budget:
+                cand_vram = _af.vram_need_mib(
+                    vram_facts, gpu_part * MIB, "f16", ctx)
+                if cand_vram <= gpu_budget:
                     cpu_n = cand_cpu
                     break
             cpu_weight_mib = sum(exp_mib[:cpu_n])
             gpu_weight_mib = sum(exp_mib[cpu_n:])
-            fits_vram = fixed_vram + gpu_weight_mib <= gpu_budget
-            fits_ram = cpu_weight_mib <= ram_budget
+            vram_need = _af.vram_need_mib(
+                vram_facts, gpu_weight_mib * MIB, "f16", ctx)
+            ram_need = _af.ram_need_gib(
+                vram_facts, cpu_weight_mib * MIB, "mmap")
+            fits_vram = vram_need <= gpu_budget
+            fits_ram = ram_need <= ram_cap_gib
             fits = fits_vram and fits_ram
 
             gpu_bytes_tok = (other_mib + gpu_weight_mib) * MIB
@@ -314,8 +388,10 @@ def balance_context_quant(facts=None, vram_mib=None, ram_mib=None,
                 "kv_mib": round(kv_mib_val, 1),
                 "compute_buffer_mib": round(compute_mib, 1),
                 "other_weights_mib": round(other_mib, 1),
-                "vram_need_mib": round(fixed_vram + gpu_weight_mib, 1),
+                "vram_need_mib": round(vram_need, 1),
+                "vram_budget_mib": round(gpu_budget, 1),
                 "cpu_weight_mib": round(cpu_weight_mib, 1),
+                "ram_need_gib": round(ram_need, 2),
                 "gpu_layers": max(0, n_layers - cpu_n),
                 "cpu_layers": cpu_n,
                 "n_layers": n_layers,
@@ -384,10 +460,10 @@ def balance_context_quant(facts=None, vram_mib=None, ram_mib=None,
             why_not = []
             if not r["fits_vram"]:
                 why_not.append("needs about %.1f GiB VRAM vs %.1f GiB usable budget"
-                               % (r["vram_need_mib"] / 1024.0, vram * 0.90 / 1024.0))
+                               % (r["vram_need_mib"] / 1024.0, gpu_budget / 1024.0))
             if not r["fits_ram"]:
-                why_not.append("CPU-resident weights need about %.1f GiB RAM vs %.1f GiB budget"
-                               % (r["cpu_weight_mib"] / 1024.0, ram_budget / 1024.0))
+                why_not.append("CPU-resident weights plus mmap base need about %.1f GiB RAM vs %.1f GiB budget"
+                               % (float(r.get("ram_need_gib") or 0.0), ram_cap_gib))
             reasons.append("does not fit budget: %s" % "; ".join(why_not))
             slowdown = True
         r["cliff"] = past_cliff
@@ -410,7 +486,7 @@ def balance_context_quant(facts=None, vram_mib=None, ram_mib=None,
         at_max = [r for r in fast_rows if r["context"] == max_fast_ctx]
         largest_ctx_rec = max(at_max, key=lambda r: QUANT_QUALITY[r["quant"]])
 
-    return {
+    result = {
         "model": norm["name"],
         "model_path": norm.get("path") or model_path,
         "current_quant": cur_q,
@@ -444,6 +520,9 @@ def balance_context_quant(facts=None, vram_mib=None, ram_mib=None,
             "Advice only: nothing was downloaded, converted, launched or "
             "applied. Stock weights are never edited."),
     }
+    if layer_budget is not None:
+        apply_layer_budget(result, layer_budget)
+    return result
 
 
 def context_quant_plan(*args, **kwargs):

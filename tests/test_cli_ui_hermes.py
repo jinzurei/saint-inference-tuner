@@ -150,7 +150,7 @@ def test_frames_have_no_religious_text_or_dashes(monkeypatch):
 def test_narrow_terminal_does_not_truncate_content(monkeypatch):
     monkeypatch.delenv("NO_COLOR", raising=False)
     monkeypatch.setenv("TERM", "xterm-256color")
-    monkeypatch.setattr(cli_ui.shutil, "get_terminal_size", lambda: (40, 40))
+    monkeypatch.setattr(cli_ui.shutil, "get_terminal_size", lambda *args, **kwargs: (40, 40))
     out = FakeTTY()
     ui = cli_ui.CliUi(stdin=io.StringIO(""), stdout=out, is_tty=lambda: True)
     ui.simple_menu()
