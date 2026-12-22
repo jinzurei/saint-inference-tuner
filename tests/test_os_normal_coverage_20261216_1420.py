@@ -205,6 +205,8 @@ class NormalOutputCoverageTests(unittest.TestCase):
         cls.store = os.path.join(r, "profiles.jsonl")
         with open(cls.store, "x", encoding="utf-8") as f:
             f.write("")
+        from saint_observer import share_profile as sp
+        cls.saint_code = sp.encode_profile(sp.default_share_profile())
         from saint_observer import prefix_snapshot as ps
         cls.snap = os.path.join(r, "snap.bin")
         with open(cls.snap, "xb") as f:
@@ -586,6 +588,8 @@ class NormalOutputCoverageTests(unittest.TestCase):
             ("cli-ui",): self.run_cli_ui_nontty,
             ("describe",): lambda n: self.run_cli(["describe"], n),
             ("ascend",): lambda n: self.run_cli(["ascend"], n),
+            ("share",): lambda n: self.run_cli(["share", "--no-plan"], n),
+            ("import",): lambda n: self.run_cli(["import", self.saint_code], n),
         }
 
     def _cuda_runtime_module(self):

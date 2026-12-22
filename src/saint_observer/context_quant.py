@@ -118,7 +118,30 @@ def _as_context(value, name="context"):
     return ctx
 
 
+EXTRA_QUANT_BPW = {
+    "Q2_K": 2.63, "Q3_K_S": 3.5, "Q3_K_M": 3.9, "Q3_K_L": 4.3,
+    "Q4_0": 4.5, "Q4_1": 4.9, "Q4_K_S": 4.6, "Q5_0": 5.5,
+    "Q5_1": 5.9, "Q5_K_S": 5.5, "Q5_K_M": 5.69, "IQ4_XS": 4.25,
+    "F16": 16.0, "BF16": 16.0, "F32": 32.0, "NVFP4": 4.25, "MXFP4": 4.25,
+}
+
+
+def bpw_for_quant(quant, default=None):
+    q = str(quant or "").upper()
+    if q in QUANT_BPW:
+        return QUANT_BPW[q]
+    return EXTRA_QUANT_BPW.get(q, default)
+
+
 def quant_from_name(name, default=DEFAULT_CURRENT_QUANT):
+    from saint_observer import gguf_bytes
+    if name and str(name).lower().endswith(".gguf") and os.path.isfile(str(name)):
+        header_q = gguf_bytes.quant_for_file(str(name))
+        if header_q:
+            return header_q
+    q = gguf_bytes.quant_from_name(str(name or ""))
+    if q:
+        return q
     text = str(name or "").upper()
     for q in ("IQ4_NL", "Q4_K_M", "Q6_K", "Q8_0"):
         if q in text:
@@ -182,6 +205,8 @@ def _normalize_facts(facts, model_path=None, model_size_bytes=None,
         "name": raw.get("name") or (os.path.basename(str(path)) if path else "model"),
         "path": path or raw.get("path"),
         "architecture": raw.get("architecture") or "",
+        "file_type": raw.get("file_type"),
+        "quant_label": raw.get("quant_label"),
         "file_bytes": float(file_bytes),
         "other_bytes": float(other_bytes),
         "host_table_bytes": float(raw.get("host_table_bytes") or 0),
@@ -245,6 +270,12 @@ def apply_layer_budget(result, layer_budget):
             if row.get("quant") == cur_q:
                 base_row = row
                 break
+    if base_row is None and result.get("comparison_quant"):
+        for row in result.get("candidates") or ():
+            if row.get("quant") == result["comparison_quant"] and (
+                    context_val is None or row.get("context") == context_val):
+                base_row = row
+                break
     stock = dict(base_row or {})
     stock.update({
         "quant": quant,
@@ -298,9 +329,24 @@ def balance_context_quant(facts=None, vram_mib=None, ram_mib=None,
         model_size_gib=model_size_gib, kv_layers=kv_layers,
         kv_heads=kv_heads, head_dim=head_dim, is_moe=is_moe)
 
-    cur_q = str(current_quant or "").upper()
-    if cur_q not in QUANT_BPW:
-        cur_q = quant_from_name(norm["name"] or norm.get("path"))
+    cur_q = str(current_quant or norm.get("quant_label") or "").upper()
+    if not cur_q or cur_q not in QUANT_BPW:
+        header_q = None
+        if not cur_q or cur_q not in QUANT_BPW:
+            hdr_path = norm.get("path")
+            if hdr_path and os.path.isfile(str(hdr_path)):
+                try:
+                    from saint_observer import gguf_bytes
+                    header_q = gguf_bytes.quant_for_file(hdr_path)
+                except Exception:
+                    header_q = None
+        if header_q:
+            cur_q = str(header_q).upper()
+        elif not cur_q or (cur_q not in QUANT_BPW and bpw_for_quant(cur_q) is None):
+            cur_q = quant_from_name(norm["path"] or norm["name"])
+    cur_bpw = bpw_for_quant(cur_q, QUANT_BPW[DEFAULT_CURRENT_QUANT])
+    cmp_q = cur_q if cur_q in QUANTS else (
+        cur_q if cur_q in QUANT_BPW else "Q4_K_M")
 
     if context is not None and str(context).strip() != "":
         contexts = [_as_context(context, "--context")]
@@ -323,7 +369,7 @@ def balance_context_quant(facts=None, vram_mib=None, ram_mib=None,
 
     rows = []
     for quant in QUANTS:
-        ratio = QUANT_BPW[quant] / QUANT_BPW[cur_q]
+        ratio = QUANT_BPW[quant] / cur_bpw
         scaled_file = norm["file_bytes"] * ratio
         if moe:
             other_mib = norm["other_bytes"] * ratio / MIB
@@ -477,9 +523,11 @@ def balance_context_quant(facts=None, vram_mib=None, ram_mib=None,
     fast_rows = [r for r in rows if r["fast_side"]]
     recommended = (max(fast_rows, key=lambda r: (
         QUANT_QUALITY[r["quant"]], r["context"])) if fast_rows else None)
-    stock_rows = [r for r in fast_rows if r["quant"] == cur_q]
+    stock_rows = [r for r in fast_rows if r["quant"] == cmp_q]
     stock_rec = (max(stock_rows, key=lambda r: r["context"])
                  if stock_rows else None)
+    if stock_rec is not None and cmp_q != cur_q:
+        stock_rec = dict(stock_rec, quant=cur_q, grid_quant=cmp_q)
     max_fast_ctx = max((r["context"] for r in fast_rows), default=None)
     largest_ctx_rec = None
     if max_fast_ctx is not None:
@@ -490,6 +538,8 @@ def balance_context_quant(facts=None, vram_mib=None, ram_mib=None,
         "model": norm["name"],
         "model_path": norm.get("path") or model_path,
         "current_quant": cur_q,
+        "quant_source": ("gguf_header" if (norm.get("quant_label") or norm.get("file_type") is not None) else "filename_or_argument"),
+        "comparison_quant": cmp_q,
         "vram_mib": vram,
         "ram_budget_mib": round(ram_budget, 1),
         "contexts": contexts,

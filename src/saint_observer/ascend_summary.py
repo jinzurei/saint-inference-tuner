@@ -432,6 +432,78 @@ def install_guidance(engine_name, pick, binary_names):
     return base + url_part + os_part
 
 
+def _fmt_cap_gib(value):
+    v = float(value)
+    return ("%d" % int(v)) if v == int(v) else ("%.2f" % v).rstrip("0").rstrip(".")
+
+
+def scoped_argv_for(plan, argv):
+    """Wrap a launch argv in systemd-run MemoryMax scope on Linux when a cap is active.
+
+    Windows and macOS keep the plain argv and explain their simulated notes in
+    memory_cap_note(plan, cap)."""
+    plan = plan or {}
+    mem = plan.get("memory_cap") or {}
+    cap = mem.get("cap_gib")
+    active = bool(cap is not None and float(cap) > 0 and mem.get("active") is not False)
+    if plan.get("os") == "linux" and active:
+        return ["systemd-run", "--user", "--scope", "-p",
+                "MemoryMax=%sG" % _fmt_cap_gib(cap)] + list(argv)
+    return list(argv)
+
+
+def memory_cap_note(plan, cap=None):
+    plan = plan or {}
+    mem = plan.get("memory_cap") or {}
+    if cap is None:
+        cap = mem.get("cap_gib")
+    active = bool(cap is not None and float(cap) > 0 and mem.get("active") is not False)
+    os_name = plan.get("os")
+    if not active:
+        return "No active memory cap; launch is not wrapped in a MemoryMax scope."
+    cap_s = _fmt_cap_gib(cap)
+    if os_name == "linux":
+        return ("Linux memory cap active: launch wrapper runs under "
+                "systemd-run --user --scope -p MemoryMax=%sG so the engine "
+                "process is capped at %s GiB RAM." % (cap_s, cap_s))
+    if os_name == "windows":
+        return ("Simulated Windows note (not live-tested): no systemd-run on "
+                "Windows; the %s GiB memory cap maps to a Job Object memory "
+                "limit in a native wrapper (simulated only)." % cap_s)
+    return ("Simulated macOS note (not live-tested): no systemd-run on macOS; "
+            "the %s GiB memory cap is an advisory budget on unified memory "
+            "(simulated only)." % cap_s)
+
+
+def apply_tier2_argv(base_argv, extra_flags, os_name=None):
+    """Merge approved opt-in flag tokens into a launch argv, replacing flag values."""
+    argv = list(base_argv or [])
+    extra = list(extra_flags or [])
+    i = 0
+    while i < len(extra):
+        tok = str(extra[i])
+        val = None
+        if (i + 1 < len(extra) and tok.startswith("-")
+                and not str(extra[i + 1]).startswith("-")):
+            val = str(extra[i + 1])
+            i += 2
+        else:
+            i += 1
+        if val is not None and tok in argv:
+            idx = argv.index(tok)
+            if idx + 1 < len(argv):
+                argv[idx + 1] = val
+                continue
+        if val is not None and tok in argv:
+            continue
+        if val is None and tok in argv:
+            continue
+        argv.append(tok)
+        if val is not None:
+            argv.append(val)
+    return argv
+
+
 def build_launch_plan(plan, args, engine_path=None, binary_finder=None):
     binary_finder = binary_finder or find_engine_binary
     pick = plan.get("engine_pick") or {}
@@ -509,6 +581,12 @@ def build_launch_plan(plan, args, engine_path=None, binary_finder=None):
 
     ready = bool(model_path and os_name in ("linux", "windows", "macos"))
     command = format_command(argv, os_name=os_name)
+    mem = plan.get("memory_cap") or {}
+    cap_gib = mem.get("cap_gib")
+    cap_active = bool(cap_gib is not None and float(cap_gib) > 0
+                      and mem.get("active") is not False)
+    scoped_argv = scoped_argv_for(plan, argv)
+    cap_note = memory_cap_note(plan, cap_gib)
     install_hint = install_guidance(engine_name, pick, binary_names)
     if note:
         command_note = note
@@ -524,6 +602,12 @@ def build_launch_plan(plan, args, engine_path=None, binary_finder=None):
         "binary_path": binary_path,
         "binary_installed": bool(binary_path),
         "argv": argv,
+        "scoped_argv": scoped_argv,
+        "capped_argv": scoped_argv,
+        "capped_command": format_command(scoped_argv, os_name=os_name),
+        "memory_cap_gib": (float(cap_gib) if cap_active else None),
+        "memory_cap_active": cap_active,
+        "memory_cap_note": cap_note,
         "command": command,
         "powershell_command": "& " + " ".join(_ps_quote(a) for a in argv),
         "context_tokens": context_tokens,
@@ -587,7 +671,11 @@ def _placement_summary_lines(plan):
         af_ctx_txt = (" (context %s)" % af_ctx) if af_ctx is not None else ""
         lines.append("  Autofit split: %s%s; %s" % (
             af.get("split") or "layout split unavailable", af_ctx_txt, fit_txt))
-        if af.get("top") and af["top"].get("est_tps") is not None:
+        if ssd.get("active"):
+            from saint_observer import autofit as _af_mod
+            ssd_lbl = (ssd.get("expected_speed_label") or _af_mod.SSD_MOE_SPEED_LABEL)
+            lines.append("  Expected decode speed: %s." % ssd_lbl)
+        elif af.get("top") and af["top"].get("est_tps") is not None:
             lines.append("  Autofit cost-model estimate: %.2f tok/s (estimated with warm page cache, not measured here); KV %s at context %s."
                          % (af["top"]["est_tps"], af["top"].get("kv"), af["top"].get("context")))
     else:
@@ -599,7 +687,7 @@ def _placement_summary_lines(plan):
         mp = ssd.get("mmap") or {}
         trig = ", ".join(ssd.get("triggered_by") or ()) or ("auto" if ssd.get("auto_triggered") else "explicit")
         lines.append("  BIG-MoE SSD STREAMING: ACTIVE (%s)" % trig)
-        lines.append("  SSD expert split: %s MoE layers on GPU, --n-cpu-moe %s on CPU; --mmap on, about %.2f GiB cached in RAM page cache and %.2f GiB streamed from SSD."
+        lines.append("  SSD expert split: %s MoE layers on GPU, --n-cpu-moe %s on CPU; -lm mmap on, about %.2f GiB cached in RAM page cache and %.2f GiB streamed from SSD."
                      % (sp.get("n_gpu_moe_layers", "?"), sp.get("n_cpu_moe", "?"),
                         float(mp.get("ram_cached_expert_gib") or 0.0), float(mp.get("ssd_spill_gib") or 0.0)))
         lines.append("  SSD streaming why it helps: %s" % (ssd.get("why") or "Lets oversized MoE weights run past VRAM+RAM."))
@@ -719,6 +807,9 @@ def render_summary(plan):
         lines.append("  saint-tuner find-models")
     if launch.get("command_note"):
         lines.append("  Command note: %s" % launch["command_note"])
+    lines.append("  Memory cap wrapper: %s" % (launch.get("memory_cap_note") or memory_cap_note(plan)))
+    if launch.get("memory_cap_active") and launch.get("capped_command"):
+        lines.append("  Capped launch command: %s" % launch["capped_command"])
     lines.append("  Launch OS notes: %s" % launch.get("os_note", os_launch_note(os_name)))
 
     cold = _check_by_name(plan, "cold-experts")

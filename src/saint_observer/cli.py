@@ -166,6 +166,19 @@ ASCEND_EXAMPLES = """examples:
   saint-tuner ascend --yes --apply-dir ~/.config/saint-tuner/ascend
 """
 
+SHARE_EXAMPLES = """examples:
+  saint-tuner share --model ~/models/model.gguf
+  saint-tuner share --no-plan --context 8192 --memory-cap-gib 13
+  saint-tuner share --include-hardware --qr
+  saint-tuner share --kv-type q8_0 --json
+"""
+
+IMPORT_EXAMPLES = """examples:
+  saint-tuner import SAINT1-eyJjIjoxNjM4NH0-01234567
+  saint-tuner import ./friend-code.txt
+  saint-tuner import SAINT1-eyJjIjoxNjM4NH0-01234567 --json --qr
+"""
+
 ENGINE_RECOMMENDER_EXAMPLES = """examples:
   saint-tuner engine-recommender ~/models/model.gguf
   saint-tuner engine-recommender ~/models/model.gguf --technical
@@ -380,7 +393,7 @@ def usage_error_os_notes(argv):
     try:
         from . import oslayer
         if command in ("npu-check", "igpu-check", "cpu-topology", "nvfp4-hints",
-                       "loop-plan", "loop-drafting", "output-labels", "identity", "headroom", "draft-policy", "cost-model", "autofit", "spec-candidates", "speedcheck", "ab33-replay", "spec-policy", "reuse-hints", "graph-bar", "cuda-runtime-check", "ascend"):
+                       "loop-plan", "loop-drafting", "output-labels", "identity", "headroom", "draft-policy", "cost-model", "autofit", "spec-candidates", "speedcheck", "ab33-replay", "spec-policy", "reuse-hints", "graph-bar", "cuda-runtime-check", "ascend", "share", "import"):
             sensor = oslayer.detect(which=lambda _name: None,
                                     read_text=lambda _path: None,
                                     run=lambda _argv: None)
@@ -499,6 +512,8 @@ def usage_error_os_notes(argv):
             return joined(oslayer.engine_notes(sensor))
         if command == "ascend":
             return joined(oslayer.engine_notes(sensor))
+        if command in ("share", "import"):
+            return joined([oslayer.detected_os_phrase(sensor)] + list(oslayer.engine_notes(sensor)))
         if command == "buckwell":
             return joined(oslayer.engine_notes(sensor, ("basalt",)))
         if command == "engine-recommender":
@@ -2114,6 +2129,64 @@ def build_parser(prog=None):
     ad.add_argument("--full", action="store_true",
                     help="print the full per-check detail and technical values")
 
+    sh = sp.add_parser(
+        "share",
+        help="offline SAINT1-... setup code and QR SVG from the Ascend plan (zero network)",
+        description=("Generate a compact, checksummed SAINT1-... setup sharing code "
+                     "offline from the current Ascend plan with optional explicit "
+                     "overrides. Uses a strict typed allowlist of safe tuning "
+                     "parameters only; never includes file paths, usernames or "
+                     "hostnames. PC hardware specs are omitted by default and "
+                     "included only with --include-hardware. Never applies, "
+                     "launches or writes anything."),
+        epilog=_ex(SHARE_EXAMPLES, prog), formatter_class=_Fmt)
+    sh.add_argument("--model", default=None, metavar="PATH",
+                    help="optional model path for the read-only Ascend plan")
+    sh.add_argument("--dirs", action="append", default=None, metavar="DIR",
+                    help="extra model scan directory (repeatable)")
+    sh.add_argument("--no-plan", action="store_true",
+                    help="skip running Ascend and start from hardware-based defaults plus overrides")
+    sh.add_argument("--context", type=int, default=None, metavar="TOKENS",
+                    help="override context length")
+    sh.add_argument("--gpu-layers", type=int, default=None, metavar="N",
+                    help="override GPU layer count")
+    sh.add_argument("--cpu-layers", type=int, default=None, metavar="N",
+                    help="override CPU layer count")
+    sh.add_argument("--memory-cap-gib", type=float, default=None, metavar="GIB",
+                    help="override memory cap in GiB")
+    sh.add_argument("--engine", default=None, metavar="NAME",
+                    help="override engine (must be on the share allowlist)")
+    sh.add_argument("--quant-label", default=None, metavar="QUANT",
+                    help="override weight quant label (allowlisted token)")
+    sh.add_argument("--load-mode", default=None, metavar="MODE",
+                    help="load mode: auto, mmap or mmap+mlock")
+    sh.add_argument("--kv-type", default=None, metavar="KV",
+                    help="KV cache type for both K and V: f16, q8_0 or q4_0 (q8_0/q4_0 changes output)")
+    sh.add_argument("--opt-in", action="append", default=None, metavar="KEY",
+                    help="opt-in allowlisted flag key from share_profile.OPT_IN_FLAG_ARGV (repeatable)")
+    sh.add_argument("--include-hardware", action="store_true",
+                    help="opt-in: include GPU name, VRAM, RAM and OS summary (never paths, usernames or hostnames)")
+    sh.add_argument("--qr", action="store_true",
+                    help="also print a Unicode half-block terminal QR code")
+    sh.add_argument("--json", action="store_true", help="print JSON with code and QR SVG")
+
+    im = sp.add_parser(
+        "import",
+        help="inspect a SAINT1-... code offline with strict anti-nuke checks (never auto-applies)",
+        description=("Decode and verify a SAINT1-... setup code or a file containing one, "
+                     "show a plain-English Build Inspector, detect hardware hazards "
+                     "against this machine's VRAM, RAM and OS, and compute a Safe "
+                     "Auto-Adapted Build side by side. Rejects tampered checksums, "
+                     "shell strings, paths, unknown flags and clock/power options. "
+                     "Never auto-applies or auto-launches; changes output options "
+                     "always require separate explicit confirmation."),
+        epilog=_ex(IMPORT_EXAMPLES, prog), formatter_class=_Fmt)
+    im.add_argument("code", nargs="?", default=None, metavar="CODE_OR_FILE",
+                    help="SAINT1-... code string or path to a local file containing one")
+    im.add_argument("--qr", action="store_true",
+                    help="also print the code's QR as Unicode half-blocks")
+    im.add_argument("--json", action="store_true", help="print full inspector JSON")
+
     from . import buckwell_cli
     from .engines import buckwell
     bw = sp.add_parser(
@@ -2879,6 +2952,12 @@ def _main(argv=None):
         return _engine_catalog_main(a, ap)
     if cmd == "ascend":
         return _ascend_main(a, ap)
+    if cmd == "share":
+        from . import share_profile
+        return share_profile.cmd_share(a)
+    if cmd == "import":
+        from . import share_profile
+        return share_profile.cmd_import(a)
     if cmd == "buckwell":
         from . import buckwell_cli, oslayer
         sensor = oslayer.detect()

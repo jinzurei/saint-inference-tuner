@@ -234,6 +234,39 @@ def parse_gguf(path):
     }
 
 
+def quant_for_file(path, parse=None):
+    """Read the model's quant label from GGUF header metadata first.
+
+    Uses general.file_type (mapped through GGUF_FILE_TYPE_NAME), falling
+    back to the dominant tensor ggml quant type, and finally the filename
+    substring only when header metadata is unavailable. Returns None when
+    nothing can be determined or the file cannot be read."""
+    name = os.path.basename(str(path or ""))
+    ft = None
+    info = None
+    try:
+        if path and os.path.isfile(str(path)):
+            parse = parse or parse_gguf
+            info = parse(str(path))
+            meta = info.get("metadata") or {}
+            ft = meta.get("general.file_type")
+            if isinstance(ft, int) and not isinstance(ft, bool) and ft in GGUF_FILE_TYPE_NAME:
+                return GGUF_FILE_TYPE_NAME[ft]
+    except Exception:
+        info = None
+    if isinstance(info, dict) and info.get("tensors"):
+        counts = {}
+        for t in info["tensors"]:
+            gt = t.get("ggml_type")
+            tname = GGML_TYPE_NAME.get(gt)
+            if tname and tname not in ("F32", "F16", "BF16"):
+                counts[tname] = counts.get(tname, 0) + 1
+        if counts:
+            return max(sorted(counts), key=lambda k: counts[k])
+    q = quant_from_name(name)
+    return q
+
+
 def tensor_ranges(info, block_table=None):
     """Return a list of (name, kind, start, end) absolute byte ranges.
 

@@ -301,7 +301,7 @@ def _huge_ssd_facts():
 
 
 def _assert_ssd_launch_text(text):
-    for needle in ("--mmap", "--n-cpu-moe", "-c", "-ctk", "llama-server",
+    for needle in ("-lm mmap", "--n-cpu-moe", "-c", "-ctk", "llama-server",
                    "why it helps", "pros:", "cons:", "technical",
                    "Linux", "Windows", "macOS", "unified memory",
                    "page cache", "changes output", "laptop"):
@@ -321,7 +321,8 @@ def test_autofit_ssd_moe_auto_triggered_when_over_vram_plus_ram():
     assert ssd["kv"]["type"] == "f16"
     assert ssd["kv"]["opt_in_q8_0"]["changes_output"] is True
     assert ssd["split"]["n_cpu_moe"] > 0
-    assert "--mmap" in ssd["flags"]
+    assert ssd["flags"][:2] == ["-lm", "mmap"]
+    assert "--mmap" not in ssd["flags"]
     assert "--n-cpu-moe" in ssd["flags"]
     assert ssd["mmap"]["ssd_spill_gib"] > 0
     text = "\n".join(autofit.render_plan(plan, technical=True))

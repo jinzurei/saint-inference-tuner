@@ -396,6 +396,10 @@ def _web_ascend_payload(params=None, dirs=None):
         "sweet_spot": sweet,
         "stock_points": stock_points,
         "changes_output_points": optin_points,
+        "vram_gib": (round(float(machine.get("vram_mb")) / 1024.0, 2) if machine.get("vram_mb") else None),
+        "ram_gib": (round(float(machine.get("ram_mb")) / 1024.0, 2) if machine.get("ram_mb") else None),
+        "model_size_gib": ssd.get("model_gib"),
+        "expected_speed_label": (ssd.get("expected_speed_label") if ssd.get("active") else None),
         "command": launch.get("command"),
         "ready": bool(launch.get("ready")),
         "applied": False,
@@ -418,6 +422,236 @@ def _web_ascend_payload(params=None, dirs=None):
         "progress": ascend_progress_snapshot(),
         "steps": list(steps),
     }
+
+
+STUDIO_CONTEXTS = (2048, 4096, 8192, 16384, 32768, 65536)
+
+
+def _local_hw_for_deps(deps=None):
+    from . import share_profile
+    fn = (deps or {}).get("local_hardware")
+    if callable(fn):
+        try:
+            return share_profile.local_hardware_summary(fn())
+        except Exception:
+            pass
+    return share_profile.local_hardware_summary()
+
+
+def tuning_preview(params=None, local_hw=None):
+    """Pure live tuning math for the interactive studio sliders (advice only)."""
+    from . import share_profile
+    params = dict(params or {})
+    hw = share_profile.local_hardware_summary(local_hw)
+
+    def num(key, default, lo, hi, cast=float):
+        raw = params.get(key, default)
+        try:
+            v = cast(raw)
+        except (TypeError, ValueError):
+            raise ValueError("%s must be a number" % key)
+        if v < lo or v > hi:
+            raise ValueError("%s must be between %s and %s" % (key, lo, hi))
+        return v
+
+    vram_gib = float(params.get("vram_gib") or hw["vram_gib"] or 16.0)
+    ram_gib = float(params.get("ram_gib") or hw["ram_gib"] or 32.0)
+    vram_gib = max(1.0, vram_gib)
+    ram_gib = max(2.0, ram_gib)
+    cap = num("memory_cap_gib", min(16.0, ram_gib * 0.65), 1.0, 1024.0)
+    raw_ctx = params.get("context_length", params.get("context", 8192))
+    try:
+        ctx = int(raw_ctx)
+    except (TypeError, ValueError):
+        raise ValueError("context_length must be an integer")
+    ctx = max(512, min(131072, ctx))
+    kv_mode = str(params.get("kv_mode") or params.get("kv") or "f16")
+    if kv_mode not in ("f16", "q8_0", "q4_0", "alt_q6k", "alt_iq4nl"):
+        raise ValueError("kv_mode must be f16, q8_0, q4_0, alt_q6k or alt_iq4nl")
+    size_gib = float(params.get("size_gib") or 20.0)
+    size_gib = max(0.5, min(4096.0, size_gib))
+    total_layers = int(params.get("total_layers") or 48)
+    total_layers = max(1, min(1000, total_layers))
+    default_gpu_layers = min(total_layers, max(1, int(total_layers * (vram_gib * 0.65) / size_gib)))
+    gpu_layers = int(num("gpu_layers", default_gpu_layers, 0, 1000, int))
+    gpu_layers = min(gpu_layers, total_layers)
+    cpu_layers = total_layers - gpu_layers
+
+    kv_k = kv_mode if kv_mode in ("q8_0", "q4_0") else "f16"
+    kv_v = kv_k
+    weight_scale = {"alt_q6k": 6.56 / 4.85, "alt_iq4nl": 4.5 / 4.85}.get(kv_mode, 1.0)
+    changes_output = kv_mode != "f16"
+
+    scaled_size = size_gib * weight_scale
+    gpu_w = scaled_size * (gpu_layers / float(total_layers))
+    cpu_w = scaled_size - gpu_w
+    kv_gib = share_profile.kv_gib_estimate(ctx, kv_k, kv_v)
+    vram_used = gpu_w + kv_gib + 1.2
+    ram_used = min(cap, cpu_w + 3.0)
+    ssd_spill = max(0.0, cpu_w - max(0.0, cap - 3.0))
+    ssd_active = bool(ssd_spill > 0.05 or vram_used > vram_gib)
+
+    base_speed = 48.0
+    vram_limit = vram_gib * 0.92
+    curve = []
+    sweet_ctx = None
+    for c in STUDIO_CONTEXTS:
+        kv_c = share_profile.kv_gib_estimate(c, kv_k, kv_v)
+        need = gpu_w + kv_c + 1.2
+        if need <= vram_limit:
+            spd = base_speed * (1.0 - 0.002 * (c / 1024.0))
+            if sweet_ctx is None or c > sweet_ctx:
+                sweet_ctx = c
+        else:
+            spd = max(0.4, base_speed * ((vram_limit / need) ** 2) * 0.55)
+        curve.append({"context": c, "est_tps": round(spd, 2),
+                      "past_cliff": bool(need > vram_limit)})
+
+    cur_kv = kv_gib
+    cur_need = vram_used
+    cur_speed = next(r["est_tps"] for r in curve if r["context"] == ctx) \
+        if ctx in STUDIO_CONTEXTS else (
+            base_speed * (1.0 - 0.002 * (ctx / 1024.0)) if cur_need <= vram_limit
+            else max(0.4, base_speed * ((vram_limit / cur_need) ** 2) * 0.55))
+    if ssd_active:
+        speed_label = "SSD-bound (unmeasured; warm-cache upper bound only, real SSD spill decode is much lower until benchmarked)"
+    else:
+        speed_label = "warm-cache estimate %.1f tok/s (unmeasured; benchmark on your build)" % round(cur_speed, 1)
+
+    why_parts = []
+    pros = []
+    cons = []
+    if kv_mode == "f16":
+        why_parts.append("Stock f16 KV cache keeps attention values at full precision so tokens are unchanged.")
+        pros.append("No intentional change to model output (stock weights and f16 KV).")
+        cons.append("Uses more VRAM than quantized KV at long contexts.")
+    elif kv_mode in ("q8_0", "q4_0"):
+        why_parts.append("Quantized KV cache (%s) stores each cached token in fewer bytes so longer context or more GPU layers fit in VRAM, but it changes output." % kv_mode)
+        pros.append("Saves KV memory (%.2f GiB at this context) to push the slowdown cliff further right." % kv_gib)
+        cons.append("Changes output and can slightly reduce precision on hard prompts.")
+    else:
+        alt_name = "Q6_K" if kv_mode == "alt_q6k" else "IQ4_NL"
+        why_parts.append("Alternate weight quant %s changes weight size per layer, which shifts how many layers fit in VRAM before offloading to CPU." % alt_name)
+        pros.append("Can trade weight quality for memory fit or speed.")
+        cons.append("Loads a different quant file than stock (%s), which changes output." % alt_name)
+    why_parts.append("Memory cap %.1f GiB bounds host RAM use; GPU/CPU split %d/%d decides how many layers use fast VRAM vs CPU offload." % (cap, gpu_layers, cpu_layers))
+    pros.append("Moving GPU layers up speeds up layers kept on the GPU when VRAM is free.")
+    cons.append("Pushing GPU layers too high overflows VRAM and triggers CPU/SSD spill slowdowns; too low wastes GPU compute.")
+    if ssd_active:
+        why_parts.append("SSD streaming is active because CPU-side weights exceed the RAM cache budget, so cold experts are read from SSD each token.")
+        cons.append("SSD spill decode is SSD-bound and much slower than warm-cache estimates until benchmarked.")
+
+    tech = (
+        "VRAM used = gpu_weight %.2f GiB + KV %.2f GiB (%s) + 1.20 GiB compute = %.2f GiB vs %.2f GiB VRAM; "
+        "RAM used = min(cap %.2f, cpu_weight %.2f + 3.0 GiB base) = %.2f GiB; SSD spill estimate %.2f GiB. "
+        "Cliff curve uses vram_limit = 0.92 * vram_gib and quadratic bandwidth penalty past the fit point."
+        % (gpu_w, cur_kv, kv_k, vram_used, vram_gib, cap, cpu_w, ram_used, ssd_spill))
+
+    return {
+        "advice_only": True,
+        "applied": False,
+        "memory_cap_gib": round(cap, 2),
+        "context_length": ctx,
+        "kv_mode": kv_mode,
+        "kv_cache_k": kv_k,
+        "kv_cache_v": kv_v,
+        "gpu_layers": gpu_layers,
+        "cpu_layers": cpu_layers,
+        "total_layers": total_layers,
+        "vram_gib_total": round(vram_gib, 2),
+        "ram_gib_total": round(ram_gib, 2),
+        "vram_used_gib": round(vram_used, 2),
+        "ram_used_gib": round(ram_used, 2),
+        "kv_gib": round(kv_gib, 3),
+        "ssd_spill_gib": round(ssd_spill, 2),
+        "ssd_active": ssd_active,
+        "ssd_status": ("SSD spill ACTIVE (streaming experts from SSD)" if ssd_active else "SSD spill: not active for this fit"),
+        "cliff_curve": curve,
+        "sweet_spot_context": sweet_ctx,
+        "operating_point": {"context": ctx, "est_tps": round(cur_speed, 2)},
+        "changes_output": changes_output,
+        "badge": ("changes output" if changes_output else "Stock (no output change)"),
+        "speed_label": speed_label,
+        "why": " ".join(why_parts),
+        "pros": pros,
+        "cons": cons,
+        "technical": tech,
+    }
+
+
+def encode_share_response(data=None, local_hw=None):
+    """Pure JSON-safe response for /api/share-encode (writes and launches nothing)."""
+    from . import share_profile
+    data = data or {}
+    if not isinstance(data, dict):
+        raise ValueError("share-encode body must be a JSON object")
+    if data.get("apply") or data.get("launch"):
+        raise ValueError("refused: share-encode only encodes offline text and never applies or launches")
+    include_hw = data.get("include_hardware_specs", False)
+    if not isinstance(include_hw, bool):
+        raise ValueError("include_hardware_specs must be true or false")
+    hw_summary = share_profile.local_hardware_summary(local_hw)
+    base = share_profile.default_share_profile(hw_summary)
+    prof_in = data.get("profile")
+    if prof_in is not None:
+        if not isinstance(prof_in, dict):
+            raise ValueError("profile must be a JSON object")
+        base.update(prof_in)
+    else:
+        allowed_keys = set(share_profile.ALL_KEYS)
+        for k in data.keys():
+            if k == "hardware":
+                continue
+            if k in allowed_keys:
+                base[k] = data[k]
+            elif k not in ("include_hardware_specs",):
+                raise ValueError("unknown parameter key(s) rejected: %s" % k)
+    hw_in = data.get("hardware")
+    code = share_profile.encode_profile(base, include_hardware_specs=include_hw, hardware=hw_in)
+    decoded = share_profile.decode_profile(code)
+    co = share_profile.profile_changes_output(decoded)
+    return {
+        "ok": True,
+        "code": code,
+        "profile": decoded,
+        "qr_svg": share_profile.qr_svg(code, ecc="L"),
+        "changes_output": co,
+        "stock_label": ("changes output" if co else "stock weights (no output change)"),
+        "include_hardware_specs": include_hw,
+        "privacy_note": (
+            "Included GPU/VRAM/RAM/OS summary by explicit opt-in; never paths, usernames or hostnames."
+            if include_hw else
+            "Privacy-first default: ZERO file paths, usernames, hostnames or personal PC hardware specs included."),
+        "written": False,
+        "applied": False,
+        "launched": False,
+    }
+
+
+def import_share_response(data=None, local_hw=None):
+    """Pure JSON-safe response for /api/share-import (never applies or launches)."""
+    from . import share_profile
+    data = data or {}
+    if not isinstance(data, dict):
+        raise ValueError("share-import body must be a JSON object")
+    if data.get("apply") or data.get("launch"):
+        raise ValueError("refused: importing a build never auto-applies or auto-launches; explicit confirmation is always required")
+    code = data.get("code")
+    if code is None:
+        code = data.get("code_or_file")
+    if not isinstance(code, str) or not code.strip():
+        raise ValueError("provide a non-empty SAINT1-... code string in 'code'")
+    report = share_profile.inspect_profile(code.strip(), local_hw=local_hw)
+    report["code"] = code.strip()
+    report["qr_svg"] = share_profile.qr_svg(code.strip(), ecc="L")
+    report["ok"] = True
+    report["written"] = False
+    report["applied"] = False
+    report["launched"] = False
+    report["confirmation_policy"] = (
+        "Never auto-apply or auto-launch. Explicit confirmation required"
+        + (" plus separate changes-output confirmation." if report["changes_output"] else "."))
+    return report
 
 
 def _call_ascend_dep(deps, params):
@@ -613,8 +847,12 @@ def default_deps(dirs=None):
                                      via="reset" if new is None
                                      else "set")
 
+    def local_hardware_json():
+        from . import share_profile
+        return share_profile.local_hardware_summary()
+
     return {"find_models": find_models_json, "plan": plan_json,
-            "os": os_json,
+            "os": os_json, "local_hardware": local_hardware_json,
             "profile_slow": profile_slow_json,
             "engine_catalog": engine_catalog_json, "roofline": roofline_json,
             "cliff_replay": cliff_replay_json,
@@ -716,7 +954,7 @@ th { color: var(--gold); }
   border: 2px solid var(--danger-line); border-radius: 10px;
   padding: 0.9rem 1rem; font-weight: 700;
 }
-.hidden { display: none; }
+.hidden { display: none !important; }
 html[data-view="simple"] .expert-only { display: none; }
 code, pre {
   font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
@@ -788,7 +1026,7 @@ header h1 { font-size: 1.05rem; letter-spacing: 0.18em; text-transform: uppercas
   padding: 10px; box-shadow: inset 0 0 28px rgba(197,155,56,0.12), 0 10px 32px rgba(0,0,0,0.4);
 }
 #angel-emblem-canvas {
-  display: block; height: 310px; width: auto; background: #161616; border-radius: 6px;
+  display: block; height: 400px; width: auto; background: #161616; border-radius: 6px;
 }
 .boot-identity { width: 100%; text-align: center; }
 #saint-wordmark { width: 100%; max-width: 560px; height: auto; display: block; margin: 0 auto; }
@@ -853,6 +1091,18 @@ html[data-view] .boot-tab-visible.expert-only { display: block; }
   position: fixed; inset: 0; background: rgba(10,10,10,0.72); z-index: 100;
   display: flex; align-items: center; justify-content: center; padding: 1rem;
 }
+.modal-backdrop.hidden { display: none !important; }
+.studio-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 0.7rem 1.2rem; margin: 0.8rem 0 1rem; }
+.studio-control label { display: block; font-weight: 600; margin-bottom: 0.2rem; }
+.studio-control output { color: #C59B38; font-weight: 700; margin-left: 0.35rem; }
+.studio-select { width: 100%; padding: 0.4rem; background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; font: inherit; }
+.studio-graph { width: 100%; height: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; margin-bottom: 0.6rem; display: block; }
+.badge-stock { background: rgba(197,155,56,0.2); color: var(--gold); border-color: var(--gold); font-weight: 700; }
+.badge-optin { background: #C62828; color: #FFFFFF; border-color: #C62828; font-weight: 700; }
+#share-qr-box svg { max-width: 280px; width: 100%; height: auto; display: block; margin: 0.6rem auto; background: #FFFFFF; border: 2px solid #C59B38; border-radius: 8px; }
+#share-code-out { width: 100%; min-height: 5.5rem; font-size: 0.85rem; word-break: break-all; }
+.proof-actions { display: flex; gap: 0.6rem; flex-wrap: wrap; margin-top: 0.6rem; }
+.pros-cons-list { margin: 0.4rem 0; padding-left: 1.2rem; }
 .modal-box { max-width: 520px; width: 100%; background: var(--card); color: var(--ink); border: 2px solid #C59B38; border-radius: 12px; padding: 1.3rem; }
 .modal-actions { display: flex; gap: 0.6rem; margin-top: 1rem; }
 .modal-actions button:first-child { background: #C62828; color: #FFFFFF; border-color: #C59B38; font-weight: 700; }
@@ -890,10 +1140,10 @@ html[data-view] .boot-tab-visible.expert-only { display: block; }
     <div class="boot-identity">
       <svg id="saint-wordmark" class="vyaz-wordmark" viewBox="0 0 730 210" role="img" aria-label="SAINT">
         <title>SAINT</title>
-        <path class="wm-crimson" d="M138 34 H48 L34 48 V88 L48 102 H120 L134 116 V166 L120 182 H28"
-              fill="none" stroke-width="24" stroke-linecap="square" stroke-linejoin="miter"/>
-        <rect class="wm-gold" x="140" y="22" width="8" height="26"/>
-        <rect class="wm-gold" x="20" y="168" width="8" height="26"/>
+        <path class="wm-crimson" d="M136 46 L114 26 H54 L36 44 V82 L54 98 H118 L138 116 V164 L120 182 H52 L34 164"
+              fill="none" stroke-width="23" stroke-linecap="square" stroke-linejoin="miter"/>
+        <rect class="wm-gold" x="130" y="18" width="8" height="20" transform="rotate(35 134 28)"/>
+        <rect class="wm-gold" x="24" y="160" width="8" height="20" transform="rotate(35 28 170)"/>
         <path class="wm-ink" d="M178 182 V58 L228 22 L278 58 V182"
               fill="none" stroke-width="23" stroke-linecap="square" stroke-linejoin="miter"/>
         <rect class="wm-gold" x="190" y="114" width="76" height="13"/>
@@ -930,6 +1180,7 @@ html[data-view] .boot-tab-visible.expert-only { display: block; }
   <button type="button" role="tab" data-boot-tab="models" aria-selected="false">Models</button>
   <button type="button" role="tab" data-boot-tab="engines" aria-selected="false">Engines (42-engine catalog)</button>
   <button type="button" role="tab" data-boot-tab="memory" aria-selected="false">Memory Slider</button>
+  <button type="button" role="tab" data-boot-tab="share" aria-selected="false">Share / Import</button>
   <button type="button" role="tab" data-boot-tab="technical" aria-selected="false">Technical Details</button>
 </nav>
 
@@ -963,6 +1214,91 @@ html[data-view] .boot-tab-visible.expert-only { display: block; }
     <button type="button" id="show-engines-btn" class="secondary-btn">Open 42-engine catalog</button>
   </div>
   <details class="ascend-raw"><summary>Ascend Summary text</summary><pre id="ascend-summary-text">Press ASCEND to build the live machine summary.</pre></details>
+</section>
+
+<section class="card tuning-studio" id="tuning-studio-card" aria-label="Interactive Tuning Studio">
+  <h2>Tuning Studio (live interactive preview)</h2>
+  <p class="muted">Move any slider or selector to re-render the budget, slowdown cliff and layer split graphs instantly in your browser. Preview only: nothing is applied or launched until you explicitly confirm elsewhere.</p>
+  <div class="studio-grid">
+    <div class="studio-control">
+      <label for="studio-cap">Memory Cap (GiB) <output id="studio-cap-val" for="studio-cap">16.0 GiB</output></label>
+      <input type="range" id="studio-cap" min="4" max="64" step="0.5" value="16">
+    </div>
+    <div class="studio-control">
+      <label for="studio-context">Context Length <output id="studio-context-val" for="studio-context">8192 tokens</output></label>
+      <input type="range" id="studio-context" min="0" max="5" step="1" value="2" data-contexts="2048,4096,8192,16384,32768,65536">
+    </div>
+    <div class="studio-control">
+      <label for="studio-kv-quant">Quantization / Stock vs Opt-in</label>
+      <select id="studio-kv-quant" class="studio-select">
+        <option value="f16">Stock current quant + f16 KV (no output change)</option>
+        <option value="q8_0">Opt-in KV q8_0 (changes output)</option>
+        <option value="q4_0">Opt-in KV q4_0 (changes output)</option>
+        <option value="alt_q6k">Alternate weight quant Q6_K (changes output)</option>
+        <option value="alt_iq4nl">Alternate weight quant IQ4_NL (changes output)</option>
+      </select>
+    </div>
+    <div class="studio-control">
+      <label for="studio-gpu-layers">GPU / CPU Layer Split <output id="studio-gpu-val" for="studio-gpu-layers">32 GPU / 16 CPU</output></label>
+      <input type="range" id="studio-gpu-layers" min="0" max="48" step="1" value="20">
+    </div>
+  </div>
+  <div class="boot-badges" style="justify-content:flex-start">
+    <span id="studio-badge" class="pill badge-stock">Stock (no output change)</span>
+    <span id="studio-ssd-status" class="pill">SSD spill: checking</span>
+  </div>
+  <h3>VRAM / RAM / SSD Spill Budget</h3>
+  <svg id="studio-budget-svg" class="studio-graph" viewBox="0 0 640 120" role="img" aria-label="VRAM RAM and SSD spill budget bar"></svg>
+  <h3>Context-vs-Quant Slowdown Cliff</h3>
+  <svg id="studio-cliff-svg" class="studio-graph" viewBox="0 0 640 220" role="img" aria-label="Context versus quant slowdown cliff curve"></svg>
+  <h3>GPU / CPU Split and SSD Spill Status</h3>
+  <svg id="studio-split-svg" class="studio-graph" viewBox="0 0 640 110" role="img" aria-label="GPU and CPU layer split indicator"></svg>
+  <p id="studio-plain"></p>
+  <div class="output-columns" style="margin-top:0.4rem">
+    <div class="output-col stock-col"><h3>Pros</h3><ul id="studio-pros" class="pros-cons-list"></ul></div>
+    <div class="output-col optin-col"><h3>Cons</h3><ul id="studio-cons" class="pros-cons-list"></ul></div>
+  </div>
+  <details id="studio-tech"><summary>Technical explanation</summary><p id="studio-tech-body" class="muted"></p></details>
+</section>
+
+<section class="card" id="share-card" aria-label="Offline setup sharing and safe import">
+  <h2>Share Setup Offline (SAINT1) and Safe Import</h2>
+  <p class="muted">Zero-internet sharing: encode this build as a compact checksummed SAINT1-... code with a scannable QR code. Stock weights stay default and every changes-output option stays explicit.</p>
+  <label><input type="checkbox" id="share-hw-check"> Include my PC hardware specs (GPU/VRAM/RAM/OS)</label>
+  <p class="muted" style="margin:0.3rem 0">Unchecked by default. Even when checked, Saint never includes file paths, usernames or hostnames.</p>
+  <div class="ascend-actions" style="margin-top:0.4rem">
+    <button type="button" id="share-generate-btn" class="secondary-btn">Generate SAINT1 Code &amp; QR</button>
+    <button type="button" id="share-copy-btn" class="secondary-btn">Copy SAINT1 Code</button>
+  </div>
+  <textarea id="share-code-out" readonly placeholder="SAINT1-... code appears here"></textarea>
+  <div id="share-qr-box"></div>
+  <div class="proof-actions">
+    <button type="button" id="share-dl-svg" class="secondary-btn">Download Shareable Proof Card (SVG)</button>
+    <button type="button" id="share-dl-png" class="secondary-btn">Download Shareable Proof Card (PNG)</button>
+  </div>
+  <p id="share-status" class="muted" aria-live="polite"></p>
+
+  <hr style="border:0;border-top:1px solid var(--line);margin:1.2rem 0">
+  <h3>Import a SAINT1 Build (inspect only, never auto-applies)</h3>
+  <p class="muted">Paste a friend's SAINT1-... code below. Saint verifies the checksum, runs anti-nuke checks and compares Imported Build vs Safe for Your Machine before anything touches your preview.</p>
+  <textarea id="import-code-in" placeholder="Paste SAINT1-... code here"></textarea>
+  <div class="ascend-actions">
+    <button type="button" id="import-run-btn" class="secondary-btn">Inspect Imported Build</button>
+  </div>
+  <div id="import-result" class="hidden">
+    <h3>Plain-English Build Inspector</h3>
+    <pre id="import-plain-text"></pre>
+    <h3>Imported Build vs Safe for Your Machine</h3>
+    <table id="import-compare-table"><thead><tr><th>Setting</th><th>Imported Build</th><th>Safe for Your Machine</th></tr></thead><tbody id="import-compare-body"></tbody></table>
+    <div id="import-confirm-wrap" style="margin-top:0.8rem">
+      <label><input type="checkbox" id="import-confirm-check"> I confirm loading the Safe Auto-Adapted Build into my local preview (does not launch or save).</label>
+    </div>
+    <div id="import-output-confirm-wrap" class="hidden" style="margin-top:0.4rem">
+      <label><input type="checkbox" id="import-output-confirm-check"> This build contains "changes output" options. I separately confirm that I understand and accept changed model output.</label>
+    </div>
+    <p><button type="button" id="import-load-preview-btn" class="secondary-btn" disabled>Load Safe Build into Preview</button></p>
+    <p id="import-status" class="muted"></p>
+  </div>
 </section>
 </div>
 
@@ -1587,8 +1923,49 @@ html[data-view] .boot-tab-visible.expert-only { display: block; }
   var bctx = borderCanvas.getContext("2d");
   var lastBorderMs = 0;
   var cCrimson = hexRgb(PAL.crimson), cGold = hexRgb(PAL.gold), cInk = hexRgb(PAL.ink);
+  var reduceMotionQuery = (window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null);
+  function prefersReducedMotion() { return !!(reduceMotionQuery && reduceMotionQuery.matches); }
+  var borderCache = { w: 0, h: 0, light: null, img: null, stripMasks: null, stripOffsets: null };
+
+  function borderBitAt(x, y, w, h, B) {
+    if (x < B && y < B) { return CORNER[y].charAt(x) === "1" ? 1 : 0; }
+    if (x >= w - B && y < B) { return CORNER[y].charAt(w - 1 - x) === "1" ? 1 : 0; }
+    if (x < B && y >= h - B) { return CORNER[h - 1 - y].charAt(x) === "1" ? 1 : 0; }
+    if (x >= w - B && y >= h - B) { return CORNER[h - 1 - y].charAt(w - 1 - x) === "1" ? 1 : 0; }
+    if (y < B) { return HORIZ[y].charAt(((x - B) % 64 + 64) % 64) === "1" ? 1 : 0; }
+    if (y >= h - B) { return HORIZ[h - 1 - y].charAt(((x - B) % 64 + 64) % 64) === "1" ? 1 : 0; }
+    if (x < B) { return HORIZ[x].charAt(((y - B) % 64 + 64) % 64) === "1" ? 1 : 0; }
+    return HORIZ[w - 1 - x].charAt(((y - B) % 64 + 64) % 64) === "1" ? 1 : 0;
+  }
+
+  function ensureBorderCache(w, h, B, light) {
+    if (borderCache.img && borderCache.w === w && borderCache.h === h && borderCache.light === light) {
+      return;
+    }
+    var rects = [
+      [0, 0, w, B], [0, h - B, w, h], [0, B, B, h - B], [w - B, B, w, h - B]
+    ];
+    var masks = [], offsets = [], total = 0;
+    for (var r = 0; r < rects.length; r++) {
+      var rc = rects[r], sw = rc[2] - rc[0], sh = rc[3] - rc[1];
+      var m = new Uint8Array(sw * sh);
+      for (var yy = 0; yy < sh; yy++) {
+        for (var xx = 0; xx < sw; xx++) {
+          m[yy * sw + xx] = borderBitAt(rc[0] + xx, rc[1] + yy, w, h, B);
+        }
+      }
+      offsets.push({ rect: rc, mask: m, base: total, stride: sw });
+      total += sw * sh;
+      masks.push(m);
+    }
+    var packed = new ImageData(w, h);
+    var data = packed.data, i;
+    for (i = 0; i < w * h; i++) { data[i * 4 + 3] = 255; }
+    borderCache = { w: w, h: h, B: B, light: light, img: packed, strips: offsets, band: (light ? [0xe8, 0xe1, 0xd3] : [0x24, 0x20, 0x1d]) };
+  }
 
   function drawDitherBorder(now) {
+    if (prefersReducedMotion()) { now = 0; }
     if (now - lastBorderMs < 80 || document.hidden) { return; }
     lastBorderMs = now;
     var w = window.innerWidth, h = window.innerHeight;
@@ -1597,27 +1974,18 @@ html[data-view] .boot-tab-visible.expert-only { display: block; }
     }
     var B = 28;
     if (w <= 2 * B || h <= 2 * B) { return; }
-    var img = bctx.createImageData(w, h), data = img.data;
     var light = root.dataset.theme === "light";
-    var band = light ? [0xe8, 0xe1, 0xd3] : [0x24, 0x20, 0x1d];
+    ensureBorderCache(w, h, B, light);
+    var data = borderCache.img.data, band = borderCache.band;
     function put(x, y, rgb) {
       var i = (y * w + x) * 4;
-      data[i] = rgb[0]; data[i + 1] = rgb[1]; data[i + 2] = rgb[2]; data[i + 3] = 255;
+      data[i] = rgb[0]; data[i + 1] = rgb[1]; data[i + 2] = rgb[2];
     }
-    function bitAt(x, y) {
-      if (x < B && y < B) { return CORNER[y].charAt(x) === "1" ? 1 : 0; }
-      if (x >= w - B && y < B) { return CORNER[y].charAt(w - 1 - x) === "1" ? 1 : 0; }
-      if (x < B && y >= h - B) { return CORNER[h - 1 - y].charAt(x) === "1" ? 1 : 0; }
-      if (x >= w - B && y >= h - B) { return CORNER[h - 1 - y].charAt(w - 1 - x) === "1" ? 1 : 0; }
-      if (y < B) { return HORIZ[y].charAt(x % 64) === "1" ? 1 : 0; }
-      if (y >= h - B) { return HORIZ[h - 1 - y].charAt(x % 64) === "1" ? 1 : 0; }
-      if (x < B) { return HORIZ[x].charAt((y - B) % 64) === "1" ? 1 : 0; }
-      return HORIZ[w - 1 - x].charAt((y - B) % 64) === "1" ? 1 : 0;
-    }
-    function paintRect(x0, y0, x1, y1) {
-      for (var y = y0; y < y1; y++) {
-        for (var x = x0; x < x1; x++) {
-          if (bitAt(x, y) === 1) {
+    for (var s = 0; s < borderCache.strips.length; s++) {
+      var st = borderCache.strips[s], rc = st.rect, m = st.mask;
+      for (var y = rc[1], yy = 0; y < rc[3]; y++, yy++) {
+        for (var x = rc[0], xx = 0; x < rc[2]; x++, xx++) {
+          if (m[yy * st.stride + xx] === 1) {
             var th = (BAYER4[y & 3][x & 3] + 0.5) / 16.0;
             var wave = 0.5 + 0.5 * Math.sin((x + y) * 0.05 - now * 0.0016);
             var v = 0.62 * th + 0.38 * wave;
@@ -1628,11 +1996,7 @@ html[data-view] .boot-tab-visible.expert-only { display: block; }
         }
       }
     }
-    paintRect(0, 0, w, B);
-    paintRect(0, h - B, w, h);
-    paintRect(0, B, B, h - B);
-    paintRect(w - B, B, w, h - B);
-    bctx.putImageData(img, 0, 0);
+    bctx.putImageData(borderCache.img, 0, 0);
   }
 
   var angelCanvas = document.getElementById("angel-emblem-canvas");
@@ -1764,16 +2128,9 @@ html[data-view] .boot-tab-visible.expert-only { display: block; }
   var knotCanvas = document.getElementById("celtic-knot-bar");
   var kctx = knotCanvas.getContext("2d");
   var KNOTS = 16;
-  var knotTarget = 0.2, knotCurrent = 0.2;
-  var outwardOrder = [];
-  for (var k = 0; k < KNOTS; k++) { outwardOrder.push(k); }
-  outwardOrder.sort(function (a, b) {
-    return Math.abs(a - (KNOTS - 1) / 2) - Math.abs(b - (KNOTS - 1) / 2) || a - b;
-  });
+  var knotTarget = 0.0, knotCurrent = 0.0;
   var weaveRank = [];
-  for (var rankIdx = 0; rankIdx < outwardOrder.length; rankIdx++) {
-    weaveRank[outwardOrder[rankIdx]] = rankIdx;
-  }
+  for (var k = 0; k < KNOTS; k++) { weaveRank.push(k); }
 
   function ellipsePath(ctx, x, y, rx, ry) {
     ctx.beginPath();
@@ -1808,7 +2165,12 @@ html[data-view] .boot-tab-visible.expert-only { display: block; }
   }
 
   function drawKnotBar(now) {
-    knotCurrent += (knotTarget - knotCurrent) * 0.14;
+    if (prefersReducedMotion() || Math.abs(knotTarget - knotCurrent) > 0.99) {
+      knotCurrent = knotTarget;
+    } else {
+      knotCurrent += (knotTarget - knotCurrent) * 0.14;
+      if (Math.abs(knotTarget - knotCurrent) < 0.001) { knotCurrent = knotTarget; }
+    }
     var dpr = window.devicePixelRatio || 1;
     var cssW = knotCanvas.clientWidth || 960, cssH = 88;
     if (knotCanvas.width !== Math.round(cssW * dpr)) {
@@ -1845,18 +2207,25 @@ html[data-view] .boot-tab-visible.expert-only { display: block; }
 
   function tick(now) {
     drawDitherBorder(now);
-    drawAngel(now);
+    drawAngel(prefersReducedMotion() ? 0 : now);
     drawKnotBar(now);
-    window.requestAnimationFrame(tick);
+    if (!prefersReducedMotion()) { window.requestAnimationFrame(tick); }
   }
   window.requestAnimationFrame(tick);
+  if (reduceMotionQuery && reduceMotionQuery.addEventListener) {
+    reduceMotionQuery.addEventListener("change", function () {
+      if (!prefersReducedMotion()) { window.requestAnimationFrame(tick); }
+      else { lastBorderMs = 0; drawDitherBorder(0); drawAngel(0); drawKnotBar(0); }
+    });
+  }
 
   var TAB_CARDS = {
     overview: ["plan-card"],
     models: ["hardware-card", "idle-card"],
     engines: ["engine-catalog-card", "bench-card"],
     memory: ["memory-card", "basalt-knobs-card"],
-    technical: ["os-card", "profile-slow-card", "roofline-card", "cliff-replay-card", "gpu-card", "export-card"]
+    technical: ["os-card", "profile-slow-card", "roofline-card", "cliff-replay-card", "gpu-card", "export-card"],
+    share: []
   };
   var allTabCards = [];
   Object.keys(TAB_CARDS).forEach(function (k) { allTabCards = allTabCards.concat(TAB_CARDS[k]); });
@@ -1878,6 +2247,10 @@ html[data-view] .boot-tab-visible.expert-only { display: block; }
     if (ascPanel) {
       ascPanel.classList.toggle("boot-tab-hidden", name !== "overview");
     }
+    var studioPanel = document.getElementById("tuning-studio-card");
+    if (studioPanel) { studioPanel.classList.toggle("boot-tab-hidden", name !== "overview"); }
+    var sharePanel = document.getElementById("share-card");
+    if (sharePanel) { sharePanel.classList.toggle("boot-tab-hidden", !(name === "overview" || name === "share")); }
   }
   window.setBootTab = setBootTab;
   window.saintBootAfterView = function (mode) {
@@ -1888,6 +2261,10 @@ html[data-view] .boot-tab-visible.expert-only { display: block; }
       }
       var ascPanel = document.getElementById("ascend-summary-card");
       if (ascPanel) { ascPanel.classList.remove("boot-tab-hidden"); }
+      var studioP = document.getElementById("tuning-studio-card");
+      if (studioP) { studioP.classList.remove("boot-tab-hidden"); }
+      var shareP = document.getElementById("share-card");
+      if (shareP) { shareP.classList.remove("boot-tab-hidden"); }
       var tabBtns = document.querySelectorAll("[data-boot-tab]");
       for (var i = 0; i < tabBtns.length; i++) { tabBtns[i].setAttribute("aria-selected", "false"); }
     } else {
@@ -1931,6 +2308,14 @@ html[data-view] .boot-tab-visible.expert-only { display: block; }
     modalResult.textContent = ""; modal.classList.remove("hidden");
   });
   document.getElementById("apply-cancel-btn").addEventListener("click", closeModal);
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key === "Escape" && modal && !modal.classList.contains("hidden")) { closeModal(); }
+  });
+  if (modal) {
+    modal.addEventListener("click", function (ev) {
+      if (ev.target === modal) { closeModal(); }
+    });
+  }
   modalCheck.addEventListener("change", function () { modalConfirm.disabled = !modalCheck.checked; });
   modalConfirm.addEventListener("click", function () {
     if (!modalCheck.checked) { return; }
@@ -1984,6 +2369,21 @@ html[data-view] .boot-tab-visible.expert-only { display: block; }
     document.getElementById("stock-list").innerHTML = (c.stock_points || []).map(function (s) { return "<li>" + escHtml(s) + "</li>"; }).join("");
     document.getElementById("optin-list").innerHTML = (c.changes_output_points || []).map(function (s) { return "<li>" + escHtml(s) + "</li>"; }).join("");
     document.getElementById("ascend-summary-text").textContent = d.ascend_summary || d.summary || "";
+    if (c.vram_gib) { studioBase.vramGib = c.vram_gib; }
+    if (c.ram_gib) { studioBase.ramGib = c.ram_gib; }
+    if (c.model_size_gib) { studioBase.sizeGib = c.model_size_gib; }
+    if (c.gpu_layers !== null && c.gpu_layers !== undefined && c.cpu_layers !== undefined) {
+      var tot = Number(c.gpu_layers) + Number(c.cpu_layers);
+      if (tot > 0) { studioBase.totalLayers = tot; }
+      document.getElementById("studio-gpu-layers").max = String(tot);
+      document.getElementById("studio-gpu-layers").value = String(Math.max(0, Math.min(tot, Number(c.gpu_layers))));
+    }
+    if (c.engine && document.getElementById("studio-kv-quant")) { studioBase.engine = c.engine; }
+    if (c.cap_gib !== null && c.cap_gib !== undefined) {
+      document.getElementById("studio-cap").max = String(Math.max(64, Math.ceil(c.cap_gib * 1.5)));
+      document.getElementById("studio-cap").value = String(c.cap_gib);
+    }
+    updateStudio();
   }
 
   function runAscend() {
@@ -1992,13 +2392,13 @@ html[data-view] .boot-tab-visible.expert-only { display: block; }
     setBootTab("overview");
     var btn = document.getElementById("ascend-run");
     btn.disabled = true; btn.textContent = "WEAVING ASCEND...";
-    knotTarget = 0.08;
+    knotTarget = 0.0;
     var status = document.getElementById("knot-status-line");
     status.textContent = "0/25 - starting Ascend checks";
     pollTimer = window.setInterval(function () {
       fetch("/api/ascend-progress").then(function (r) { return r.json(); }).then(function (p) {
         if (p && typeof p.done === "number" && p.total) {
-          knotTarget = Math.max(0.06, Math.min(0.97, (p.done / p.total) * 0.97));
+          knotTarget = Math.max(0.0, Math.min(0.99, p.done / p.total));
           status.textContent = p.done + "/" + p.total + " - " + (p.label || "checking");
         }
       }).catch(function () {});
@@ -2009,22 +2409,333 @@ html[data-view] .boot-tab-visible.expert-only { display: block; }
       if (pollTimer) { window.clearInterval(pollTimer); pollTimer = null; }
       if (!d.ok) {
         status.textContent = "Ascend unavailable: " + (d.error || "request failed");
-        knotTarget = 0.12;
+        knotTarget = 0.0;
       } else {
         knotTarget = 1.0;
+        knotCurrent = 1.0;
         renderAscend(d);
-        var st = (d.steps || []).length || 25;
-        status.textContent = st + "/" + st + " - complete; knot weave finished";
+        var st = (d.progress && d.progress.total) || 25;
+        status.textContent = st + "/" + st + " - complete";
       }
     }).catch(function (e) {
       if (pollTimer) { window.clearInterval(pollTimer); pollTimer = null; }
       status.textContent = "Ascend request failed: " + e;
-      knotTarget = 0.12;
+      knotTarget = 0.0;
     }).then(function () {
       ascendRunning = false; btn.disabled = false; btn.textContent = "ASCEND";
     });
   }
   document.getElementById("ascend-run").addEventListener("click", runAscend);
+
+  // Interactive Tuning Studio (local instant math, zero page reload)
+  var STUDIO_CONTEXTS = [2048, 4096, 8192, 16384, 32768, 65536];
+  var studioBase = { vramGib: 16, ramGib: 32, sizeGib: 20, totalLayers: 48, engine: "llama.cpp" };
+  function studioKvGib(ctx, kvType) {
+    var scale = kvType === "q8_0" ? 0.53 : (kvType === "q4_0" ? 0.28 : 1.0);
+    return ctx * 131072.0 * scale / 1073741824.0;
+  }
+  function currentStudioModel() {
+    var cap = parseFloat(document.getElementById("studio-cap").value) || 16;
+    var ctxIdx = parseInt(document.getElementById("studio-context").value, 10) || 0;
+    ctxIdx = Math.max(0, Math.min(STUDIO_CONTEXTS.length - 1, ctxIdx));
+    var ctx = STUDIO_CONTEXTS[ctxIdx];
+    var mode = document.getElementById("studio-kv-quant").value;
+    var total = studioBase.totalLayers || 48;
+    var gSlider = document.getElementById("studio-gpu-layers");
+    gSlider.max = String(total);
+    var gpuL = parseInt(gSlider.value, 10);
+    if (isNaN(gpuL)) { gpuL = Math.min(total, 32); }
+    gpuL = Math.max(0, Math.min(total, gpuL));
+    var cpuL = total - gpuL;
+    var kvType = (mode === "q8_0" || mode === "q4_0") ? mode : "f16";
+    var wScale = mode === "alt_q6k" ? (6.56 / 4.85) : (mode === "alt_iq4nl" ? (4.5 / 4.85) : 1.0);
+    var changes = mode !== "f16";
+    var sizeG = studioBase.sizeGib * wScale;
+    var gpuW = sizeG * (gpuL / Math.max(1, total));
+    var cpuW = sizeG - gpuW;
+    var kvG = studioKvGib(ctx, kvType);
+    var vramUsed = gpuW + kvG + 1.2;
+    var ramUsed = Math.min(cap, cpuW + 3.0);
+    var ssdSpill = Math.max(0, cpuW - Math.max(0, cap - 3.0));
+    var vramLim = studioBase.vramGib * 0.92;
+    var ssdActive = ssdSpill > 0.05 || vramUsed > studioBase.vramGib;
+    var baseSpeed = 48.0, curve = [], sweet = null;
+    for (var i = 0; i < STUDIO_CONTEXTS.length; i++) {
+      var c = STUDIO_CONTEXTS[i], need = gpuW + studioKvGib(c, kvType) + 1.2, spd;
+      if (need <= vramLim) { spd = baseSpeed * (1 - 0.002 * (c / 1024)); sweet = c; }
+      else { spd = Math.max(0.4, baseSpeed * Math.pow(vramLim / need, 2) * 0.55); }
+      curve.push({ context: c, est_tps: spd, past_cliff: need > vramLim });
+    }
+    var curSpd = curve[ctxIdx].est_tps;
+    return {
+      cap: cap, ctx: ctx, ctxIdx: ctxIdx, mode: mode, kvType: kvType,
+      gpuL: gpuL, cpuL: cpuL, total: total, changes: changes,
+      vramUsed: vramUsed, ramUsed: ramUsed, ssdSpill: ssdSpill, ssdActive: ssdActive,
+      curve: curve, sweet: sweet, curSpd: curSpd, vramLim: vramLim
+    };
+  }
+
+  function renderStudioSvgs(m) {
+    var vTot = Math.max(1, studioBase.vramGib), rTot = Math.max(4, Math.min(m.cap, studioBase.ramGib));
+    var vPct = Math.min(100, (m.vramUsed / vTot) * 100), rPct = Math.min(100, (m.ramUsed / Math.max(1, m.cap)) * 100);
+    var sPct = Math.min(100, (m.ssdSpill / Math.max(1, m.vramUsed)) * 100);
+    var bSvg = '<rect width="640" height="120" fill="transparent"/>';
+    bSvg += '<text x="14" y="24" fill="#C59B38" font-size="13">VRAM: ' + m.vramUsed.toFixed(1) + ' / ' + studioBase.vramGib.toFixed(1) + ' GiB</text>';
+    bSvg += '<rect x="14" y="32" width="600" height="16" rx="4" fill="#3d352a"/><rect x="14" y="32" width="' + (600 * vPct / 100).toFixed(1) + '" height="16" rx="4" fill="' + (m.vramUsed > studioBase.vramGib ? "#C62828" : "#C59B38") + '"/>';
+    bSvg += '<text x="14" y="68" fill="#C59B38" font-size="13">RAM (cap): ' + m.ramUsed.toFixed(1) + ' / ' + m.cap.toFixed(1) + ' GiB</text>';
+    bSvg += '<rect x="14" y="76" width="600" height="16" rx="4" fill="#3d352a"/><rect x="14" y="76" width="' + (600 * rPct / 100).toFixed(1) + '" height="16" rx="4" fill="#7c9ec4"/><rect x="' + (14 + 600 * rPct / 100).toFixed(1) + '" y="76" width="' + (600 * sPct / 100).toFixed(1) + '" height="16" rx="4" fill="#C62828"/>';
+    bSvg += '<text x="14" y="110" fill="#b9b1a3" font-size="11">Red segment = SSD spill (' + m.ssdSpill.toFixed(1) + ' GiB); KV f16/quant cache included in VRAM bar</text>';
+    document.getElementById("studio-budget-svg").innerHTML = bSvg;
+
+    var left = 52, right = 610, top = 20, bottom = 180;
+    var maxSpd = 55.0;
+    var pts = m.curve.map(function (p, i) {
+      var x = left + (right - left) * (i / (m.curve.length - 1));
+      var y = bottom - (bottom - top) * Math.min(1, p.est_tps / maxSpd);
+      return [x, y];
+    });
+    var pathD = pts.map(function (p, i) { return (i ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1); }).join(" ");
+    var cSvg = '<line x1="' + left + '" y1="' + top + '" x2="' + left + '" y2="' + bottom + '" stroke="#b9b1a3" stroke-width="1.5"/>';
+    cSvg += '<line x1="' + left + '" y1="' + bottom + '" x2="' + right + '" y2="' + bottom + '" stroke="#b9b1a3" stroke-width="1.5"/>';
+    cSvg += '<text x="8" y="26" fill="#b9b1a3" font-size="10">tok/s est</text>';
+    cSvg += '<path d="' + pathD + '" fill="none" stroke="#C59B38" stroke-width="3"/>';
+    for (var j = 0; j < STUDIO_CONTEXTS.length; j++) {
+      var cx = left + (right - left) * (j / (STUDIO_CONTEXTS.length - 1));
+      cSvg += '<text x="' + (cx - 14) + '" y="197" fill="#b9b1a3" font-size="10">' + STUDIO_CONTEXTS[j] + '</text>';
+      if (m.curve[j].past_cliff) { cSvg += '<circle cx="' + pts[j][0] + '" cy="' + pts[j][1] + '" r="3" fill="#C62828"/>'; }
+    }
+    if (m.sweet !== null) {
+      var sIdx = STUDIO_CONTEXTS.indexOf(m.sweet);
+      if (sIdx >= 0) { cSvg += '<circle id="studio-sweet-marker" cx="' + pts[sIdx][0] + '" cy="' + pts[sIdx][1] + '" r="7" fill="#C59B38" stroke="#fff" stroke-width="2"/><text x="' + (pts[sIdx][0] - 26) + '" y="' + (pts[sIdx][1] - 12) + '" fill="#C59B38" font-size="10">sweet spot</text>'; }
+    }
+    cSvg += '<circle id="studio-op-marker" cx="' + pts[m.ctxIdx][0] + '" cy="' + pts[m.ctxIdx][1] + '" r="7" fill="#C62828" stroke="#fff" stroke-width="2"/><text x="' + Math.min(520, Math.max(50, pts[m.ctxIdx][0] - 30)) + '" y="' + Math.max(14, pts[m.ctxIdx][1] - 14) + '" fill="#F3EFE6" font-size="11">current</text>';
+    document.getElementById("studio-cliff-svg").innerHTML = cSvg;
+
+    var gpuW = 560 * (m.gpuL / Math.max(1, m.total)), cpuW = 560 - gpuW;
+    var sSvg = '<rect x="40" y="18" width="' + gpuW.toFixed(1) + '" height="34" fill="#C59B38"/><rect x="' + (40 + gpuW).toFixed(1) + '" y="18" width="' + cpuW.toFixed(1) + '" height="34" fill="#7c9ec4"/>';
+    sSvg += '<text x="44" y="40" fill="#161616" font-size="13" font-weight="bold">' + m.gpuL + ' GPU</text>';
+    sSvg += '<text x="' + Math.min(540, 46 + gpuW).toFixed(1) + '" y="40" fill="#161616" font-size="13" font-weight="bold">' + m.cpuL + ' CPU</text>';
+    sSvg += '<text x="40" y="76" fill="' + (m.ssdActive ? "#ff8080" : "#C59B38") + '" font-size="13">' + escHtml(m.ssdActive ? ("SSD spill ACTIVE: about " + m.ssdSpill.toFixed(1) + " GiB streamed cold from SSD (SSD-bound decode)") : "SSD spill: not active (fits within VRAM + RAM budget)") + '</text>';
+    document.getElementById("studio-split-svg").innerHTML = sSvg;
+  }
+
+  function updateStudio() {
+    var m = currentStudioModel();
+    document.getElementById("studio-cap-val").textContent = m.cap.toFixed(1) + " GiB";
+    document.getElementById("studio-context-val").textContent = m.ctx + " tokens";
+    document.getElementById("studio-gpu-val").textContent = m.gpuL + " GPU / " + m.cpuL + " CPU";
+    var badge = document.getElementById("studio-badge");
+    badge.textContent = m.changes ? "changes output" : "Stock (no output change)";
+    badge.className = m.changes ? "pill badge-optin" : "pill badge-stock";
+    document.getElementById("studio-ssd-status").textContent = m.ssdActive ? "SSD spill ACTIVE" : "SSD spill: standby";
+    renderStudioSvgs(m);
+    var why, pros, cons;
+    if (m.kvType !== "f16") {
+      why = "KV cache " + m.kvType + " shrinks cached attention bytes per token so higher contexts or more GPU layers stay inside VRAM before hitting the offload cliff.";
+      pros = ["Cuts KV memory use to delay CPU or SSD offloading at long context."];
+      cons = ["Changes output (labeled opt-in), and may slightly shift token choices."];
+    } else if (m.mode !== "f16") {
+      why = "Alternate weight quant " + (m.mode === "alt_q6k" ? "Q6_K" : "IQ4_NL") + " changes weight file size per layer, shifting the GPU/CPU balance point.";
+      pros = ["Lets you compare quality or size trade-offs directly against stock."];
+      cons = ["Changes output because it uses a different weight quantization file."];
+    } else {
+      why = "Stock current quant with f16 KV keeps weights and attention cache at default precision; sliders only trade placement, context and RAM budget.";
+      pros = ["No output-changing options enabled (stock weights, f16 KV).", "Context slider finds the sweet spot before the VRAM offload cliff."];
+      cons = ["f16 KV and heavier weights use more VRAM than quantized alternatives."];
+    }
+    why += " Memory cap " + m.cap.toFixed(1) + " GiB caps host RAM and changes GPU/CPU placement " + m.gpuL + "/" + m.cpuL + " keeps hot layers on the GPU when VRAM allows.";
+    if (m.ssdActive) {
+      why += " Because CPU weights exceed the RAM cache budget, BIG-MoE SSD streaming is active and decode speed is SSD-bound (unmeasured) until benchmarked, not the warm-cache number.";
+      cons.push("SSD streaming from disk sharply lowers decode tok/s on cold experts.");
+    }
+    pros.push("Estimated current point: " + m.curSpd.toFixed(1) + " tok/s (warm-cache estimate, not measured); sweet spot context " + (m.sweet || "none on VRAM") + ".");
+    cons.push("Pushing context or GPU layers past the curve cliff moves work to slower CPU RAM or SSD.");
+    document.getElementById("studio-plain").textContent = why;
+    document.getElementById("studio-pros").innerHTML = pros.map(function (s) { return "<li>" + escHtml(s) + "</li>"; }).join("");
+    document.getElementById("studio-cons").innerHTML = cons.map(function (s) { return "<li>" + escHtml(s) + "</li>"; }).join("");
+    document.getElementById("studio-tech-body").textContent = "VRAM used = gpu weights + KV (" + m.kvType + ") + 1.2 GiB compute = " + m.vramUsed.toFixed(2) + " GiB vs " + studioBase.vramGib.toFixed(1) + " GiB VRAM; RAM used = min(cap, cpu weights + 3 GiB) = " + m.ramUsed.toFixed(2) + " GiB; SSD spill = " + m.ssdSpill.toFixed(2) + " GiB. Curve penalizes need above 0.92 * VRAM quadratically.";
+    if (typeof window.saintStudioChanged === "function") { window.saintStudioChanged(); }
+  }
+  ["studio-cap", "studio-context", "studio-kv-quant", "studio-gpu-layers"].forEach(function (id) {
+    var el = document.getElementById(id);
+    if (el) {
+      el.addEventListener("input", updateStudio);
+      el.addEventListener("change", updateStudio);
+    }
+  });
+  updateStudio();
+
+  // Offline SAINT1 share + proof cards
+  var lastShareCode = "", lastShareSvg = "", lastShareProfile = null;
+  function studioShareProfile() {
+    var m = currentStudioModel();
+    return {
+      engine: "llama.cpp",
+      context_length: m.ctx,
+      gpu_layers: m.gpuL,
+      cpu_layers: m.cpuL,
+      memory_cap_gib: Math.round(m.cap * 100) / 100,
+      load_mode: m.ssdActive ? "mmap" : "auto",
+      kv_cache_k: m.kvType,
+      kv_cache_v: m.kvType,
+      quant_label: "Q4_K_M",
+      ssd_streaming: m.ssdActive,
+      stock_only: !m.changes,
+      opt_in_flags: []
+    };
+  }
+
+  function generateShareCode() {
+    var includeHw = document.getElementById("share-hw-check").checked === true;
+    var body = studioShareProfile();
+    body.include_hardware_specs = includeHw;
+    fetch("/api/share-encode", {
+      method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)
+    }).then(function (r) { return r.json(); }).then(function (d) {
+      if (!d.ok) { document.getElementById("share-status").textContent = "Share failed: " + (d.error || "refused"); return; }
+      lastShareCode = d.code; lastShareSvg = d.qr_svg; lastShareProfile = d.profile;
+      document.getElementById("share-code-out").value = d.code;
+      document.getElementById("share-qr-box").innerHTML = d.qr_svg;
+      document.getElementById("share-status").textContent = (d.changes_output ? "changes output" : "Stock weights (no output change)") + " | " + d.privacy_note;
+    }).catch(function (e) {
+      document.getElementById("share-status").textContent = "Share request failed: " + e;
+    });
+  }
+  window.saintStudioChanged = function () { generateShareCode(); };
+  document.getElementById("share-generate-btn").addEventListener("click", generateShareCode);
+  document.getElementById("share-hw-check").addEventListener("change", generateShareCode);
+  document.getElementById("share-copy-btn").addEventListener("click", function () {
+    var st = document.getElementById("share-status");
+    if (!lastShareCode) { generateShareCode(); }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(document.getElementById("share-code-out").value).then(function () {
+        st.textContent = "Copied SAINT1 code to clipboard. Share it offline however you like.";
+      }).catch(function () {
+        document.getElementById("share-code-out").select(); st.textContent = "Selected code above; press Ctrl+C or Cmd+C to copy.";
+      });
+    } else {
+      document.getElementById("share-code-out").select(); st.textContent = "Selected code above; press Ctrl+C or Cmd+C to copy.";
+    }
+  });
+
+  function downloadBlob(blob, filename) {
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url; a.download = filename;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
+  }
+
+  function proofSummaryLines() {
+    var p = lastShareProfile || studioShareProfile();
+    return [
+      "Engine: " + p.engine + "  |  Quant: " + p.quant_label,
+      "Context: " + p.context_length + " tokens  |  Split: " + p.gpu_layers + " GPU / " + p.cpu_layers + " CPU",
+      "Memory cap: " + p.memory_cap_gib + " GiB  |  Load mode: -lm " + p.load_mode,
+      "KV cache: " + p.kv_cache_k + "/" + p.kv_cache_v + "  |  SSD streaming: " + (p.ssd_streaming ? "on" : "off"),
+      "Output status: " + (lastShareProfile && p.stock_only === false ? "changes output" : "Stock weights (no output change)"),
+      "Checksum: " + (lastShareCode ? lastShareCode.slice(-8) : ""),
+      "Offline SAINT1 code - no paths, usernames or hostnames included."
+    ];
+  }
+
+  document.getElementById("share-dl-svg").addEventListener("click", function () {
+    if (!lastShareCode || !lastShareSvg) { generateShareCode(); }
+    var vb = (lastShareSvg.match(/viewBox="0 0 (\d+) (\d+)"/) || ["", 300, 300]);
+    var inner = lastShareSvg.replace(/^[\s\S]*?<svg[^>]*>/, "").replace(/<\/svg>\s*$/, "");
+    var lines = proofSummaryLines(), textParts = "";
+    for (var i = 0; i < lines.length; i++) {
+      textParts += '<text x="50" y="' + (110 + i * 34) + '" fill="#F3EFE6" font-family="sans-serif" font-size="19">' + escHtml(lines[i]) + '</text>';
+    }
+    var svgNs = "http:" + "//www.w3.org/2000/svg";
+    var svg = '<svg xmlns="' + svgNs + '" width="1000" height="980" viewBox="0 0 1000 980">'
+      + '<rect width="1000" height="980" fill="#1e1c1a"/><rect x="20" y="20" width="960" height="940" fill="none" stroke="#C59B38" stroke-width="5"/>'
+      + '<text x="50" y="72" fill="#C59B38" font-family="serif" font-size="32" font-weight="bold">Saint Offline Build Proof Card</text>'
+      + textParts
+      + '<svg x="265" y="400" width="470" height="470" viewBox="0 0 ' + vb[1] + ' ' + vb[2] + '">' + inner + '</svg></svg>';
+    downloadBlob(new Blob([svg], {type: "image/svg+xml"}), "saint-proof-card.svg");
+  });
+
+  document.getElementById("share-dl-png").addEventListener("click", function () {
+    if (!lastShareCode || !lastShareSvg) { generateShareCode(); }
+    var canvas = document.createElement("canvas");
+    canvas.width = 1000; canvas.height = 980;
+    var ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#1e1c1a"; ctx.fillRect(0, 0, 1000, 980);
+    ctx.strokeStyle = "#C59B38"; ctx.lineWidth = 5; ctx.strokeRect(20, 20, 960, 940);
+    ctx.fillStyle = "#C59B38"; ctx.font = "bold 32px serif";
+    ctx.fillText("Saint Offline Build Proof Card", 50, 72);
+    ctx.fillStyle = "#F3EFE6"; ctx.font = "19px sans-serif";
+    var lines = proofSummaryLines();
+    for (var i = 0; i < lines.length; i++) { ctx.fillText(lines[i], 50, 110 + i * 34); }
+    var img = new Image();
+    img.onload = function () {
+      ctx.drawImage(img, 265, 400, 470, 470);
+      var a = document.createElement("a");
+      a.href = canvas.toDataURL("image/png"); a.download = "saint-proof-card.png";
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    };
+    img.setAttribute("src", "data:image/svg+xml;charset=utf-8," + encodeURIComponent(lastShareSvg));
+  });
+
+  // Import inspector (never auto-applies or launches)
+  var lastImportReport = null;
+  function syncImportButton() {
+    if (!lastImportReport) { return; }
+    var c1 = document.getElementById("import-confirm-check").checked;
+    var c2 = document.getElementById("import-output-confirm-check").checked;
+    var need2 = lastImportReport.changes_output === true;
+    document.getElementById("import-load-preview-btn").disabled = !(c1 && (!need2 || c2));
+  }
+  document.getElementById("import-run-btn").addEventListener("click", function () {
+    var code = document.getElementById("import-code-in").value.trim();
+    var box = document.getElementById("import-result");
+    box.classList.remove("hidden");
+    fetch("/api/share-import", {
+      method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({code: code})
+    }).then(function (r) { return r.json(); }).then(function (d) {
+      if (!d.ok) {
+        lastImportReport = null;
+        document.getElementById("import-plain-text").textContent = "Rejected by anti-nuke checks (nothing applied or launched): " + (d.error || "invalid code");
+        document.getElementById("import-compare-body").innerHTML = "";
+        document.getElementById("import-load-preview-btn").disabled = true;
+        document.getElementById("import-status").textContent = "";
+        return;
+      }
+      lastImportReport = d;
+      document.getElementById("import-plain-text").textContent = d.plain_text;
+      var rows = (d.comparison || []).map(function (row) {
+        return "<tr><td>" + escHtml(row.label) + "</td><td>" + escHtml(String(row.imported)) + "</td><td>" + escHtml(String(row.safe)) + "</td></tr>";
+      }).join("");
+      document.getElementById("import-compare-body").innerHTML = rows;
+      document.getElementById("import-confirm-check").checked = false;
+      document.getElementById("import-output-confirm-check").checked = false;
+      var outWrap = document.getElementById("import-output-confirm-wrap");
+      outWrap.classList.toggle("hidden", d.changes_output !== true);
+      document.getElementById("import-load-preview-btn").disabled = true;
+      document.getElementById("import-status").textContent = "Hazards flagged: " + (d.hazards || []).length + ". Explicit confirmation is required; nothing was applied or launched.";
+    }).catch(function (e) {
+      document.getElementById("import-plain-text").textContent = "Import request failed: " + e;
+    });
+  });
+  document.getElementById("import-confirm-check").addEventListener("change", syncImportButton);
+  document.getElementById("import-output-confirm-check").addEventListener("change", syncImportButton);
+  document.getElementById("import-load-preview-btn").addEventListener("click", function () {
+    if (!lastImportReport || document.getElementById("import-load-preview-btn").disabled) { return; }
+    var sp = lastImportReport.safe_profile;
+    document.getElementById("studio-cap").value = String(sp.memory_cap_gib);
+    var idx = STUDIO_CONTEXTS.indexOf(Number(sp.context_length));
+    document.getElementById("studio-context").value = String(idx >= 0 ? idx : 2);
+    var kvMode = sp.kv_cache_k === "q8_0" ? "q8_0" : (sp.kv_cache_k === "q4_0" ? "q4_0" : "f16");
+    document.getElementById("studio-kv-quant").value = kvMode;
+    document.getElementById("studio-gpu-layers").max = String(sp.gpu_layers + sp.cpu_layers || sp.gpu_layers);
+    document.getElementById("studio-gpu-layers").value = String(sp.gpu_layers);
+    studioBase.totalLayers = sp.gpu_layers + sp.cpu_layers || sp.gpu_layers;
+    updateStudio();
+    setBootTab("overview");
+    document.getElementById("import-status").textContent = "Loaded Safe Auto-Adapted Build into local preview only. Nothing was saved, applied or launched.";
+  });
+  generateShareCode();
 })();
 </script>
 </body>
@@ -2150,8 +2861,27 @@ def _make_handler(deps):
                 out = {"ok": True}
                 out.update(snap)
                 self._json(200, out)
-            elif path == "/api/export-results":
-                self._error(405, "export-results takes a POST")
+            elif path == "/api/tuning-preview":
+                params = {k: v[-1] for k, v in parse_qs(parsed.query).items() if v}
+                try:
+                    prev = tuning_preview(params, local_hw=_local_hw_for_deps(deps))
+                except ValueError as e:
+                    self._error(400, str(e))
+                    return
+                out = {"ok": True}
+                out.update(prev)
+                self._json(200, out)
+            elif path == "/api/share-encode":
+                query = parse_qs(parsed.query)
+                include_q = (query.get("include_hardware_specs") or ["false"])[-1].lower() in ("1", "true", "yes")
+                try:
+                    out = encode_share_response({"include_hardware_specs": include_q}, _local_hw_for_deps(deps))
+                except ValueError as e:
+                    self._error(400, str(e))
+                    return
+                self._json(200, out)
+            elif path in ("/api/share-import", "/api/export-results"):
+                self._error(405, "%s takes a POST" % path)
             else:
                 self._error(404, "unknown path")
 
@@ -2172,6 +2902,26 @@ def _make_handler(deps):
                 return
             if path == "/api/basalt-knobs":
                 self._basalt_knob_post()
+                return
+            if path in ("/api/share-encode", "/api/share-import", "/api/tuning-preview"):
+                data = self._read_json_body()
+                if data is None:
+                    return
+                try:
+                    if path == "/api/share-encode":
+                        out = encode_share_response(data, _local_hw_for_deps(deps))
+                    elif path == "/api/share-import":
+                        out = import_share_response(data, _local_hw_for_deps(deps))
+                    else:
+                        prev = tuning_preview(data, local_hw=_local_hw_for_deps(deps))
+                        out = dict({"ok": True}, **prev)
+                except ValueError as e:
+                    self._error(400, str(e))
+                    return
+                except Exception as e:
+                    self._error(500, "%s failed: %s" % (path, e))
+                    return
+                self._json(200, out)
                 return
             if path != "/api/export-results":
                 self._error(404, "unknown path")

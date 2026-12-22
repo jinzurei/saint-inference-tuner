@@ -151,6 +151,9 @@ SPEED_BASIS_MEASURED = "verified (short measured check)"
 # MoE offload plan with no record.
 SPEED_BAR_RESULT_GLOB = "SPEED-BAR-RESULT-*.md"
 NO_MEASURED_SPEED = "no measured speed for this machine yet"
+SSD_MOE_SPEED_LABEL = (
+    "SSD-bound (unmeasured; warm-cache upper bound only, real SSD spill "
+    "decode is much lower until benchmarked)")
 
 
 def _repo_root():
@@ -376,6 +379,8 @@ def model_facts_from_gguf(path, parse=None):
             "loop": {"start": loop["start"], "end": loop["end"],
                      "count": loop["count"]},
             "kv": _kv_facts(meta),
+            "file_type": meta.get("general.file_type"),
+            "quant_label": gguf_bytes.quant_for_file(str(path), parse=parse),
         }
     expert_layers = dict((idx, gguf_bytes._merge_ranges(rs))
                          for idx, rs in per_layer.items())
@@ -401,6 +406,8 @@ def model_facts_from_gguf(path, parse=None):
         "loop": {"start": loop["start"], "end": loop["end"],
                  "count": loop["count"]},
         "kv": _kv_facts(meta),
+        "file_type": meta.get("general.file_type"),
+        "quant_label": gguf_bytes.quant_for_file(str(path), parse=parse),
     }
 
 
@@ -798,7 +805,7 @@ SSD_MOE_LAY = {
 SSD_MOE_OS_NOTES = (
     "Linux: mmap uses the kernel page cache and evicts cold pages under "
     "memory pressure; cgroup MemoryMax or systemd scope limits can force "
-    "eviction sooner, and --mmap avoids O_DIRECT alignment constraints.",
+    "eviction sooner, and -lm mmap avoids O_DIRECT alignment constraints.",
     "Windows: llama.cpp maps the file with memory-mapped I/O through the "
     "NTFS cache manager and standby list; Windows memory compression and "
     "the pagefile (C:\\pagefile.sys) can add stalls or grow the storage "
@@ -955,7 +962,7 @@ def ssd_moe_plan(facts, vram_total_mib=None, cap_gib=None,
     nvme_bound_tps = ((nvme_bw_gbs * 1e9) / (ssd_read_gib_per_tok * GIB)
                       if ssd_read_gib_per_tok > 0 else None)
 
-    flags = ["--mmap"]
+    flags = ["-lm", "mmap"]
     if moe:
         flags += ["--n-cpu-moe", str(n_cpu_moe)]
     flags += ["-ngl", str(ngl), "-c", str(ctx), "-ctk", "f16", "-ctv", "f16"]
@@ -992,6 +999,7 @@ def ssd_moe_plan(facts, vram_total_mib=None, cap_gib=None,
     return {
         "model": facts.get("name"),
         "model_path": path_label,
+        "expected_speed_label": SSD_MOE_SPEED_LABEL,
         "active": bool(auto_triggered or explicit_goal or explicit_flag),
         "auto_triggered": auto_triggered,
         "explicit": bool(explicit_goal or explicit_flag),
@@ -1028,7 +1036,8 @@ def ssd_moe_plan(facts, vram_total_mib=None, cap_gib=None,
         },
         "mmap": {
             "enabled": True,
-            "flag": "--mmap",
+            "flag": "-lm mmap",
+            "load_mode": "mmap",
             "page_cache_budget_gib": round(page_cache_budget_gib, 2),
             "ram_cached_expert_gib": round(ram_cached_expert_gib, 2),
             "ssd_spill_gib": round(ssd_spill_gib, 2),
@@ -1090,8 +1099,9 @@ def ssd_moe_plan(facts, vram_total_mib=None, cap_gib=None,
             "KV quant option q8_0 (flags -ctk q8_0 -ctv q8_0) saves %.2f GiB "
             "KV memory but changes output; opt-in only, never default."
             % (kv_gib - kv_q8_gib),
-            "If your llama.cpp build uses -lm mmap instead of the --mmap "
-            "switch, pass -lm mmap; Saint never launches it for you.",
+            "Load mode uses the verified -lm mmap (--load-mode mmap) flag "
+            "accepted by installed llama-server, never the legacy bare mmap "
+            "switch; Saint never launches it for you.",
         ],
     }
 
@@ -1116,7 +1126,7 @@ def render_ssd_moe(plan_dict, technical=False):
             sp["n_gpu_moe_layers"], sp["n_cpu_moe"], sp["cpu_moe_layers"], sp["ngl"]))
     else:
         lines.append("  non-MoE note: this layout uses -ngl %s dense GPU layers (CPU MoE flags are for MoE models only)" % sp["ngl"])
-    lines.append("  mmap / cold-expert split: --mmap on; RAM page cache can hold about %.2f GiB of %.2f GiB CPU-resident weights (%d%%), leaving about %.2f GiB streamed cold from SSD" % (
+    lines.append("  mmap / cold-expert split: -lm mmap on; RAM page cache can hold about %.2f GiB of %.2f GiB CPU-resident weights (%d%%), leaving about %.2f GiB streamed cold from SSD" % (
         mp["ram_cached_expert_gib"], mp["ram_cached_expert_gib"] + mp["ssd_spill_gib"],
         int(round(100.0 * mp["page_cache_share"])), mp["ssd_spill_gib"]))
     lines.append("  KV cache: %s, %.2f GiB at context %d (stock default, changes_output False); opt-in q8_0 KV saves memory but %s" % (
@@ -1174,7 +1184,8 @@ def plan(facts, vram_total_mib, cap_gib, bandwidths=None,
         context=requested_context, goal=goal, big_moe=big_moe)
     ctxq_block = balance_context_quant(
         facts, vram_mib=vram_total_mib, cap_gib=cap_gib,
-        ram_mib=total_ram_mib, context=requested_context)
+        ram_mib=total_ram_mib, context=requested_context,
+        current_quant=facts.get("quant_label"))
     if active_share is None:
         active_share = facts.get("active_share") or 1.0
     if _is_dense_facts(facts):
@@ -1466,9 +1477,12 @@ def render_plan(plan_dict, technical=False):
     # cost-model estimate is never printed when no record exists. A record
     # for a different setup (measured on this machine for the bar layout)
     # is printed on its own line, never used as the plan's own speed.
+    ssd_active = bool((plan_dict.get("ssd_moe") or {}).get("active"))
     offload = bool(top.get("cpu_layers")) or bool(top.get("streamed"))
     measured = plan_dict.get("measured_speed")
-    if offload:
+    if ssd_active:
+        lines.append("  expected speed: %s" % SSD_MOE_SPEED_LABEL)
+    elif offload:
         lines.append("  expected speed: %s" % NO_MEASURED_SPEED)
     elif top.get("est_tps") is not None:
         lines.append("  expected speed: about %s tok/s (%s)"
