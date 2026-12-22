@@ -610,11 +610,17 @@ def encode_share_response(data=None, local_hw=None):
     code = share_profile.encode_profile(base, include_hardware_specs=include_hw, hardware=hw_in)
     decoded = share_profile.decode_profile(code)
     co = share_profile.profile_changes_output(decoded)
-    return {
+    qr_note = None
+    try:
+        svg = share_profile.qr_svg(code, ecc="L")
+    except ValueError as exc:
+        svg = None
+        qr_note = "QR omitted: %s. Copy the SAINT1 code text instead." % exc
+    resp = {
         "ok": True,
         "code": code,
         "profile": decoded,
-        "qr_svg": share_profile.qr_svg(code, ecc="L"),
+        "qr_svg": svg,
         "changes_output": co,
         "stock_label": ("changes output" if co else "stock weights (no output change)"),
         "include_hardware_specs": include_hw,
@@ -626,6 +632,9 @@ def encode_share_response(data=None, local_hw=None):
         "applied": False,
         "launched": False,
     }
+    if qr_note:
+        resp["qr_note"] = qr_note
+    return resp
 
 
 def import_share_response(data=None, local_hw=None):
@@ -643,7 +652,11 @@ def import_share_response(data=None, local_hw=None):
         raise ValueError("provide a non-empty SAINT1-... code string in 'code'")
     report = share_profile.inspect_profile(code.strip(), local_hw=local_hw)
     report["code"] = code.strip()
-    report["qr_svg"] = share_profile.qr_svg(code.strip(), ecc="L")
+    try:
+        report["qr_svg"] = share_profile.qr_svg(code.strip(), ecc="L")
+    except ValueError as exc:
+        report["qr_svg"] = None
+        report["qr_note"] = "QR omitted: %s. Copy the SAINT1 code text instead." % exc
     report["ok"] = True
     report["written"] = False
     report["applied"] = False
@@ -1960,7 +1973,15 @@ html[data-view] .boot-tab-visible.expert-only { display: block; }
     }
     var packed = new ImageData(w, h);
     var data = packed.data, i;
-    for (i = 0; i < w * h; i++) { data[i * 4 + 3] = 255; }
+    for (i = 0; i < w * h; i++) { data[i * 4 + 3] = 0; }
+    for (var r = 0; r < rects.length; r++) {
+      var rr = rects[r];
+      for (var ry = rr[1]; ry < rr[3]; ry++) {
+        for (var rx = rr[0]; rx < rr[2]; rx++) {
+          data[(ry * w + rx) * 4 + 3] = 255;
+        }
+      }
+    }
     borderCache = { w: w, h: h, B: B, light: light, img: packed, strips: offsets, band: (light ? [0xe8, 0xe1, 0xd3] : [0x24, 0x20, 0x1d]) };
   }
 
@@ -1979,7 +2000,7 @@ html[data-view] .boot-tab-visible.expert-only { display: block; }
     var data = borderCache.img.data, band = borderCache.band;
     function put(x, y, rgb) {
       var i = (y * w + x) * 4;
-      data[i] = rgb[0]; data[i + 1] = rgb[1]; data[i + 2] = rgb[2];
+      data[i] = rgb[0]; data[i + 1] = rgb[1]; data[i + 2] = rgb[2]; data[i + 3] = 255;
     }
     for (var s = 0; s < borderCache.strips.length; s++) {
       var st = borderCache.strips[s], rc = st.rect, m = st.mask;
@@ -2548,7 +2569,8 @@ html[data-view] .boot-tab-visible.expert-only { display: block; }
       why += " Because CPU weights exceed the RAM cache budget, BIG-MoE SSD streaming is active and decode speed is SSD-bound (unmeasured) until benchmarked, not the warm-cache number.";
       cons.push("SSD streaming from disk sharply lowers decode tok/s on cold experts.");
     }
-    pros.push("Estimated current point: " + m.curSpd.toFixed(1) + " tok/s (warm-cache estimate, not measured); sweet spot context " + (m.sweet || "none on VRAM") + ".");
+    var curPointLabel = m.ssdActive ? "SSD-bound estimate, unmeasured; real SSD spill decode is much lower" : "warm-cache estimate, not measured";
+    pros.push("Estimated current point: " + m.curSpd.toFixed(1) + " tok/s (" + curPointLabel + "); sweet spot context " + (m.sweet || "none on VRAM") + ".");
     cons.push("Pushing context or GPU layers past the curve cliff moves work to slower CPU RAM or SSD.");
     document.getElementById("studio-plain").textContent = why;
     document.getElementById("studio-pros").innerHTML = pros.map(function (s) { return "<li>" + escHtml(s) + "</li>"; }).join("");

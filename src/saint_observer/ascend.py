@@ -1904,17 +1904,29 @@ def _offer_launch(plan, args, out, engine_path=None, input_fn=None):
         print("OS launch differences: %s" % (launch.get("os_note") or ""), file=out)
         return False
 
-    launch_argv = list(launch.get("argv") or [])
-    if not launch_argv:
+    raw_argv = list(launch.get("argv") or [])
+    if not raw_argv:
         print("Launch skipped: no launch command was built.", file=out)
         return False
+    mem_cap = plan.get("memory_cap") or {}
+    cap_active = bool(launch.get("memory_cap_active")) or (
+        mem_cap.get("cap_gib") is not None and float(mem_cap.get("cap_gib")) > 0
+        and mem_cap.get("active") is not False)
+    if cap_active:
+        launch_argv = list(launch.get("scoped_argv") or launch.get("capped_argv")
+                          or ascend_summary.scoped_argv_for(plan, raw_argv))
+    else:
+        launch_argv = raw_argv
     try:
         from saint_observer import engines
         kind = engines.by_name(launch.get("engine")).kind
     except Exception:
         kind = "binary"
-    if kind != "python" or os.path.basename(launch_argv[0]) == os.path.basename(found):
-        launch_argv[0] = found
+    engine_idx = 0
+    if launch_argv[0] == "systemd-run" and raw_argv[0] in launch_argv:
+        engine_idx = launch_argv.index(raw_argv[0])
+    if kind != "python" or os.path.basename(launch_argv[engine_idx]) == os.path.basename(found):
+        launch_argv[engine_idx] = found
     exact_command = ascend_summary.format_command(launch_argv, os_name=plan.get("os"))
 
     answer = _ask_yes_no("Launch now? y/N", out, input_fn=input_fn)
