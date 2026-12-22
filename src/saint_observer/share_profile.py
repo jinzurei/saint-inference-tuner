@@ -47,6 +47,12 @@ OPT_IN_FLAG_ARGV = {
 ALLOWED_OPT_IN_FLAG_KEYS = tuple(sorted(OPT_IN_FLAG_ARGV))
 CHANGES_OUTPUT_OPT_IN = frozenset({"kv_q8_0", "kv_q4_0", "spec_ngram_mod"})
 
+MOE_PLACEMENT_NOTE = (
+    "Stock weights and f16 KV stay unchanged, but placing MoE expert layers "
+    "on CPU (--n-cpu-moe) can change greedy output versus stock llama.cpp "
+    "defaults because CPU and GPU floating-point accumulation order differs."
+)
+
 CORE_KEYS = (
     "engine", "context_length", "gpu_layers", "cpu_layers", "memory_cap_gib",
     "load_mode", "kv_cache_k", "kv_cache_v", "quant_label", "ssd_streaming",
@@ -689,14 +695,16 @@ def inspect_profile(profile_or_code, local_hw=None):
     safe, adjustments = adapt_to_hardware(raw_p, hw)
 
     changes_output = profile_changes_output(p)
-    stock_label = ("changes output (opt-in levers active)" if changes_output
-                   else "stock weights and KV f16 (no output change)")
+    moe = is_moe_profile(p)
+    stock_label = (
+        "changes output (opt-in levers active)" if changes_output
+        else ("stock weights and KV f16 (CPU MoE placement can change greedy output)"
+              if moe else "stock weights and KV f16 (stock quant and KV precision)"))
     flags = profile_to_flags(p)
     safe_flags = profile_to_flags(safe)
 
     kv_gib = kv_gib_estimate(p["context_length"], p["kv_cache_k"], p["kv_cache_v"])
     size_gib = p.get("size_gib")
-    moe = is_moe_profile(p)
     if moe and total_layers > 0:
         nonexpert_gpu, _, gpu_exp_gib, cpu_exp_gib = _moe_weight_estimates(
             p, total_layers, p["cpu_layers"])
@@ -775,8 +783,8 @@ def inspect_profile(profile_or_code, local_hw=None):
         ("opt_in_flags", "Opt-in flag keys", ", ".join(p["opt_in_flags"]) or "(none)",
          ", ".join(safe["opt_in_flags"]) or "(none)"),
         ("changes_output", "Output status",
-         "changes output" if changes_output else "stock (no output change)",
-         "changes output" if profile_changes_output(safe) else "stock (no output change)"),
+         "changes output" if changes_output else "stock weights and f16 KV",
+         "changes output" if profile_changes_output(safe) else "stock weights and f16 KV"),
     ]
     comparison = [{"field": k, "label": label, "imported": imp, "safe": saf}
                   for k, label, imp, saf in comparison_fields]
@@ -798,11 +806,14 @@ def inspect_profile(profile_or_code, local_hw=None):
         % (p["context_length"], p["load_mode"], _fmt_kv_pair(p["kv_cache_k"], p["kv_cache_v"])),
     ]
     if not changes_output:
-        pros.append("Keeps stock weights and f16 KV so model output is not intentionally changed.")
+        pros.append("Keeps stock weights and f16 KV unchanged; CPU MoE expert placement can still shift greedy output."
+                    if moe else "Keeps stock weights and f16 KV so model output is not intentionally changed.")
     cons = [
         "Moving layers between GPU and CPU changes speed and can add CPU offload overhead.",
         "Estimates here are planning math, not measured tokens per second on your machine.",
     ]
+    if moe:
+        cons.append("Placing MoE experts on CPU (--n-cpu-moe) can change greedy output versus stock llama.cpp defaults (GPU vs CPU float order).")
     if p["ssd_streaming"]:
         cons.append("SSD streaming reads cold experts from disk and can drop decode speed sharply.")
 
@@ -825,6 +836,8 @@ def inspect_profile(profile_or_code, local_hw=None):
             p["memory_cap_gib"])),
         "Exact flags and parameters: %s" % " ".join(flags),
         "Output status: %s." % stock_label,
+        (MOE_PLACEMENT_NOTE if moe else
+         "Stock weights and KV f16 stay unchanged; exact token identity is never assumed without a paired check."),
         ("Estimated memory footprint on this machine: about %.2f GiB VRAM (weights plus KV plus compute) and about %.2f GiB RAM working set plus bounded page cache (%.2f GiB of CPU expert file pages stream from SSD through mmap on page-cache misses; mmap pages are reclaimable, so they do not all have to fit in RAM at once)."
          % (vram_need_gib, ram_need_gib, mmap_spill_gib)
          if mmap_moe else
@@ -1542,7 +1555,10 @@ def cmd_share(args, out=None, err=None, local_hw=None, sensor=None):
     lines = [
         "Saint offline setup share (SAINT1) - zero network, share by copy or QR:",
         code,
-        "Stock / output label: %s" % ("changes output (opt-in settings present)" if changes_output else "stock weights and f16 KV (no output change)"),
+        "Stock / output label: %s" % (
+            "changes output (opt-in settings present)" if changes_output
+            else ("stock weights and f16 KV (CPU MoE placement can change greedy output)"
+                  if is_moe_profile(decoded) else "stock weights and f16 KV")),
         "Privacy: %s" % ("PC hardware summary included by explicit opt-in (never paths, usernames or hostnames)." if include_hw else "Privacy-first: no PC hardware specs, file paths, usernames or hostnames included."),
         "Import on another machine: saint import %s" % code,
         "Why it helps: packs one allowlisted build recipe into a checksummed code you can copy or scan offline.",

@@ -355,11 +355,13 @@ def _web_ascend_payload(params=None, dirs=None):
             "changes_output": False,
         }
 
+    from . import share_profile as _sp_card
     stock_points = [
-        "Stock weights (%s) and KV f16: exact same output (changes output: no)." % cur_quant,
+        "Stock weights (%s) and KV f16: weight and KV precision unchanged." % cur_quant,
         "Placement %s GPU / %s CPU layers at context %s tokens uses stock weights only."
         % (gpu_layers if gpu_layers is not None else "?",
            cpu_layers if cpu_layers is not None else "?", split_context or "?"),
+        _sp_card.MOE_PLACEMENT_NOTE,
     ]
     cap_gib = cap_info.get("cap_gib") or af.get("cap_gib")
     if cap_gib is not None:
@@ -522,9 +524,10 @@ def tuning_preview(params=None, local_hw=None):
     pros = []
     cons = []
     if kv_mode == "f16":
-        why_parts.append("Stock f16 KV cache keeps attention values at full precision so tokens are unchanged.")
-        pros.append("No intentional change to model output (stock weights and f16 KV).")
+        why_parts.append("Stock f16 KV cache keeps attention values at full precision.")
+        pros.append("Stock weights and f16 KV stay unchanged in precision.")
         cons.append("Uses more VRAM than quantized KV at long contexts.")
+        cons.append(share_profile.MOE_PLACEMENT_NOTE)
     elif kv_mode in ("q8_0", "q4_0"):
         why_parts.append("Quantized KV cache (%s) stores each cached token in fewer bytes so longer context or more GPU layers fit in VRAM, but it changes output." % kv_mode)
         pros.append("Saves KV memory (%.2f GiB at this context) to push the slowdown cliff further right." % kv_gib)
@@ -570,7 +573,7 @@ def tuning_preview(params=None, local_hw=None):
         "sweet_spot_context": sweet_ctx,
         "operating_point": {"context": ctx, "est_tps": round(cur_speed, 2)},
         "changes_output": changes_output,
-        "badge": ("changes output" if changes_output else "Stock (no output change)"),
+        "badge": ("changes output" if changes_output else "Stock (stock weights + f16 KV)"),
         "speed_label": speed_label,
         "why": " ".join(why_parts),
         "pros": pros,
@@ -622,7 +625,7 @@ def encode_share_response(data=None, local_hw=None):
         "profile": decoded,
         "qr_svg": svg,
         "changes_output": co,
-        "stock_label": ("changes output" if co else "stock weights (no output change)"),
+        "stock_label": ("changes output" if co else "stock weights and f16 KV (CPU MoE placement can change greedy output)"),
         "include_hardware_specs": include_hw,
         "privacy_note": (
             "Included GPU/VRAM/RAM/OS summary by explicit opt-in; never paths, usernames or hostnames."
@@ -1214,7 +1217,7 @@ html[data-view] .boot-tab-visible.expert-only { display: block; }
   </div>
   <div class="output-columns">
     <div class="output-col stock-col">
-      <h3>Stock (exact same output)</h3>
+      <h3>Stock weights + f16 KV</h3>
       <ul id="stock-list"><li>Stock weights with KV f16 (changes output: no).</li></ul>
     </div>
     <div class="output-col optin-col">
@@ -1244,7 +1247,7 @@ html[data-view] .boot-tab-visible.expert-only { display: block; }
     <div class="studio-control">
       <label for="studio-kv-quant">Quantization / Stock vs Opt-in</label>
       <select id="studio-kv-quant" class="studio-select">
-        <option value="f16">Stock current quant + f16 KV (no output change)</option>
+        <option value="f16">Stock current quant + f16 KV (stock weights; CPU MoE offload can change greedy output)</option>
         <option value="q8_0">Opt-in KV q8_0 (changes output)</option>
         <option value="q4_0">Opt-in KV q4_0 (changes output)</option>
         <option value="alt_q6k">Alternate weight quant Q6_K (changes output)</option>
@@ -1257,7 +1260,7 @@ html[data-view] .boot-tab-visible.expert-only { display: block; }
     </div>
   </div>
   <div class="boot-badges" style="justify-content:flex-start">
-    <span id="studio-badge" class="pill badge-stock">Stock (no output change)</span>
+    <span id="studio-badge" class="pill badge-stock">Stock (stock weights + f16 KV)</span>
     <span id="studio-ssd-status" class="pill">SSD spill: checking</span>
   </div>
   <h3>VRAM / RAM / SSD Spill Budget</h3>
@@ -2546,7 +2549,7 @@ html[data-view] .boot-tab-visible.expert-only { display: block; }
     document.getElementById("studio-context-val").textContent = m.ctx + " tokens";
     document.getElementById("studio-gpu-val").textContent = m.gpuL + " GPU / " + m.cpuL + " CPU";
     var badge = document.getElementById("studio-badge");
-    badge.textContent = m.changes ? "changes output" : "Stock (no output change)";
+    badge.textContent = m.changes ? "changes output" : "Stock (stock weights + f16 KV)";
     badge.className = m.changes ? "pill badge-optin" : "pill badge-stock";
     document.getElementById("studio-ssd-status").textContent = m.ssdActive ? "SSD spill ACTIVE" : "SSD spill: standby";
     renderStudioSvgs(m);
@@ -2618,7 +2621,7 @@ html[data-view] .boot-tab-visible.expert-only { display: block; }
       lastShareCode = d.code; lastShareSvg = d.qr_svg; lastShareProfile = d.profile;
       document.getElementById("share-code-out").value = d.code;
       document.getElementById("share-qr-box").innerHTML = d.qr_svg;
-      document.getElementById("share-status").textContent = (d.changes_output ? "changes output" : "Stock weights (no output change)") + " | " + d.privacy_note;
+      document.getElementById("share-status").textContent = (d.changes_output ? "changes output" : "Stock weights + f16 KV") + " | " + d.privacy_note;
     }).catch(function (e) {
       document.getElementById("share-status").textContent = "Share request failed: " + e;
     });
@@ -2655,7 +2658,7 @@ html[data-view] .boot-tab-visible.expert-only { display: block; }
       "Context: " + p.context_length + " tokens  |  Split: " + p.gpu_layers + " GPU / " + p.cpu_layers + " CPU",
       "Memory cap: " + p.memory_cap_gib + " GiB  |  Load mode: -lm " + p.load_mode,
       "KV cache: " + p.kv_cache_k + "/" + p.kv_cache_v + "  |  SSD streaming: " + (p.ssd_streaming ? "on" : "off"),
-      "Output status: " + (lastShareProfile && p.stock_only === false ? "changes output" : "Stock weights (no output change)"),
+      "Output status: " + (lastShareProfile && p.stock_only === false ? "changes output" : "Stock weights + f16 KV (CPU MoE placement can change greedy output)"),
       "Checksum: " + (lastShareCode ? lastShareCode.slice(-8) : ""),
       "Offline SAINT1 code - no paths, usernames or hostnames included."
     ];

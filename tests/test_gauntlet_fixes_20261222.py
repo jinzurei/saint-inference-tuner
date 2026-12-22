@@ -319,7 +319,8 @@ def test_studio_dense_full_offload_when_fits_vram():
     flags = s.flags()
     assert flags[flags.index("-ngl") + 1] == "36"
     assert "--n-cpu-moe" not in flags
-    assert s.output_badge() == "STOCK: exact same output"
+    assert s.output_badge() == terminal_studio.STOCK_BADGE
+    assert "exact same output" not in s.output_badge()
 
 
 def test_studio_dense_partial_offload_only_when_vram_requires_it():

@@ -447,7 +447,7 @@ def test_web_ui_dynamic_studio_controls_and_graphs_present():
     ):
         assert token in html, token
     opts = re.findall(r'<option value="([^"]+)">([^<]+)</option>', html)
-    assert any(v == "f16" and "no output change" in label for v, label in opts)
+    assert any(v == "f16" and "stock weights" in label and "no output change" not in label for v, label in opts)
     for val in ("q8_0", "q4_0", "alt_q6k"):
         assert any(v == val and "changes output" in label for v, label in opts)
 
@@ -456,7 +456,7 @@ def test_tuning_preview_math_and_backend_endpoint():
     hw = {"gpu_name": "Test GPU", "vram_gib": 16.0, "ram_gib": 32.0, "os_name": "linux"}
     stock = web_ui.tuning_preview({"kv_mode": "f16", "context_length": 8192, "gpu_layers": 20, "memory_cap_gib": 12}, local_hw=hw)
     optin = web_ui.tuning_preview({"kv_mode": "q8_0", "context_length": 32768, "gpu_layers": 40, "memory_cap_gib": 12}, local_hw=hw)
-    assert stock["changes_output"] is False and stock["badge"] == "Stock (no output change)"
+    assert stock["changes_output"] is False and stock["badge"] == "Stock (stock weights + f16 KV)"
     assert optin["changes_output"] is True and optin["badge"] == "changes output"
     assert stock["kv_gib"] != optin["kv_gib"]
     assert len(stock["cliff_curve"]) == 6 and stock["sweet_spot_context"] is not None

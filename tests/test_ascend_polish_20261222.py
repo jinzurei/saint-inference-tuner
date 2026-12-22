@@ -445,7 +445,8 @@ def test_boot_menu_html_assets_knot_canvas_and_safety():
     assert 'id="apply-modal"' in html and "confirm: true" in html
     for label in ("Overview / Ascend", "Models", "Engines", "Memory Slider", "Technical Details"):
         assert label in html
-    assert "Best of Saint" in html and "Stock (exact same output)" in html
+    assert "Best of Saint" in html and "Stock weights + f16 KV" in html
+    assert "exact same output" not in html
     assert 'Opt-in ("changes output")' in html
     assert "Dark Charcoal / Warm Parchment" in html and "--bg: #161616" in html
 

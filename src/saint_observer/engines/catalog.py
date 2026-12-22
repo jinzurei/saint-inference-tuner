@@ -11,12 +11,13 @@ per-model engines, plus the P17 additions from the Atomic Chat and
 LookAtMyQuant READMEs and the Buckwell patch, plus five explicit additions
 from the engine lineup, plus Ult v0.2 and the later catalog additions
 (26 general + 18 specialized = 44 catalog rows).
-Ult v0.2 and Qwengine 2.0 are explicit catalog/advice-only additions
-from the Dec 22 2026 pass: neither is live-benchmarked on Linux by
-Saint. Strata (v0.2.38, project-reported Meta Muse-Glimmer 1.5 30B support
-and earlier Mistral 5 Nano on 8 GB+ GPUs notes) and Basalt (0.9.0, Mistral 5
-Nano 95B on an RTX 5060 Ti 16 GB needing about 47 GB of system RAM for
-expert weights) carry reported-update notes that are not Saint live
+Ult v0.2 and Qwengine 2 (now bumped to v2.3, verified upstream) are explicit
+catalog/advice-only additions from the Dec 22 2026 pass: neither is
+live-benchmarked on Linux by Saint. Strata (v0.2.38, project-reported Meta
+Muse-Glimmer 1.5 30B support and earlier Mistral 5 Nano on 8 GB+ GPUs notes)
+and Basalt (now bumped to v0.10.0 with project-reported Muse Glimmer 1.5 30B
+support, alongside the 0.9.0 Mistral 5 Nano 95B report needing about 47 GB of
+system RAM) carry reported-update notes that are not Saint live
 measurements. Project Maya (v1.2.35) and LLM-SMDX are Dec 22 2026
 catalog/advice-only rows, not live-verified by Saint. TensorFold is
 refreshed to v1.4.8 (ashhart/TensorFold) as an advice-only row that is not
@@ -328,45 +329,69 @@ SPECIALIZED_ENGINES = (
               "known as Nerv)"),
     _row(
         "qwengine-2", SPECIALIZED, "specialized (catalog/advice-only)",
-        "Qwengine 2.0: NVIDIA-only, high-VRAM and big-GPU oriented "
-        "(RTX 3090 24 GB, 4090 24 GB, 5090 32 GB class); not aimed at "
-        "16 GB cards",
-        "upstream qwengine weight packs (exact 2.0 format list not "
+        "Qwengine 2.3: NVIDIA-only, high-VRAM and big-GPU oriented "
+        "(RTX 3090 24 GB with 2.2 SM86 MoE prefill NaN fix, 4090 24 GB, "
+        "5090 32 GB class); not aimed at 16 GB cards",
+        "upstream qwengine weight packs (exact 2.3 format list not "
         "verified by Saint)",
         "DFlash2 plus suffix cache (~40% suffix-cache hit rate on repeated "
-        "code, project-reported)",
-        "Qwengine 2.0 on high-VRAM NVIDIA cards (3090/4090/5090) running "
-        "repeated code or agent loops where suffix cache hits; NOT directly "
-        "comparable to 16 GB cards",
+        "code, project-reported); 2.3 continuous batching (--max-batch 1..8, "
+        "default 1 unchanged); 2.2 multi-turn prefix cache reuse fixes",
+        "Qwengine 2.3 on high-VRAM NVIDIA cards (3090/4090/5090) running "
+        "repeated code, agent loops or concurrent batched requests; NOT "
+        "directly comparable to 16 GB cards",
         "https://github.com/satellitedown/qwengine",
-        note="Qwengine 2.0 is catalog/advice-only and not live-benchmarked on "
-             "Linux by Saint. NVIDIA-only and big-GPU oriented (3090/4090/"
-             "5090): its speed numbers are not directly comparable to 16 GB "
-             "cards. The ~40% suffix-cache hit rate on repeated code is "
-             "project-reported, so gains shrink on fresh or non-repeating "
-             "prompts. " + QWENGINE_GUARD),
+        note="Qwengine v2.3 (released 2026-12-22, superseding v2.2 from "
+             "2026-12-20) is catalog/advice-only and not live-benchmarked "
+             "by Saint. Verified upstream 2.3 notes: continuous batching "
+             "(--max-batch 1..8, host-RAM KV spill via QWENGINE_KV_SPILL_MB) "
+             "and opt-in FP8/NVFP4 QSA indexer block keys (--idx-keys "
+             "bf16|fp8|fp4, default bf16; project-reported 50% fp8 / 72% "
+             "fp4 QSA indexer VRAM cut). Verified 2.2 notes: RTX 3090/3090 "
+             "Ti (SM86) MoE prefill NaN fix, native Windows build fix, "
+             "multi-turn prefix cache reuse fixes, and Anthropic "
+             "/v1/messages vision. NVIDIA-only and big-GPU oriented "
+             "(3090/4090/5090): speed numbers are project-reported and not "
+             "directly comparable to 16 GB cards; the ~40% suffix-cache hit "
+             "rate drops on fresh prompts. " + QWENGINE_GUARD),
     _row("basalt", SPECIALIZED, "community",
          "NVIDIA Blackwell (sm_120 consumer incl. RTX 5060 Ti 16 GB, sm_121 "
-         "Spark); Linux and Windows x64; experts in system RAM; optional "
-         "multi-GPU. Basalt 0.9.0 Mistral 5 Nano needs ~47 GB system RAM",
-         "own .basalt NVFP4 packs (GGUF mentioned in README); Basalt 0.9.0 "
-         "Mistral 5 Nano pack at huggingface.co/jesdga/Mistral-5-Nano-Basalt",
-         "DFlash2 auto-selected on Qwen4; Basalt 0.9.0 combines expert "
-         "offloading with speculative decoding on Mistral 5 Nano",
+         "Spark); Linux and Windows x64; experts in system RAM; Basalt "
+         "0.10.0 layer split (--gpu-mode split) over up to 8 cards on Muse "
+         "Glimmer and --gpu-mode peer up to 6 cards on Mistral 5 Nano. "
+         "Basalt 0.9.0 Mistral 5 Nano needs ~47 GB system RAM",
+         "own .basalt packs (format v2, v3 in parts); Basalt 0.10.0 Muse "
+         "Glimmer 1.5 30B pack (17.98 GiB) keeps Meta's NVFP4 release tensors "
+         "byte for byte (convert.py --verify); Basalt 0.9.0 Mistral 5 Nano "
+         "pack at huggingface.co/jesdga/Mistral-5-Nano-Basalt",
+         "DFlash2 auto-selected on Qwen4; Basalt 0.10.0 runs Meta's DFlash 2 "
+         "drafter on Muse Glimmer (--spec 16 default with drafter); "
+         "Mistral 5 Nano expert offloading with speculative decoding",
          "Blackwell cards (5070 Ti and up, 5090) for live-verified Qwen4 "
-         "packs; reported Basalt 0.9.0 Mistral 5 Nano (95B) at ~80 tok/s "
-         "chat / ~143 tok/s structured output on an RTX 5060 Ti 16 GB VRAM "
-         "(needs ~47 GB system RAM for expert weights)",
+         "packs; project-reported Basalt 0.10.0 Muse Glimmer 1.5 30B "
+         "(text, images, video, tools, up to 64 concurrent requests, "
+         "layer split up to 8 cards, Meta 4-bit KV cache --kv nvfp4) and "
+         "faster Mistral 5 Nano attention and drafter; earlier Basalt "
+         "0.9.0 reported Mistral 5 Nano (95B) at ~80 tok/s chat / ~143 "
+         "tok/s structured output on RTX 5060 Ti 16 GB (~47 GB system RAM)",
          "https://github.com/jesdga95/basalt",
          note="MIT; github.com/jesdga95/basalt. Live-verified on Saint (Laplace): "
               "Qwen4-35B-A3B NVFP4 and STQ packs. Catalog/advice-only, NOT "
-              "live-benchmarked by Saint: Basalt 0.9.0 running Mistral 5 Nano "
-              "(95B, pack huggingface.co/jesdga/Mistral-5-Nano-Basalt) at ~80 "
-              "tok/s chat and ~143 tok/s structured output on an RTX 5060 Ti "
-              "16 GB VRAM via expert offloading plus speculative decoding. "
-              "Honest caveat: requires ~47 GB of system RAM for expert "
-              "weights, so it will NOT fit in 14-16 GB RAM machines like "
-              "Laplace without huge swap (which would kill speed)."),
+              "live-benchmarked by Saint for Basalt v0.10.0 (released "
+              "2026-12-19, verified upstream): project-reported Muse Glimmer "
+              "1.5 30B support from a pack keeping Meta's NVFP4 release "
+              "weights byte for byte (so weights are Meta NVFP4, a different "
+              "file from GGUF), with text, images, video (--vision dynamic), "
+              "tools, Meta's DFlash 2 drafter, up to 64 requests at once, "
+              "layer split over up to 8 cards, and --kv nvfp4 (opt-in 4-bit "
+              "KV on 13 global layers, window rings stay f16); Mistral 5 "
+              "Nano attention and drafter run faster per project notes. "
+              "Earlier Basalt 0.9.0 Mistral 5 Nano figures (~80 tok/s chat, "
+              "~143 tok/s structured on RTX 5060 Ti 16 GB VRAM via expert "
+              "offloading plus speculative decoding) remain 0.9.0 project "
+              "reports. Honest caveat: that Mistral 5 Nano setup requires "
+              "~47 GB of system RAM for expert weights, so it will NOT fit "
+              "in 14-16 GB RAM machines like Laplace without huge swap."),
     _row("strata", SPECIALIZED, "specialized/community",
          "CUDA (5090 tested; a 16 GB tier exists); project-reported support "
          "across NVIDIA, AMD, Intel Arc and Apple Silicon for Meta Muse-Glimmer "
@@ -619,7 +644,11 @@ SPECIALIZED_ENGINES = (
 CATALOG = GENERAL_ENGINES + SPECIALIZED_ENGINES
 
 for _row_obj in CATALOG:
-    if _row_obj["name"] == "strata":
+    if _row_obj["name"] == "qwengine-2":
+        _row_obj["version"] = "v2.3"
+    elif _row_obj["name"] == "basalt":
+        _row_obj["version"] = "v0.10.0"
+    elif _row_obj["name"] == "strata":
         _row_obj["version"] = "v0.2.38"
     elif _row_obj["name"] == "project-maya":
         _row_obj["version"] = "v1.2.35"
@@ -802,8 +831,12 @@ UPDATE_METADATA = {
         "the catalog source is a GitHub search link",
         "https://github.com/search?q=Ult+v0.2+inference+engine&type=repositories"),
     "qwengine": _gh_meta("satellitedown/qwengine", "unpinned"),
-    "qwengine-2": _gh_meta("satellitedown/qwengine", "2.0"),
-    "basalt": _gh_meta("jesdga95/basalt", "0.9.0"),
+    "qwengine-2": _gh_meta(
+        "satellitedown/qwengine", "v2.3",
+        ("Advice only: v2.3 claims project-reported; never default abliterated weights.",)),
+    "basalt": _gh_meta(
+        "jesdga95/basalt", "v0.10.0",
+        ("Advice only: v0.10.0 claims project-reported, not measured by Saint.",)),
     "strata": _gh_meta("Niko1221/Strata", "v0.2.38"),
     "seppia": _gh_meta("sfumato-ai/seppia", "unpinned"),
     "tensorfold": _gh_meta(

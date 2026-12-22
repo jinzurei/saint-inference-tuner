@@ -766,7 +766,7 @@ def _engine_summary_lines(plan):
     where = launch.get("binary_path")
     state = ("installed: %s" % where) if where else "binary not found on PATH or known local paths"
     label = ("changes output (not a stock-weight default)" if pick.get("changes_output")
-             else "stock weights by default, no output change")
+             else "stock weights by default (weights unchanged)")
     lines.append("  Top engine: %s (%s; %s)" % (pick["name"], state, label))
     if pick.get("reason"):
         lines.append("  why this pick: %s" % pick["reason"])
@@ -789,7 +789,9 @@ def _placement_summary_lines(plan):
     cap_gib = cap.get("cap_gib") or af.get("cap_gib")
     cap_txt = ("%.1f GiB" % float(cap_gib)) if cap_gib is not None else "unknown"
     cur_q = ctxq.get("current_quant") or "current quant"
-    lines = ["Memory and placement (stock-weight defaults, lossless):"]
+    from saint_observer import share_profile as _sp
+    lines = ["Memory and placement (stock weights and f16 KV defaults):"]
+    lines.append("  Placement output note: " + _sp.MOE_PLACEMENT_NOTE)
     lines.append("  Memory cap: %s RAM budget for model weights (VRAM %s, total RAM %s, safe max %s)."
                  % (cap_txt, vram_txt, ram_txt, _fmt_opt_gib(cap.get("safe_max_gib"))))
     if af:
@@ -983,7 +985,7 @@ def render_summary(plan):
 
     lines.append("")
     lines.append("Why this plan helps: it combines model, OS and memory probes into one stock-safe setup instead of guessing flags one by one.")
-    lines.append("Pros: stock weights and KV f16 by default, lossless placement first, every opt-in change labeled, and rollback copies for applied files.")
+    lines.append("Pros: stock weights and KV f16 by default, stock-weight placement first (greedy output can still vary with --n-cpu-moe), every opt-in change labeled, and rollback copies for applied files.")
     lines.append("Cons: speed and fit figures are estimates until measured on your engine build; SSD streaming and CPU offload can be much slower than pure VRAM.")
     n_ok = plan.get("n_available", 0)
     n_un = plan.get("n_unavailable", 0)

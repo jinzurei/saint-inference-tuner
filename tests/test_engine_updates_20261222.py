@@ -6,6 +6,7 @@ directories and are never deleted. Tokens are checked for non-disclosure.
 import io
 import json
 import socket
+import time
 import urllib.error
 import urllib.request
 from unittest import mock
@@ -20,6 +21,7 @@ ALLOWED_STATUSES = {
     engine_updates.STATUS_UPDATE_AVAILABLE,
     engine_updates.STATUS_CATALOG_BEHIND,
     engine_updates.STATUS_UNAVAILABLE,
+    engine_updates.STATUS_RATE_LIMITED,
     engine_updates.STATUS_NO_CHECK,
     engine_updates.STATUS_UNPINNED,
     engine_updates.STATUS_NO_RELEASES,
@@ -81,6 +83,14 @@ def test_metadata_covers_every_catalog_engine_and_no_dosa_row():
     assert tf_meta["kind"] == "github"
     assert tf_meta["release_url"] == "https://github.com/ashhart/TensorFold/releases"
     assert catalog.UPDATE_METADATA["localai"]["repo"] == "mudler/LocalAI"
+    qw2_meta = catalog.UPDATE_METADATA["qwengine-2"]
+    assert qw2_meta["baseline"] == "v2.3"
+    assert qw2_meta["catalog_version"] == "v2.3"
+    assert qw2_meta["repo"] == "satellitedown/qwengine"
+    basalt_meta = catalog.UPDATE_METADATA["basalt"]
+    assert basalt_meta["baseline"] == "v0.10.0"
+    assert basalt_meta["catalog_version"] == "v0.10.0"
+    assert basalt_meta["repo"] == "jesdga95/basalt"
     assert not any("dosa" in n.lower() for n in catalog.UPDATE_METADATA)
     assert all("DoSA" in n for n in catalog.UPDATE_METADATA["sglang"]["notes"])
 
@@ -270,15 +280,18 @@ def test_cache_hit_ttl_refresh_and_xdg_cache_home(tmp_path, monkeypatch):
     assert r5["cache_path"] == str(expected_cache)
 
 
-@pytest.mark.parametrize("failure,expect_fragment", [
-    (urllib.error.URLError("network unreachable"), "offline"),
-    (socket.timeout("timed out"), "timed out"),
-    (_http_error("https://api.github.com", 429), "rate limit"),
+@pytest.mark.parametrize("failure,expected_status,expect_fragment", [
+    (urllib.error.URLError("network unreachable"), "offline/unavailable", "offline"),
+    (socket.timeout("timed out"), "offline/unavailable", "timed out"),
+    (_http_error("https://api.github.com", 429,
+                 hdrs={"X-RateLimit-Reset": "1798000000"}),
+     "rate-limited", "rate limit"),
     (_http_error("https://api.github.com", 403, hdrs={"X-RateLimit-Remaining": "0"},
-                 body=b'{"message": "API rate limit exceeded"}'), "rate limit"),
+                 body=b'{"message": "API rate limit exceeded"}'),
+     "rate-limited", "rate limit"),
 ])
 def test_offline_timeout_and_rate_limit_graceful_cli_exit_0(
-        tmp_path, monkeypatch, failure, expect_fragment):
+        tmp_path, monkeypatch, failure, expected_status, expect_fragment):
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "xdg"))
 
     def fake_urlopen(req, timeout=None):
@@ -295,11 +308,121 @@ def test_offline_timeout_and_rate_limit_graceful_cli_exit_0(
         assert data["count"] == len(catalog.CATALOG)
         net_rows = [r for r in data["engines"] if r["upstream_kind"] != "none"]
         assert net_rows
-        assert all(r["status"] == "offline/unavailable" for r in net_rows)
+        assert all(r["status"] == expected_status for r in net_rows)
         assert expect_fragment.lower() in json.dumps(data).lower()
+        if expected_status == "rate-limited":
+            for row in net_rows:
+                assert "GITHUB_TOKEN" in row["detail"]
+                assert "GH_TOKEN" in row["detail"]
+                assert "offline/unavailable" not in row["status"]
+            rendered = engine_updates.render_text(data, width=100)
+            assert "GITHUB_TOKEN" in rendered and "GH_TOKEN" in rendered
+            assert EM_DASH not in rendered and EN_DASH not in rendered
         none_rows = [r for r in data["engines"] if r["upstream_kind"] == "none"]
         assert all(r["status"] == "no upstream check" for r in none_rows)
         assert "DoSA" in json.dumps(data["results"]["sglang"]["notes"])
+
+
+@pytest.mark.parametrize("code,hdrs", [
+    (403, {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "1798000000"}),
+    (403, {"X-RateLimit-Reset": "1798000000"}),
+    (429, {"X-RateLimit-Reset": "1798000000"}),
+    (429, {}),
+])
+def test_rate_limit_status_reset_time_and_cached_fallback(tmp_path, code, hdrs):
+    reset_epoch = 1798000000
+    reset_str = time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(reset_epoch))
+    meta = {"eng": _gh_meta("v1.1.0")}
+    cache_file = str(tmp_path / "rl-cache.json")
+
+    def ok_urlopen(req, timeout=None):
+        return FakeResponse({"tag_name": "v1.1.0",
+                             "published_at": "2026-12-22T00:00:00Z",
+                             "html_url": "https://example.invalid/v1.1.0"})
+
+    first = engine_updates.scan(
+        refresh=True, cache_file=cache_file, metadata=meta,
+        catalog_rows=[{"name": "eng"}], urlopen_fn=ok_urlopen, now=1000.0,
+        installed_versions={"eng": "v1.1.0"},
+        os_sensor={"os": "linux", "features": {}})
+    assert first["results"]["eng"]["status"] == "up to date"
+    assert first["results"]["eng"]["latest_version"] == "v1.1.0"
+
+    def rl_urlopen(req, timeout=None):
+        body = b'{"message": "API rate limit exceeded"}' if code == 403 else b'{"message": "Too Many Requests"}'
+        raise _http_error(req.full_url, code, hdrs=hdrs, body=body)
+
+    rep = engine_updates.scan(
+        refresh=True, cache_file=cache_file, metadata=meta,
+        catalog_rows=[{"name": "eng"}], urlopen_fn=rl_urlopen, now=2000.0,
+        installed_versions={"eng": "v1.1.0"},
+        os_sensor={"os": "linux", "features": {}})
+    row = rep["results"]["eng"]
+    assert row["status"] == "rate-limited"
+    assert row["status"] != "offline/unavailable"
+    assert rep["counts"]["rate-limited"] == 1
+    assert "GITHUB_TOKEN" in row["detail"] and "GH_TOKEN" in row["detail"]
+    if "X-RateLimit-Reset" in hdrs:
+        assert row["rate_limit_reset_epoch"] == reset_epoch
+        assert reset_str in row["detail"]
+        assert str(reset_epoch) in row["detail"]
+    else:
+        assert row["rate_limit_reset"] is None
+        assert "reset time not exposed" in row["detail"]
+        assert reset_str not in row["detail"]
+    # cached previous successful result stays visible and marked cached
+    assert row["latest_version"] == "v1.1.0"
+    assert row["from_cache"] is True
+    assert "cached" in row["detail"].lower()
+    assert row["status"] == "rate-limited"
+    text = engine_updates.render_text(rep, width=100)
+    assert "rate-limited" in text and "GITHUB_TOKEN" in text
+    assert all(len(line) <= 100 for line in text.splitlines())
+    assert EM_DASH not in text and EN_DASH not in text
+
+    # a fresh (non-refresh) call inside TTL serves cache without network; once
+    # stale, rate limit is still reported and never masked by cache
+    cached_fresh = engine_updates.scan(
+        refresh=False, cache_file=cache_file, metadata=meta,
+        catalog_rows=[{"name": "eng"}],
+        urlopen_fn=lambda *a, **k: (_ for _ in ()).throw(AssertionError("no net")),
+        now=2001.0, installed_versions={"eng": "v1.1.0"},
+        os_sensor={"os": "linux", "features": {}})
+    assert cached_fresh["results"]["eng"]["from_cache"] is True
+
+
+def test_rate_limit_without_prior_cache_and_genuine_offline_stay_distinct(tmp_path):
+    meta = {"eng": _gh_meta("v1.0.0")}
+    calls = {"n": 0}
+
+    def mixed_urlopen(req, timeout=None):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise _http_error(req.full_url, 403,
+                              hdrs={"X-RateLimit-Remaining": "0",
+                                    "X-RateLimit-Reset": "1798000123"},
+                              body=b'{"message": "API rate limit exceeded"}')
+        raise urllib.error.URLError("connection refused")
+
+    rep1 = engine_updates.scan(
+        refresh=True, cache_file=str(tmp_path / "c1.json"), metadata=meta,
+        catalog_rows=[{"name": "eng"}], urlopen_fn=mixed_urlopen, now=10.0,
+        installed_versions={"eng": None},
+        os_sensor={"os": "linux", "features": {}})
+    r1 = rep1["results"]["eng"]
+    assert r1["status"] == "rate-limited"
+    assert r1["latest_version"] is None and r1["from_cache"] is False
+    assert "2026-" in r1["rate_limit_reset"] and "UTC" in r1["rate_limit_reset"]
+
+    rep2 = engine_updates.scan(
+        refresh=True, cache_file=str(tmp_path / "c2.json"), metadata=meta,
+        catalog_rows=[{"name": "eng"}], urlopen_fn=mixed_urlopen, now=20.0,
+        installed_versions={"eng": None},
+        os_sensor={"os": "linux", "features": {}})
+    r2 = rep2["results"]["eng"]
+    assert r2["status"] == "offline/unavailable"
+    assert r2["status"] != "rate-limited"
+    assert "offline" in r2["detail"]
 
 
 def test_http_404_is_upstream_not_found_not_offline(tmp_path, monkeypatch):
@@ -619,7 +742,7 @@ def test_render_text_compact_keeps_required_fields(tmp_path):
         assert (row["latest_url"] or "url n/a") in chunk
         assert "local not detected" in chunk
         if row["status"] in ("offline/unavailable", "upstream not found",
-                             "no upstream check"):
+                             "no upstream check", "rate-limited"):
             assert (row.get("detail") or "")[:20] in chunk
     narrow = engine_updates.render_text(rep, width=80)
     narrow_lines = narrow.splitlines()

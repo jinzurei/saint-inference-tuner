@@ -432,24 +432,25 @@ _SUPPORT["ult"] = {
 
 _SUPPORT["qwengine-2"] = {
     "quantization": (VERDICT_UNKNOWN,
-                     "Qwengine 2.0 weight pack format list is not re-verified "
+                     "Qwengine 2.3 weight pack format list is not re-verified "
                      "by Saint; catalog/advice-only row"),
     "expert_cache": (VERDICT_UNKNOWN,
-                     "the Qwengine 2.0 notes do not list a host-RAM expert "
-                     "cache"),
+                     "the Qwengine 2.3 notes list host-RAM KV spill, not a "
+                     "host-RAM expert cache"),
     "kv_cache_type": (VERDICT_UNKNOWN,
-                      "KV cache type options for Qwengine 2.0 are not "
+                      "Qwengine 2.3 adds opt-in --idx-keys fp8/fp4 indexer "
+                      "block keys; full KV cache type support is not "
                       "verified by Saint"),
     "turboquant_kv": (VERDICT_UNKNOWN, _TURBO_UNKNOWN),
     "attention_variant": (VERDICT_UNKNOWN,
                           "no attention-variant option is verified by Saint "
-                          "for Qwengine 2.0"),
+                          "for Qwengine 2.3"),
     "prefix_reuse": (VERDICT_UNKNOWN,
-                     "Qwengine 2.0 lists a suffix cache rather than a verified "
-                     "prefix cache; suffix-cache hit rate (~40% reported on "
+                     "Qwengine 2.3 lists a suffix cache and 2.2 prefix cache "
+                     "reuse fixes; suffix-cache hit rate (~40% reported on "
                      "repeated code) is catalog/advice-only"),
     "speculative_drafting": (VERDICT_SUPPORTED,
-                             "DFlash2 plus suffix cache per Qwengine 2.0 "
+                             "DFlash2 plus suffix cache per Qwengine 2.3 "
                              "project notes; NVIDIA-only, high-VRAM "
                              "(3090/4090/5090), not directly comparable to "
                              "16 GB cards; catalog/advice-only, not "

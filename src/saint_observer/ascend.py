@@ -8,7 +8,8 @@ OS-appropriate launcher script only after an interactive y (or explicit --yes
 for the Tier 1 profile). Launching a local engine is never automatic: it needs an interactive 'Launch now? y/N' answer of y and an
 installed binary. --dry-run, --json and --no-prompt never apply or launch.
 
-Tier 1: Stock-weight / lossless upgrades (nothing changes model output).
+Tier 1: Stock-weight upgrades (stock weights and f16 KV stay unchanged;
+CPU MoE expert placement via --n-cpu-moe can still change greedy output).
 Tier 2: Opt-in "changes output" upgrades (explicit opt-in only).
 Tier 3: Opt-in at-your-own-risk hardware upgrades (each with a warning, a fallback,
 and a note that applying needs explicit yes per GPU and per part; the wording never
@@ -29,7 +30,7 @@ TIER_OUTPUT = 2
 TIER_HARDWARE = 3
 
 TIER_LABEL = {
-    TIER_STOCK: "Stock-weight / lossless upgrades",
+    TIER_STOCK: "Stock-weight upgrades (stock weights and f16 KV)",
     TIER_OUTPUT: "Opt-in \"changes output\" upgrades",
     TIER_HARDWARE: "Opt-in at-your-own-risk hardware upgrades",
 }

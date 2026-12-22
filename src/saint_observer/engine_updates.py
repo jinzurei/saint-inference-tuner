@@ -34,6 +34,7 @@ STATUS_UP_TO_DATE = "up to date"
 STATUS_UPDATE_AVAILABLE = "update available"
 STATUS_CATALOG_BEHIND = "catalog behind"
 STATUS_UNAVAILABLE = "offline/unavailable"
+STATUS_RATE_LIMITED = "rate-limited"
 STATUS_NO_CHECK = "no upstream check"
 STATUS_UNPINNED = "upstream checked, catalog unpinned"
 STATUS_NO_RELEASES = "no upstream releases or tags"
@@ -57,7 +58,37 @@ class UpdateFetchError(Exception):
 
 
 class RateLimitError(UpdateFetchError):
-    """The upstream API reported rate limiting."""
+    """The upstream API reported rate limiting, with optional reset epoch."""
+
+    def __init__(self, message, reset_epoch=None, status_code=None):
+        super().__init__(message)
+        self.reset_epoch = reset_epoch
+        self.status_code = status_code
+
+
+def _rate_limit_reset_epoch(headers):
+    try:
+        raw = headers.get("X-RateLimit-Reset")
+    except Exception:
+        return None
+    if raw is None:
+        return None
+    text = str(raw).strip()
+    if not text.isdigit():
+        return None
+    try:
+        return int(text)
+    except ValueError:
+        return None
+
+
+def _format_reset_time(reset_epoch):
+    if reset_epoch is None:
+        return None
+    try:
+        return time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(reset_epoch))
+    except (OverflowError, OSError, ValueError):
+        return None
 
 
 class NoReleasesError(UpdateFetchError):
@@ -263,6 +294,7 @@ def _http_json(url, timeout, github=False, env=None, urlopen_fn=None):
         if code == 404:
             raise
         rate_limited = code == 429
+        reset_epoch = _rate_limit_reset_epoch(getattr(exc, "headers", None))
         if code == 403:
             remaining = ""
             try:
@@ -277,7 +309,8 @@ def _http_json(url, timeout, github=False, env=None, urlopen_fn=None):
             if remaining == "0" or b"rate limit" in err_body.lower():
                 rate_limited = True
         if rate_limited:
-            raise RateLimitError("HTTP %s rate limit" % code)
+            raise RateLimitError("HTTP %s rate limit" % code,
+                                 reset_epoch=reset_epoch, status_code=code)
         raise UpdateFetchError("HTTP %s from upstream" % code)
     body = _response_bytes(resp)
     close = getattr(resp, "close", None)
@@ -409,17 +442,29 @@ def _write_cache(path, cache):
         pass
 
 
+def _rate_limit_detail(code, reset_epoch):
+    parts = ["upstream GitHub API rate limit reached (HTTP %s); set "
+             "GITHUB_TOKEN or GH_TOKEN for a higher limit, or retry after "
+             "the reset window" % (code or "403/429")]
+    readable = _format_reset_time(reset_epoch)
+    if readable is not None:
+        parts.append("rate limit resets at %s (epoch %d)" % (readable, reset_epoch))
+    else:
+        parts.append("upstream reset time not exposed in X-RateLimit-Reset")
+    return "; ".join(parts)
+
+
 def _error_status(exc, timeout, token_env):
     if isinstance(exc, RateLimitError):
-        return ("rate limit",
-                "rate limit reached on upstream API (HTTP 403/429); set "
-                "GITHUB_TOKEN or GH_TOKEN or retry after the reset window")
+        return (STATUS_RATE_LIMITED,
+                _rate_limit_detail(exc.status_code, exc.reset_epoch))
     if isinstance(exc, NoReleasesError):
         return (STATUS_NO_RELEASES, str(exc)[:220])
     code = getattr(exc, "code", None)
     if code in (403, 429) and isinstance(exc, urllib.error.HTTPError):
-        return ("rate limit" if code == 429 else "offline/unavailable",
-                "rate limit or forbidden HTTP %s from upstream API" % code)
+        if code == 429:
+            reset_epoch = _rate_limit_reset_epoch(getattr(exc, "headers", None))
+            return (STATUS_RATE_LIMITED, _rate_limit_detail(code, reset_epoch))
     if code == 404:
         return (STATUS_NOT_FOUND,
                 "upstream returned HTTP 404 Not Found (repository or package "
@@ -545,14 +590,36 @@ def scan(refresh=False, timeout=DEFAULT_TIMEOUT, cache_file=None,
             changed_cache = True
         except Exception as exc:
             reason, detail = _error_status(exc, timeout, env)
-            status = (reason if reason in (STATUS_NO_RELEASES, STATUS_NOT_FOUND)
+            status = (reason if reason in (STATUS_NO_RELEASES, STATUS_NOT_FOUND,
+                                           STATUS_RATE_LIMITED)
                       else STATUS_UNAVAILABLE)
             row = dict(base_row, status=status, reason=reason,
                        detail=detail, error_kind=reason)
+            if status == STATUS_RATE_LIMITED:
+                reset_epoch = getattr(exc, "reset_epoch", None)
+                if reset_epoch is None:
+                    reset_epoch = _rate_limit_reset_epoch(getattr(exc, "headers", None))
+                readable = _format_reset_time(reset_epoch)
+                row["rate_limit_reset_epoch"] = reset_epoch
+                row["rate_limit_reset"] = readable
             if isinstance(cached, dict) and cached.get("latest_version"):
                 row["stale_cached_version"] = cached.get("latest_version")
-                row["detail"] += ("; a stale cached version %s exists locally"
-                                  % cached.get("latest_version"))
+                if status == STATUS_RATE_LIMITED:
+                    row["latest_version"] = cached.get("latest_version")
+                    row["latest_date"] = cached.get("latest_date")
+                    row["latest_url"] = (cached.get("latest_url")
+                                         or row.get("latest_url"))
+                    row["via"] = cached.get("via")
+                    row["from_cache"] = True
+                    row["cached_result_note"] = (
+                        "cached previous successful result (cached, not a "
+                        "fresh check); rate limit still applies")
+                    row["detail"] += (
+                        "; rate limit applies; showing cached previous "
+                        "latest %s (cached) from local cache" % row["latest_version"])
+                else:
+                    row["detail"] += ("; a stale cached version %s exists locally"
+                                      % cached.get("latest_version"))
         results.append(row)
 
     if changed_cache and not offline_only:
@@ -630,6 +697,7 @@ def render_text(report, width=None):
         ", refresh bypassed cache" if report.get("refresh") else ""))
     verbose_detail_statuses = (
         STATUS_UNAVAILABLE, STATUS_NOT_FOUND, STATUS_NO_CHECK,
+        STATUS_RATE_LIMITED,
     )
     for row in report.get("engines") or ():
         latest = row.get("latest_version") or "unknown"

@@ -259,7 +259,8 @@ def test_dense_studio_zero_moe_flags_and_stock_badge():
     assert d["flags"][d["flags"].index("-ngl") + 1] == "21"
     assert "--n-cpu-moe" not in d["flags"]
     assert d["changes_output"] is False
-    assert d["output_badge"] == "STOCK: exact same output"
+    assert d["output_badge"] == ts.STOCK_BADGE
+    assert "exact same output" not in d["output_badge"]
     assert d["launch_command"].startswith("systemd-run --user --scope -p MemoryMax=")
     decoded = sp.decode_profile(d["code"])
     assert "hardware" not in decoded and "cpu_layers" in decoded
@@ -301,7 +302,7 @@ def test_summary_bars_ssd_label_qr_and_technical(capsys):
     assert rc == 0
     for needle in ("VRAM fit bar", "RAM pressure & SSD spill bar",
                    "Context-vs-Quant tradeoff / cliff graph",
-                   "SSD-bound (unmeasured", "STOCK: exact same output",
+                   "SSD-bound (unmeasured", ts.STOCK_BADGE,
                    "Why it helps", "Pros:", "Cons:", "sweet spot",
                    "Technical detail"):
         assert needle in out, needle
@@ -394,7 +395,7 @@ def test_interactive_studio_redraws_on_knob_change_and_toggles():
         sensor=make_sensor("linux"), local_hw=LAPTOP_HW, is_tty=True)
     text = out.getvalue()
     assert rc == 0
-    assert text.index("STOCK: exact same output") < text.index("OPT-IN: changes output")
+    assert text.index(ts.STOCK_BADGE) < text.index("OPT-IN: changes output")
     assert "--n-cpu-moe 10" in text
     assert "16384" in text
     assert "Technical detail" in text

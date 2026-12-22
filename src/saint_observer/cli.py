@@ -2115,7 +2115,7 @@ def build_parser(prog=None):
                      "autofit, big-MoE SSD streaming, context/quant balance, cold-experts, "
                      "prompt-cache, roofline, idle hardware, and opt-in output levers) with "
                      "a live TTY progress bar and a dynamic Best of Saint summary. Tier 1 "
-                     "is stock-weight / lossless, tier 2 is opt-in changes output, and "
+                     "keeps stock weights and f16 KV (MoE CPU placement can change greedy output), tier 2 is opt-in changes output, and "
                      "tier 3 is manual at-your-own-risk hardware. Nothing is written or "
                      "launched on --dry-run or --json. Piped stdin never prompts or launches "
                      "(explicit --yes can still save the stock Tier 1 profile). After "

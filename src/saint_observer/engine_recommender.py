@@ -232,6 +232,8 @@ def _moe_ssd_streaming_info(model, machine, os_sensor=None):
             "not tested by Saint" if ram_fits else
             "so it does not fit this machine's %.2f GiB RAM" % ram_gib)
         catalog_advice.append(
+            "Basalt v0.10.0 (project-reported Muse Glimmer 1.5 30B support and "
+            "faster Mistral 5 Nano attention and drafter, not measured by Saint). "
             "Basalt 0.9.0: Mistral 5 Nano (95B) figures (about 80 tok/s chat and "
             "about 143 tok/s structured output on an RTX 5060 Ti 16 GB VRAM) are "
             "reported by the project, not measured by Saint; Basalt uses its own "

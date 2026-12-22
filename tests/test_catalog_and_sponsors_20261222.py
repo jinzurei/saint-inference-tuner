@@ -117,15 +117,20 @@ class CatalogDec22Tests(unittest.TestCase):
         self.assertIn("advice-only", lay["pros"].lower() + lay["cons"].lower())
         self.assertIn("not measured", lay["technical"].lower())
 
-    def test_qwengine_20_row_and_lay_cover_dflash2_suffix_and_vram_caveat(self):
+    def test_qwengine_23_row_and_lay_cover_dflash2_suffix_and_vram_caveat(self):
         row = catalog.by_name("qwengine-2")
         self.assertEqual(row["scope"], catalog.SPECIALIZED)
+        self.assertEqual(row["version"], "v2.3")
+        self.assertEqual(row["update_check"]["baseline"], "v2.3")
         blob = " ".join(str(v) for v in row.values())
-        for needle in ("Qwengine 2.0", "NVIDIA-only", "DFlash2", "suffix cache",
-                       "40%", "3090", "4090", "5090", "catalog/advice-only"):
+        for needle in ("Qwengine 2.3", "v2.3", "v2.2", "NVIDIA-only", "DFlash2",
+                       "suffix cache", "40%", "3090", "4090", "5090",
+                       "catalog/advice-only", "--max-batch 1..8",
+                       "--idx-keys", "bf16|fp8|fp4", "SM86", "NaN",
+                       "Windows", "/v1/messages", "project-reported"):
             self.assertIn(needle, blob)
         self.assertIn("not directly comparable to 16 gb", blob.lower())
-        # the qwengine untouched-weights guard applies to 2.0 too
+        # the qwengine untouched-weights guard still applies after the bump
         self.assertIn("--model-dir", row["note"])
         self.assertIn("abliterated", row["note"])
         self.assertIn("Integral-Inference/Qwen4-35B-A3B-NVFP4", row["note"])
@@ -151,13 +156,19 @@ class CatalogDec22Tests(unittest.TestCase):
         self.assertIn("advice-only", (s_lay["pros"] + s_lay["who"]).lower())
 
         basalt = catalog.by_name("basalt")
+        self.assertEqual(basalt["version"], "v0.10.0")
+        self.assertEqual(basalt["update_check"]["baseline"], "v0.10.0")
         b_blob = " ".join(str(v) for v in basalt.values())
-        for needle in ("Basalt 0.9.0", "github.com/jesdga95/basalt",
+        for needle in ("Basalt 0.10.0", "v0.10.0", "Basalt 0.9.0",
+                       "github.com/jesdga95/basalt",
                        "huggingface.co/jesdga/Mistral-5-Nano-Basalt",
+                       "Muse Glimmer 1.5 30B", "NVFP4", "DFlash 2",
+                       "64 requests", "8 cards", "--kv nvfp4",
+                       "images", "video", "tools",
                        "Mistral 5 Nano", "95B", "80 tok/s", "143 tok/s",
                        "RTX 5060 Ti 16 GB", "expert offloading",
                        "speculative decoding", "47 GB", "system RAM",
-                       "14-16 GB RAM", "Laplace", "swap"):
+                       "14-16 GB RAM", "Laplace", "swap", "project-reported"):
             self.assertIn(needle, b_blob)
         self.assertIn("catalog/advice-only", b_blob.lower())
         # live-verified Qwen4 results stay distinct from reported 0.9.0 numbers
@@ -191,9 +202,9 @@ class CatalogDec22Tests(unittest.TestCase):
 
     def test_catalog_and_launch_snippets_render_new_entries_without_dashes(self):
         text = catalog.catalog_text()
-        for needle in ("ult", "qwengine-2", "Ult v0.2", "Qwengine 2.0",
+        for needle in ("ult", "qwengine-2", "Ult v0.2", "Qwengine 2.3",
                        "Strata v0.2.38", "Muse-Glimmer 1.5 30B",
-                       "Basalt 0.9.0", "47 GB"):
+                       "Basalt 0.10.0", "Basalt 0.9.0", "47 GB"):
             self.assertIn(needle, text)
         self.assertIn("26 general-purpose + 18 specialized/per-model engines", text)
 

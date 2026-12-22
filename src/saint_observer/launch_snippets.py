@@ -52,10 +52,13 @@ ENGINE_ADVICE_NOTES = (
     "Windows-first C++ local inference server, reported about 60 tok/s on "
     "Qwen4-35B-A3B and fast speculative decoding on small models; pros are "
     "reported speed, cons are Windows focus and unverified Linux support.",
-    "Qwengine 2.0 (catalog/advice-only, NVIDIA-only): uses DFlash2 plus a "
-    "suffix cache (~40% reported suffix-cache hit rate on repeated code) on "
-    "big GPUs like 3090/4090/5090; not directly comparable to 16 GB cards, "
-    "and never use its default abliterated checkpoint.",
+    "Qwengine 2.3 (catalog/advice-only, NVIDIA-only): uses DFlash2 plus a "
+    "suffix cache (~40% project-reported suffix-cache hit rate on repeated "
+    "code) on big GPUs like 3090/4090/5090, with v2.3 continuous batching "
+    "(--max-batch 1..8) and opt-in --idx-keys fp8/fp4 plus v2.2 SM86 prefill "
+    "NaN, Windows build, prefix reuse and /v1/messages vision fixes (all "
+    "project-reported, not measured by Saint); not directly comparable to "
+    "16 GB cards, and never use its default abliterated checkpoint.",
     "Strata v0.2.38 (catalog/advice-only update): adds project-reported Meta "
     "Muse-Glimmer 1.5 30B support across NVIDIA, AMD, Intel Arc and Apple "
     "Silicon (M1 to M5) plus updater improvements, alongside earlier project "
@@ -76,13 +79,16 @@ ENGINE_ADVICE_NOTES = (
     "for vLLM patches/integrations (not official upstream releases). "
     "Author-reported 17.5x indexing, 6.04x TTFT, 99.9% mean recall at 1M "
     "tokens, unverified by Saint.",
-    "Basalt 0.9.0 (github.com/jesdga95/basalt, pack "
-    "huggingface.co/jesdga/Mistral-5-Nano-Basalt): reported ~80 tok/s chat "
+    "Basalt v0.10.0 (github.com/jesdga95/basalt, released 2026-12-19): "
+    "project-reported Muse Glimmer 1.5 30B from a Meta NVFP4 byte-preserving "
+    "pack with DFlash 2, up to 64 requests, 8-card layer split and --kv nvfp4, "
+    "plus faster Mistral 5 Nano attention and drafter (all project-reported, "
+    "not measured by Saint). Earlier Basalt 0.9.0 (pack "
+    "huggingface.co/jesdga/Mistral-5-Nano-Basalt) reported ~80 tok/s chat "
     "and ~143 tok/s structured output on Mistral 5 Nano (95B) on an RTX "
-    "5060 Ti 16 GB VRAM by combining expert offloading with speculative "
-    "decoding; caveat: requires ~47 GB of system RAM for expert weights, so "
-    "it will not fit 14-16 GB RAM machines like Laplace without huge swap. "
-    "Reported 0.9.0 numbers are catalog/advice-only, not live-verified by Saint.",
+    "5060 Ti 16 GB VRAM; caveat: requires ~47 GB of system RAM for expert "
+    "weights, so it will not fit 14-16 GB RAM machines like Laplace without "
+    "huge swap. Reported figures are advice-only and not live-verified by Saint.",
     "Speculative decoding policy note: tree-based speculative decoding can "
     "slow down at long context (32K-40K+ tokens) unless context KV attention "
     "is separated from the draft-tree mask.",
