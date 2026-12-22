@@ -671,8 +671,10 @@ class CliUi:
         for line in _hermes_header("SAINT", "The Ascend Update (v0.2.0)", self.out):
             self.write(line)
         self.write("Saint CLI UI (standard library only)")
-        self.write("Linux is verified live; Windows and macOS are simulated. "
-                   "Stock weights stay the default; every changes output option is opt-in.")
+        intro = ("Linux is verified live; Windows and macOS are simulated. "
+                 "Stock weights stay the default; every changes output option is opt-in.")
+        for wrapped in _wrap_body_lines([intro], _frame_width()):
+            self.write(wrapped)
         while True:
             try:
                 plan = self.build_plan()

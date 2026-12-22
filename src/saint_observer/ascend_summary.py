@@ -788,6 +788,7 @@ def _placement_summary_lines(plan):
     ram_txt = ("%.1f GiB" % (float(ram_mb) / 1024.0)) if ram_mb else "unknown"
     cap_gib = cap.get("cap_gib") or af.get("cap_gib")
     cap_txt = ("%.1f GiB" % float(cap_gib)) if cap_gib is not None else "unknown"
+    cur_q = ctxq.get("current_quant") or "current quant"
     lines = ["Memory and placement (stock-weight defaults, lossless):"]
     lines.append("  Memory cap: %s RAM budget for model weights (VRAM %s, total RAM %s, safe max %s)."
                  % (cap_txt, vram_txt, ram_txt, _fmt_opt_gib(cap.get("safe_max_gib"))))
@@ -796,8 +797,15 @@ def _placement_summary_lines(plan):
             af.get("over_limit_message") or "no strict fitting layout in the tried set")
         af_ctx = af.get("context")
         af_ctx_txt = (" (context %s)" % af_ctx) if af_ctx is not None else ""
-        lines.append("  Autofit split: %s%s; %s" % (
-            af.get("split") or "layout split unavailable", af_ctx_txt, fit_txt))
+        if not af.get("fits") and ssd.get("active"):
+            lines.append("  Autofit split: resident auto-fit does not fit this card "
+                         "and memory budget (resident over the limit)%s." % af_ctx_txt)
+            lines.append("  Plan instead: big-MoE SSD streaming (active below) is "
+                         "the plan for this model and machine; the resident auto-fit "
+                         "line above is not a launch command and is not used.")
+        else:
+            lines.append("  Autofit split: %s%s; %s" % (
+                af.get("split") or "layout split unavailable", af_ctx_txt, fit_txt))
         if ssd.get("active"):
             from saint_observer import autofit as _af_mod
             ssd_lbl = (ssd.get("expected_speed_label") or _af_mod.SSD_MOE_SPEED_LABEL)
@@ -820,8 +828,17 @@ def _placement_summary_lines(plan):
         lines.append("  SSD streaming why it helps: %s" % (ssd.get("why") or "Lets oversized MoE weights run past VRAM+RAM."))
         lines.append("  SSD streaming pros: %s" % (ssd.get("pros") or "Fits huge models on one desktop."))
         lines.append("  SSD streaming cons: %s" % (ssd.get("cons") or "Cold SSD reads can mean low tok/s until page cache warms."))
+        try:
+            from saint_observer import autofit as _af_sq
+            sq_line = _af_sq.smaller_quant_suggestion_line(
+                ssd.get("model_path") or plan.get("model_path"),
+                current_quant=cur_q,
+                nvme_upper_tps=(ssd.get("disk_bounds") or {}).get("nvme_upper_tps"))
+            if sq_line:
+                lines.append("  " + sq_line)
+        except Exception:
+            pass
 
-    cur_q = ctxq.get("current_quant") or "current quant"
     lines.append("  Context/quant: dynamic context vs quant balance for current quant %s." % cur_q)
     stock = ctxq.get("stock_recommendation")
     if (stock and af.get("top") and af["top"].get("n_gpu_layers") is not None

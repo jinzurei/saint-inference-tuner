@@ -1106,6 +1106,110 @@ def ssd_moe_plan(facts, vram_total_mib=None, cap_gib=None,
     }
 
 
+SSD_USABLE_NVME_TPS_MIN = 2.0
+
+_QUANT_APPROX_BPW = {
+    "IQ1_S": 1.56, "IQ1_M": 1.75, "IQ2_XXS": 2.06, "IQ2_XS": 2.31,
+    "Q2_K_S": 2.4, "Q2_K": 2.63, "IQ2_S": 2.5, "IQ3_XXS": 3.06,
+    "IQ3_S": 3.4, "Q3_K_S": 3.5, "IQ3_XS": 3.5, "Q3_K_M": 3.9,
+    "Q3_K_L": 4.3, "IQ4_XS": 4.25, "Q4_0": 4.5, "Q4_K_S": 4.6,
+    "IQ4_NL": 4.8, "Q4_K": 4.8, "Q4_K_M": 4.85, "Q5_0": 5.5,
+    "Q5_K_S": 5.5, "Q5_K": 5.5, "Q5_K_M": 5.7, "Q6_K": 6.6,
+    "Q8_0": 8.5, "Q8_K": 8.5, "F16": 16.0, "BF16": 16.0, "F32": 32.0,
+}
+
+
+def _family_stem_key(file_name, quant_tok):
+    stem = str(file_name)
+    if stem.lower().endswith(".gguf"):
+        stem = stem[:-5]
+    if quant_tok:
+        idx = stem.upper().rfind(quant_tok.upper())
+        if idx >= 0:
+            stem = stem[:idx] + stem[idx + len(quant_tok):]
+    return re.sub(r"[-_.\s]+", "-", stem).strip("-").lower()
+
+
+def smaller_quant_files_on_disk(model_path):
+    """Read-only list of smaller-quant GGUF files of the same model on disk.
+
+    Compares filename quant tokens (and file sizes) because header file_type
+    can be shared across mixed-quant packs. Never raises and never writes.
+    """
+    out = []
+    try:
+        if not model_path or not os.path.isfile(str(model_path)):
+            return out
+        model_path = os.path.abspath(str(model_path))
+        folder = os.path.dirname(model_path)
+        base_name = os.path.basename(model_path)
+        cur_q = _quant_from_name_safe(base_name)
+        cur_bits = _QUANT_APPROX_BPW.get(cur_q)
+        cur_size = os.path.getsize(model_path)
+        family = _family_stem_key(base_name, cur_q)
+        for name in sorted(os.listdir(folder)):
+            if not name.lower().endswith(".gguf"):
+                continue
+            full = os.path.join(folder, name)
+            if full == model_path or not os.path.isfile(full):
+                continue
+            cand_q = _quant_from_name_safe(name)
+            if not cand_q or cand_q == cur_q:
+                continue
+            if _family_stem_key(name, cand_q) != family:
+                continue
+            cand_bits = _QUANT_APPROX_BPW.get(cand_q)
+            size = os.path.getsize(full)
+            smaller = (cur_bits is not None and cand_bits is not None
+                       and cand_bits < cur_bits)
+            if not smaller and cur_bits is None and cand_bits is None and size < cur_size:
+                smaller = True
+            if smaller:
+                out.append({
+                    "path": full, "file_name": name, "quant": cand_q,
+                    "size_gib": round(size / GIB, 2),
+                    "approx_bpw": cand_bits,
+                })
+    except OSError:
+        return out
+    out.sort(key=lambda d: (d.get("approx_bpw") or 0.0, d["size_gib"]))
+    return out
+
+
+def _quant_from_name_safe(file_name):
+    try:
+        from saint_observer import gguf_bytes
+        return gguf_bytes.quant_from_name(file_name)
+    except Exception:
+        return None
+
+
+def smaller_quant_suggestion_line(model_path, current_quant=None,
+                                  nvme_upper_tps=None):
+    """Plain opt-in suggestion when SSD streaming is below usable speed."""
+    if nvme_upper_tps is None:
+        return None
+    try:
+        nvme_tps = float(nvme_upper_tps)
+    except (TypeError, ValueError):
+        return None
+    if nvme_tps >= SSD_USABLE_NVME_TPS_MIN:
+        return None
+    cands = smaller_quant_files_on_disk(model_path)
+    if not cands:
+        return None
+    best = cands[0]
+    return (
+        "Smaller quant on disk (opt-in, changes output): %s (filename quant %s, "
+        "%.2f GiB) is a smaller quant file of this model on disk. The SSD "
+        "streaming NVMe upper bound for this quant is about %.2f tok/s "
+        "(estimate, unmeasured; below the %.1f tok/s usability planning floor). "
+        "Switching quant files changes output relative to this file; Saint "
+        "never switches files without your opt-in."
+        % (best["file_name"], best["quant"], best["size_gib"],
+           nvme_tps, SSD_USABLE_NVME_TPS_MIN))
+
+
 def render_ssd_moe(plan_dict, technical=False):
     """Plain-text lines for an ssd_moe_plan dict."""
     lines = []
@@ -1150,6 +1254,12 @@ def render_ssd_moe(plan_dict, technical=False):
         lines.append("  note: %s" % note)
     for note in plan_dict.get("os_notes", []):
         lines.append("  OS difference: %s" % note)
+    sq_line = smaller_quant_suggestion_line(
+        plan_dict.get("model_path"),
+        current_quant=plan_dict.get("current_quant"),
+        nvme_upper_tps=(plan_dict.get("disk_bounds") or {}).get("nvme_upper_tps"))
+    if sq_line:
+        lines.append("  " + sq_line)
     if technical:
         lines.append("  technical: %s" % plan_dict["technical"])
     return lines

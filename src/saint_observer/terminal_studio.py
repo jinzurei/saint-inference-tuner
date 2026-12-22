@@ -330,6 +330,7 @@ class StudioSession:
         self.context = ctx_int if ctx_int in CONTEXT_CHOICES else 4096
         self.kv_type = kv_type if kv_type in KV_CHOICES else "f16"
 
+        self._moe_cpu_user_set = bool(cpu_layers is not None)
         if self.is_moe:
             default_exp = info.get("expert_gib")
             self.expert_gib = round(float(
@@ -339,9 +340,8 @@ class StudioSession:
             self.nonexpert_gib = round(float(
                 default_nonexp if default_nonexp is not None
                 else min(2.0, self.size_gib * 0.06)), 3)
-            self.cpu_layers = max(0, min(self.model_layers, int(
-                cpu_layers if cpu_layers is not None
-                else min(14, max(1, self.model_layers * 2 // 5)))))
+            self.cpu_layers = (max(0, min(self.model_layers, int(cpu_layers)))
+                               if cpu_layers is not None else 0)
             self.gpu_layers = max(0, self.model_layers - self.cpu_layers)
         else:
             self.expert_gib = 0.0
@@ -362,6 +362,9 @@ class StudioSession:
         default_cap = _default_memory_cap_gib(ram_gib)
         self.memory_cap_gib = round(max(1.0, min(1024.0, float(
             memory_cap_gib if memory_cap_gib is not None else default_cap))), 2)
+        if self.is_moe and not self._moe_cpu_user_set:
+            self.cpu_layers = self._default_moe_cpu_layers()
+            self.gpu_layers = max(0, self.model_layers - self.cpu_layers)
         default_lm = "mmap" if self.is_moe else "auto"
         self.load_mode = (load_mode if load_mode in share_profile.LOAD_MODES
                           else default_lm)
@@ -396,6 +399,54 @@ class StudioSession:
         fit_layers = int(avail_weights / per_layer)
         return max(0, min(ml - 1, fit_layers))
 
+    def _default_moe_cpu_layers(self):
+        """MoE --n-cpu-moe default from ascend's fit/SSD-streaming math.
+
+        Uses autofit.ssd_moe_plan for this model and machine (VRAM total, RAM
+        budget and context) so the default studio split matches the Ascend
+        SSD expert split instead of starting in a VRAM OOM hazard. Falls back
+        to the legacy heuristic only when planning inputs are unavailable.
+        """
+        from . import autofit
+        vram_gib = float(self.hw.get("vram_gib") or 0.0)
+        ram_gib = float(self.hw.get("ram_gib") or 0.0)
+        fallback = min(14, max(1, self.model_layers * 2 // 5))
+        if vram_gib <= 0 or not self.model_layers:
+            return fallback
+        gib = float(1 << 30)
+        facts = None
+        path = self.model_path
+        if path and str(path).lower().endswith(".gguf") and os.path.isfile(path):
+            try:
+                facts = autofit.model_facts_from_gguf(path)
+            except Exception:
+                facts = None
+        if facts is None:
+            n = max(1, int(self.model_layers))
+            per_layer = float(self.expert_gib) / n * gib
+            facts = {
+                "name": self.model_label,
+                "path": path,
+                "file_bytes": float(self.size_gib) * gib,
+                "other_bytes": float(self.nonexpert_gib) * gib,
+                "host_table_bytes": 0.0,
+                "architecture": "",
+                "layers": [{"expert_bytes": per_layer} for _ in range(n)],
+                "kv": {"layers": n},
+            }
+        cap_gib = float(self.memory_cap_gib or _default_memory_cap_gib(max(1.0, ram_gib)))
+        ram_mib = (ram_gib if ram_gib > 0 else cap_gib) * 1024.0
+        try:
+            sp = autofit.ssd_moe_plan(
+                facts, vram_total_mib=vram_gib * 1024.0, cap_gib=cap_gib,
+                total_ram_mib=max(1.0, ram_mib), context=int(self.context))
+            ncm = (sp.get("split") or {}).get("n_cpu_moe")
+            if isinstance(ncm, int) and not isinstance(ncm, bool):
+                return max(0, min(self.model_layers, ncm))
+        except Exception:
+            pass
+        return fallback
+
     def partial_offload_note(self):
         if not self.is_moe and self.gpu_layers < self.model_layers:
             n_cpu = self.model_layers - self.gpu_layers
@@ -424,8 +475,8 @@ class StudioSession:
                 self.size_gib * share_profile.MOE_EXPERT_FRACTION, 3))
             self.nonexpert_gib = float(info.get("nonexpert_gib") or round(
                 min(2.0, self.size_gib * 0.06), 3))
-            self.cpu_layers = max(0, min(self.model_layers, min(
-                14, max(1, self.model_layers * 2 // 5))))
+            self.cpu_layers = self._default_moe_cpu_layers()
+            self._moe_cpu_user_set = False
             self.gpu_layers = max(0, self.model_layers - self.cpu_layers)
         else:
             self.expert_gib = 0.0

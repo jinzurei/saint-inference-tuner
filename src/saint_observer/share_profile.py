@@ -597,7 +597,7 @@ def adapt_to_hardware(profile, local_hw=None):
 
     ctx_kv = kv_gib_estimate(safe["context_length"], p["kv_cache_k"], p["kv_cache_v"])
     if vram_gib > 0 and total_layers > 0 and is_moe_profile(pn):
-        safe_budget = vram_gib * 0.90
+        safe_budget = vram_gib * 0.95
         need = moe_vram_need_gib(pn, total_layers, pn["cpu_layers"],
                                  kv_gib=ctx_kv)
         if need > safe_budget:
@@ -607,16 +607,44 @@ def adapt_to_hardware(profile, local_hw=None):
                                      kv_gib=ctx_kv) <= safe_budget:
                     chosen_cpu = cand
                     break
+            safe_need = moe_vram_need_gib(pn, total_layers, chosen_cpu,
+                                         kv_gib=ctx_kv)
+            if safe_need > safe_budget and safe["context_length"] > min(CONTEXT_CHOICES):
+                min_ctx = min(CONTEXT_CHOICES)
+                min_kv = kv_gib_estimate(min_ctx, p["kv_cache_k"], p["kv_cache_v"])
+                for cand in range(pn["cpu_layers"], total_layers + 1):
+                    if moe_vram_need_gib(pn, total_layers, cand,
+                                         kv_gib=min_kv) <= safe_budget:
+                        chosen_cpu = cand
+                        break
+                else:
+                    chosen_cpu = total_layers
+                safe["context_length"] = min_ctx
+                ctx_kv = min_kv
+                safe_need = moe_vram_need_gib(pn, total_layers, chosen_cpu,
+                                             kv_gib=ctx_kv)
+                adjustments.append(
+                    "Also lowered context to %d tokens because the smaller context "
+                    "was needed alongside expert offload for the VRAM budget." % min_ctx)
             if chosen_cpu != pn["cpu_layers"]:
-                old_gpu = pn["gpu_layers"]
                 old_cpu = pn["cpu_layers"]
                 safe["cpu_layers"] = chosen_cpu
                 safe["gpu_layers"] = max(0, total_layers - chosen_cpu)
                 adjustments.append(
                     "Adjusted MoE expert offload from -ngl 99 --n-cpu-moe %d "
-                    "to -ngl 99 --n-cpu-moe %d with -ngl 99 keeping non-expert "
-                    "layers on GPU so weights plus KV fit in your %.1f GiB VRAM."
-                    % (old_cpu, chosen_cpu, vram_gib))
+                    "(about %.2f GiB VRAM needed) to -ngl 99 --n-cpu-moe %d "
+                    "(about %.2f GiB VRAM needed, within the %.2f GiB safe "
+                    "budget, under the %.2f GiB OOM-hazard line) with -ngl 99 "
+                    "keeping non-expert layers on GPU so weights plus KV fit "
+                    "in your %.2f GiB VRAM."
+                    % (old_cpu, need, chosen_cpu, safe_need, safe_budget,
+                       vram_gib * 0.95, vram_gib))
+            if moe_vram_need_gib(pn, total_layers, safe["cpu_layers"],
+                                 kv_gib=ctx_kv) > safe_budget:
+                adjustments.append(
+                    "Warning: non-expert GPU weights plus compute buffers alone "
+                    "still exceed the safe VRAM budget even with every MoE expert "
+                    "layer on CPU; review before running this command.")
     elif vram_gib > 0 and total_layers > 0:
         if expert_gib is not None and expert_gib > 0:
             per_layer = expert_gib / float(total_layers)
@@ -681,7 +709,17 @@ def inspect_profile(profile_or_code, local_hw=None):
         weight_gpu_gib = min(p["gpu_layers"] * 0.4, max(0.0, vram_gib))
         weight_cpu_gib = p["cpu_layers"] * 0.4
     vram_need_gib = round(weight_gpu_gib + kv_gib + 1.0, 2)
-    ram_need_gib = round(weight_cpu_gib + min(p["memory_cap_gib"], 2.0) + 1.5, 2)
+    mmap_moe = bool(moe and total_layers > 0 and (
+        p["load_mode"] in ("mmap", "auto") or p["ssd_streaming"]))
+    mmap_spill_gib = 0.0
+    if mmap_moe:
+        base_ram = min(p["memory_cap_gib"], 2.0) + 1.5
+        page_room = max(0.0, min(p["memory_cap_gib"], ram_gib) - base_ram)
+        cached_pages = min(weight_cpu_gib, page_room)
+        mmap_spill_gib = max(0.0, weight_cpu_gib - cached_pages)
+        ram_need_gib = round(base_ram + cached_pages, 2)
+    else:
+        ram_need_gib = round(weight_cpu_gib + min(p["memory_cap_gib"], 2.0) + 1.5, 2)
 
     hazards = []
 
@@ -787,7 +825,10 @@ def inspect_profile(profile_or_code, local_hw=None):
             p["memory_cap_gib"])),
         "Exact flags and parameters: %s" % " ".join(flags),
         "Output status: %s." % stock_label,
-        "Estimated memory footprint on this machine: about %.2f GiB VRAM (weights plus KV plus compute) and %.2f GiB RAM (CPU weights, cache and base overhead)." % (vram_need_gib, ram_need_gib),
+        ("Estimated memory footprint on this machine: about %.2f GiB VRAM (weights plus KV plus compute) and about %.2f GiB RAM working set plus bounded page cache (%.2f GiB of CPU expert file pages stream from SSD through mmap on page-cache misses; mmap pages are reclaimable, so they do not all have to fit in RAM at once)."
+         % (vram_need_gib, ram_need_gib, mmap_spill_gib)
+         if mmap_moe else
+         "Estimated memory footprint on this machine: about %.2f GiB VRAM (weights plus KV plus compute) and %.2f GiB RAM (CPU weights, cache and base overhead)." % (vram_need_gib, ram_need_gib)),
         "OS compatibility: %s" % " ".join(os_lines),
         "What it adds or changes on your computer: only engine launch flags when you explicitly run the printed command. Saint never auto-applies or auto-launches on import, and never edits model weights.",
         "Pros: " + "; ".join(pros),

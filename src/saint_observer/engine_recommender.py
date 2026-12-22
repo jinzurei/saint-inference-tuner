@@ -16,6 +16,7 @@ check; it is text, never executed.
 All inputs are plain dicts so tests inject them; this module never queries a
 GPU, a network, or a running server on its own.
 """
+import os
 import re
 
 from saint_observer import oslayer
@@ -49,6 +50,7 @@ def model_facts_from_gguf(path, parse=None, unique=None):
     file_name = str(path).replace("\\", "/").rsplit("/", 1)[-1]
     return {
         "format": "gguf",
+        "path": str(path),
         "file_name": file_name,
         "name": meta.get("general.basename") or meta.get("general.name"),
         "architecture": meta.get("general.architecture"),
@@ -135,6 +137,123 @@ def same_family_draft(model_name, available_files):
             if best is None or csize < parse_model_name(best)[1]:
                 best = cand
     return best
+
+
+CONFIRMED_OS_NAMES = ("linux", "windows", "macos")
+
+
+def is_moe_model_facts(model):
+    model = model or {}
+    if isinstance(model.get("unique_expert_b"), (int, float)) and model["unique_expert_b"] > 0:
+        return True
+    if model.get("is_moe") or model.get("moe"):
+        return True
+    name = model.get("file_name") or model.get("name") or ""
+    parsed = parse_model_name(name)
+    return bool(parsed and parsed[2])
+
+
+def is_mistral5_model_facts(model):
+    model = model or {}
+    arch = str(model.get("architecture") or "").lower().replace("-", "").replace("_", "")
+    label = (str(model.get("file_name") or "") + " " + str(model.get("name") or "")).lower()
+    return arch == "mistral5" or "mistral-5" in label or "mistral5" in label
+
+
+def _moe_ssd_streaming_info(model, machine, os_sensor=None):
+    """Big-MoE SSD streaming plan summary for models exceeding VRAM plus RAM.
+
+    Returns None when the model is not oversized MoE or OS support is unknown
+    (an unknown OS never recommends a launch). Advice only, never launched.
+    """
+    if os_sensor is not None and (
+            not isinstance(os_sensor, dict)
+            or os_sensor.get("os") not in CONFIRMED_OS_NAMES):
+        return None
+    if not is_moe_model_facts(model):
+        return None
+    model_bytes = model.get("file_size") or model.get("unique_total_b")
+    vram_mb = machine.get("vram_mb")
+    ram_mb = machine.get("ram_mb")
+    if not all(isinstance(v, (int, float)) and v > 0
+               for v in (model_bytes, vram_mb, ram_mb)):
+        return None
+    total_mb = float(vram_mb) + float(ram_mb)
+    if float(model_bytes) <= total_mb * float(1 << 20):
+        return None
+
+    from saint_observer import autofit
+    facts = None
+    path = model.get("path")
+    if path and os.path.isfile(str(path)):
+        try:
+            facts = autofit.model_facts_from_gguf(str(path))
+        except Exception:
+            facts = None
+    ram_gib = float(ram_mb) / 1024.0
+    if facts is None:
+        gib = float(1 << 30)
+        n_layers = 48
+        exp_bytes = float(model.get("unique_expert_b") or float(model_bytes) * 0.8)
+        other_bytes = max(0.0, float(model_bytes) - exp_bytes)
+        per_layer = exp_bytes / float(n_layers)
+        facts = {
+            "name": model.get("name") or model.get("file_name"),
+            "path": path,
+            "file_bytes": float(model_bytes),
+            "other_bytes": other_bytes,
+            "host_table_bytes": 0.0,
+            "architecture": model.get("architecture") or "",
+            "layers": [{"expert_bytes": per_layer} for _ in range(n_layers)],
+            "kv": {"layers": n_layers},
+        }
+    sp = autofit.ssd_moe_plan(
+        facts, vram_total_mib=float(vram_mb), cap_gib=max(1.0, ram_gib * 0.88),
+        total_ram_mib=float(ram_mb), context=4096)
+    split = sp.get("split") or {}
+    mp = sp.get("mmap") or {}
+    db = sp.get("disk_bounds") or {}
+    flags = list(sp.get("launch_flags") or [])
+    ncm = split.get("n_cpu_moe")
+    speed_label = "SSD-bound and unmeasured (no measured tok/s claimed by Saint; cold experts stream from SSD on page-cache misses)"
+    catalog_advice = []
+    if is_mistral5_model_facts(model):
+        catalog_advice.append(
+            "Strata 0.2.36: catalog advice for Mistral 5 Nano on 8 GB+ GPUs with "
+            "long context is a project-reported update (curated pack; catalog/"
+            "advice-only). Strata Mistral 5 numbers and claims are reported, "
+            "not measured by Saint.")
+        ram_fits = float(ram_mb) * (1 << 20) >= 47.0 * 1e9
+        fit_note = (
+            "it meets the about 47 GB system RAM requirement on paper only, "
+            "not tested by Saint" if ram_fits else
+            "so it does not fit this machine's %.2f GiB RAM" % ram_gib)
+        catalog_advice.append(
+            "Basalt 0.9.0: Mistral 5 Nano (95B) figures (about 80 tok/s chat and "
+            "about 143 tok/s structured output on an RTX 5060 Ti 16 GB VRAM) are "
+            "reported by the project, not measured by Saint; Basalt uses its own "
+            ".basalt pack (changes output vs the GGUF). Basalt 0.9.0 Mistral 5 "
+            "Nano needs about 47 GB of system RAM for expert weights, %s."
+            % fit_note)
+    return {
+        "active": True,
+        "engine": "llama.cpp",
+        "model_gib": round(float(model_bytes) / float(1 << 30), 2),
+        "vram_ram_gib": round(total_mb / 1024.0, 2),
+        "n_cpu_moe": ncm,
+        "n_gpu_moe_layers": split.get("n_gpu_moe_layers"),
+        "ngl": split.get("ngl", 99),
+        "load_mode": "mmap",
+        "flags": flags,
+        "speed_label": speed_label,
+        "speed_measured": False,
+        "sata_upper_tps": db.get("sata_upper_tps"),
+        "nvme_upper_tps": db.get("nvme_upper_tps"),
+        "page_cache_gib": mp.get("ram_cached_expert_gib"),
+        "ssd_spill_gib": mp.get("ssd_spill_gib"),
+        "catalog_advice": catalog_advice,
+        "changes_output": False,
+    }
 
 
 def _cc_major(machine):
@@ -541,6 +660,21 @@ def recommend(machine, model, detected=None, measured_current=None,
                                 measured_current, priors, current_engine,
                                 upgrades=upgrades))
 
+    ssd_stream = _moe_ssd_streaming_info(model, machine, os_sensor=os_sensor)
+    if ssd_stream is not None:
+        model_mib = int(float(model.get("file_size") or model.get("unique_total_b")) // (1 << 20))
+        total_mib = int(float(machine.get("vram_mb") or 0) + float(machine.get("ram_mb") or 0))
+        mem_detail = (
+            "model %d MiB exceeds VRAM+RAM %d MiB; fits to launch via big-MoE "
+            "SSD streaming (-lm mmap, --n-cpu-moe %s); speed is SSD-bound and "
+            "unmeasured"
+            % (model_mib, total_mib, ssd_stream.get("n_cpu_moe")))
+        for row in rows:
+            if (row["engine"] in OFFLOAD_ENGINES
+                    and (row.get("memory_fit") or {}).get("verdict") == "no"):
+                row["memory_fit"] = {"verdict": "tight", "detail": mem_detail}
+                row["speed_label"] = "SSD-bound (unmeasured)"
+
     for row in rows:
         row["lay"] = _lay_for_engine(row["engine"])
 
@@ -565,6 +699,26 @@ def recommend(machine, model, detected=None, measured_current=None,
         machine, model, rows, os_sensor=os_sensor,
         current_engine=current_engine,
         include_output_changing=include_output_changing)
+    os_confirmed = isinstance(os_sensor, dict) and os_sensor.get("os") in CONFIRMED_OS_NAMES
+    if ssd_stream is not None and not include_output_changing and os_confirmed:
+        ll_row = next((r for r in rows if r["engine"] == "llama.cpp"), None)
+        if (ll_row is not None and ll_row.get("support") == "yes"
+                and ll_row.get("installed")
+                and (ll_row.get("memory_fit") or {}).get("verdict") != "no"):
+            choice = {
+                "engine": "llama.cpp",
+                "status": "big-MoE SSD streaming, stock weights",
+                "reason": (
+                    "installed llama.cpp supports this GGUF MoE and model exceeds "
+                    "VRAM plus RAM; run it with -lm mmap and --n-cpu-moe %s so "
+                    "non-expert layers and hot experts stay on GPU while cold "
+                    "experts stream from SSD (stock weights, f16 KV; speed is "
+                    "SSD-bound and unmeasured)"
+                    % ssd_stream.get("n_cpu_moe")),
+                "changes_output": False,
+                "advice_only": True,
+                "speed_label": ssd_stream["speed_label"],
+            }
 
     advice = ADVICE_ONLY
     if _is_laplace_defaults(upgrades, measured_current):
@@ -599,6 +753,7 @@ def recommend(machine, model, detected=None, measured_current=None,
                                             "quant", "file_size", "looped")},
         "engine_rows": rows,
         "choice": choice,
+        "ssd_streaming": ssd_stream,
         "ranked": ranked,
         "not_supported": not_supported,
         "not_installed": not_installed,
@@ -697,6 +852,22 @@ def render_text(result, technical=False):
             lines.append("advice-only engine choice withheld: %s"
                          % choice["reason"])
         lines.append("  reason: %s" % choice["reason"])
+    ssd = result.get("ssd_streaming")
+    if ssd and ssd.get("active") and choice and choice.get("engine") == ssd.get("engine"):
+        lines.append("  big-MoE SSD streaming: ACTIVE (model %.2f GiB exceeds VRAM plus RAM %.2f GiB)"
+                     % (ssd["model_gib"], ssd["vram_ram_gib"]))
+        lines.append("  expert split: %s MoE layers on GPU, --n-cpu-moe %s on CPU; -lm mmap on (stock weights, f16 KV)"
+                     % (ssd.get("n_gpu_moe_layers"), ssd.get("n_cpu_moe")))
+        lines.append("  launch flags (advice only, you run it, Saint never launches): %s"
+                     % " ".join(str(x) for x in ssd.get("flags") or ()))
+        lines.append("  speed label: " + ssd["speed_label"])
+        if ssd.get("sata_upper_tps") is not None and ssd.get("nvme_upper_tps") is not None:
+            lines.append("  SSD bandwidth upper bounds (estimates, not measured): %.2f tok/s SATA ceiling, %.2f tok/s NVMe ceiling; random expert reads can be slower"
+                         % (ssd["sata_upper_tps"], ssd["nvme_upper_tps"]))
+        if ssd.get("catalog_advice"):
+            lines.append("  Mistral 5 Nano catalog advice (all figures reported, not measured by Saint):")
+            for note in ssd["catalog_advice"]:
+                lines.append("    - " + note)
     lines.append("")
     lines.append(speed_ladder.render_text(result["ladder"],
                                           technical=technical))
