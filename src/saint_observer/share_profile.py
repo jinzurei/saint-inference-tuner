@@ -515,15 +515,31 @@ def moe_vram_need_gib(p, total_layers, cpu_layers, kv_gib=None, context_length=N
     return round(nonexpert_gpu + gpu_experts + kv_gib + MOE_COMPUTE_OVERHEAD_GIB, 3)
 
 
+def _dense_ngl_value(p, eff_gpu):
+    """Dense -ngl value: 99 for full offload so the output layer also goes on GPU.
+
+    llama.cpp counts the output layer in -ngl, so -ngl block_count on a dense
+    model leaves the output layer on CPU. Partial dense offload keeps the
+    VRAM-fitted -ngl count."""
+    ml = p.get("model_layers")
+    if int(p["gpu_layers"]) >= 99:
+        return 99
+    if ml is not None and eff_gpu >= int(ml):
+        return 99
+    return eff_gpu
+
+
 def profile_to_flags(profile):
     """Verified llama-server CLI flags for a validated profile (no model path).
 
     MoE profiles keep non-expert layers on GPU via -ngl 99 and offload experts
-    via --n-cpu-moe N. Dense profiles emit -ngl N with zero --n-cpu-moe flags."""
+    via --n-cpu-moe N. Dense profiles emit -ngl 99 for full offload (all dense
+    blocks plus the output layer) or partial -ngl N, with zero --n-cpu-moe."""
     p = validate_profile(profile)
     _, eff_gpu, eff_cpu = _layer_split(p)
     layer_flags = (["-ngl", "99", "--n-cpu-moe", str(eff_cpu)]
-                   if is_moe_profile(p) else ["-ngl", str(eff_gpu)])
+                   if is_moe_profile(p) else
+                   ["-ngl", str(_dense_ngl_value(p, eff_gpu))])
     flags = [
         "-c", str(p["context_length"]),
     ] + layer_flags + [
@@ -666,13 +682,16 @@ def adapt_to_hardware(profile, local_hw=None):
         avail_for_layers = max(0.0, vram_budget - ctx_kv - (nonexpert_gib if expert_gib else 0.0))
         max_gpu_layers = min(total_layers, int(avail_for_layers / max(per_layer, 0.05)))
         if pn["gpu_layers"] > max_gpu_layers:
+            old_cpu_blocks = max(0, total_layers - pn["gpu_layers"])
             safe["gpu_layers"] = max_gpu_layers
-            safe["cpu_layers"] = max(0, total_layers - max_gpu_layers)
+            safe["cpu_layers"] = 0
             adjustments.append(
-                "Shifted GPU/CPU split from %d GPU / %d CPU layers to %d GPU / "
-                "%d CPU layers so weights plus KV fit in your %.1f GiB VRAM."
-                % (pn["gpu_layers"], pn["cpu_layers"], safe["gpu_layers"],
-                   safe["cpu_layers"], vram_gib))
+                "Shifted dense layer placement from %d GPU / %d CPU blocks to "
+                "%d GPU blocks on device and %d blocks on CPU via -ngl %d "
+                "(no --n-cpu-moe) so weights plus KV fit in your %.1f GiB VRAM."
+                % (pn["gpu_layers"], old_cpu_blocks, safe["gpu_layers"],
+                   max(0, total_layers - max_gpu_layers), max_gpu_layers,
+                   vram_gib))
 
     if local_os not in ENGINE_OS_COMPAT.get(p["engine"], ("linux",)):
         safe["engine"] = "llama.cpp"
@@ -829,17 +848,25 @@ def inspect_profile(profile_or_code, local_hw=None):
         "Linux launches are verified live with llama.cpp flags; Windows and macOS launch notes are simulated until tested on real machines.",
     ]
 
+    dense_ngl = flags[flags.index("-ngl") + 1] if "-ngl" in flags else str(p["gpu_layers"])
+    dense_what = (
+        "What this build is: %s serving a %s model at %d context tokens with -ngl 99 (all %d dense blocks plus the output layer on GPU), load mode -lm %s, KV cache K/V %s, and a RAM memory cap of %.2f GiB."
+        if dense_ngl == "99" else
+        "What this build is: %s serving a %s model at %d context tokens, using -ngl %s GPU layers, load mode -lm %s, KV cache K/V %s, and a RAM memory cap of %.2f GiB.")
     plain_lines = [
         "Plain-English Build Inspector",
         ("What this build is: %s serving a %s MoE model at %d context tokens with -ngl 99 (all non-expert layers on GPU) and --n-cpu-moe %d CPU MoE expert layers, load mode -lm %s, KV cache K/V %s, and a RAM memory cap of %.2f GiB."
-         if moe else
-         "What this build is: %s serving a %s model at %d context tokens, using -ngl %d GPU layers, load mode -lm %s, KV cache K/V %s, and a RAM memory cap of %.2f GiB.")
-        % ((p["engine"], p["quant_label"], p["context_length"], p["cpu_layers"],
+         % (p["engine"], p["quant_label"], p["context_length"], p["cpu_layers"],
             p["load_mode"], _fmt_kv_pair(p["kv_cache_k"], p["kv_cache_v"]),
             p["memory_cap_gib"]) if moe else
-           (p["engine"], p["quant_label"], p["context_length"], p["gpu_layers"],
-            p["load_mode"], _fmt_kv_pair(p["kv_cache_k"], p["kv_cache_v"]),
-            p["memory_cap_gib"])),
+         dense_what % ((p["engine"], p["quant_label"], p["context_length"],
+                        total_layers, p["load_mode"],
+                        _fmt_kv_pair(p["kv_cache_k"], p["kv_cache_v"]),
+                        p["memory_cap_gib"]) if dense_ngl == "99" else
+                       (p["engine"], p["quant_label"], p["context_length"],
+                        dense_ngl, p["load_mode"],
+                        _fmt_kv_pair(p["kv_cache_k"], p["kv_cache_v"]),
+                        p["memory_cap_gib"]))),
         "Exact flags and parameters: %s" % " ".join(flags),
         "Output status: %s." % stock_label,
         (MOE_PLACEMENT_NOTE if cpu_moe_split else
@@ -1545,6 +1572,7 @@ def cmd_share(args, out=None, err=None, local_hw=None, sensor=None):
             "ok": True,
             "code": code,
             "profile": decoded,
+            "flags": profile_to_flags(decoded),
             "qr_svg": svg,
             "changes_output": changes_output,
             "include_hardware_specs": include_hw,
@@ -1565,6 +1593,7 @@ def cmd_share(args, out=None, err=None, local_hw=None, sensor=None):
             "changes output (opt-in settings present)" if changes_output
             else ("stock weights and f16 KV (CPU MoE placement can change greedy output)"
                   if has_cpu_moe_split(decoded) else "stock weights and f16 KV")),
+        "Exact flags (import view): %s" % " ".join(profile_to_flags(decoded)),
         "Privacy: %s" % ("PC hardware summary included by explicit opt-in (never paths, usernames or hostnames)." if include_hw else "Privacy-first: no PC hardware specs, file paths, usernames or hostnames included."),
         "Import on another machine: saint import %s" % code,
         "Why it helps: packs one allowlisted build recipe into a checksummed code you can copy or scan offline.",

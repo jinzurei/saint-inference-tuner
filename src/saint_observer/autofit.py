@@ -531,8 +531,10 @@ def _dense_advice():
         "Try a smaller quant for this model. This is advice only; Saint "
         "has not checked whether a matching file exists.",
         "For llama.cpp, use -ngl N to choose how many layers go on the "
-        "GPU; the remaining dense layers run on the CPU. --n-cpu-moe is "
-        "for MoE models, not dense offload.",
+        "GPU; the remaining dense layers run on the CPU. For full dense "
+        "offload use -ngl 99: llama.cpp counts the output layer in -ngl, "
+        "so -ngl equal to block_count leaves the output layer on CPU. "
+        "--n-cpu-moe is for MoE models, not dense offload.",
         "Reduce context with -c N to reduce KV-cache memory.",
     ]
 
@@ -908,6 +910,10 @@ def ssd_moe_plan(facts, vram_total_mib=None, cap_gib=None,
 
     n_cpu_moe = 0
     ngl = 99
+    kv_layers_n = (facts.get("kv") or {}).get("layers")
+    dense_blocks = (int(kv_layers_n) if isinstance(kv_layers_n, int)
+                    and not isinstance(kv_layers_n, bool) and kv_layers_n > 0
+                    else max(1, n_layers))
     if moe:
         for cand_cpu in range(n_layers + 1):
             gpu_exp_gib = sum(expert_layer_gib[cand_cpu:])
@@ -935,7 +941,11 @@ def ssd_moe_plan(facts, vram_total_mib=None, cap_gib=None,
                             * (vram_gib / max(gpu_other_gib, 1e-6)))
         avail_dense_gib = max(0.0, vram_budget_gib)
         frac = min(1.0, avail_dense_gib / max(gpu_other_gib, 1e-6))
-        ngl = max(0, min(99, int(round(n_layers * frac)))) if n_layers else 99
+        if frac >= 1.0:
+            ngl = 99
+        else:
+            ngl = max(0, min(max(0, dense_blocks - 1),
+                             int(round(dense_blocks * frac))))
         nonexp_gpu_gib = gpu_other_gib * frac
         cpu_weight_gib = max(0.0, gpu_other_gib - nonexp_gpu_gib)
         fits_vram = (nonexp_gpu_gib + compute_gib + kv_gib
@@ -1024,7 +1034,7 @@ def ssd_moe_plan(facts, vram_total_mib=None, cap_gib=None,
             },
         },
         "split": {
-            "n_layers": n_layers,
+            "n_layers": (n_layers if moe else dense_blocks),
             "n_gpu_moe_layers": n_gpu_moe_layers if moe else None,
             "n_cpu_moe": n_cpu_moe if moe else None,
             "cpu_moe_layers": n_cpu_moe if moe else 0,
@@ -1228,6 +1238,8 @@ def render_ssd_moe(plan_dict, technical=False):
     if plan_dict.get("is_moe"):
         lines.append("  expert split: %s MoE layers on GPU, --n-cpu-moe %s keeps %d on CPU; -ngl %s for non-expert layers" % (
             sp["n_gpu_moe_layers"], sp["n_cpu_moe"], sp["cpu_moe_layers"], sp["ngl"]))
+    elif int(sp.get("ngl") or 0) == 99:
+        lines.append("  non-MoE note: this layout uses -ngl 99 so all %s dense blocks plus the output layer go on GPU (CPU MoE flags are for MoE models only)" % sp["n_layers"])
     else:
         lines.append("  non-MoE note: this layout uses -ngl %s dense GPU layers (CPU MoE flags are for MoE models only)" % sp["ngl"])
     lines.append("  mmap / cold-expert split: -lm mmap on; RAM page cache can hold about %.2f GiB of %.2f GiB CPU-resident weights (%d%%), leaving about %.2f GiB streamed cold from SSD" % (

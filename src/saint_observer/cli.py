@@ -2190,7 +2190,7 @@ def build_parser(prog=None):
         description=("Explore and dial in a custom model build in the terminal: model selection, "
                      "MemoryMax RAM cap, context length, stock f16 KV vs opt-in q8_0/q4_0 KV "
                      "(changes output), GPU/CPU layer split (MoE -ngl 99 --n-cpu-moe N; dense "
-                     "-ngl N with zero --n-cpu-moe), and engine comparison across the 44-engine "
+                     "-ngl 99 full including output layer or partial -ngl N with zero --n-cpu-moe), and engine comparison across the 44-engine "
                      "catalog. Redraws VRAM fit, RAM/SSD spill and context-cliff tradeoff bars. "
                      "Exports deterministic JSON manifests with SHA-256 spec digests and offline "
                      "SAINT1 codes that omit hardware specs, paths, usernames and hostnames by "
@@ -2208,7 +2208,7 @@ def build_parser(prog=None):
     mode_grp.add_argument("--moe", dest="moe", action="store_true", default=None,
                           help="treat model as MoE and use -ngl 99 --n-cpu-moe N")
     mode_grp.add_argument("--dense", dest="moe", action="store_false",
-                          help="treat model as dense and emit -ngl N with zero --n-cpu-moe")
+                          help="treat model as dense and emit -ngl 99 for full offload or -ngl N partial, with zero --n-cpu-moe")
     st.add_argument("--context", type=int, default=None,
                     choices=list(_tstudio.CONTEXT_CHOICES), metavar="TOKENS",
                     help="context tokens: 2048, 4096, 8192, 16384, 32768 or 65536")
@@ -2222,7 +2222,7 @@ def build_parser(prog=None):
     st.add_argument("--quant-label", default=None, metavar="QUANT",
                     help="weight quant label (default: model quant; alternate quant changes output)")
     st.add_argument("--gpu-layers", type=int, default=None, metavar="N",
-                    help="dense model -ngl GPU layer count")
+                    help="dense model -ngl layer count (>= block_count means full offload via -ngl 99)")
     st.add_argument("--cpu-layers", type=int, default=None, metavar="N",
                     help="MoE model --n-cpu-moe CPU expert layer count")
     st.add_argument("--engine", default=None, choices=list(_tstudio.ENGINE_NAMES), metavar="NAME",

@@ -119,7 +119,7 @@ KNOBS = (
             "More layers in VRAM usually helps on a card with enough free VRAM; 0 forces a pure-CPU run and uses the system RAM.",
             "Too many layers can spill into a second device or starve the prompt cache; too few leaves the GPU idle.",
             "Anyone with a model that fits in VRAM; sweep it against this machine.",
-            "llama.cpp splits the model by layer count: the first -ngl layers go to the GPU and the rest stay in CPU; KV cache placement follows the model split."),
+            "llama.cpp splits the model by layer count and counts the output layer in -ngl: full dense offload uses -ngl 99 (or block_count + 1, since -ngl equal to block_count leaves the output layer on CPU); KV cache placement follows the model split."),
         safe_range=(0, 200), candidates=(0, 24, 48, 99)),
     _knob(
         "n-cpu-moe", "--n-cpu-moe", "int", 0,

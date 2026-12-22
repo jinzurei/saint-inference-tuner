@@ -195,13 +195,14 @@ def test_dense_share_from_plan_uses_real_layers_and_no_cpu_moe(monkeypatch):
     assert prof["gpu_layers"] == 36
     assert prof["cpu_layers"] == 0
     flags = share_profile.profile_to_flags(prof)
-    assert flags[flags.index("-ngl") + 1] == "36"
+    assert int(flags[flags.index("-ngl") + 1]) >= 37
+    assert flags[flags.index("-ngl") + 1] == "99"
     assert "--n-cpu-moe" not in flags
 
     code = share_profile.encode_profile(prof)
     rep = share_profile.inspect_profile(code, local_hw=LAPTOP_HW)
-    assert rep["flags"][rep["flags"].index("-ngl") + 1] == "36"
-    assert rep["safe_flags"][rep["safe_flags"].index("-ngl") + 1] == "36"
+    assert rep["flags"][rep["flags"].index("-ngl") + 1] == "99"
+    assert rep["safe_flags"][rep["safe_flags"].index("-ngl") + 1] == "99"
     assert "--n-cpu-moe" not in rep["flags"]
     assert "--n-cpu-moe" not in rep["safe_flags"]
 
@@ -317,10 +318,12 @@ def test_studio_dense_full_offload_when_fits_vram():
     assert s.gpu_layers == 36
     assert s.partial_offload_note() is None
     flags = s.flags()
-    assert flags[flags.index("-ngl") + 1] == "36"
+    assert int(flags[flags.index("-ngl") + 1]) >= 37
+    assert flags[flags.index("-ngl") + 1] == "99"
     assert "--n-cpu-moe" not in flags
     assert s.output_badge() == terminal_studio.STOCK_BADGE
     assert "exact same output" not in s.output_badge()
+    assert "puts all 36 dense blocks plus the output layer on GPU" in s.render()
 
 
 def test_studio_dense_partial_offload_only_when_vram_requires_it():

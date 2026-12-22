@@ -666,9 +666,10 @@ class StudioSession:
             why = ("Why it helps: -ngl 99 keeps non-expert layers on GPU and "
                    "offloads %d MoE expert layers to RAM." % self.cpu_layers)
         else:
-            why = ("Why it helps: -ngl %d puts all %d dense layers on GPU so decode stays on the GPU."
-                   % (self.gpu_layers, self.model_layers) if not partial_note else
-                   "Why it helps: -ngl %d fits GPU memory. %s" % (self.gpu_layers, partial_note))
+            ngl_val = flags[flags.index("-ngl") + 1] if "-ngl" in flags else str(self.gpu_layers)
+            why = ("Why it helps: -ngl %s puts all %d dense blocks plus the output layer on GPU so decode stays on the GPU."
+                   % (ngl_val, self.model_layers) if not partial_note else
+                   "Why it helps: -ngl %s fits GPU memory. %s" % (ngl_val, partial_note))
         pros = [
             "Deterministic SHA-256 spec digest and checksummed offline SAINT1 code.",
             ("Stock weights and f16 KV preserve stock output defaults."
@@ -733,6 +734,9 @@ class StudioSession:
     def render(self, unicode_ok=True, technical=None, qr=False):
         technical = self.technical if technical is None else bool(technical)
         m = self.metrics()
+        flags = self.flags()
+        ngl_val = flags[flags.index("-ngl") + 1] if "-ngl" in flags else str(self.gpu_layers)
+        partial_note = self.partial_offload_note()
         model_kind = ("MoE (%d layers)" % self.model_layers) if self.is_moe else ("dense (%d layers)" % self.model_layers)
         lines = [
             "Saint Custom Build Studio - Terminal Build Lab",
@@ -743,7 +747,8 @@ class StudioSession:
             "Knobs: context %d | KV %s | MemoryMax %.2f GiB | %s | engine %s" % (
                 self.context, self.kv_type, self.memory_cap_gib,
                 ("--n-cpu-moe %d, -ngl 99" % self.cpu_layers) if self.is_moe
-                else ("-ngl %d dense GPU layers" % self.gpu_layers),
+                else (("-ngl %s dense GPU layers" % ngl_val) if partial_note
+                      else ("-ngl %s (all %d dense blocks plus output layer)" % (ngl_val, self.model_layers))),
                 self.engine),
             vram_tradeoff_bar(m["vram_used_gib"], m["vram_total_gib"],
                               unicode_ok=unicode_ok),
@@ -758,16 +763,15 @@ class StudioSession:
             self.context, self.kv_type, m["vram_total_gib"],
             unicode_ok=unicode_ok))
         lines.append("Speed: " + m["speed_label"])
-        partial_note = self.partial_offload_note()
         if self.is_moe:
             lines.append("Why it helps: -ngl 99 keeps all non-expert layers on GPU while --n-cpu-moe %d moves only expert weights to host RAM, protecting KV VRAM headroom." % self.cpu_layers)
             if self.has_cpu_moe_split():
                 lines.append("Output note: " + share_profile.MOE_PLACEMENT_NOTE)
         elif partial_note:
-            lines.append("Why it helps: -ngl %d places dense layers that fit on GPU." % self.gpu_layers)
+            lines.append("Why it helps: -ngl %s places dense layers that fit on GPU." % ngl_val)
             lines.append(partial_note)
         else:
-            lines.append("Why it helps: -ngl %d puts all %d dense layers on GPU so layer offload is explicit and predictable." % (self.gpu_layers, self.model_layers))
+            lines.append("Why it helps: -ngl %s puts all %d dense blocks plus the output layer on GPU so layer offload is explicit and predictable." % (ngl_val, self.model_layers))
         pros = [
             "Offline checksummed SAINT1 export and exact allowlisted flags.",
             ("Stock weights and f16 KV stay unchanged (MoE CPU placement can still change greedy output)."
@@ -814,7 +818,7 @@ def controls_text():
         "  2 / r : MemoryMax memory cap in GiB",
         "  3 / c : context length (2048, 4096, 8192, 16384, 32768, 65536)",
         "  4 / k : KV cache f16 (stock) or q8_0 / q4_0 (changes output)",
-        "  5 / g : GPU/CPU layer split (MoE --n-cpu-moe N with -ngl 99; dense -ngl N)",
+        "  5 / g : GPU/CPU layer split (MoE --n-cpu-moe N with -ngl 99; dense -ngl N partial or -ngl 99 full including output layer)",
         "  6 / e : engine from the 44-engine catalog (compare engines)",
         "  7 / t : toggle technical detail",
         "  8 / p : toggle hardware specs in export (opt-in)",
@@ -946,7 +950,7 @@ def _apply_command(session, key, arg, reader, out):
             raw = get_arg(
                 ("MoE expert layers on CPU for --n-cpu-moe (0..%d): " % session.model_layers)
                 if session.is_moe else
-                ("Dense GPU layers for -ngl (0..%d): " % session.model_layers))
+                ("Dense GPU layer count for -ngl (0..%d, %d for full including output layer): " % (session.model_layers, session.model_layers)))
             if raw is None:
                 return "stay"
             if session.is_moe:
