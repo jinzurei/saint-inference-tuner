@@ -158,7 +158,8 @@ def model_format_for(model_path, selected_model=None):
 
 
 def autofit_summary(plan_data, model_path):
-    top = plan_data.get("lossless_top") or plan_data.get("top")
+    top = (plan_data.get("active_budget_candidate")
+           or plan_data.get("lossless_top") or plan_data.get("top"))
     top_out = None
     if isinstance(top, dict):
         cpu_layers = top.get("cpu_layers") or []
@@ -191,6 +192,13 @@ def autofit_summary(plan_data, model_path):
         "n_fitting": plan_data.get("n_fitting"),
         "n_rejected": len(plan_data.get("rejected") or ()),
         "top": top_out,
+        "gpu_layers": top_out["n_gpu_layers"] if top_out else None,
+        "cpu_layers": top_out["n_cpu_layers"] if top_out else None,
+        "context": top_out["context"] if top_out else None,
+        "layer_budget": ({"gpu_layers": top_out["n_gpu_layers"],
+                          "cpu_layers": top_out["n_cpu_layers"],
+                          "context": top_out["context"]}
+                         if top_out else None),
         "stock_lossless_default": not bool(top and top.get("kv_label")),
         "over_limit_message": (plan_data.get("over_limit") or {}).get("message"),
     }
@@ -575,7 +583,10 @@ def _placement_summary_lines(plan):
     if af:
         fit_txt = ("fits (%s candidates)" % af.get("n_fitting")) if af.get("fits") else (
             af.get("over_limit_message") or "no strict fitting layout in the tried set")
-        lines.append("  Autofit split: %s; %s" % (af.get("split") or "layout split unavailable", fit_txt))
+        af_ctx = af.get("context")
+        af_ctx_txt = (" (context %s)" % af_ctx) if af_ctx is not None else ""
+        lines.append("  Autofit split: %s%s; %s" % (
+            af.get("split") or "layout split unavailable", af_ctx_txt, fit_txt))
         if af.get("top") and af["top"].get("est_tps") is not None:
             lines.append("  Autofit cost-model estimate: %.2f tok/s (estimated with warm page cache, not measured here); KV %s at context %s."
                          % (af["top"]["est_tps"], af["top"].get("kv"), af["top"].get("context")))
@@ -598,6 +609,16 @@ def _placement_summary_lines(plan):
     cur_q = ctxq.get("current_quant") or "current quant"
     lines.append("  Context/quant: dynamic context vs quant balance for current quant %s." % cur_q)
     stock = ctxq.get("stock_recommendation")
+    if (stock and af.get("top") and af["top"].get("n_gpu_layers") is not None
+            and stock.get("context") == af["top"].get("context")):
+        from saint_observer import context_quant as _context_quant
+        ctxq_view = _context_quant.apply_layer_budget(
+            dict(ctxq), af.get("layer_budget") or {
+                "gpu_layers": af["top"]["n_gpu_layers"],
+                "cpu_layers": af["top"]["n_cpu_layers"],
+                "context": af["top"].get("context"),
+            })
+        stock = (ctxq_view or {}).get("stock_recommendation") or stock
     contexts = ctxq.get("contexts") or ([ctxq.get("recommended_context")] if ctxq.get("recommended_context") else [])
     if stock:
         lines.append("  No-slowdown sweet spot (no slowdown on the fast side, stock weights, KV f16, changes output: no): %s at context %d tokens (%d GPU / %d CPU layers)."

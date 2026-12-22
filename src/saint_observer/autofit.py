@@ -1235,6 +1235,19 @@ def plan(facts, vram_total_mib, cap_gib, bandwidths=None,
                       "RAM under the memory setting"),
         }
     lossless = [c for c in fitting if not c.get("kv_label")]
+    _target_ctx = (requested_context if requested_context is not None
+                   else (lossless[0] if lossless else top or {}).get("context"))
+    _budget_cand = next(
+        (c for c in (lossless or fitting)
+         if c["context"] == _target_ctx and c.get("kv") == "f16"),
+        None) or (lossless[0] if lossless else top)
+    if _budget_cand is not None:
+        _context_quant.apply_layer_budget(ctxq_block, {
+            "gpu_layers": len(_budget_cand["gpu_layers"]),
+            "cpu_layers": len(_budget_cand["cpu_layers"]),
+            "context": _budget_cand["context"],
+            "quant": ctxq_block.get("current_quant"),
+        })
     arch = str(facts.get("architecture") or "").lower()
     notes = []
     if top is not None and _context_overhead_mib(facts, top["context"]) > 0:
@@ -1270,6 +1283,7 @@ def plan(facts, vram_total_mib, cap_gib, bandwidths=None,
         "notes": notes,
         "strict": strict,
         "lossless_top": lossless[0] if lossless else None,
+        "active_budget_candidate": _budget_cand,
         "measured_speed": out_measured,
         "ssd_moe": ssd_block,
         "context_quant": ctxq_block,

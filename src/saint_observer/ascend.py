@@ -89,7 +89,10 @@ def _is_tty(stream):
 
 
 def format_progress_bar(done, total, label, width=20):
-    """One ASCII-only progress bar line (no carriage return or ANSI codes)."""
+    """Legacy plain ASCII formatter kept for callers that import it directly.
+
+    Live TTY progress uses format_celtic_knot_bar via AscendProgressBar.
+    """
     total = max(1, int(total or 1))
     done_i = max(0, min(total, int(done)))
     width = max(4, int(width or 20))
@@ -99,15 +102,75 @@ def format_progress_bar(done, total, label, width=20):
     return text[:200]
 
 
-class AscendProgressBar:
-    """Single-line '\\r' refresh progress bar that writes only on TTYs when enabled."""
+def _encoding_supports_unicode(encoding):
+    if not encoding:
+        return True
+    norm = str(encoding).strip().lower().replace("_", "-")
+    if "utf" in norm:
+        return True
+    if "ascii" in norm or "ansi-x3.4" in norm or norm.startswith("ansi"):
+        return False
+    return norm not in ("latin1", "latin-1", "iso-8859-1", "cp1252", "windows-1252")
 
-    def __init__(self, total=len(PROGRESS_STAGES), stream=None, enabled=None, width=20):
+
+def _stream_supports_unicode(stream):
+    return _encoding_supports_unicode(getattr(stream, "encoding", None))
+
+
+def format_celtic_knot_bar(done, total, label, width=20, unicode_knot=True):
+    """Growing Celtic-knot weave line (no carriage return or ANSI codes).
+
+    Unicode mode weaves completed '◈═' links toward an active '⟡' head with a
+    '··' uncompleted track. ASCII-only mode weaves '<>'/'><' links with '+' head
+    and '-' track. At done == total every link is complete and the head is gone.
+    """
+    total = max(1, int(total or 1))
+    done_i = max(0, min(total, int(done)))
+    width = max(4, int(width or 20))
+    segments = width
+    if done_i >= total:
+        completed = segments
+        active = -1
+    else:
+        completed = min(segments - 1, (done_i * segments + total - 1) // total)
+        active = completed
+    parts = []
+    if unicode_knot:
+        for i in range(segments):
+            if i < completed:
+                parts.append("◈═")
+            elif i == active:
+                parts.append("⟡═")
+            else:
+                parts.append("··")
+    else:
+        for i in range(segments):
+            if i < completed:
+                parts.append("<>" if i % 2 == 0 else "><")
+            elif i == active:
+                parts.append("+")
+            else:
+                parts.append("-")
+    text = "[%s] %d/%d  %s" % ("".join(parts), done_i, total, label or "")
+    return text[:160]
+
+
+class AscendProgressBar:
+    """Single-line '\\r' refresh Celtic-knot bar that writes only on TTYs when enabled."""
+
+    def __init__(self, total=len(PROGRESS_STAGES), stream=None, enabled=None,
+                 width=20, unicode_knot=None, encoding=None):
         import sys
         self.total = max(1, int(total or len(PROGRESS_STAGES)))
         self.stream = stream if stream is not None else sys.stdout
         self.enabled = (_is_tty(self.stream) if enabled is None else bool(enabled))
         self.width = width
+        if unicode_knot is not None:
+            self.unicode_knot = bool(unicode_knot)
+        elif encoding is not None:
+            self.unicode_knot = _encoding_supports_unicode(encoding)
+        else:
+            self.unicode_knot = _stream_supports_unicode(self.stream)
         self.count = 0
         self._last_len = 0
         self._finished = False
@@ -118,7 +181,9 @@ class AscendProgressBar:
         if total is not None and total:
             self.total = max(1, int(total))
         self.count = max(0, min(self.total, int(done)))
-        text = format_progress_bar(self.count, self.total, label, self.width)
+        text = format_celtic_knot_bar(
+            self.count, self.total, label, self.width,
+            unicode_knot=self.unicode_knot)
         pad = " " * max(0, self._last_len - len(text))
         self.stream.write("\r" + text + pad)
         self.stream.flush()
@@ -134,7 +199,9 @@ class AscendProgressBar:
         if not self.enabled:
             return
         self.count = self.total
-        text = format_progress_bar(self.total, self.total, label, self.width)
+        text = format_celtic_knot_bar(
+            self.total, self.total, label, self.width,
+            unicode_knot=self.unicode_knot)
         pad = " " * max(0, self._last_len - len(text))
         self.stream.write("\r" + text + pad + "\n")
         self.stream.flush()
@@ -1385,7 +1452,8 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
             )
         data = context_quant_mod.balance_context_quant(
             facts_for_upgrades, vram_mib=vram_eff, ram_mib=ram_total_eff,
-            cap_gib=cap_gib_eff, context=context_arg)
+            cap_gib=cap_gib_eff, context=context_arg,
+            layer_budget=_autofit_layer_budget(plan.get("autofit_summary")))
         data["model_auto_selected"] = model_auto_selected
         plan["context_quant"] = data
         det = dict(data)
@@ -1404,6 +1472,11 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
 
     stage()
     plan["checks"].append(_run_check("context-quant", context_quant_check, TIER_STOCK))
+    if plan.get("context_quant") is not None:
+        _cq_budget = _autofit_layer_budget(plan.get("autofit_summary"))
+        if _cq_budget is not None:
+            context_quant_mod.apply_layer_budget(
+                plan["context_quant"], _cq_budget)
 
     # ---- group by tier --------------------------------------------------
     for rec in plan["checks"]:
@@ -1515,6 +1588,16 @@ def _model_format_for(model_path, selected_model=None):
 def _autofit_summary(plan_data, model_path):
     from saint_observer import ascend_summary
     return ascend_summary.autofit_summary(plan_data, model_path)
+
+
+def _autofit_layer_budget(autofit_sum):
+    top = (autofit_sum or {}).get("top") or {}
+    gpu_n = top.get("n_gpu_layers")
+    cpu_n = top.get("n_cpu_layers")
+    if gpu_n is None or cpu_n is None:
+        return None
+    return {"gpu_layers": int(gpu_n), "cpu_layers": int(cpu_n),
+            "context": top.get("context")}
 
 
 def _choose_engine(sensor, machine, model_path, model_format, result):

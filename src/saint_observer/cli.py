@@ -2996,12 +2996,76 @@ def _main(argv=None):
     return 2
 
 
+def _is_saint_program_name(program):
+    base = os.path.basename(str(program or "")).lower()
+    if base.endswith(".exe"):
+        base = base[:-4]
+    return base == "saint"
+
+
+def _graphical_desktop_from_env(env=None, platform=None):
+    """Pure GUI check: DISPLAY/WAYLAND on Linux, or desktop OS with no bare SSH."""
+    env = os.environ if env is None else env
+    plat = sys.platform if platform is None else platform
+    has_display = bool(env.get("DISPLAY") or env.get("WAYLAND_DISPLAY"))
+    ssh = bool(env.get("SSH_CONNECTION") or env.get("SSH_TTY")
+               or env.get("SSH_CLIENT"))
+    if plat.startswith("linux"):
+        return has_display
+    if plat in ("win32", "darwin"):
+        return bool(has_display or not ssh)
+    return has_display
+
+
+def _graphical_desktop_available(env=None):
+    """Runtime GUI check, disabled under pytest unless explicitly mocked."""
+    env = os.environ if env is None else env
+    prog = os.path.basename(str(sys.argv[0] or "")).lower()
+    if env.get("PYTEST_CURRENT_TEST") or "pytest" in prog:
+        return False
+    return _graphical_desktop_from_env(env=env)
+
+
+def _boot_web_start_menu(out=None):
+    from . import web_ui
+    out = out if out is not None else sys.stdout
+    host = "127.0.0.1"
+    port = int(getattr(web_ui, "DEFAULT_PORT", 8765))
+    url = "http://%s:%d/" % (host, port)
+    print("Saint v0.2.0 - Boot-Up Web Start Menu", file=out)
+    print("Local URL: %s" % url, file=out)
+    print("Press Ctrl+C to stop", file=out)
+    serve_args = argparse.Namespace(
+        host=host, port=port, dirs=None, allow_non_local=False,
+        launch_browser=True, no_browser=False)
+    return web_ui.serve(serve_args, out=out)
+
+
+def _dispatch_bare_start(flags):
+    flags = list(flags or [])
+    force_cli = ("--cli" in flags) or ("--no-browser" in flags)
+    stdin_tty = sys.stdin is not None and sys.stdin.isatty()
+    stdout_tty = sys.stdout is not None and sys.stdout.isatty()
+    if (not force_cli and stdin_tty and stdout_tty
+            and _graphical_desktop_available()):
+        return _boot_web_start_menu()
+    if force_cli or (stdin_tty and stdout_tty):
+        return _main(["cli-ui"])
+    return _main([])
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
-    if not argv:
-        program = os.path.basename(sys.argv[0] or "")
-        if program == "saint" and sys.stdin.isatty() and sys.stdout.isatty():
-            argv = ["cli-ui"]
+    bare_flags_only = bool(argv) and all(
+        arg in ("--cli", "--no-browser") for arg in argv)
+    bare_flag_lead = bool(argv) and argv[0] in ("--cli", "--no-browser")
+    bare_saint = not argv and _is_saint_program_name(
+        sys.argv[0] if sys.argv else "")
+    if bare_flag_lead and not bare_flags_only:
+        rest = [a for a in argv if a not in ("--cli", "--no-browser")]
+        return _main(["cli-ui"] + rest)
+    if bare_flags_only or bare_saint:
+        return _dispatch_bare_start(argv if bare_flags_only else [])
     if not argv or any(arg in ("-h", "--help") for arg in argv):
         return _main(argv)
     from . import why_coverage

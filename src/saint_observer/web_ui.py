@@ -61,7 +61,9 @@ on reboot. The rule stays absolute with zero cleanup actions."
 """
 import http.server
 import json
+import os
 import sys
+import threading
 from urllib.parse import parse_qs, urlsplit
 
 MAX_BODY = 1024 * 1024          # POST body cap: 1 MiB
@@ -225,6 +227,209 @@ def os_panel_payload(sensor=None):
     return {"sensor": sensor,
             "notes": oslayer.engine_notes(sensor, oslayer.FEATURE_IDS),
             "report": oslayer.render_os_report(sensor)}
+
+
+_ASCEND_LIVE_LOCK = threading.Lock()
+_ASCEND_LIVE = {
+    "running": False, "done": 0, "total": 25,
+    "label": "Ready to run Ascend checks", "steps": [],
+}
+
+
+def ascend_progress_snapshot():
+    with _ASCEND_LIVE_LOCK:
+        snap = dict(_ASCEND_LIVE)
+        snap["steps"] = list(_ASCEND_LIVE.get("steps") or ())[-25:]
+        return snap
+
+
+def _single_param(value):
+    if isinstance(value, list):
+        return value[-1] if value else None
+    return value
+
+
+def _web_ascend_payload(params=None, dirs=None):
+    """Run read-only run_ascend with live stage tracking; never applies or prompts."""
+    from . import ascend
+    params = dict(params or {})
+    if params.get("apply"):
+        raise ValueError(
+            "refused: web Ascend runs are read-only and never apply silently; "
+            "confirm the memory cap in the explicit dialog instead")
+    raw_ctx = _single_param(params.get("context"))
+    context = None
+    if raw_ctx is not None and str(raw_ctx).strip() != "":
+        try:
+            context = int(raw_ctx)
+        except (TypeError, ValueError):
+            raise ValueError("context must be a positive integer")
+        if context < 1 or context > 1048576:
+            raise ValueError("context must be between 1 and 1048576")
+    raw_model = _single_param(params.get("model"))
+    model = str(raw_model) if raw_model else None
+
+    from . import cli as _cli
+    args = _cli.build_parser().parse_args(
+        ["ascend", "--dry-run", "--no-prompt", "--no-progress", "--json"])
+    if context is not None:
+        args.context = context
+    if model:
+        args.model = model
+
+    try:
+        from .engines import catalog as engine_catalog
+        engine_count = len(engine_catalog.CATALOG)
+    except Exception:
+        engine_count = 42
+
+    total_stages = len(ascend.PROGRESS_STAGES)
+    with _ASCEND_LIVE_LOCK:
+        _ASCEND_LIVE.update({
+            "running": True, "done": 0, "total": total_stages,
+            "label": ascend.PROGRESS_STAGES[0], "steps": [],
+        })
+
+    steps = []
+
+    def on_step(done, total, label):
+        row = {"done": int(done), "total": int(total), "label": str(label)}
+        with _ASCEND_LIVE_LOCK:
+            steps.append(row)
+            _ASCEND_LIVE.update({
+                "running": True, "done": int(done), "total": int(total),
+                "label": str(label), "steps": list(steps),
+            })
+
+    try:
+        plan = ascend.run_ascend(
+            args, dirs=dirs if dirs is not None else None, progress=on_step)
+    except Exception as exc:
+        with _ASCEND_LIVE_LOCK:
+            _ASCEND_LIVE.update({"running": False, "label": "Ascend stopped: %s" % exc})
+        raise
+
+    if plan.get("engine_pick") is None:
+        plan["engine_pick"] = ascend._fallback_engine_pick(
+            plan, {"os": plan.get("os", "unknown")})
+    if plan.get("launch_plan") is None:
+        plan["launch_plan"] = ascend._build_launch_plan(
+            plan, args, engine_path=getattr(args, "engine_path", None))
+
+    with _ASCEND_LIVE_LOCK:
+        _ASCEND_LIVE.update({
+            "running": False, "done": total_stages, "total": total_stages,
+            "label": "Complete", "steps": list(steps),
+        })
+
+    summary_text = ascend.render_text(plan)
+    af = plan.get("autofit_summary") or {}
+    af_top = af.get("top") or {}
+    ctxq = plan.get("context_quant") or {}
+    stock = ctxq.get("stock_recommendation") or {}
+    machine = plan.get("machine") or {}
+    cap_info = plan.get("memory_cap") or {}
+    ssd = plan.get("ssd_moe") or {}
+    pick = plan.get("engine_pick") or {}
+    launch = plan.get("launch_plan") or {}
+
+    gpu_layers = af_top.get("n_gpu_layers")
+    cpu_layers = af_top.get("n_cpu_layers")
+    if gpu_layers is None or cpu_layers is None:
+        gpu_layers = stock.get("gpu_layers")
+        cpu_layers = stock.get("cpu_layers")
+    split_context = stock.get("context") or af_top.get("context") \
+        or ctxq.get("recommended_context")
+    if stock.get("context") is not None and stock.get("gpu_layers") is not None:
+        split_context = stock["context"]
+        gpu_layers = stock["gpu_layers"]
+        cpu_layers = stock["cpu_layers"]
+
+    cur_quant = stock.get("quant") or ctxq.get("current_quant") or "current quant"
+    sweet = None
+    if stock:
+        sweet = {
+            "quant": stock.get("quant"), "context": stock.get("context"),
+            "gpu_layers": stock.get("gpu_layers"),
+            "cpu_layers": stock.get("cpu_layers"),
+            "changes_output": False,
+        }
+
+    stock_points = [
+        "Stock weights (%s) and KV f16: exact same output (changes output: no)." % cur_quant,
+        "Placement %s GPU / %s CPU layers at context %s tokens uses stock weights only."
+        % (gpu_layers if gpu_layers is not None else "?",
+           cpu_layers if cpu_layers is not None else "?", split_context or "?"),
+    ]
+    cap_gib = cap_info.get("cap_gib") or af.get("cap_gib")
+    if cap_gib is not None:
+        stock_points.append("Memory cap %.1f GiB; saved only after your explicit confirmation." % float(cap_gib))
+
+    optin_points = []
+    for rec in (plan.get("sections", {}).get(2) or ()):
+        if rec.get("status") == "ok":
+            optin_points.append("%s: changes output (opt-in, off by default)." % rec.get("name"))
+    if ctxq.get("recommendation") and ctxq["recommendation"].get("changes_output"):
+        rq = ctxq["recommendation"]
+        optin_points.append(
+            "Weight quant %s at context %s: changes output relative to %s."
+            % (rq.get("quant"), rq.get("context"), cur_quant))
+    optin_points.append("Quantized KV cache (q8_0/q4_0) changes output and stays off by default.")
+    optin_points = optin_points[:6]
+
+    card = {
+        "model_path": plan.get("model_path"),
+        "model_name": (os.path.basename(str(plan.get("model_path") or "")) if plan.get("model_path") else None),
+        "gpu_name": machine.get("gpu_name"),
+        "gpu_layers": gpu_layers,
+        "cpu_layers": cpu_layers,
+        "split": ("%d GPU / %d CPU" % (gpu_layers, cpu_layers)
+                  if gpu_layers is not None and cpu_layers is not None else "unavailable"),
+        "context": split_context,
+        "quant": cur_quant,
+        "engine": pick.get("name"),
+        "engine_count": engine_count,
+        "engine_changes_output": bool(pick.get("changes_output")),
+        "cap_gib": float(cap_gib) if cap_gib is not None else None,
+        "ssd_active": bool(ssd.get("active")),
+        "ssd_label": ("Active (mmap expert streaming)" if ssd.get("active") else "Standby (not needed for this fit)"),
+        "sweet_spot": sweet,
+        "stock_points": stock_points,
+        "changes_output_points": optin_points,
+        "command": launch.get("command"),
+        "ready": bool(launch.get("ready")),
+        "applied": False,
+    }
+    return {
+        "advice_only": True,
+        "applied": False,
+        "ascend_summary": summary_text,
+        "summary": summary_text,
+        "summary_lines": summary_text.splitlines(),
+        "card": card,
+        "gpu_layers": gpu_layers,
+        "cpu_layers": cpu_layers,
+        "engine": pick.get("name"),
+        "autofit_summary": af,
+        "context_quant": ctxq,
+        "ssd_moe": ssd,
+        "engine_pick": pick,
+        "launch_plan": launch,
+        "progress": ascend_progress_snapshot(),
+        "steps": list(steps),
+    }
+
+
+def _call_ascend_dep(deps, params):
+    fn = deps.get("ascend")
+    if not callable(fn):
+        return _web_ascend_payload(params)
+    if not params:
+        return fn()
+    try:
+        return fn(params)
+    except TypeError:
+        return fn()
 
 
 def default_deps(dirs=None):
@@ -417,7 +622,22 @@ def default_deps(dirs=None):
             "idle_hardware": idle_hardware_json,
             "memory": memory_json, "memory_save": memory_save,
             "basalt_knobs": basalt_knobs_json,
-            "basalt_knob_save": basalt_knob_save}
+            "basalt_knob_save": basalt_knob_save,
+            "ascend": lambda params=None: _web_ascend_payload(params, dirs=dirs),
+            "ascend_progress": ascend_progress_snapshot}
+
+
+def _boot_assets_json():
+    from . import visual_assets
+    return json.dumps({
+        "PALETTE": visual_assets.PALETTE,
+        "LATTICE": visual_assets.LATTICE,
+        "ANGEL_MAP": visual_assets.ANGEL_MAP,
+        "ANGEL_COLS": visual_assets.ANGEL_COLS,
+        "ANGEL_ROWS": visual_assets.ANGEL_ROWS,
+        "BORDER_CORNER_28X28": visual_assets.BORDER_CORNER_28X28,
+        "BORDER_HORIZ_64X28": visual_assets.BORDER_HORIZ_64X28,
+    }, separators=(",", ":"))
 
 
 PAGE = r"""<!DOCTYPE html>
@@ -532,21 +752,219 @@ textarea {
 .memtick { position: absolute; top: 0.55rem; transform: translateX(-50%); font-size: 0.78rem; color: var(--muted); white-space: nowrap; }
 input[type="range"] { width: 100%; }
 .memwarn { color: var(--danger-ink); font-weight: 700; }
+:root, html[data-theme="dark"] {
+  --bg: #161616; --card: #1e1c1a; --ink: #F3EFE6; --muted: #b9b1a3;
+  --line: #3d352a; --gold: #C59B38; --gold-soft: #d4af37;
+  --danger-bg: #2b1114; --danger-ink: #ffb3b3; --danger-line: #C62828;
+}
+html[data-theme="light"] {
+  --bg: #F3EFE6; --card: #faf7ef; --ink: #1A1715; --muted: #5a5148;
+  --line: #d5cbb8; --gold: #C59B38; --gold-soft: #d4af37;
+  --danger-bg: #fbe9e7; --danger-ink: #8f1d1d; --danger-line: #C62828;
+}
+body { padding: 46px 44px 32px 44px; background: var(--bg); }
+.orthodox-dither-border {
+  position: fixed; left: 0; top: 0; width: 100vw; height: 100vh;
+  pointer-events: none; z-index: 60; image-rendering: pixelated;
+}
+header {
+  max-width: 1180px; margin: 0 auto 1.2rem auto; padding: 0.6rem 0.8rem;
+  border-bottom: 1px solid var(--line); flex-wrap: wrap;
+}
+header .halo { width: 24px; height: 24px; border-width: 2px; box-shadow: none; }
+header h1 { font-size: 1.05rem; letter-spacing: 0.18em; text-transform: uppercase; }
+.boot-wrap { max-width: 1180px; margin: 0 auto; }
+.boot-hero {
+  background: linear-gradient(180deg, rgba(198,40,40,0.08), rgba(197,155,56,0.03)), var(--card);
+  border: 1px solid var(--line); border-radius: 18px; padding: 1.5rem 1.8rem 1.2rem;
+  box-shadow: 0 18px 50px rgba(0,0,0,0.28); margin-bottom: 1.1rem;
+}
+.boot-showcase {
+  display: grid; grid-template-columns: auto 1fr; gap: 2rem;
+  align-items: center; justify-items: center;
+}
+.angel-frame {
+  background: #161616; border: 1px solid #C59B38; border-radius: 12px;
+  padding: 10px; box-shadow: inset 0 0 28px rgba(197,155,56,0.12), 0 10px 32px rgba(0,0,0,0.4);
+}
+#angel-emblem-canvas {
+  display: block; height: 310px; width: auto; background: #161616; border-radius: 6px;
+}
+.boot-identity { width: 100%; text-align: center; }
+#saint-wordmark { width: 100%; max-width: 560px; height: auto; display: block; margin: 0 auto; }
+.wm-crimson { fill: #C62828; stroke: #C62828; }
+.wm-ink { fill: var(--ink); stroke: var(--ink); }
+.wm-gold { fill: #C59B38; }
+.boot-subtitle {
+  margin: 0.2rem 0 0.6rem; font-size: 1.15rem; letter-spacing: 0.34em;
+  text-transform: uppercase; color: var(--ink); font-weight: 600;
+}
+.boot-badges { display: flex; gap: 0.7rem; justify-content: center; align-items: center; flex-wrap: wrap; }
+.version-badge {
+  display: inline-block; background: #C62828; color: #F3EFE6; font-weight: 700;
+  padding: 0.18rem 0.7rem; border-radius: 4px; letter-spacing: 0.12em; font-size: 0.85rem;
+}
+.catalog-badge {
+  display: inline-block; border: 1px solid #C59B38; color: #C59B38;
+  padding: 0.16rem 0.65rem; border-radius: 4px; font-size: 0.8rem; letter-spacing: 0.08em;
+}
+.ascend-primary {
+  margin: 1.2rem auto 0.7rem; display: block; width: min(440px, 100%);
+  background: #C62828; color: #FFFFFF; border: 2px solid #C59B38;
+  font-size: 1.45rem; font-weight: 800; letter-spacing: 0.42em; text-indent: 0.42em;
+  padding: 0.85rem 1.5rem; border-radius: 10px; cursor: pointer;
+  box-shadow: 0 6px 26px rgba(198,40,40,0.38);
+}
+.ascend-primary:hover { background: #d63434; box-shadow: 0 8px 32px rgba(220,20,60,0.5); }
+.ascend-primary:disabled { opacity: 0.65; cursor: wait; }
+.knot-stage { margin-top: 0.4rem; text-align: center; }
+#celtic-knot-bar { width: 100%; max-width: 980px; height: 78px; display: block; margin: 0 auto; }
+#knot-status-line { font-size: 0.88rem; color: var(--muted); letter-spacing: 0.04em; }
+.boot-tabs {
+  display: flex; gap: 0.45rem; flex-wrap: wrap; margin: 0.4rem 0 1rem 0;
+  border-bottom: 2px solid var(--line); padding-bottom: 0.55rem;
+}
+.boot-tabs button { border-color: var(--line); font-weight: 600; letter-spacing: 0.03em; }
+.boot-tabs button[aria-selected="true"] {
+  background: #C62828; color: #FFFFFF; border-color: #C59B38;
+}
+.boot-tab-hidden { display: none !important; }
+html[data-view] .boot-tab-visible.expert-only { display: block; }
+.card h2, .card h3 { color: #C59B38; }
+.split-hero {
+  font-size: 1.7rem; font-weight: 800; color: var(--ink); letter-spacing: 0.04em;
+  padding: 0.55rem 0 0.9rem; border-bottom: 1px solid var(--line); margin-bottom: 0.9rem;
+}
+.metric-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 0.8rem; }
+.metric { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 0.7rem 0.85rem; }
+.metric-label { display: block; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin-bottom: 0.25rem; }
+.memory-inline { margin: 1rem 0; padding: 0.8rem; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
+.memory-inline label { display: block; font-weight: 600; margin-bottom: 0.35rem; }
+.memory-inline output { font-weight: 700; color: #C59B38; margin-left: 0.6rem; }
+.output-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; margin-top: 1rem; }
+.output-col { border-radius: 10px; padding: 0.8rem 1rem; border: 1px solid var(--line); background: var(--bg); }
+.stock-col { border-top: 4px solid #C59B38; }
+.optin-col { border-top: 4px solid #C62828; }
+.output-col h3 { margin: 0.1rem 0 0.5rem; font-size: 1rem; }
+.output-col ul { margin: 0; }
+.ascend-actions { display: flex; gap: 0.7rem; flex-wrap: wrap; margin-top: 1rem; }
+.secondary-btn { border-color: #C59B38; }
+.modal-backdrop {
+  position: fixed; inset: 0; background: rgba(10,10,10,0.72); z-index: 100;
+  display: flex; align-items: center; justify-content: center; padding: 1rem;
+}
+.modal-box { max-width: 520px; width: 100%; background: var(--card); color: var(--ink); border: 2px solid #C59B38; border-radius: 12px; padding: 1.3rem; }
+.modal-actions { display: flex; gap: 0.6rem; margin-top: 1rem; }
+.modal-actions button:first-child { background: #C62828; color: #FFFFFF; border-color: #C59B38; font-weight: 700; }
+.modal-actions button:disabled { opacity: 0.5; cursor: not-allowed; }
+@media (max-width: 760px) {
+  body { padding: 36px 20px 24px 20px; }
+  .boot-showcase { grid-template-columns: 1fr; gap: 1rem; }
+  #angel-emblem-canvas { height: 220px; }
+}
 </style>
 </head>
 <body>
+<canvas id="orthodox-dither-border" class="orthodox-dither-border" data-pattern="orthodox-knotwork" data-dither="bayer-4x4" aria-hidden="true"></canvas>
 <header>
   <div class="halo" aria-hidden="true"></div>
   <div>
     <h1>Saint</h1>
-    <p class="subtitle">A simple plan first. Expert details and controls are optional.</p>
+    <p class="subtitle">Local control menu - simple by default, expert settings optional.</p>
   </div>
   <div style="margin-left:auto">
     <button id="simple-view" type="button" aria-pressed="true">Simple view</button>
     <button id="expert-view" type="button" aria-pressed="false">Expert settings</button>
-    <button id="theme-toggle" type="button">toggle light / dark</button>
+    <button id="theme-toggle" type="button">Dark Charcoal / Warm Parchment</button>
   </div>
 </header>
+
+<div class="boot-wrap">
+<section class="boot-hero" aria-label="Saint boot-up start menu">
+  <div class="boot-showcase">
+    <div class="angel-frame">
+      <canvas id="angel-emblem-canvas" class="angel-emblem-canvas" width="927" height="1531"
+              data-cols="48" data-rows="42" data-px="19.313" data-py="36.437"
+              aria-label="0xSero angel wings dot emblem"></canvas>
+    </div>
+    <div class="boot-identity">
+      <svg id="saint-wordmark" class="vyaz-wordmark" viewBox="0 0 730 210" role="img" aria-label="SAINT">
+        <title>SAINT</title>
+        <path class="wm-crimson" d="M138 34 H48 L34 48 V88 L48 102 H120 L134 116 V166 L120 182 H28"
+              fill="none" stroke-width="24" stroke-linecap="square" stroke-linejoin="miter"/>
+        <rect class="wm-gold" x="140" y="22" width="8" height="26"/>
+        <rect class="wm-gold" x="20" y="168" width="8" height="26"/>
+        <path class="wm-ink" d="M178 182 V58 L228 22 L278 58 V182"
+              fill="none" stroke-width="23" stroke-linecap="square" stroke-linejoin="miter"/>
+        <rect class="wm-gold" x="190" y="114" width="76" height="13"/>
+        <rect class="wm-gold" x="222" y="10" width="12" height="12" transform="rotate(45 228 16)"/>
+        <path class="wm-ink" d="M328 26 V182" fill="none" stroke-width="24"/>
+        <rect class="wm-gold" x="302" y="20" width="52" height="12"/>
+        <rect class="wm-gold" x="302" y="176" width="52" height="12"/>
+        <path class="wm-ink" d="M382 182 V26 L486 182 V26"
+              fill="none" stroke-width="23" stroke-linecap="square" stroke-linejoin="miter"/>
+        <rect class="wm-gold" x="376" y="30" width="4" height="146"/>
+        <path class="wm-ink" d="M542 32 H700" fill="none" stroke-width="24" stroke-linecap="square"/>
+        <path class="wm-ink" d="M621 32 V182" fill="none" stroke-width="24" stroke-linecap="square"/>
+        <rect class="wm-gold" x="536" y="14" width="12" height="12" transform="rotate(45 542 20)"/>
+        <rect class="wm-gold" x="694" y="14" width="12" height="12" transform="rotate(45 700 20)"/>
+        <rect class="wm-crimson" x="615" y="176" width="12" height="12" transform="rotate(45 621 182)"/>
+      </svg>
+      <p class="boot-subtitle">The Ascend Update</p>
+      <div class="boot-badges">
+        <span class="version-badge">v0.2.0</span>
+        <span class="catalog-badge" id="catalog-count-badge">42-engine catalog</span>
+      </div>
+    </div>
+  </div>
+  <button id="ascend-run" class="ascend-primary" type="button" data-action="ascend">ASCEND</button>
+  <div class="knot-stage">
+    <canvas id="celtic-knot-bar" class="celtic-knot-bar" width="1080" height="88"
+            data-knots="16" aria-label="Growing Celtic knot loading bar"></canvas>
+    <div id="knot-status-line" aria-live="polite">0/25 - press ASCEND to run live checks</div>
+  </div>
+</section>
+
+<nav class="boot-tabs" role="tablist" aria-label="Saint start menu tabs">
+  <button type="button" role="tab" data-boot-tab="overview" aria-selected="true">Overview / Ascend</button>
+  <button type="button" role="tab" data-boot-tab="models" aria-selected="false">Models</button>
+  <button type="button" role="tab" data-boot-tab="engines" aria-selected="false">Engines (42-engine catalog)</button>
+  <button type="button" role="tab" data-boot-tab="memory" aria-selected="false">Memory Slider</button>
+  <button type="button" role="tab" data-boot-tab="technical" aria-selected="false">Technical Details</button>
+</nav>
+
+<section class="card" id="ascend-summary-card" data-boot-panel="overview">
+  <h2>Best of Saint</h2>
+  <p class="muted" id="best-of-saint-sub">Machine-tailored stock plan. Read-only until you confirm an explicit setting change.</p>
+  <div class="split-hero" id="summary-split">GPU / CPU split: run ASCEND to compute</div>
+  <div class="metric-grid">
+    <div class="metric"><span class="metric-label">Top engine (42-engine catalog)</span><b id="summary-engine">not run yet</b></div>
+    <div class="metric"><span class="metric-label">Memory cap</span><b id="summary-cap">not run yet</b></div>
+    <div class="metric"><span class="metric-label">Big-MoE SSD streaming</span><b id="summary-ssd">not run yet</b></div>
+    <div class="metric"><span class="metric-label">Dynamic Context vs Quant sweet spot</span><b id="summary-sweet">not run yet</b></div>
+  </div>
+  <div class="memory-inline">
+    <label for="ascend-memory-slider">Interactive Memory Slider / Cap (GiB) <output id="ascend-memory-value" for="ascend-memory-slider">16.0 GiB</output></label>
+    <input type="range" id="ascend-memory-slider" min="4" max="128" step="0.5" value="16">
+    <p class="muted" style="margin:0.35rem 0 0">Preview only until you confirm in the Apply dialog; ASCEND reads the saved cap.</p>
+  </div>
+  <div class="output-columns">
+    <div class="output-col stock-col">
+      <h3>Stock (exact same output)</h3>
+      <ul id="stock-list"><li>Stock weights with KV f16 (changes output: no).</li></ul>
+    </div>
+    <div class="output-col optin-col">
+      <h3>Opt-in ("changes output")</h3>
+      <ul id="optin-list"><li>Quant weight or KV cache changes are listed separately and never enabled silently.</li></ul>
+    </div>
+  </div>
+  <div class="ascend-actions">
+    <button type="button" id="open-apply-modal" class="secondary-btn">Apply reviewed memory cap...</button>
+    <button type="button" id="show-engines-btn" class="secondary-btn">Open 42-engine catalog</button>
+  </div>
+  <details class="ascend-raw"><summary>Ascend Summary text</summary><pre id="ascend-summary-text">Press ASCEND to build the live machine summary.</pre></details>
+</section>
+</div>
 
 <nav class="expert-only" aria-label="Expert settings">
   <a href="#memory-card">Memory setting</a> |
@@ -657,6 +1075,20 @@ input[type="range"] { width: 100%; }
   <pre id="export-out" class="hidden"></pre>
 </section>
 
+<div id="apply-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="apply-modal-title">
+  <div class="modal-box">
+    <h2 id="apply-modal-title">Confirm Apply</h2>
+    <p>Nothing is applied silently. Confirming saves only the reviewed memory cap through Saint's logged memory setting. Model weights are never edited and no engine is started.</p>
+    <p>New memory cap: <b id="apply-modal-cap">16.0 GiB</b></p>
+    <label><input type="checkbox" id="apply-modal-check"> I explicitly confirm applying this memory cap.</label>
+    <div class="modal-actions">
+      <button type="button" id="apply-confirm-btn" disabled>Confirm Apply</button>
+      <button type="button" id="apply-cancel-btn">Cancel</button>
+    </div>
+    <p id="apply-result" class="muted"></p>
+  </div>
+</div>
+
 <footer class="muted">
   <p>Saint web UI, served locally only. Manual start; nothing is enabled on boot.</p>
 </footer>
@@ -672,6 +1104,7 @@ input[type="range"] { width: 100%; }
     try { return window.localStorage.getItem(VIEW_KEY); }
     catch (e) { return null; }
   }
+  if (!root.dataset.theme) { root.dataset.theme = "dark"; }
   function setView(mode) {
     root.dataset.view = mode;
     rememberView(mode);
@@ -682,6 +1115,7 @@ input[type="range"] { width: 100%; }
     if (planData) {
       document.getElementById("plan").innerHTML = drawPlan(planData);
     }
+    if (window.saintBootAfterView) { window.saintBootAfterView(mode); }
   }
   document.getElementById("simple-view").addEventListener("click", function () {
     setView("simple");
@@ -1132,10 +1566,434 @@ input[type="range"] { width: 100%; }
     });
   });
 })();
+
+(function () {
+  var ASSETS = __SAINT_ASSETS_JSON__;
+  var root = document.documentElement;
+  var PAL = ASSETS.PALETTE, LAT = ASSETS.LATTICE;
+  var CORNER = ASSETS.BORDER_CORNER_28X28, HORIZ = ASSETS.BORDER_HORIZ_64X28;
+  var AMAP = ASSETS.ANGEL_MAP, ACOLS = ASSETS.ANGEL_COLS, AROWS = ASSETS.ANGEL_ROWS;
+  var BAYER4 = [[0,8,2,10],[12,4,14,6],[3,11,1,9],[15,7,13,5]];
+
+  function escHtml(s) {
+    return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+  function hexRgb(hex) {
+    var h = String(hex || "#000000").replace("#", "");
+    return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+  }
+
+  var borderCanvas = document.getElementById("orthodox-dither-border");
+  var bctx = borderCanvas.getContext("2d");
+  var lastBorderMs = 0;
+  var cCrimson = hexRgb(PAL.crimson), cGold = hexRgb(PAL.gold), cInk = hexRgb(PAL.ink);
+
+  function drawDitherBorder(now) {
+    if (now - lastBorderMs < 80 || document.hidden) { return; }
+    lastBorderMs = now;
+    var w = window.innerWidth, h = window.innerHeight;
+    if (borderCanvas.width !== w || borderCanvas.height !== h) {
+      borderCanvas.width = w; borderCanvas.height = h;
+    }
+    var B = 28;
+    if (w <= 2 * B || h <= 2 * B) { return; }
+    var img = bctx.createImageData(w, h), data = img.data;
+    var light = root.dataset.theme === "light";
+    var band = light ? [0xe8, 0xe1, 0xd3] : [0x24, 0x20, 0x1d];
+    function put(x, y, rgb) {
+      var i = (y * w + x) * 4;
+      data[i] = rgb[0]; data[i + 1] = rgb[1]; data[i + 2] = rgb[2]; data[i + 3] = 255;
+    }
+    function bitAt(x, y) {
+      if (x < B && y < B) { return CORNER[y].charAt(x) === "1" ? 1 : 0; }
+      if (x >= w - B && y < B) { return CORNER[y].charAt(w - 1 - x) === "1" ? 1 : 0; }
+      if (x < B && y >= h - B) { return CORNER[h - 1 - y].charAt(x) === "1" ? 1 : 0; }
+      if (x >= w - B && y >= h - B) { return CORNER[h - 1 - y].charAt(w - 1 - x) === "1" ? 1 : 0; }
+      if (y < B) { return HORIZ[y].charAt(x % 64) === "1" ? 1 : 0; }
+      if (y >= h - B) { return HORIZ[h - 1 - y].charAt(x % 64) === "1" ? 1 : 0; }
+      if (x < B) { return HORIZ[x].charAt((y - B) % 64) === "1" ? 1 : 0; }
+      return HORIZ[w - 1 - x].charAt((y - B) % 64) === "1" ? 1 : 0;
+    }
+    function paintRect(x0, y0, x1, y1) {
+      for (var y = y0; y < y1; y++) {
+        for (var x = x0; x < x1; x++) {
+          if (bitAt(x, y) === 1) {
+            var th = (BAYER4[y & 3][x & 3] + 0.5) / 16.0;
+            var wave = 0.5 + 0.5 * Math.sin((x + y) * 0.05 - now * 0.0016);
+            var v = 0.62 * th + 0.38 * wave;
+            put(x, y, v < 0.34 ? cCrimson : (v < 0.70 ? cGold : cInk));
+          } else {
+            put(x, y, band);
+          }
+        }
+      }
+    }
+    paintRect(0, 0, w, B);
+    paintRect(0, h - B, w, h);
+    paintRect(0, B, B, h - B);
+    paintRect(w - B, B, w, h - B);
+    bctx.putImageData(img, 0, 0);
+  }
+
+  var angelCanvas = document.getElementById("angel-emblem-canvas");
+  var actx = angelCanvas.getContext("2d");
+  var logicalW = ACOLS * LAT.px, logicalH = AROWS * LAT.py;
+  var brightDots = [], midDots = [], latticeDots = [], dust = [], specks = [];
+  var seed = 0x5a17;
+  function rand() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
+  var yOffset = LAT.dim_dy + LAT.r_big + 1;
+  for (var r = 0; r < AROWS; r++) {
+    for (var c = 0; c < ACOLS; c++) {
+      var ch = AMAP[r] ? AMAP[r].charAt(c) : " ";
+      var x = c * LAT.px + LAT.px * 0.5;
+      var yBig = r * LAT.py + (LAT.py - yOffset) * 0.5;
+      var yDim = yBig + yOffset;
+      latticeDots.push({x: x, y: yDim, hasBig: ch !== " "});
+      if (ch === "#" || ch === "@") {
+        brightDots.push({x: x, y: yBig, row: r, col: c, core: ch === "@"});
+      } else if (ch === ".") {
+        midDots.push({x: x, y: yBig, row: r, col: c});
+      }
+    }
+  }
+  for (var d = 0; d < 220; d++) {
+    var leftSide = rand() < 0.5;
+    dust.push({
+      x: leftSide ? rand() * logicalW * 0.3 : logicalW * (0.7 + 0.3 * rand()),
+      y: rand() * logicalH * 0.62,
+      r: 0.65 + rand() * 1.25, speed: 5 + rand() * 14, phase: rand() * 6.283
+    });
+  }
+  for (var s = 0; s < 12; s++) {
+    specks.push({
+      x: logicalW * (0.06 + 0.88 * rand()), y: rand() * logicalH,
+      r: 1.5 + rand() * 1.5, speed: 18 + rand() * 26, phase: rand() * 6.283
+    });
+  }
+  function resizeAngel() {
+    var dpr = window.devicePixelRatio || 1;
+    angelCanvas.width = Math.round(logicalW * dpr);
+    angelCanvas.height = Math.round(logicalH * dpr);
+    actx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  resizeAngel();
+  window.addEventListener("resize", resizeAngel);
+
+  function drawAngel(now) {
+    var t = (now % 14000) / 14000.0;
+    actx.fillStyle = PAL.charcoal;
+    actx.fillRect(0, 0, logicalW, logicalH);
+    var i, p, wave;
+    actx.fillStyle = PAL.dim_dot;
+    for (i = 0; i < latticeDots.length; i++) {
+      p = latticeDots[i];
+      actx.globalAlpha = p.hasBig ? 0.34 : 0.2;
+      actx.beginPath(); actx.arc(p.x, p.y, LAT.r_dim * 0.72, 0, 6.2832); actx.fill();
+    }
+    actx.globalAlpha = 1;
+    for (i = 0; i < midDots.length; i++) {
+      p = midDots[i];
+      wave = 0.5 + 0.5 * Math.sin(6.2832 * (p.row / AROWS + t) + p.col * 0.015);
+      actx.fillStyle = wave > 0.82 ? PAL.bright_dot : PAL.dim_dot;
+      actx.globalAlpha = 0.65 + 0.35 * wave;
+      actx.beginPath(); actx.arc(p.x, p.y, LAT.r_dim * (1.05 + 0.35 * wave), 0, 6.2832); actx.fill();
+    }
+    for (i = 0; i < brightDots.length; i++) {
+      p = brightDots[i];
+      wave = 0.5 + 0.5 * Math.sin(6.2832 * (p.row / AROWS + t));
+      actx.fillStyle = (p.core || wave > 0.72) ? PAL.highlight : PAL.bright_dot;
+      actx.globalAlpha = 0.84 + 0.16 * wave;
+      actx.beginPath(); actx.arc(p.x, p.y, LAT.r_big * (0.94 + 0.1 * wave), 0, 6.2832); actx.fill();
+    }
+    actx.globalAlpha = 1;
+    for (i = 0; i < dust.length; i++) {
+      p = dust[i];
+      var dy = (p.y - (now * 0.001) * p.speed) % (logicalH * 0.62);
+      if (dy < 0) { dy += logicalH * 0.62; }
+      actx.globalAlpha = 0.25 + 0.4 * (0.5 + 0.5 * Math.sin(now * 0.0015 + p.phase));
+      actx.fillStyle = PAL.bright_dot;
+      actx.beginPath(); actx.arc(p.x + 3 * Math.sin(now * 0.0008 + p.phase), dy, p.r, 0, 6.2832); actx.fill();
+    }
+    for (i = 0; i < specks.length; i++) {
+      p = specks[i];
+      var sy = (p.y - (now * 0.001) * p.speed) % logicalH;
+      if (sy < 0) { sy += logicalH; }
+      actx.globalAlpha = 0.55 + 0.45 * Math.sin(now * 0.002 + p.phase);
+      actx.fillStyle = PAL.crimson_motion;
+      actx.beginPath(); actx.arc(p.x + 12 * Math.sin(now * 0.0007 + p.phase), sy, p.r, 0, 6.2832); actx.fill();
+    }
+    actx.globalAlpha = 1;
+  }
+
+  var knotCanvas = document.getElementById("celtic-knot-bar");
+  var kctx = knotCanvas.getContext("2d");
+  var KNOTS = 16;
+  var knotTarget = 0.2, knotCurrent = 0.2;
+  var outwardOrder = [];
+  for (var k = 0; k < KNOTS; k++) { outwardOrder.push(k); }
+  outwardOrder.sort(function (a, b) {
+    return Math.abs(a - (KNOTS - 1) / 2) - Math.abs(b - (KNOTS - 1) / 2) || a - b;
+  });
+  var weaveRank = [];
+  for (var rankIdx = 0; rankIdx < outwardOrder.length; rankIdx++) {
+    weaveRank[outwardOrder[rankIdx]] = rankIdx;
+  }
+
+  function ellipsePath(ctx, x, y, rx, ry) {
+    ctx.beginPath();
+    if (ctx.ellipse) { ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); }
+    else { ctx.arc(x, y, Math.max(rx, ry), 0, Math.PI * 2); }
+  }
+
+  function drawKnotSegment(x, cy, bg, prog, now) {
+    var partial = prog < 1;
+    kctx.lineCap = "round";
+    ellipsePath(kctx, x, cy, 25, 14);
+    kctx.strokeStyle = PAL.gold; kctx.lineWidth = 6; kctx.stroke();
+    ellipsePath(kctx, x, cy, 13, 25);
+    kctx.strokeStyle = PAL.crimson; kctx.lineWidth = 6; kctx.stroke();
+    if (!partial) {
+      kctx.save();
+      ellipsePath(kctx, x, cy, 13, 25);
+      kctx.setLineDash([9, 22]); kctx.lineDashOffset = 6;
+      kctx.strokeStyle = PAL.crimson_motion; kctx.lineWidth = 2.2; kctx.stroke();
+      kctx.restore();
+      kctx.strokeStyle = bg; kctx.lineWidth = 8;
+      kctx.beginPath(); kctx.moveTo(x - 13, cy - 15); kctx.lineTo(x - 13, cy - 9); kctx.stroke();
+      kctx.strokeStyle = PAL.crimson; kctx.lineWidth = 6;
+      kctx.beginPath(); kctx.moveTo(x - 13, cy - 15); kctx.lineTo(x - 13, cy - 9); kctx.stroke();
+    } else {
+      ellipsePath(kctx, x, cy, 29, 18);
+      kctx.save();
+      kctx.setLineDash([14, 12]); kctx.lineDashOffset = -now * 0.08;
+      kctx.strokeStyle = PAL.crimson_motion; kctx.lineWidth = 2.5; kctx.stroke();
+      kctx.restore();
+    }
+  }
+
+  function drawKnotBar(now) {
+    knotCurrent += (knotTarget - knotCurrent) * 0.14;
+    var dpr = window.devicePixelRatio || 1;
+    var cssW = knotCanvas.clientWidth || 960, cssH = 88;
+    if (knotCanvas.width !== Math.round(cssW * dpr)) {
+      knotCanvas.width = Math.round(cssW * dpr); knotCanvas.height = Math.round(cssH * dpr);
+    }
+    kctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    var light = root.dataset.theme === "light";
+    var bg = light ? "#faf7ef" : "#1e1c1a";
+    kctx.clearRect(0, 0, cssW, cssH);
+    var left = 42, right = cssW - 42, step = (right - left) / (KNOTS - 1), cy = cssH / 2;
+    var i, x, doneUnits = knotCurrent * KNOTS;
+    kctx.strokeStyle = light ? "#d8cfc0" : "#3b342c";
+    kctx.lineWidth = 3;
+    kctx.beginPath(); kctx.moveTo(left - 22, cy); kctx.lineTo(right + 22, cy); kctx.stroke();
+    for (i = 0; i < KNOTS; i++) {
+      var reach = doneUnits - weaveRank[i];
+      if (reach > 0) {
+        var px = left + i * step;
+        kctx.strokeStyle = PAL.gold; kctx.lineWidth = 4;
+        kctx.beginPath(); kctx.moveTo(px - step * 0.5, cy); kctx.lineTo(px - Math.min(step * 0.5, reach * step * 0.5), cy); kctx.stroke();
+      }
+    }
+    for (i = 0; i < KNOTS; i++) {
+      x = left + i * step;
+      var prog = doneUnits - weaveRank[i];
+      if (prog <= 0) {
+        kctx.strokeStyle = light ? "#d5cbb8" : "#3b342c"; kctx.lineWidth = 1.4;
+        ellipsePath(kctx, x, cy, 17, 17); kctx.stroke();
+      } else {
+        drawKnotSegment(x, cy, bg, Math.min(1, prog), now);
+      }
+    }
+  }
+
+  function tick(now) {
+    drawDitherBorder(now);
+    drawAngel(now);
+    drawKnotBar(now);
+    window.requestAnimationFrame(tick);
+  }
+  window.requestAnimationFrame(tick);
+
+  var TAB_CARDS = {
+    overview: ["plan-card"],
+    models: ["hardware-card", "idle-card"],
+    engines: ["engine-catalog-card", "bench-card"],
+    memory: ["memory-card", "basalt-knobs-card"],
+    technical: ["os-card", "profile-slow-card", "roofline-card", "cliff-replay-card", "gpu-card", "export-card"]
+  };
+  var allTabCards = [];
+  Object.keys(TAB_CARDS).forEach(function (k) { allTabCards = allTabCards.concat(TAB_CARDS[k]); });
+
+  function setBootTab(name) {
+    if (!TAB_CARDS[name]) { name = "overview"; }
+    var tabBtns = document.querySelectorAll("[data-boot-tab]");
+    for (var i = 0; i < tabBtns.length; i++) {
+      tabBtns[i].setAttribute("aria-selected", tabBtns[i].getAttribute("data-boot-tab") === name ? "true" : "false");
+    }
+    for (var j = 0; j < allTabCards.length; j++) {
+      var el = document.getElementById(allTabCards[j]);
+      if (!el) { continue; }
+      var isShown = TAB_CARDS[name].indexOf(allTabCards[j]) !== -1;
+      el.classList.toggle("boot-tab-hidden", !isShown);
+      el.classList.toggle("boot-tab-visible", isShown);
+    }
+    var ascPanel = document.getElementById("ascend-summary-card");
+    if (ascPanel) {
+      ascPanel.classList.toggle("boot-tab-hidden", name !== "overview");
+    }
+  }
+  window.setBootTab = setBootTab;
+  window.saintBootAfterView = function (mode) {
+    if (mode === "expert") {
+      for (var j = 0; j < allTabCards.length; j++) {
+        var el = document.getElementById(allTabCards[j]);
+        if (el) { el.classList.remove("boot-tab-hidden"); el.classList.add("boot-tab-visible"); }
+      }
+      var ascPanel = document.getElementById("ascend-summary-card");
+      if (ascPanel) { ascPanel.classList.remove("boot-tab-hidden"); }
+      var tabBtns = document.querySelectorAll("[data-boot-tab]");
+      for (var i = 0; i < tabBtns.length; i++) { tabBtns[i].setAttribute("aria-selected", "false"); }
+    } else {
+      setBootTab("overview");
+    }
+  };
+  var tabBtns = document.querySelectorAll("[data-boot-tab]");
+  for (var tb = 0; tb < tabBtns.length; tb++) {
+    tabBtns[tb].addEventListener("click", function () {
+      setBootTab(this.getAttribute("data-boot-tab"));
+    });
+  }
+  var expertNavLinks = document.querySelectorAll("nav.expert-only a");
+  for (var en = 0; en < expertNavLinks.length; en++) {
+    expertNavLinks[en].addEventListener("click", function () {
+      var targetId = this.getAttribute("href").slice(1);
+      for (var key in TAB_CARDS) {
+        if (TAB_CARDS[key].indexOf(targetId) !== -1) { setBootTab(key); }
+      }
+    });
+  }
+  setBootTab("overview");
+
+  var slider = document.getElementById("ascend-memory-slider");
+  var modal = document.getElementById("apply-modal");
+  var modalCap = document.getElementById("apply-modal-cap");
+  var modalCheck = document.getElementById("apply-modal-check");
+  var modalConfirm = document.getElementById("apply-confirm-btn");
+  var modalResult = document.getElementById("apply-result");
+  function syncSlider() {
+    var v = parseFloat(slider.value).toFixed(1) + " GiB";
+    document.getElementById("ascend-memory-value").textContent = v;
+    modalCap.textContent = v;
+  }
+  slider.addEventListener("input", syncSlider);
+  syncSlider();
+
+  function closeModal() { modal.classList.add("hidden"); }
+  document.getElementById("open-apply-modal").addEventListener("click", function () {
+    syncSlider(); modalCheck.checked = false; modalConfirm.disabled = true;
+    modalResult.textContent = ""; modal.classList.remove("hidden");
+  });
+  document.getElementById("apply-cancel-btn").addEventListener("click", closeModal);
+  modalCheck.addEventListener("change", function () { modalConfirm.disabled = !modalCheck.checked; });
+  modalConfirm.addEventListener("click", function () {
+    if (!modalCheck.checked) { return; }
+    modalConfirm.disabled = true;
+    modalResult.textContent = "Saving confirmed memory cap...";
+    fetch("/api/memory", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({confirm: true, cap_gib: parseFloat(slider.value)})
+    }).then(function (r) { return r.json(); }).then(function (d) {
+      if (d.ok) {
+        modalResult.textContent = "Saved confirmed memory cap. Run ASCEND again to refresh the layer split.";
+        modalCheck.checked = false;
+      } else {
+        modalResult.textContent = "Not saved: " + (d.error || "refused");
+        modalConfirm.disabled = false;
+      }
+    }).catch(function (e) {
+      modalResult.textContent = "Request failed: " + e; modalConfirm.disabled = false;
+    });
+  });
+  document.getElementById("show-engines-btn").addEventListener("click", function () {
+    setBootTab("engines");
+  });
+
+  fetch("/api/engine-catalog").then(function (r) { return r.json(); }).then(function (d) {
+    var n = (d.general || []).length + (d.specialized || []).length;
+    if (n > 0) {
+      document.getElementById("catalog-count-badge").textContent = n + "-engine catalog";
+    }
+  }).catch(function () {});
+
+  var ascendRunning = false, pollTimer = null;
+  function renderAscend(d) {
+    var c = d.card || {};
+    if (c.gpu_layers !== undefined && c.gpu_layers !== null && c.cpu_layers !== undefined && c.cpu_layers !== null) {
+      document.getElementById("summary-split").textContent = c.gpu_layers + " GPU / " + c.cpu_layers + " CPU layers (context " + (c.context || "?") + ")";
+    } else {
+      document.getElementById("summary-split").textContent = "GPU / CPU split unavailable (no runnable local model)";
+    }
+    document.getElementById("summary-engine").textContent = (c.engine || "unconfirmed") + " (" + (c.engine_count || 42) + "-engine catalog)";
+    document.getElementById("summary-cap").textContent = c.cap_gib !== null && c.cap_gib !== undefined ? c.cap_gib.toFixed(1) + " GiB RAM cap" : "unavailable";
+    document.getElementById("summary-ssd").textContent = c.ssd_label || (c.ssd_active ? "Active" : "Standby");
+    var sw = c.sweet_spot;
+    document.getElementById("summary-sweet").textContent = sw
+      ? (sw.quant + " at " + sw.context + " tokens (" + sw.gpu_layers + " GPU / " + sw.cpu_layers + " CPU, KV f16)")
+      : "no stock fast-side layout found; try lower context";
+    if (c.cap_gib !== null && c.cap_gib !== undefined) {
+      slider.max = String(Math.max(32, Math.ceil(c.cap_gib * 2)));
+      slider.value = String(c.cap_gib); syncSlider();
+    }
+    document.getElementById("stock-list").innerHTML = (c.stock_points || []).map(function (s) { return "<li>" + escHtml(s) + "</li>"; }).join("");
+    document.getElementById("optin-list").innerHTML = (c.changes_output_points || []).map(function (s) { return "<li>" + escHtml(s) + "</li>"; }).join("");
+    document.getElementById("ascend-summary-text").textContent = d.ascend_summary || d.summary || "";
+  }
+
+  function runAscend() {
+    if (ascendRunning) { return; }
+    ascendRunning = true;
+    setBootTab("overview");
+    var btn = document.getElementById("ascend-run");
+    btn.disabled = true; btn.textContent = "WEAVING ASCEND...";
+    knotTarget = 0.08;
+    var status = document.getElementById("knot-status-line");
+    status.textContent = "0/25 - starting Ascend checks";
+    pollTimer = window.setInterval(function () {
+      fetch("/api/ascend-progress").then(function (r) { return r.json(); }).then(function (p) {
+        if (p && typeof p.done === "number" && p.total) {
+          knotTarget = Math.max(0.06, Math.min(0.97, (p.done / p.total) * 0.97));
+          status.textContent = p.done + "/" + p.total + " - " + (p.label || "checking");
+        }
+      }).catch(function () {});
+    }, 200);
+    fetch("/api/ascend", {
+      method: "POST", headers: {"Content-Type": "application/json"}, body: "{}"
+    }).then(function (r) { return r.json(); }).then(function (d) {
+      if (pollTimer) { window.clearInterval(pollTimer); pollTimer = null; }
+      if (!d.ok) {
+        status.textContent = "Ascend unavailable: " + (d.error || "request failed");
+        knotTarget = 0.12;
+      } else {
+        knotTarget = 1.0;
+        renderAscend(d);
+        var st = (d.steps || []).length || 25;
+        status.textContent = st + "/" + st + " - complete; knot weave finished";
+      }
+    }).catch(function (e) {
+      if (pollTimer) { window.clearInterval(pollTimer); pollTimer = null; }
+      status.textContent = "Ascend request failed: " + e;
+      knotTarget = 0.12;
+    }).then(function () {
+      ascendRunning = false; btn.disabled = false; btn.textContent = "ASCEND";
+    });
+  }
+  document.getElementById("ascend-run").addEventListener("click", runAscend);
+})();
 </script>
 </body>
 </html>
-"""
+""".replace("__SAINT_ASSETS_JSON__", _boot_assets_json())
 
 
 def is_local_host(host):
@@ -1236,6 +2094,26 @@ def _make_handler(deps):
                 self._call("memory")
             elif path == "/api/basalt-knobs":
                 self._call("basalt_knobs")
+            elif path == "/api/ascend":
+                query = parse_qs(parsed.query)
+                params = {k: v[-1] for k, v in query.items() if v}
+                try:
+                    data = _call_ascend_dep(deps, params)
+                except ValueError as e:
+                    self._error(400, str(e))
+                    return
+                except Exception as e:
+                    self._error(500, "ascend failed: %s" % e)
+                    return
+                out = {"ok": True}
+                out.update(data if isinstance(data, dict) else {"data": data})
+                self._json(200, out)
+            elif path in ("/api/ascend-progress", "/api/ascend/progress"):
+                fn = deps.get("ascend_progress")
+                snap = fn() if callable(fn) else ascend_progress_snapshot()
+                out = {"ok": True}
+                out.update(snap)
+                self._json(200, out)
             elif path == "/api/export-results":
                 self._error(405, "export-results takes a POST")
             else:
@@ -1249,6 +2127,9 @@ def _make_handler(deps):
                         "/api/engine-catalog", "/api/roofline",
                         "/api/cliff-replay"):
                 self._error(405, "this route is read-only (GET)")
+                return
+            if path == "/api/ascend":
+                self._ascend_post()
                 return
             if path == "/api/memory":
                 self._memory_post()
@@ -1291,6 +2172,36 @@ def _make_handler(deps):
                              "written": False,
                              "note": "nothing was uploaded and no file "
                                      "was written"})
+
+        def _ascend_post(self):
+            try:
+                length = int(self.headers.get("Content-Length", "0") or 0)
+            except ValueError:
+                self._error(400, "bad Content-Length")
+                return
+            if length <= 0:
+                data = {}
+            else:
+                data = self._read_json_body()
+                if data is None:
+                    return
+            if not isinstance(data, dict):
+                self._error(400, "body must be a JSON object")
+                return
+            if data.get("apply") is True:
+                self._error(400, "refused: Ascend never applies silently or on a bare POST; use the confirmed memory dialog")
+                return
+            try:
+                result = _call_ascend_dep(deps, data)
+            except ValueError as e:
+                self._error(400, str(e))
+                return
+            except Exception as e:
+                self._error(500, "ascend failed: %s" % e)
+                return
+            out = {"ok": True}
+            out.update(result if isinstance(result, dict) else {"data": result})
+            self._json(200, out)
 
         def _memory_post(self):
             """Save the memory size; only after the in-page confirm."""
@@ -1437,6 +2348,7 @@ def serve(args, out=None, err=None):
           "(only after your confirm in the page, logged with old and "
           "new values); it never runs a printed command, serves no file "
           "from disk and never deletes anything.", file=out)
+    print("Press Ctrl+C to stop (%s)" % url, file=out)
     if getattr(args, "launch_browser", False) and \
             not getattr(args, "no_browser", False):
         open_browser(url)
