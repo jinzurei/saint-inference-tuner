@@ -17,6 +17,7 @@ license-files = ["LICENSE", "NOTICE"]
 figures = ["matplotlib>=3.5"]  # only to regenerate figures/crossover.png
 
 [project.scripts]
+saint = "saint_observer.cli:main"
 saint-tuner = "saint_observer.cli:main"
 saint-observer = "saint_observer.cli:main"  # alias, same entry point
 

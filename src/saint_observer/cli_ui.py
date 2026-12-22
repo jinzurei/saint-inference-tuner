@@ -62,6 +62,7 @@ import io
 import json
 import os
 import re
+import shutil
 import sys
 import types
 
@@ -168,6 +169,151 @@ ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 
 def _plain(text):
     return ANSI_RE.sub("", str(text))
+
+
+# Hermes-inspired 256-colour palette (Saint is standard-library only).
+GOLD = "\033[38;5;220m"
+AMBER = "\033[38;5;178m"
+BRONZE = "\033[38;5;216m"
+CRIMSON = "\033[38;5;131m"
+IVORY = "\033[38;5;255m"
+BOLD = "\033[1m"
+RESET = "\033[0m"
+
+
+def _color_ok(stream):
+    """True when ANSI color should be drawn: the stream is a terminal,
+    NO_COLOR is unset and TERM is not 'dumb'."""
+    if "NO_COLOR" in os.environ:
+        return False
+    if os.environ.get("TERM", "") == "dumb":
+        return False
+    try:
+        return bool(stream.isatty())
+    except (AttributeError, ValueError, OSError):
+        return False
+
+
+def _unicode_ok(stream):
+    """True when the stream can render Unicode safely."""
+    if not _color_ok(stream):
+        return False
+    if os.environ.get("TERM", "") == "dumb":
+        return False
+    enc = getattr(stream, "encoding", None)
+    if enc is not None and "utf" not in str(enc).lower():
+        return False
+    return True
+
+
+def _terminal_width():
+    try:
+        size = shutil.get_terminal_size()
+        cols = int(size.columns)
+        if cols > 0:
+            return cols
+    except Exception:
+        pass
+    return 80
+
+
+def _frame_width():
+    return max(28, min(_terminal_width(), 74))
+
+
+def _center(text, width):
+    text = str(text)
+    if width <= 0:
+        return text
+    pad = max(0, (width - len(text)) // 2)
+    return " " * pad + text
+
+
+def _paint(line, color_code, ok_color):
+    if not ok_color:
+        return line
+    return color_code + line + RESET
+
+
+def _frame_span(body_lines):
+    span = _frame_width()
+    longest = max((len(str(line)) for line in body_lines), default=0)
+    return max(span, longest + 4, 40)
+
+
+def _hermes_frame(title, body_lines, stream=None):
+    """Hermes-inspired framed panel: double-line box, diamond ornaments
+    and an arch-like title band.
+
+    Unicode borders (U+2554/2557/2551/255A/255D) and diamond ornaments are
+    used only when the stream can render Unicode safely; otherwise plain
+    ASCII. All content lines stay intact; the panel widens to fit narrow
+    terminals. No religious text is used."""
+    color = _color_ok(stream)
+    ok = _unicode_ok(stream)
+    span = _frame_span(body_lines)
+    if ok:
+        rule = "═"
+        deco = "◆"
+        top_l, top_r, bot_l, bot_r = "╔", "╗", "╚", "╝"
+        band = "║"
+    else:
+        rule = "="
+        deco = "*"
+        top_l, top_r, bot_l, bot_r = "+", "+", "+", "+"
+        band = "|"
+    inner = span - 2
+    lines = []
+    lines.append(_paint(top_l + rule * (span - 2) + top_r, BRONZE, color))
+    lines.append(_paint(band + deco + rule * (inner - 2) + deco + band, BRONZE, color))
+    if title:
+        title_line = _center(str(title), inner)
+        lines.append(_paint(band + title_line + band, GOLD + BOLD, color))
+    lines.append(_paint(band + rule * inner + band, BRONZE, color))
+    for line in body_lines:
+        line = str(line)
+        content = " " + line
+        pad = inner - len(content)
+        if pad > 0:
+            content += " " * pad
+        else:
+            content = content[:inner]
+        lines.append(_paint(band + content + band, IVORY, color))
+    lines.append(_paint(band + rule * inner + band, BRONZE, color))
+    lines.append(_paint(bot_l + rule * (span - 2) + bot_r, BRONZE, color))
+    return lines
+
+
+def _hermes_header(title, subtitle, stream=None):
+    """The Hermes-style banner for SAINT and The Ascend Update."""
+    color = _color_ok(stream)
+    ok = _unicode_ok(stream)
+    span = _frame_width()
+    if ok:
+        rule = "═"
+        deco = "◆"
+        top_l, top_r, bot_l, bot_r = "╔", "╗", "╚", "╝"
+        band = "║"
+    else:
+        rule = "="
+        deco = "*"
+        top_l, top_r, bot_l, bot_r = "+", "+", "+", "+"
+        band = "|"
+    inner = span - 2
+    lines = []
+    lines.append(_paint(top_l + rule * (span - 2) + top_r, BRONZE, color))
+    lines.append(_paint(band + deco + rule * (inner - 2) + deco + band, BRONZE, color))
+    title_line = _center(str(title), inner)
+    lines.append(_paint(band + title_line + band, GOLD + BOLD, color))
+    if subtitle:
+        sub_line = _center(str(subtitle), inner)
+        lines.append(_paint(band + sub_line + band, AMBER, color))
+    lines.append(_paint(band + rule * inner + band, BRONZE, color))
+    ornament = "  " + deco + "  " + deco
+    ornament = " " * ((inner - len(ornament)) // 2) + ornament
+    lines.append(_paint(band + ornament + band, BRONZE, color))
+    lines.append(_paint(bot_l + rule * (span - 2) + bot_r, BRONZE, color))
+    return lines
 
 
 def _number(text):
@@ -381,17 +527,31 @@ class CliUi:
         return "\n".join(lines)
 
     def simple_menu(self):
-        self.write("1. Open expert settings")
-        self.write("2. Save this plan as a profile (asks for your approval)")
-        self.write("3. Refresh hardware and models")
-        self.write("4. Quit")
+        options = [
+            "1. Open expert settings",
+            "2. Save this plan as a profile (asks for your approval)",
+            "3. Refresh hardware and models",
+            "4. Quit",
+        ]
+        if self.tty_present():
+            for line in _hermes_frame("Simple view menu", options, self.out):
+                self.write(line)
+            return
+        for line in options:
+            self.write(line)
 
     def expert_menu(self):
-        self.write("Expert settings (advice only unless you approve a save):")
+        lines = ["Expert settings (advice only unless you approve a save):"]
         for i, (_fid, title) in enumerate(EXPERT_FEATURES, 1):
-            self.write("  %d. %s" % (i, title))
-        self.write("  %d. Back to simple view" % (len(EXPERT_FEATURES) + 1))
-        self.write("  %d. Quit" % (len(EXPERT_FEATURES) + 2))
+            lines.append("  %d. %s" % (i, title))
+        lines.append("  %d. Back to simple view" % (len(EXPERT_FEATURES) + 1))
+        lines.append("  %d. Quit" % (len(EXPERT_FEATURES) + 2))
+        if self.tty_present():
+            for line in _hermes_frame("Expert settings", lines, self.out):
+                self.write(line)
+            return
+        for line in lines:
+            self.write(line)
 
     def save_profile(self):
         from . import guided_start
@@ -434,6 +594,8 @@ class CliUi:
                        "menu was not started. Run 'saint-tuner cli-ui' in a "
                        "terminal to use the menus.")
             return 0
+        for line in _hermes_header("SAINT", "The Ascend Update", self.out):
+            self.write(line)
         self.write("Saint CLI UI (standard library only)")
         while True:
             try:
@@ -444,7 +606,14 @@ class CliUi:
                 self.write("\n".join(oslayer.engine_notes(
                     self.deps.sensor(), guided_start.GUIDED_OS_FEATURES)))
                 return 2
-            self.write(self.render_simple(plan))
+            if self.tty_present():
+                body = self.render_simple(plan).splitlines()
+                if body and body[0] == "Saint CLI UI - Simple view":
+                    body = body[1:]
+                for line in _hermes_frame("Saint CLI UI - Simple view", body, self.out):
+                    self.write(line)
+            else:
+                self.write(self.render_simple(plan))
             self.simple_menu()
             choice = self.ask_choice("Enter a number [1-4]: ", 1, 4)
             if choice is None:
