@@ -25,6 +25,7 @@ from saint_observer import cli, cli_ui  # noqa: E402
 
 INTENTIONALLY_SEPARATE = {
     "run", "apply", "rollback", "tune", "start", "ui", "cli-ui", "share", "import",
+    "studio",
 }
 
 COMMAND_TO_FEATURE = {

@@ -463,19 +463,63 @@ def _normalized_layers(profile):
     return p, total
 
 
+MOE_EXPERT_FRACTION = 0.55
+MOE_COMPUTE_OVERHEAD_GIB = 1.0
+
+
+def is_moe_profile(profile):
+    """True when profile uses MoE expert offload or SSD expert streaming."""
+    return (int(profile.get("cpu_layers") or 0) > 0
+            or bool(profile.get("ssd_streaming"))
+            or float(profile.get("expert_gib") or 0.0) > 0)
+
+
+def _moe_weight_estimates(p, total_layers, cpu_layers):
+    """Estimate (nonexpert_gpu, expert_total, gpu_experts, cpu_experts) GiB.
+
+    --n-cpu-moe keeps non-expert weights on the GPU (-ngl 99) and moves the
+    experts of the first cpu_layers MoE layers to host RAM. Legacy codes without
+    expert_gib use the 54-60% MoE expert weight band (0.55 default); large input
+    and host embedding tables stay in host memory rather than VRAM."""
+    total = max(1, int(total_layers or 1))
+    cpu_n = max(0, min(total, int(cpu_layers or 0)))
+    expert_total = float(p.get("expert_gib") or 0.0)
+    if expert_total <= 0 and p.get("size_gib"):
+        expert_total = float(p["size_gib"]) * MOE_EXPERT_FRACTION
+    nonexpert_gpu = float(p.get("nonexpert_gib") or 0.0)
+    cpu_frac = min(1.0, cpu_n / float(total))
+    cpu_experts = expert_total * cpu_frac
+    gpu_experts = expert_total - cpu_experts
+    return nonexpert_gpu, expert_total, gpu_experts, cpu_experts
+
+
+def moe_vram_need_gib(p, total_layers, cpu_layers, kv_gib=None, context_length=None):
+    """Estimated MoE VRAM in GiB for -ngl 99 --n-cpu-moe cpu_layers."""
+    if kv_gib is None:
+        kv_gib = kv_gib_estimate(
+            int(context_length or p["context_length"]),
+            p["kv_cache_k"], p["kv_cache_v"])
+    nonexpert_gpu, _, gpu_experts, _ = _moe_weight_estimates(
+        p, total_layers, cpu_layers)
+    return round(nonexpert_gpu + gpu_experts + kv_gib + MOE_COMPUTE_OVERHEAD_GIB, 3)
+
+
 def profile_to_flags(profile):
-    """Verified llama-server CLI flags for a validated profile (no model path)."""
+    """Verified llama-server CLI flags for a validated profile (no model path).
+
+    MoE profiles keep non-expert layers on GPU via -ngl 99 and offload experts
+    via --n-cpu-moe N. Dense profiles emit -ngl N with zero --n-cpu-moe flags."""
     p = validate_profile(profile)
     _, eff_gpu, eff_cpu = _layer_split(p)
+    layer_flags = (["-ngl", "99", "--n-cpu-moe", str(eff_cpu)]
+                   if is_moe_profile(p) else ["-ngl", str(eff_gpu)])
     flags = [
         "-c", str(p["context_length"]),
-        "-ngl", str(eff_gpu),
+    ] + layer_flags + [
         "-lm", p["load_mode"],
         "-ctk", p["kv_cache_k"],
         "-ctv", p["kv_cache_v"],
     ]
-    if eff_cpu > 0:
-        flags += ["--n-cpu-moe", str(eff_cpu)]
     extra = []
     for key in p["opt_in_flags"]:
         extra.extend(OPT_IN_FLAG_ARGV[key])
@@ -552,7 +596,28 @@ def adapt_to_hardware(profile, local_hw=None):
             "could not be confirmed on this machine." % target_ctx)
 
     ctx_kv = kv_gib_estimate(safe["context_length"], p["kv_cache_k"], p["kv_cache_v"])
-    if vram_gib > 0 and total_layers > 0:
+    if vram_gib > 0 and total_layers > 0 and is_moe_profile(pn):
+        safe_budget = vram_gib * 0.90
+        need = moe_vram_need_gib(pn, total_layers, pn["cpu_layers"],
+                                 kv_gib=ctx_kv)
+        if need > safe_budget:
+            chosen_cpu = total_layers
+            for cand in range(pn["cpu_layers"] + 1, total_layers + 1):
+                if moe_vram_need_gib(pn, total_layers, cand,
+                                     kv_gib=ctx_kv) <= safe_budget:
+                    chosen_cpu = cand
+                    break
+            if chosen_cpu != pn["cpu_layers"]:
+                old_gpu = pn["gpu_layers"]
+                old_cpu = pn["cpu_layers"]
+                safe["cpu_layers"] = chosen_cpu
+                safe["gpu_layers"] = max(0, total_layers - chosen_cpu)
+                adjustments.append(
+                    "Adjusted MoE expert offload from -ngl 99 --n-cpu-moe %d "
+                    "to -ngl 99 --n-cpu-moe %d with -ngl 99 keeping non-expert "
+                    "layers on GPU so weights plus KV fit in your %.1f GiB VRAM."
+                    % (old_cpu, chosen_cpu, vram_gib))
+    elif vram_gib > 0 and total_layers > 0:
         if expert_gib is not None and expert_gib > 0:
             per_layer = expert_gib / float(total_layers)
         elif size_gib:
@@ -603,12 +668,12 @@ def inspect_profile(profile_or_code, local_hw=None):
 
     kv_gib = kv_gib_estimate(p["context_length"], p["kv_cache_k"], p["kv_cache_v"])
     size_gib = p.get("size_gib")
-    expert_gib = p.get("expert_gib")
-    if expert_gib is not None and expert_gib > 0 and total_layers > 0:
-        nonexpert_gib = float(p.get("nonexpert_gib") or 0.0)
-        gpu_frac = min(1.0, p["gpu_layers"] / float(total_layers))
-        weight_gpu_gib = nonexpert_gib * gpu_frac + expert_gib * gpu_frac
-        weight_cpu_gib = expert_gib * (p["cpu_layers"] / float(total_layers))
+    moe = is_moe_profile(p)
+    if moe and total_layers > 0:
+        nonexpert_gpu, _, gpu_exp_gib, cpu_exp_gib = _moe_weight_estimates(
+            p, total_layers, p["cpu_layers"])
+        weight_gpu_gib = nonexpert_gpu + gpu_exp_gib
+        weight_cpu_gib = cpu_exp_gib
     elif size_gib:
         weight_gpu_gib = size_gib * (p["gpu_layers"] / float(max(1, total_layers))) if total_layers else 0.0
         weight_cpu_gib = size_gib - weight_gpu_gib
@@ -711,10 +776,15 @@ def inspect_profile(profile_or_code, local_hw=None):
 
     plain_lines = [
         "Plain-English Build Inspector",
-        "What this build is: %s serving a %s model at %d context tokens, using %d GPU layers and %d CPU layers, load mode -lm %s, KV cache K/V %s, and a RAM memory cap of %.2f GiB."
-        % (p["engine"], p["quant_label"], p["context_length"], p["gpu_layers"],
-           p["cpu_layers"], p["load_mode"], _fmt_kv_pair(p["kv_cache_k"], p["kv_cache_v"]),
-           p["memory_cap_gib"]),
+        ("What this build is: %s serving a %s MoE model at %d context tokens with -ngl 99 (all non-expert layers on GPU) and --n-cpu-moe %d CPU MoE expert layers, load mode -lm %s, KV cache K/V %s, and a RAM memory cap of %.2f GiB."
+         if moe else
+         "What this build is: %s serving a %s model at %d context tokens, using -ngl %d GPU layers, load mode -lm %s, KV cache K/V %s, and a RAM memory cap of %.2f GiB.")
+        % ((p["engine"], p["quant_label"], p["context_length"], p["cpu_layers"],
+            p["load_mode"], _fmt_kv_pair(p["kv_cache_k"], p["kv_cache_v"]),
+            p["memory_cap_gib"]) if moe else
+           (p["engine"], p["quant_label"], p["context_length"], p["gpu_layers"],
+            p["load_mode"], _fmt_kv_pair(p["kv_cache_k"], p["kv_cache_v"]),
+            p["memory_cap_gib"])),
         "Exact flags and parameters: %s" % " ".join(flags),
         "Output status: %s." % stock_label,
         "Estimated memory footprint on this machine: about %.2f GiB VRAM (weights plus KV plus compute) and %.2f GiB RAM (CPU weights, cache and base overhead)." % (vram_need_gib, ram_need_gib),
@@ -748,6 +818,7 @@ def inspect_profile(profile_or_code, local_hw=None):
                 "kv_gib_est": kv_gib,
             },
             "changes_output": changes_output,
+            "is_moe": moe,
             "stock_label": stock_label,
             "os_compatibility": os_lines,
             "pros": pros,
@@ -755,6 +826,7 @@ def inspect_profile(profile_or_code, local_hw=None):
         },
         "plain_text": "\n".join(plain_lines),
         "changes_output": changes_output,
+        "is_moe": moe,
         "stock_label": stock_label,
         "hazards": hazards,
         "hazard_messages": [h["message"] for h in hazards],

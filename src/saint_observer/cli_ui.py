@@ -284,11 +284,56 @@ def _hermes_frame(title, body_lines, stream=None):
     return lines
 
 
+def _wordmark_lines(unicode_ok=True):
+    glyphs = {
+        "S": ("#####", "#    ", "#####", "    #", "#####"),
+        "A": (" ### ", "#   #", "#####", "#   #", "#   #"),
+        "I": ("#####", "  #  ", "  #  ", "  #  ", "#####"),
+        "N": ("#   #", "##  #", "# # #", "#  ##", "#   #"),
+        "T": ("#####", "  #  ", "  #  ", "  #  ", "  #  "),
+    }
+    fill = "█" if unicode_ok else "#"
+    rows = []
+    for r in range(5):
+        row = "".join(glyphs[ch][r] + ("  " if ch != "T" else "")
+                      for ch in "SAINT")
+        rows.append(row.replace("#", fill))
+    return rows
+
+
+def _wings_emblem_lines(unicode_ok=True):
+    rows = [
+        "   /\\              /\\   ",
+        "  /  \\________________/  \\  ",
+        " /  /                   \\  \\ ",
+        "/__/                     \\__\\",
+    ]
+    width = max(len(r) for r in rows)
+    return [r + " " * (width - len(r)) for r in rows]
+
+
+def _knotwork_rule(inner, unicode_ok=True):
+    unit = "◈═◈" if unicode_ok else "<><>"
+    return (unit * ((inner // len(unit)) + 2))[:inner]
+
+
+def _pad_center(text, inner):
+    text = str(text)[:inner]
+    left = max(0, (inner - len(text)) // 2)
+    right = max(0, inner - left - len(text))
+    return " " * left + text + " " * right
+
+
 def _hermes_header(title, subtitle, stream=None):
-    """The Hermes-style banner for SAINT and The Ascend Update."""
+    """Architectural SAINT banner with knotwork, wings and version subtitle."""
     color = _color_ok(stream)
     ok = _unicode_ok(stream)
-    span = _frame_width()
+    body = [(str(title), GOLD + BOLD)]
+    body.extend((row, GOLD + BOLD) for row in _wordmark_lines(ok))
+    if subtitle:
+        body.append((str(subtitle), AMBER))
+    body.extend((row, IVORY) for row in _wings_emblem_lines(ok))
+    span = max(_frame_width(), max(len(t) for t, _c in body) + 6, 40)
     if ok:
         rule = "═"
         deco = "◆"
@@ -300,18 +345,14 @@ def _hermes_header(title, subtitle, stream=None):
         top_l, top_r, bot_l, bot_r = "+", "+", "+", "+"
         band = "|"
     inner = span - 2
-    lines = []
-    lines.append(_paint(top_l + rule * (span - 2) + top_r, BRONZE, color))
-    lines.append(_paint(band + deco + rule * (inner - 2) + deco + band, BRONZE, color))
-    title_line = _center(str(title), inner)
-    lines.append(_paint(band + title_line + band, GOLD + BOLD, color))
-    if subtitle:
-        sub_line = _center(str(subtitle), inner)
-        lines.append(_paint(band + sub_line + band, AMBER, color))
-    lines.append(_paint(band + rule * inner + band, BRONZE, color))
-    ornament = "  " + deco + "  " + deco
-    ornament = " " * ((inner - len(ornament)) // 2) + ornament
-    lines.append(_paint(band + ornament + band, BRONZE, color))
+    lines = [
+        _paint(top_l + rule * (span - 2) + top_r, BRONZE, color),
+        _paint(band + _knotwork_rule(inner, ok) + band, BRONZE, color),
+    ]
+    for text, colour in body:
+        lines.append(_paint(band + _pad_center(text, inner) + band, colour, color))
+    lines.append(_paint(band + _knotwork_rule(inner, ok) + band, BRONZE, color))
+    lines.append(_paint(band + _pad_center(deco + "  " + deco + "  " + deco, inner) + band, BRONZE, color))
     lines.append(_paint(bot_l + rule * (span - 2) + bot_r, BRONZE, color))
     return lines
 
@@ -528,6 +569,11 @@ class CliUi:
 
     def simple_menu(self):
         options = [
+            "Flagship workflows:",
+            "5. Auto-Ascend: One-Command Best Setup (saint ascend)",
+            "6. Custom Build Studio: interactive build lab (saint studio)",
+            "7. Import & Inspect a SAINT1 build (saint import)",
+            "",
             "1. Open expert settings",
             "2. Save this plan as a profile (asks for your approval)",
             "3. Refresh hardware and models",
@@ -594,9 +640,11 @@ class CliUi:
                        "menu was not started. Run 'saint-tuner cli-ui' in a "
                        "terminal to use the menus.")
             return 0
-        for line in _hermes_header("SAINT", "The Ascend Update", self.out):
+        for line in _hermes_header("SAINT", "The Ascend Update (v0.2.0)", self.out):
             self.write(line)
         self.write("Saint CLI UI (standard library only)")
+        self.write("Linux is verified live; Windows and macOS are simulated. "
+                   "Stock weights stay the default; every changes output option is opt-in.")
         while True:
             try:
                 plan = self.build_plan()
@@ -615,7 +663,7 @@ class CliUi:
             else:
                 self.write(self.render_simple(plan))
             self.simple_menu()
-            choice = self.ask_choice("Enter a number [1-4]: ", 1, 4)
+            choice = self.ask_choice("Enter a number [1-7]: ", 1, 7)
             if choice is None:
                 self.write("No selection made. Exiting.")
                 return 0
@@ -630,6 +678,47 @@ class CliUi:
                 self.write("Goodbye. No service was started or restarted; "
                            "any confirmed saint-spec run has finished.")
                 return 0
+            elif choice == 5:
+                self.show_auto_ascend()
+            elif choice == 6:
+                self.show_studio()
+            elif choice == 7:
+                self.show_import_inspect()
+
+    def show_auto_ascend(self):
+        self.write("Auto-Ascend (One-Command Best Setup): running saint ascend "
+                   "with live knot progress, Best of Saint summary and safe y/N prompts.")
+        return self.show_ascend()
+
+    def show_studio(self):
+        from . import terminal_studio
+        args = types.SimpleNamespace(
+            model=getattr(self.deps, "model", None),
+            dirs=getattr(self.deps, "dirs", None), no_scan=False,
+            summary=False, json=False, export_spec=False, qr=False,
+            include_hardware=False, technical=self.technical,
+            context=None, kv_type=None, memory_cap_gib=None,
+            gpu_layers=None, cpu_layers=None, engine=None,
+            ssd_streaming=False, moe=None, quant_label=None,
+            vram_gib=None, ram_gib=None)
+        rc = terminal_studio.cmd_studio(
+            args, out=self.out, err=self.err, stdin=self.stdin,
+            sensor=self.deps.sensor(), is_tty=self.tty_present())
+        self.write("Studio closed. Nothing was applied or launched by Studio.")
+        return rc
+
+    def show_import_inspect(self):
+        from . import share_profile
+        raw = self.ask("Paste a SAINT1-... code or local code file path (blank cancels): ")
+        if not raw:
+            self.write("Import cancelled. Nothing was applied or launched.")
+            return 0
+        args = types.SimpleNamespace(
+            code=raw.strip(), code_or_file=None, file=None, json=False, qr=False)
+        rc = share_profile.cmd_import(
+            args, out=self.out, err=self.err, sensor=self.deps.sensor())
+        self.write("Import inspection only: nothing was auto-applied or auto-launched.")
+        return rc
 
     def run_expert(self):
         from . import why_coverage
