@@ -88,6 +88,9 @@ ENVIRONMENT = [
 ]
 
 FILES_WRITTEN = [
+    {"path_pattern": "$SAINT_ASCEND_DIR/ascend-profile.json, fresh ascend-launch.sh or ascend-launch.ps1 (timestamped variants after first write), ascend-audit.jsonl, and timestamped profile backups (default ~/.config/saint-tuner/ascend)",
+     "written_by": "ascend", "schema_version": None,
+     "description": "Written only after an interactive Apply? y/N answer of y or explicit --yes for the stock Tier 1 profile (never on --dry-run or --json). Prior profile is copied to a unique timestamped backup; launcher scripts are exclusive fresh files that are never overwritten; audit lines record launcher and backup paths and printed undo commands. Engine launch never happens from apply alone; it needs a separate interactive Launch now? y/N answer of y and an installed binary."},
     {"path_pattern": "$SAINT_DATA_DIR/observer-YYYY-MM-DD.jsonl (default ./data/observer-YYYY-MM-DD.jsonl)",
      "written_by": "run", "schema_version": 1,
      "description": "Append-only JSONL records (note, ident, os, engine, logline, regime); each record has schema 1."},

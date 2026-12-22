@@ -155,7 +155,7 @@ EXPERT_FEATURES = (
     ("check", "Server adapter contract check (read-only GETs, PASS/FAIL report)"),
     ("report", "Daily observer report (Markdown preview, optional unique save)"),
     ("find-models", "Find local models (read-only)"),
-    ("ascend", "Ascend: full read-only upgrade plan"),
+    ("ascend", "Ascend: live progress, Best of Saint summary, and safe apply"),
     ("rotate-logs", "Rotate logs (dry-run preview only, no changes)"),
     ("describe", "Describe this tool (JSON manifest, read-only, prints os and os_notes)"),
     ("once", "One observer sample, printed (read-only, same as saint-tuner once)"),
@@ -648,8 +648,12 @@ class CliUi:
             fid = EXPERT_FEATURES[choice - 1][0]
             handler = getattr(self, "show_" + fid.replace("-", "_"))
             try:
-                handler()
-                if fid in why_coverage.WHY_COVERAGE:
+                result = handler()
+                if fid == "ascend" and result:
+                    self.write("Engine launch confirmed; leaving the menu so engine output owns the terminal.")
+                    return "quit"
+                if (fid in why_coverage.WHY_COVERAGE
+                        and fid not in why_coverage.SELF_EXPLAINED):
                     self.show_why_coverage(fid)
                 elif fid in why_coverage.WORDING_PASS \
                         and fid not in why_coverage.SELF_EXPLAINED:
@@ -926,10 +930,25 @@ class CliUi:
         self.write(update2_findings.render_text(os_sensor=self.deps.sensor()))
 
     def show_ascend(self):
+        import types
         from . import ascend
         sensor = self.deps.sensor()
-        plan = ascend.run_ascend(None, sensor=sensor)
-        self.write(ascend.render_text(plan))
+        args = types.SimpleNamespace(
+            model=getattr(self.deps, "model", None),
+            dirs=list(getattr(self.deps, "dirs", None) or []),
+            goal=None, big_moe=False, context=None,
+            technical=self.technical, full=False, json=False,
+            dry_run=False, no_prompt=False, no_progress=False,
+            yes=False, launch=False, apply_dir=None,
+            engine_path=None, prompt=None, prompt_file=[],
+            restarts_seen=0, active_gib=None, bandwidth_gbs=None,
+            measured_tps=None, acceptance=None, draft_cost=None, draft_k=None,
+            spec_type="ngram", shared_prefix_tokens=512,
+            is_reasoning_model=False, budget_tokens=None, n_cpu_moe=False,
+        )
+        ascend.cmd_ascend(args, out=self.out, err=self.err, sensor=sensor,
+                          stdin=self.stdin)
+        return bool(getattr(args, "_launched", False))
 
     def show_findings(self):
         from . import update2_findings
