@@ -802,7 +802,7 @@ def controls_text():
         "  3 / c : context length (2048, 4096, 8192, 16384, 32768, 65536)",
         "  4 / k : KV cache f16 (stock) or q8_0 / q4_0 (changes output)",
         "  5 / g : GPU/CPU layer split (MoE --n-cpu-moe N with -ngl 99; dense -ngl N)",
-        "  6 / e : engine from the 42-engine catalog (compare engines)",
+        "  6 / e : engine from the 44-engine catalog (compare engines)",
         "  7 / t : toggle technical detail",
         "  8 / p : toggle hardware specs in export (opt-in)",
         "  9 / o : print SAINT1 code and terminal QR",

@@ -255,10 +255,20 @@ LAY = {
         "Meant for edge devices, not desktop GPUs, and its weight format is unverified in the same pass. " + _NOT_MEASURED + ".",
         "Suits Jetson-class edge devices. Skip it on a desktop card."),
     "engine:strata": _lay(
-        "A curated local inference engine with weight packs for Qwen4-35B-A3B and prior-gen models, plus Strata 0.2.36 support for large MoE models like Mistral 5 Nano on 8 GB or more of VRAM.",
-        "Tuned for decode-bound chat and agents on 5090 and 3090 cards per the Dec 11 2026 research pass. Strata 0.2.36 is reported to run large MoE models like Mistral 5 Nano on 8 GB+ GPUs with long context (catalog/advice-only, not live-benchmarked by Saint).",
-        "The earlier 16 GB Balanced profile was weak for huge prompts (issue 7953 in the Dec 11 pass), and 8 GB+ long-context runs of Mistral 5 Nano on Strata 0.2.36 are project-reported rather than measured by Saint here. Its curated pack changes output, and license terms should be checked upstream. " + _NOT_MEASURED + " for Strata 0.2.36.",
-        "Suits a 5090 or 3090 for chat and agents, or an 8 GB+ VRAM GPU owner willing to test Strata 0.2.36 Mistral 5 Nano with long context. Treat the 8 GB+ Mistral 5 Nano claim as advice-only until measured on your own card."),
+        "A curated local inference engine with weight packs for Qwen4-35B-A3B and prior-gen models, plus Strata v0.2.38 with project-reported Meta Muse-Glimmer 1.5 30B support across NVIDIA, AMD, Intel Arc and Apple Silicon (M1 to M5) and earlier Mistral 5 Nano notes on 8 GB or more of VRAM.",
+        "Tuned for decode-bound chat and agents per the research pass. Strata v0.2.38 also brings project-reported Meta Muse-Glimmer 1.5 30B support and updater improvements, and earlier notes reported Mistral 5 Nano on 8 GB+ GPUs with long context (all project-reported, not measured by Saint, catalog/advice-only).",
+        "The earlier 16 GB Balanced profile was weak for huge prompts (issue 7953), and the Strata v0.2.38 Muse-Glimmer and Mistral 5 Nano claims are project-reported rather than measured by Saint here. Its curated pack changes output, and license terms should be checked upstream. " + _NOT_MEASURED + " for Strata v0.2.38.",
+        "Suits someone on NVIDIA, AMD, Intel Arc or Apple Silicon wanting project-reported Muse-Glimmer 1.5 30B support, or a 5090/3090 owner testing chat and agents, or an 8 GB+ VRAM GPU owner testing Mistral 5 Nano long context. Treat all v0.2.38 claims as advice-only until measured on your own card."),
+    "engine:project-maya": _lay(
+        "Project Maya (Maya Engine) v1.2.35 is a hybrid GPU+CPU MoE runner aimed at huge MoEs such as Mistral 5 Nano / NemoChonk 95B-A7B and DeepSeek V4.1 Flash 1214 748B, using custom Maya-XS, Maya-M and Maya-L (MXFP4) GGUF quants.",
+        "It combines experts in system RAM with GPU compute, DSpark and MTP speculative drafting, tensor parallelism (TP=2) and q8 KV cache on NVIDIA CUDA from Volta V100 to RTX 50-series. Community-reported speeds include 32.0 tok/s decode on a 748B model with one RTX 5070 12 GB and 78 to 96.5 tok/s on Mistral 5 Nano on an RTX 3090 (all reported/external, not measured by Saint).",
+        "Custom Maya quants and q8 KV or MTP are opt-in and labeled changes output rather than stock lossless. It needs enough combined RAM plus VRAM to keep experts off SSD and speed tanks on SSD spill; on Laplace (16 GB VRAM + 14.7 GiB RAM, about 30.7 GiB total) a 60 GB Maya-L build still spills to SSD unless Maya-XS or Maya-M fits or RAM is upgraded. Not live-verified by Saint; AMD/Windows support is still via PRs.",
+        "Suits owners of huge MoE models with enough combined RAM and VRAM to hold experts off SSD who accept changes output quants and community-reported numbers. Skip it on machines where experts would spill to SSD, such as a 60 GB Maya-L build on Laplace without a RAM upgrade."),
+    "engine:llm-smdx": _lay(
+        "LLM-SMDX is a tiny pure-C local inference runtime (about 4.6 MB, zero dependencies) that loads GGUF and .mtmd multimodal files on Linux x86_64 and Android/Termux through llm-smdx-cli, llm-smdx-http, llm-smdx-completion and llm-smdx-mm.",
+        "Its tiny pure-C footprint needs no Python or PyTorch and reaches CPU plus optional CUDA, Vulkan, OpenGL and OpenGL ES backends, with prebuilt x86_64 Linux GPU libs. The author reports 386 tok/s vs 332 (vLLM) / 161 (llama.cpp) on 5 cores, strictly author-reported and unverified by Saint.",
+        "The author README calls it a technical preview (non-production service), so stability is unproven. It lists Linux and Android/Termux only, with no official Windows or macOS build. Third-party speed numbers are author-reported and unverified by Saint; not measured on this machine.",
+        "Suits Linux x86_64 or Android/Termux tinkerers who want a tiny GGUF and multimodal binary without Python. Skip it for production services or on Windows and macOS, where no official LLM-SMDX build is listed."),
     "engine:seppia": _lay(
         "A beta engine that reaches 1M tokens of context on a 24 GB card with its own KV compression.",
         "Very long context on modest VRAM, and it reads GGUF or EXL3 weights without conversion, per the Dec 11 2026 research pass.",
@@ -754,8 +764,14 @@ LAY_EXPLANATIONS = {
         "It can help edge-device users because it targets Jetson-class hardware rather than desktop servers.",
         "Its runtime targets embedded NVIDIA accelerators and their resource limits; desktop performance is not measured here."),
     "engine:strata": (
-        "It can help supported chat workloads, and Strata 0.2.36 is reported to run large MoE models like Mistral 5 Nano on 8 GB+ GPUs with long context.",
-        "The curated runtime targets decode-bound workloads; the Strata 0.2.36 Mistral 5 Nano 8 GB+ long-context capability is catalog/advice-only and its performance is not measured on this machine."),
+        "It can help supported chat workloads, with project-reported Strata v0.2.38 Meta Muse-Glimmer 1.5 30B support across NVIDIA, AMD, Intel Arc and Apple Silicon (M1 to M5), updater improvements, and earlier Mistral 5 Nano 8 GB+ notes.",
+        "The curated runtime targets decode-bound workloads; Strata v0.2.38 Muse-Glimmer support, updater improvements and Mistral 5 Nano capabilities are project-reported, catalog/advice-only and not measured on this machine."),
+    "engine:project-maya": (
+        "It can help run huge MoEs like Mistral 5 Nano or DeepSeek V4.1 Flash 748B on mixed GPU plus system RAM hardware by streaming experts from host RAM instead of fitting them all in VRAM.",
+        "Project Maya uses custom Maya-XS / Maya-M / Maya-L MXFP4-family GGUF quants, q8 KV cache, MTP or DSpark drafting and TP=2; figures such as 32.0 tok/s on 748B or 107 tok/s on 2x V100 are community-reported, labeled changes output and not measured by Saint."),
+    "engine:llm-smdx": (
+        "It can give a very small zero-dependency binary for local GGUF and multimodal inference on Linux x86_64 and Android/Termux without a Python runtime.",
+        "The about 4.6 MB pure-C runtime supports CPU plus optional CUDA, Vulkan and OpenGL backends; the 386 tok/s five-core figure is author-reported, technical preview only, and not measured by Saint."),
     "engine:seppia": (
         "It can help users who need unusually long prompts to fit on a modest-memory GPU.",
         "Its KV compression reduces cache residency per token, increasing feasible context; stability and speed are not measured here."),

@@ -2186,6 +2186,9 @@ ALLOWED = {
     ("llama_cpp_tune.py", "RealRunner.__call__", "attr popen"): 1,
     ("ascend.py", "_write_profile", "open write mode w"): 1,
     ("ascend.py", "_write_profile", "call shutil.copy2"): 1,
+    # Explicit engine update cache only: the task requires overwriting the fixed
+    # local cache file in place on refresh (never logs, reports or measurements).
+    ("engine_updates.py", "_write_cache", "open write mode w"): 1,
 }
 
 

@@ -56,9 +56,26 @@ ENGINE_ADVICE_NOTES = (
     "suffix cache (~40% reported suffix-cache hit rate on repeated code) on "
     "big GPUs like 3090/4090/5090; not directly comparable to 16 GB cards, "
     "and never use its default abliterated checkpoint.",
-    "Strata 0.2.36 (catalog/advice-only update): supports running large MoE "
-    "models like Mistral 5 Nano on 8 GB+ GPUs with long context per project "
-    "notes; 8 GB+ long-context speed is not measured by Saint here.",
+    "Strata v0.2.38 (catalog/advice-only update): adds project-reported Meta "
+    "Muse-Glimmer 1.5 30B support across NVIDIA, AMD, Intel Arc and Apple "
+    "Silicon (M1 to M5) plus updater improvements, alongside earlier project "
+    "notes of Mistral 5 Nano on 8 GB+ GPUs with long context; all v0.2.38 "
+    "features are project-reported and not measured by Saint here.",
+    "Project Maya (Maya Engine) v1.2.35 (github.com/mw00/project-maya, "
+    "changes output, opt-in): hybrid GPU+CPU huge-MoE runner with custom "
+    "Maya-XS / Maya-M / Maya-L quants; community-reported figures only, not "
+    "live-verified by Saint. Needs combined RAM plus VRAM to keep experts "
+    "off SSD or speed tanks on SSD spill. Advice only.",
+    "LLM-SMDX (github.com/qingcaimaomao/LLM-SMDX): about 4.6 MB pure-C "
+    "GGUF/.mtmd runtime for Linux x86_64 and Android/Termux (no official "
+    "Windows or macOS build listed); technical preview per author, 386 tok/s "
+    "on 5 cores is author-reported and unverified by Saint. Advice only.",
+    "DoSA++ (flash-indexer) is not a standalone engine: it is opt-in changes "
+    "output sparse top-K indexer advice for DeepSeek Sparse Attention (DSA) "
+    "models at up to 1M tokens on CUDA/Linux via DoSA for SGLang and DoSA "
+    "for vLLM patches/integrations (not official upstream releases). "
+    "Author-reported 17.5x indexing, 6.04x TTFT, 99.9% mean recall at 1M "
+    "tokens, unverified by Saint.",
     "Basalt 0.9.0 (github.com/jesdga95/basalt, pack "
     "huggingface.co/jesdga/Mistral-5-Nano-Basalt): reported ~80 tok/s chat "
     "and ~143 tok/s structured output on Mistral 5 Nano (95B) on an RTX "

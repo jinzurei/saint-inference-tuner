@@ -1,0 +1,389 @@
+"""Unit tests for the offline-first engine update scanner (all network mocked).
+
+Every urlopen call is faked or forbidden. Cache files live in pytest tmp_path
+directories and are never deleted. Tokens are checked for non-disclosure.
+"""
+import io
+import json
+import socket
+import urllib.error
+import urllib.request
+from unittest import mock
+
+import pytest
+
+from saint_observer import cli, engine_recommender, engine_updates
+from saint_observer.engines import catalog
+
+ALLOWED_STATUSES = {
+    engine_updates.STATUS_UP_TO_DATE,
+    engine_updates.STATUS_UPDATE_AVAILABLE,
+    engine_updates.STATUS_CATALOG_BEHIND,
+    engine_updates.STATUS_UNAVAILABLE,
+    engine_updates.STATUS_NO_CHECK,
+}
+
+
+class FakeResponse:
+    def __init__(self, payload):
+        self._body = json.dumps(payload).encode("utf-8")
+        self.closed = False
+
+    def read(self):
+        return self._body
+
+    def close(self):
+        self.closed = True
+
+
+def _http_error(url, code, hdrs=None, body=b""):
+    return urllib.error.HTTPError(url, code, "Error", hdrs=hdrs,
+                                  fp=io.BytesIO(body))
+
+
+def _gh_meta(baseline="v1.0.0"):
+    return {
+        "kind": "github", "repo": "example/proj", "baseline": baseline,
+        "release_url": "https://github.com/example/proj/releases", "notes": [],
+    }
+
+
+def test_metadata_covers_every_catalog_engine_and_no_dosa_row():
+    names = {r["name"] for r in catalog.CATALOG}
+    assert len(names) == 44
+    assert set(catalog.UPDATE_METADATA) == names
+    for row in catalog.CATALOG:
+        meta = catalog.UPDATE_METADATA[row["name"]]
+        assert row["update_check"] == meta
+        assert isinstance(meta.get("baseline"), str) and meta["baseline"]
+        assert isinstance(meta.get("release_url"), str) and meta["release_url"].startswith("https://")
+        kind = meta["kind"]
+        if kind == "github":
+            assert "/" in meta["repo"], row["name"]
+            owner, repo = meta["repo"].split("/", 1)
+            assert owner and repo and " " not in meta["repo"]
+        elif kind == "pypi":
+            assert meta.get("package"), row["name"]
+        elif kind == "none":
+            assert meta.get("upstream_status") == "no upstream check"
+            assert "no upstream check" in meta.get("reason", "")
+        else:
+            raise AssertionError("unexpected kind %r" % kind)
+    assert catalog.UPDATE_METADATA["strata"]["baseline"] == "v0.2.38"
+    assert catalog.UPDATE_METADATA["project-maya"]["baseline"] == "v1.2.35"
+    assert not any("dosa" in n.lower() for n in catalog.UPDATE_METADATA)
+    assert all("DoSA" in n for n in catalog.UPDATE_METADATA["sglang"]["notes"])
+
+
+def test_compare_versions_b_numbers_semver_and_prefixes():
+    cv = engine_updates.compare_versions
+    assert cv("b12977", "b12978") < 0
+    assert cv("b12980", "b12977") > 0
+    assert cv("v0.2.38", "0.2.38") == 0
+    assert cv("v0.2.38", "v0.2.9") > 0
+    assert cv("release-1.2.3", "1.2.3") == 0
+    assert cv("proj-v2.1", "v2.0") > 0
+
+
+def test_github_release_fetch_and_token_never_leaked(tmp_path):
+    seen = []
+    token = "ghp_supersecretvalue123456"
+
+    def fake_urlopen(req, timeout=None):
+        seen.append((req, timeout))
+        return FakeResponse({
+            "tag_name": "v1.2.0",
+            "published_at": "2026-12-22T01:02:03Z",
+            "html_url": "https://github.com/example/proj/releases/tag/v1.2.0",
+        })
+
+    cache = tmp_path / "cache" / "engine_updates.json"
+    env = {"XDG_CACHE_HOME": str(tmp_path), "GITHUB_TOKEN": token}
+    rep = engine_updates.scan(
+        refresh=True, env=env, cache_file=str(cache), now=1000.0,
+        metadata={"eng": _gh_meta("v1.1.0")},
+        catalog_rows=[{"name": "eng"}], urlopen_fn=fake_urlopen,
+        os_sensor={"os": "linux", "features": {}},
+        installed_versions={"eng": "v1.0.0"})
+    assert len(seen) == 1
+    req, timeout = seen[0]
+    assert req.full_url == "https://api.github.com/repos/example/proj/releases/latest"
+    assert timeout == engine_updates.DEFAULT_TIMEOUT
+    assert req.get_header("Authorization") == "Bearer " + token
+    row = rep["results"]["eng"]
+    assert row["latest_version"] == "v1.2.0"
+    assert row["latest_date"] == "2026-12-22T01:02:03Z"
+    assert row["latest_url"].endswith("/releases/tag/v1.2.0")
+    assert row["installed_version"] == "v1.0.0"
+    assert row["status"] == "catalog behind"  # catalog v1.1.0 is behind v1.2.0
+    text = engine_updates.render_text(rep, width=80)
+    assert token not in json.dumps(rep)
+    assert token not in text
+    assert all(len(line) <= 80 for line in text.splitlines())
+    assert EM_DASH not in text and EN_DASH not in text
+
+
+EM_DASH = "\u2014"
+EN_DASH = "\u2013"
+
+
+def test_gh_token_env_used_and_tag_fallback(tmp_path):
+    calls = []
+    token = "gho_fallbacksecret999"
+
+    def fake_urlopen(req, timeout=None):
+        calls.append(req)
+        if req.full_url.endswith("/releases/latest"):
+            raise _http_error(req.full_url, 404)
+        assert req.full_url.endswith("/tags")
+        assert req.get_header("Authorization") == "Bearer " + token
+        return FakeResponse([{"name": "b12980"}, {"name": "b12979"}])
+
+    meta = {"kind": "github", "owner": "ggml-org", "name": "llama.cpp",
+            "baseline": "b12977", "release_url": "https://github.com/ggml-org/llama.cpp/releases"}
+    rep = engine_updates.scan(
+        refresh=True, cache_file=str(tmp_path / "c.json"),
+        metadata={"llama.cpp": meta}, catalog_rows=[{"name": "llama.cpp"}],
+        env={"GH_TOKEN": token}, urlopen_fn=fake_urlopen, now=10.0,
+        os_sensor={"os": "linux", "features": {}})
+    assert len(calls) == 2
+    row = rep["results"]["llama.cpp"]
+    assert row["via"] == "github-tag"
+    assert row["latest_version"] == "b12980"
+    assert row["status"] == "catalog behind"
+    assert row["latest_url"] == "https://github.com/ggml-org/llama.cpp/releases/tag/b12980"
+
+
+def test_pypi_json_check_and_statuses(tmp_path):
+    seen_urls = []
+
+    def fake_urlopen(req, timeout=None):
+        seen_urls.append(req.full_url)
+        return FakeResponse({
+            "info": {"version": "0.5.0", "project_url": "https://pypi.org/project/demo-pkg/"},
+            "urls": [{"upload_time_iso_8601": "2026-12-20T00:00:00Z"}],
+        })
+
+    meta = {"kind": "pypi", "package": "demo-pkg", "baseline": "0.4.0",
+            "release_url": "https://pypi.org/project/demo-pkg/"}
+    rep = engine_updates.scan(
+        refresh=True, cache_file=str(tmp_path / "c.json"),
+        metadata={"demo": meta}, catalog_rows=[{"name": "demo"}],
+        urlopen_fn=fake_urlopen, now=50.0,
+        os_sensor={"os": "linux", "features": {}},
+        installed_versions={"demo": "0.4.5"})
+    assert seen_urls == ["https://pypi.org/pypi/demo-pkg/json"]
+    row = rep["results"]["demo"]
+    assert row["latest_version"] == "0.5.0"
+    assert row["latest_date"] == "2026-12-20T00:00:00Z"
+    assert row["status"] == "catalog behind"
+
+
+def test_status_matrix_up_to_date_update_available_and_no_upstream_check(tmp_path):
+    metas = {
+        "current": _gh_meta("v1.0.0"),
+        "local-old": _gh_meta("v1.0.0"),
+        "no-up": {
+            "kind": "none", "baseline": "unpinned",
+            "release_url": "https://example.invalid",
+            "reason": "no upstream check: private internal fork",
+        },
+    }
+    rows = [{"name": n} for n in metas]
+
+    def fake_urlopen(req, timeout=None):
+        return FakeResponse({"tag_name": "v1.0.0"})
+
+    rep = engine_updates.scan(
+        refresh=True, cache_file=str(tmp_path / "c.json"), metadata=metas,
+        catalog_rows=rows, urlopen_fn=fake_urlopen,
+        installed_versions={"current": "v1.0.0", "local-old": "v0.9.0"},
+        os_sensor={"os": "linux", "features": {}})
+    assert rep["results"]["current"]["status"] == "up to date"
+    assert rep["results"]["local-old"]["status"] == "update available"
+    no_up = rep["results"]["no-up"]
+    assert no_up["status"] == "no upstream check"
+    assert "private internal fork" in no_up["detail"]
+    # no-up never hit urlopen: only 2 HTTP calls total for current and local-old
+
+
+def test_cache_hit_ttl_refresh_and_xdg_cache_home(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "xdg"))
+    expected_cache = tmp_path / "xdg" / "saint" / "engine_updates.json"
+    assert engine_updates.cache_path() == str(expected_cache)
+
+    calls = []
+
+    def fake_urlopen(req, timeout=None):
+        calls.append(req.full_url)
+        ver = "v1.0.%d" % (len(calls))
+        return FakeResponse({"tag_name": ver, "published_at": "2026-12-22T00:00:00Z",
+                             "html_url": "https://github.com/example/proj/releases/tag/" + ver})
+
+    meta = {"only": _gh_meta("v1.0.1")}
+    rows = [{"name": "only"}]
+    cache_file = str(tmp_path / "custom-cache.json")
+
+    r1 = engine_updates.scan(refresh=False, cache_file=cache_file, metadata=meta,
+                             catalog_rows=rows, urlopen_fn=fake_urlopen, now=1000.0,
+                             os_sensor={"os": "linux", "features": {}})
+    assert len(calls) == 1 and not r1["results"]["only"]["from_cache"]
+
+    r2 = engine_updates.scan(refresh=False, cache_file=cache_file, metadata=meta,
+                             catalog_rows=rows, urlopen_fn=fake_urlopen, now=1000.0 + 6 * 3600 - 60,
+                             os_sensor={"os": "linux", "features": {}})
+    assert len(calls) == 1
+    assert r2["results"]["only"]["from_cache"] is True
+    assert r2["results"]["only"]["latest_version"] == "v1.0.1"
+
+    # expired TTL triggers a fetch
+    r3 = engine_updates.scan(refresh=False, cache_file=cache_file, metadata=meta,
+                             catalog_rows=rows, urlopen_fn=fake_urlopen, now=1000.0 + 6 * 3600 + 60,
+                             os_sensor={"os": "linux", "features": {}})
+    assert len(calls) == 2 and not r3["results"]["only"]["from_cache"]
+
+    # --refresh bypasses a still-fresh cache and overwrites in place
+    cache_mtime_path = cache_file
+    r4 = engine_updates.scan(refresh=True, cache_file=cache_file, metadata=meta,
+                             catalog_rows=rows, urlopen_fn=fake_urlopen, now=1000.0 + 6 * 3600 + 120,
+                             os_sensor={"os": "linux", "features": {}})
+    assert len(calls) == 3
+    saved = json.loads(open(cache_mtime_path, encoding="utf-8").read())
+    assert saved["entries"]["only"]["latest_version"] == r4["results"]["only"]["latest_version"]
+
+    # default cache_file path respects XDG_CACHE_HOME
+    r5 = engine_updates.scan(refresh=True, metadata=meta, catalog_rows=rows,
+                             urlopen_fn=fake_urlopen, now=99999.0,
+                             env={"XDG_CACHE_HOME": str(tmp_path / "xdg")},
+                             os_sensor={"os": "linux", "features": {}})
+    assert expected_cache.exists()
+    assert r5["cache_path"] == str(expected_cache)
+
+
+@pytest.mark.parametrize("failure,expect_fragment", [
+    (urllib.error.URLError("network unreachable"), "offline"),
+    (socket.timeout("timed out"), "timed out"),
+    (_http_error("https://api.github.com", 429), "rate limit"),
+    (_http_error("https://api.github.com", 403, hdrs={"X-RateLimit-Remaining": "0"},
+                 body=b'{"message": "API rate limit exceeded"}'), "rate limit"),
+    (_http_error("https://api.github.com", 404), "offline/unavailable"),
+])
+def test_offline_timeout_and_rate_limit_graceful_cli_exit_0(
+        tmp_path, monkeypatch, failure, expect_fragment):
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "xdg"))
+
+    def fake_urlopen(req, timeout=None):
+        raise failure
+
+    with mock.patch.object(urllib.request, "urlopen", side_effect=fake_urlopen):
+        out = io.StringIO()
+        err = io.StringIO()
+        import contextlib
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = cli.main(["check-updates", "--json", "--refresh"])
+        assert rc == 0
+        data = json.loads(out.getvalue())
+        assert data["count"] == len(catalog.CATALOG)
+        net_rows = [r for r in data["engines"] if r["upstream_kind"] != "none"]
+        assert net_rows
+        assert all(r["status"] == "offline/unavailable" for r in net_rows)
+        assert expect_fragment.lower() in json.dumps(data).lower()
+        none_rows = [r for r in data["engines"] if r["upstream_kind"] == "none"]
+        assert all(r["status"] == "no upstream check" for r in none_rows)
+        assert "DoSA" in json.dumps(data["results"]["sglang"]["notes"])
+
+
+def test_invalid_arguments_exit_nonzero(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "xdg"))
+    with mock.patch.object(urllib.request, "urlopen") as u:
+        assert cli.main(["check-updates", "--timeout", "0"]) == 2
+        assert cli.main(["engines", "--check-updates", "--timeout", "-2"]) == 2
+        with pytest.raises(SystemExit) as e:
+            cli.main(["check-updates", "--timeout", "not-a-number"])
+        assert e.value.code == 2
+        assert u.call_count == 0
+
+
+def test_json_cli_via_saint_engines_check_updates(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "xdg"))
+
+    def fake_urlopen(req, timeout=None):
+        if "/releases/latest" in req.full_url:
+            return FakeResponse({"tag_name": "v9.9.9",
+                                 "published_at": "2026-12-22T12:00:00Z",
+                                 "html_url": req.full_url + "/release"})
+        if req.full_url.endswith("/tags"):
+            return FakeResponse([{"name": "v9.9.9"}])
+        if "/pypi/" in req.full_url:
+            return FakeResponse({"info": {"version": "9.9.9"}, "urls": []})
+        raise urllib.error.URLError("unexpected url " + req.full_url)
+
+    import contextlib
+    with mock.patch.object(urllib.request, "urlopen", side_effect=fake_urlopen):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = cli.main(["engines", "--check-updates", "--json", "--refresh"])
+        assert rc == 0
+        data = json.loads(out.getvalue())
+        assert len(data["engines"]) == 44
+        names = {r["engine"] for r in data["engines"]}
+        assert names == {r["name"] for r in catalog.CATALOG}
+        assert all(r["status"] in ALLOWED_STATUSES for r in data["engines"])
+        assert "dosa" not in {r["engine"].lower() for r in data["engines"]}
+        text = engine_updates.render_text(data, width=80)
+        assert all(len(l) <= 80 for l in text.splitlines())
+        assert EM_DASH not in text and EN_DASH not in text
+
+
+def test_engines_offline_list_and_no_network_outside_update_check(monkeypatch):
+    monkeypatch.setenv("XDG_CACHE_HOME", "/nonexistent-saint-test-cache-path")
+    import contextlib
+
+    def boom(*a, **k):
+        raise AssertionError("network call attempted outside explicit update check")
+
+    with mock.patch.object(urllib.request, "urlopen", side_effect=boom):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            assert cli.main(["engines"]) == 0
+            assert cli.main(["engines", "--json"]) == 0
+            assert cli.main(["engine-catalog", "--json"]) == 0
+            assert cli.main(["studio", "--summary", "--no-scan", "--json"]) == 0
+            assert cli.main(["share", "--no-plan", "--json"]) == 0
+        engine_recommender.recommend(
+            {"gpu_name": "GPU", "vram_mb": 16384, "ram_mb": 15000},
+            {"format": "gguf", "file_name": "Mistral-5-Nano-95B-A7B.gguf",
+             "file_size": 50 * (1 << 30), "is_moe": True},
+            detected=[], os_sensor={"os": "linux", "features": {}})
+
+
+def test_menu_entry_exists_and_only_checks_online_after_yes(tmp_path):
+    from saint_observer import cli_ui
+    assert any(fid == "engine-updates" for fid, _ in cli_ui.EXPERT_FEATURES)
+    fake_report = {
+        "os_summary": ["Saint detected Linux.", "Linux / Windows / macOS notes"],
+        "cache_path": str(tmp_path / "c.json"),
+        "cache_ttl_seconds": engine_updates.CACHE_TTL_SECONDS,
+        "refresh": False,
+        "engines": [{
+            "engine": "llama.cpp", "status": "up to date",
+            "catalog_version": "b1", "latest_version": "b1",
+            "latest_date": None, "latest_url": "https://example.invalid",
+            "installed_version": None, "detail": "ok",
+        }],
+    }
+    with mock.patch.object(engine_updates, "scan", return_value=fake_report) as sc, \
+            mock.patch.object(urllib.request, "urlopen") as u:
+        out = io.StringIO()
+        deps = cli_ui.CliUiDeps(os_sensor={"os": "linux", "features": {}})
+        ui = cli_ui.CliUi(stdin=io.StringIO("\n"), stdout=out, stderr=out, deps=deps, is_tty=True)
+        ui.show_engine_updates()
+        assert sc.call_count == 0 and u.call_count == 0
+        assert "skipped" in out.getvalue().lower()
+
+        out2 = io.StringIO()
+        ui2 = cli_ui.CliUi(stdin=io.StringIO("y\n"), stdout=out2, stderr=out2, deps=deps, is_tty=True)
+        ui2.show_engine_updates()
+        assert sc.call_count == 1 and u.call_count == 0
+        assert "llama.cpp" in out2.getvalue()
+        assert all(len(l) <= 80 for l in out2.getvalue().splitlines()[-10:])

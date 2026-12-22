@@ -1,6 +1,6 @@
 """Console entry point: saint-tuner (alias: saint-observer).
 
-Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, graph-bar, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, autofit, speedcheck, ab33-replay, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, loop-plan, loop-drafting, memtruth, output-labels, identity, optane-snapshot, optane-experts, cliff-replay, profile-slow, profile-store, specdecode, restart-manager, metrics-source, dio-check, headroom, draft-policy, spec-candidates, cost-model, spec-policy, spec-run, time-to-answer, speed-levers, turboquant, upgrade-stacker, prompt-cache, reuse-hints, batch-tuning, engine-catalog, ternary-kernel, launch-snippets, buckwell, cli-ui, cuda-runtime-check, ascend, studio. Run "saint-tuner <command> --help"
+Subcommands: run, once, check, report, rotate-logs, apply, rollback, gguf-audit, weight-audit, weight-tune, route, export-results, snapshot, reasoning-guard, thinking-budget, gpu-unlock, bench-engines, graph-bar, cold-experts, cold-stream, bandwidth-pool, bandwidth-runtime, roofline, find-models, autofit, speedcheck, ab33-replay, start, ui, findings, memory, diagnose, tune, basalt, describe, os, idle-hardware, igpu-check, npu-check, idle-drafter, second-gpu, tensor-split, cpu-topology, nvfp4-hints, loop-plan, loop-drafting, memtruth, output-labels, identity, optane-snapshot, optane-experts, cliff-replay, profile-slow, profile-store, specdecode, restart-manager, metrics-source, dio-check, headroom, draft-policy, spec-candidates, cost-model, spec-policy, spec-run, time-to-answer, speed-levers, turboquant, upgrade-stacker, prompt-cache, reuse-hints, batch-tuning, engine-catalog, check-updates, engines, ternary-kernel, launch-snippets, buckwell, cli-ui, cuda-runtime-check, ascend, studio. Run "saint-tuner <command> --help"
 for a command's flags, defaults and examples, or "saint-tuner describe" for a JSON manifest.
 """
 import argparse
@@ -521,6 +521,9 @@ def usage_error_os_notes(argv):
             return "\n".join(tensor_split_cli.os_explanation(tensor_split_cli.os_sensor_without_gpu_probe(sensor)))
         if command == "engine-catalog":
             return joined(oslayer.engine_notes(sensor))
+        if command in ("check-updates", "engines"):
+            return joined([oslayer.detected_os_phrase(sensor)]
+                          + list(oslayer.engine_notes(sensor)))
         if command == "ascend":
             return joined(oslayer.engine_notes(sensor))
         if command == "studio":
@@ -2060,6 +2063,49 @@ def build_parser(prog=None):
                     help="optional local GGUF for a hardware-aware advice-only choice")
     ec.add_argument("--json", action="store_true", help="print the catalog as JSON")
 
+    cu = sp.add_parser(
+        "check-updates",
+        help="explicit engine update check (network only on this command, report only)",
+        description=("Check upstream releases or tags for every cataloged engine "
+                     "and PyPI versions where configured, compare with the "
+                     "cataloged baseline and locally detected Python package "
+                     "version, and report up to date, update available, catalog "
+                     "behind, no upstream check or offline/unavailable. Uses a "
+                     "6 hour local cache (XDG_CACHE_HOME or ~/.cache) bypassable "
+                     "with --refresh. GitHub requests use GITHUB_TOKEN or GH_TOKEN "
+                     "when set and never print tokens. Normal tuning, ascend, "
+                     "studio, share, import and benchmark runs never phone home. "
+                     "Report only: never edits the catalog or installs anything. "
+                     "Offline, timeout and rate-limit states exit 0."),
+        epilog=_ex("examples:\n  saint-tuner check-updates\n"
+                   "  saint-tuner check-updates --json\n"
+                   "  saint-tuner check-updates --refresh\n", prog),
+        formatter_class=_Fmt)
+    cu.add_argument("--json", action="store_true", help="print the update report as JSON")
+    cu.add_argument("--refresh", action="store_true",
+                    help="bypass the 6 hour cache and fetch upstream again")
+    cu.add_argument("--timeout", type=float, default=5.0, metavar="SECONDS",
+                    help="per-request network timeout in seconds (default: 5.0)")
+
+    en = sp.add_parser(
+        "engines",
+        help="list catalog engines offline, or check updates with --check-updates",
+        description=("Without --check-updates, print the offline catalog engine "
+                     "name list (zero network). With --check-updates, run the "
+                     "explicit upstream release scanner with a 6 hour cache, "
+                     "optional --json and --refresh, and report-only output."),
+        epilog=_ex("examples:\n  saint-tuner engines\n"
+                   "  saint-tuner engines --check-updates\n"
+                   "  saint-tuner engines --check-updates --json --refresh\n", prog),
+        formatter_class=_Fmt)
+    en.add_argument("--check-updates", action="store_true",
+                    help="explicitly check upstream engine releases online")
+    en.add_argument("--json", action="store_true", help="print JSON output")
+    en.add_argument("--refresh", action="store_true",
+                    help="with --check-updates, bypass the 6 hour cache")
+    en.add_argument("--timeout", type=float, default=5.0, metavar="SECONDS",
+                    help="per-request timeout with --check-updates (default: 5.0)")
+
     ad = sp.add_parser(
         "ascend",
         help="one-command upgrade scan with live progress, Best of Saint summary, and safe apply",
@@ -2143,7 +2189,7 @@ def build_parser(prog=None):
         description=("Explore and dial in a custom model build in the terminal: model selection, "
                      "MemoryMax RAM cap, context length, stock f16 KV vs opt-in q8_0/q4_0 KV "
                      "(changes output), GPU/CPU layer split (MoE -ngl 99 --n-cpu-moe N; dense "
-                     "-ngl N with zero --n-cpu-moe), and engine comparison across the 42-engine "
+                     "-ngl N with zero --n-cpu-moe), and engine comparison across the 44-engine "
                      "catalog. Redraws VRAM fit, RAM/SSD spill and context-cliff tradeoff bars. "
                      "Exports deterministic JSON manifests with SHA-256 spec digests and offline "
                      "SAINT1 codes that omit hardware specs, paths, usernames and hostnames by "
@@ -2179,7 +2225,7 @@ def build_parser(prog=None):
     st.add_argument("--cpu-layers", type=int, default=None, metavar="N",
                     help="MoE model --n-cpu-moe CPU expert layer count")
     st.add_argument("--engine", default=None, choices=list(_tstudio.ENGINE_NAMES), metavar="NAME",
-                    help="engine from the 42-engine catalog (default: llama.cpp)")
+                    help="engine from the 44-engine catalog (default: llama.cpp)")
     st.add_argument("--ssd-streaming", action="store_true",
                     help="force MoE SSD expert streaming mode for tradeoff exploration")
     st.add_argument("--include-hardware", action="store_true",
@@ -3024,6 +3070,44 @@ def _main(argv=None):
         return batch_tuning.cmd_batch_tuning(a, sensor=oslayer.detect())
     if cmd == "engine-catalog":
         return _engine_catalog_main(a, ap)
+    if cmd == "check-updates":
+        from . import engine_updates, oslayer
+        return engine_updates.cmd(a, os_sensor=oslayer.detect())
+    if cmd == "engines":
+        from . import oslayer
+        sensor = oslayer.detect()
+        if getattr(a, "check_updates", False):
+            from . import engine_updates
+            return engine_updates.cmd(a, os_sensor=sensor)
+        from .engines import catalog as engine_catalog
+        names = [row["name"] for row in engine_catalog.CATALOG]
+        os_summary = [
+            oslayer.detected_os_phrase(sensor),
+            "OS framing: Linux live-verified; Windows and macOS are simulated.",
+        ]
+        if a.json:
+            print(json.dumps({
+                "advice": "offline engine name list; pass --check-updates to check upstream releases",
+                "count": len(names),
+                "engines": names,
+                "os_summary": os_summary,
+                "os_notes": [oslayer.detected_os_phrase(sensor)]
+                + list(oslayer.engine_notes(sensor)),
+            }, indent=2))
+            return 0
+        import textwrap
+        try:
+            import shutil
+            cols = max(40, min(int(shutil.get_terminal_size((80, 24)).columns), 100))
+        except Exception:
+            cols = 80
+        print("Engines (%d catalog rows, advice only; offline list, no network used):"
+              % len(names))
+        for line in os_summary:
+            print(line)
+        print("Pass --check-updates to run an explicit online update check.")
+        print(textwrap.fill(", ".join(names), width=cols))
+        return 0
     if cmd == "ascend":
         return _ascend_main(a, ap)
     if cmd == "studio":

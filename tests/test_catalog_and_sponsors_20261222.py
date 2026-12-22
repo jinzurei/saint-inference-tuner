@@ -136,14 +136,18 @@ class CatalogDec22Tests(unittest.TestCase):
                 upgrade_stacker.applicability(name, "speculative_drafting")["verdict"],
                 "supported")
 
-    def test_strata_0236_and_basalt_090_rows_and_hints(self):
+    def test_strata_v0238_and_basalt_090_rows_and_hints(self):
         strata = catalog.by_name("strata")
         s_blob = " ".join(str(v) for v in strata.values())
-        for needle in ("Strata 0.2.36", "Mistral 5 Nano", "8 GB+", "long context"):
+        for needle in ("Strata v0.2.38", "Muse-Glimmer 1.5 30B", "NVIDIA", "AMD",
+                       "Intel Arc", "Apple Silicon", "M1 to M5",
+                       "updater improvements", "project-reported",
+                       "Mistral 5 Nano", "8 GB+", "long context"):
             self.assertIn(needle, s_blob)
         self.assertIn("not live-benchmarked by Saint", s_blob)
+        self.assertIn("not measured by Saint", s_blob)
         s_lay = hints.lay("engine:strata")
-        self.assertIn("0.2.36", s_lay["what"] + s_lay["pros"])
+        self.assertIn("v0.2.38", s_lay["what"] + s_lay["pros"])
         self.assertIn("advice-only", (s_lay["pros"] + s_lay["who"]).lower())
 
         basalt = catalog.by_name("basalt")
@@ -188,9 +192,10 @@ class CatalogDec22Tests(unittest.TestCase):
     def test_catalog_and_launch_snippets_render_new_entries_without_dashes(self):
         text = catalog.catalog_text()
         for needle in ("ult", "qwengine-2", "Ult v0.2", "Qwengine 2.0",
-                       "Strata 0.2.36", "Basalt 0.9.0", "47 GB"):
+                       "Strata v0.2.38", "Muse-Glimmer 1.5 30B",
+                       "Basalt 0.9.0", "47 GB"):
             self.assertIn(needle, text)
-        self.assertIn("26 general-purpose + 16 specialized/per-model engines", text)
+        self.assertIn("26 general-purpose + 18 specialized/per-model engines", text)
 
         for sensor in (_sensor("Linux"), _sensor("Windows"), _sensor("Darwin")):
             snip = launch_snippets.render_text(sensor)

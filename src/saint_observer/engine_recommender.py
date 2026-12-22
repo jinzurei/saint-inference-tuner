@@ -219,9 +219,12 @@ def _moe_ssd_streaming_info(model, machine, os_sensor=None):
     catalog_advice = []
     if is_mistral5_model_facts(model):
         catalog_advice.append(
-            "Strata 0.2.36: catalog advice for Mistral 5 Nano on 8 GB+ GPUs with "
-            "long context is a project-reported update (curated pack; catalog/"
-            "advice-only). Strata Mistral 5 numbers and claims are reported, "
+            "Strata v0.2.38: adds project-reported Meta Muse-Glimmer 1.5 30B "
+            "support across NVIDIA, AMD, Intel Arc and Apple Silicon (M1 to M5) "
+            "plus updater improvements; earlier project notes reported Mistral "
+            "5 Nano on 8 GB+ GPUs with long context (curated pack; catalog/"
+            "advice-only). These Strata features are project-reported, not "
+            "measured by Saint. Strata Mistral 5 numbers and claims are reported, "
             "not measured by Saint.")
         ram_fits = float(ram_mb) * (1 << 20) >= 47.0 * 1e9
         fit_note = (
@@ -235,6 +238,7 @@ def _moe_ssd_streaming_info(model, machine, os_sensor=None):
             ".basalt pack (changes output vs the GGUF). Basalt 0.9.0 Mistral 5 "
             "Nano needs about 47 GB of system RAM for expert weights, %s."
             % fit_note)
+        catalog_advice.append(maya_advice_text(machine))
     return {
         "active": True,
         "engine": "llama.cpp",
@@ -254,6 +258,150 @@ def _moe_ssd_streaming_info(model, machine, os_sensor=None):
         "catalog_advice": catalog_advice,
         "changes_output": False,
     }
+
+
+def is_maya_relevant_model(model):
+    """True for huge MoE targets Project Maya addresses (advice only)."""
+    model = model or {}
+    name = str(model.get("file_name") or model.get("name") or "").lower()
+    if (is_mistral5_model_facts(model) or "mistral-5" in name
+            or "mistral5" in name or "nemochonk" in name
+            or ("deepseek" in name and ("v4" in name or "748b" in name))):
+        return True
+    parsed = parse_model_name(name)
+    size_b = parsed[1] if parsed is not None and parsed[2] else 0.0
+    file_bytes = model.get("file_size") or model.get("unique_total_b") or 0
+    big_file = isinstance(file_bytes, (int, float)) and file_bytes >= 30 * (1 << 30)
+    return is_moe_model_facts(model) and (size_b >= 70 or big_file)
+
+
+def maya_spill_caveat(machine):
+    """Compute RAM+VRAM versus Maya-L size for this machine, plus Laplace note."""
+    machine = machine or {}
+    vram_mb = machine.get("vram_mb") or 0.0
+    ram_mb = machine.get("ram_mb") or 0.0
+    vram_gib = float(vram_mb) / 1024.0
+    ram_gib = float(ram_mb) / 1024.0
+    total_gib = vram_gib + ram_gib
+    total_gb = total_gib * (float(1 << 30) / 1e9)
+    maya_l_gb = 59.96
+    if total_gb >= maya_l_gb:
+        fit = (
+            "combined RAM + VRAM (%.1f GB) exceeds the 59.96 GB Maya-L file "
+            "size on paper, but KV cache, compute buffers and OS RAM still "
+            "reduce headroom; not live-verified by Saint" % total_gb)
+    else:
+        fit = (
+            "combined RAM + VRAM (%.1f GB) is below the 59.96 GB Maya-L build, "
+            "so a 60 GB Maya-L build spills to SSD on this machine; experts "
+            "would have to come from SSD unless a smaller quant such as "
+            "Maya-XS or Maya-M fits or RAM is upgraded" % total_gb)
+    return (
+        "RAM+VRAM spill caveat (computed for this machine: %.2f GiB VRAM + "
+        "%.2f GiB RAM = %.2f GiB, about %.1f GB total): %s. On Laplace (16 GB "
+        "VRAM + 14.7 GiB RAM, about 30.7 GiB total) a 60 GB Maya-L build "
+        "(59.96 GB) still spills to SSD unless a smaller quant such as "
+        "Maya-XS or Maya-M fits or RAM is upgraded. Community benchmarks "
+        "report performance tanks once experts spill to SSD; keeping experts "
+        "in RAM + VRAM off SSD is required."
+        % (vram_gib, ram_gib, total_gib, total_gb, fit))
+
+
+def maya_reported_figures_text():
+    return (
+        "Community-reported figures (reported/external, NOT measured by Saint "
+        "on Laplace): DeepSeek V4.1 Flash 1214 (748B), Maya-XS + DSpark, 1x RTX "
+        "5070 12 GB + 4-channel DDR4-2666: 32.0 tok/s decode, 1,094 tok/s 8K "
+        "prefill, 128K context (PR #1812); Mistral 5 Nano (95B-A7B) Maya-M "
+        "(IQ3_S experts + Q8_0 dense) + q8 KV + MTP on RTX 3090: 78 to 96.5 "
+        "tok/s decode (32K to 256K) and 72.4 tok/s at 512K; Mistral 5 Nano "
+        "Maya-L MXFP4 (59.96 GB), 2x V100 32 GB, v1.2.35, TP=2, q8 KV, MTP: "
+        "107 tok/s at 20K, 105 tok/s at 250K, 81 tok/s at 500K."
+    )
+
+
+def maya_advice_text(machine):
+    return (
+        "Project Maya (Maya Engine) v1.2.35 [changes output, opt-in, "
+        "advice-only, not live-verified by Saint]: hybrid GPU+CPU huge-MoE "
+        "runner for Mistral 5 Nano / NemoChonk 95B-A7B and DeepSeek V4.1 "
+        "Flash 1214 748B using custom Maya-XS / Maya-M / Maya-L (MXFP4) GGUF "
+        "quants (Maya-M is IQ3_S experts + Q8_0 dense), q8 KV cache, DSpark "
+        "and MTP drafting (all changes output vs stock lossless). Source: "
+        "https://github.com/mw00/project-maya . %s %s Saint does not install, "
+        "launch, or benchmark Maya."
+        % (maya_reported_figures_text(), maya_spill_caveat(machine)))
+
+
+def _external_catalog_engine_rows(machine, model, det_by_name, os_sensor):
+    """Advice-only uninstalled engine rows from the catalog for this pair."""
+    out = []
+    notes = []
+    known_os = (isinstance(os_sensor, dict)
+                and os_sensor.get("os") in CONFIRMED_OS_NAMES)
+    os_name = os_sensor.get("os") if isinstance(os_sensor, dict) else None
+    if os_sensor is None or known_os:
+        if os_name != "macos" and is_maya_relevant_model(model):
+            note = maya_advice_text(machine)
+            out.append({
+                "engine": "project-maya",
+                "installed": bool((det_by_name.get("project-maya") or {}).get("installed")),
+                "support": "unknown",
+                "memory_fit": {
+                    "verdict": "unknown",
+                    "detail": ("Maya loads its own custom quants, not the "
+                               "input GGUF directly; combined RAM + VRAM "
+                               "must hold experts off SSD. " + maya_spill_caveat(machine)),
+                },
+                "changes_output": True,
+                "advice_only": True,
+                "external": True,
+                "reported_external": True,
+                "no_estimate": ("community-reported figures only (reported/"
+                                "external, not measured by Saint); no "
+                                "Saint estimate invented"),
+                "note": note,
+                "spill_caveat": maya_spill_caveat(machine),
+                "reported_figures": maya_reported_figures_text(),
+                "label": "changes output",
+            })
+            notes.append(note)
+        is_gguf = (str(model.get("format") or "").lower() == "gguf"
+                   or str(model.get("file_name") or "").lower().endswith(".gguf")
+                   or (not model.get("format") and not model.get("file_name")))
+        if is_gguf and (os_sensor is None or os_name == "linux"):
+            smdx_note = (
+                "LLM-SMDX [advice-only, about 4.6 MB pure-C zero-dependency "
+                "GGUF + .mtmd runtime; label: changes output per catalog "
+                "policy]: Linux (x86_64) and Android/Termux only, CPU plus "
+                "optional CUDA, Vulkan, OpenGL and OpenGL ES backends; "
+                "llm-smdx-cli, llm-smdx-http, llm-smdx-completion, "
+                "llm-smdx-mm. Author-reported speed on 5 cores: 386 tok/s vs "
+                "332 (vLLM) / 161 (llama.cpp), strictly author-reported and "
+                "unverified by Saint (not measured by Saint). Author README "
+                "labels it a technical preview (non-production service). No "
+                "official Windows or macOS build listed. Source: "
+                "https://github.com/qingcaimaomao/LLM-SMDX . Saint never "
+                "installs, starts or benchmarks it.")
+            out.append({
+                "engine": "llm-smdx",
+                "installed": bool((det_by_name.get("llm-smdx") or {}).get("installed")),
+                "support": "unknown",
+                "memory_fit": {
+                    "verdict": "unknown",
+                    "detail": "GGUF footprint depends on the model and quant; tiny engine binary itself",
+                },
+                "changes_output": True,
+                "advice_only": True,
+                "external": True,
+                "reported_external": True,
+                "no_estimate": ("author-reported third-party figure only, "
+                                "unverified by Saint; no Saint estimate"),
+                "note": smdx_note,
+                "label": "changes output",
+            })
+            notes.append(smdx_note)
+    return out, notes
 
 
 def _cc_major(machine):
@@ -656,9 +804,24 @@ def recommend(machine, model, detected=None, measured_current=None,
         if verdict == "no":
             not_supported.append({"engine": name, "reason": reason})
             continue
-        rows.append(_engine_row(name, det, verdict, reason, model, machine,
-                                measured_current, priors, current_engine,
-                                upgrades=upgrades))
+        row = _engine_row(name, det, verdict, reason, model, machine,
+                          measured_current, priors, current_engine,
+                          upgrades=upgrades)
+        if name in ("sglang", "vllm"):
+            d = engine_catalog.dosa_advice(name)
+            row["dosa"] = d
+            short_dosa = (
+                "DoSA++ (flash-indexer) long-context DSA advice [changes "
+                "output, opt-in]: %s Scope: %s. %s %s"
+                % (engine_catalog.DOSA_BENCHMARK_TEXT, d["scope"],
+                   engine_catalog.DOSA_PATCH_NOTE, engine_catalog.DOSA_SCOPE_NOTE))
+            row["dosa_note"] = d["note"]
+            row["note"] = ((row["note"] + "; ") if row["note"] else "") + short_dosa
+        rows.append(row)
+
+    external_rows, external_notes = _external_catalog_engine_rows(
+        machine, model, det_by_name, os_sensor)
+    rows.extend(external_rows)
 
     ssd_stream = _moe_ssd_streaming_info(model, machine, os_sensor=os_sensor)
     if ssd_stream is not None:
@@ -760,6 +923,9 @@ def recommend(machine, model, detected=None, measured_current=None,
         "ladder": ladder,
         "timing_plan": plan,
         "stackable_upgrades": combos,
+        "catalog_engine_advice": external_notes,
+        "dosa_advice": [engine_catalog.dosa_advice("sglang"),
+                        engine_catalog.dosa_advice("vllm")],
         "advice_rows": advice_rows(machine, model,
                                    available_files=available_files),
     }
@@ -806,7 +972,8 @@ def semi_trusted_catalog(os_sensor=None, machine=None, model=None,
         out["buckwell_note"] = buckwell_note
         text += "\n\nBuckwell not recommended: " + buckwell_note
     if os_sensor is not None:
-        notes = oslayer.engine_notes(os_sensor)
+        notes = list(oslayer.engine_notes(os_sensor))
+        notes.extend(engine_catalog.os_advice_notes(os_sensor))
         out["os_notes"] = notes
         text = text + "\n\n" + "\n".join(notes)
     if machine is not None:
@@ -904,6 +1071,18 @@ def render_text(result, technical=False):
             for field in ("what", "pros", "cons", "who"):
                 if lay.get(field):
                     lines.append("    %s: %s" % (field, lay[field]))
+    if result.get("catalog_engine_advice"):
+        lines.append("")
+        lines.append("external catalog engine advice (advice only, reported/"
+                     "external figures not measured by Saint; changes output):")
+        for note in result["catalog_engine_advice"]:
+            lines.append("  - " + note)
+    if result.get("dosa_advice"):
+        lines.append("")
+        lines.append("DoSA++ long-context DSA optimization advice on SGLang "
+                     "and vLLM (not standalone engines; changes output, opt-in):")
+        for d in result["dosa_advice"]:
+            lines.append("  %s: %s" % (d["engine"], d["note"]))
     if result["not_supported"]:
         lines.append("")
         lines.append("not supported here:")

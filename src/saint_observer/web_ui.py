@@ -281,7 +281,7 @@ def _web_ascend_payload(params=None, dirs=None):
         from .engines import catalog as engine_catalog
         engine_count = len(engine_catalog.CATALOG)
     except Exception:
-        engine_count = 42
+        engine_count = 44
 
     total_stages = len(ascend.PROGRESS_STAGES)
     with _ASCEND_LIVE_LOCK:
@@ -1176,7 +1176,7 @@ html[data-view] .boot-tab-visible.expert-only { display: block; }
       <p class="boot-subtitle">The Ascend Update</p>
       <div class="boot-badges">
         <span class="version-badge">v0.2.0</span>
-        <span class="catalog-badge" id="catalog-count-badge">42-engine catalog</span>
+        <span class="catalog-badge" id="catalog-count-badge">44-engine catalog</span>
       </div>
     </div>
   </div>
@@ -1191,7 +1191,7 @@ html[data-view] .boot-tab-visible.expert-only { display: block; }
 <nav class="boot-tabs" role="tablist" aria-label="Saint start menu tabs">
   <button type="button" role="tab" data-boot-tab="overview" aria-selected="true">Overview / Ascend</button>
   <button type="button" role="tab" data-boot-tab="models" aria-selected="false">Models</button>
-  <button type="button" role="tab" data-boot-tab="engines" aria-selected="false">Engines (42-engine catalog)</button>
+  <button type="button" role="tab" data-boot-tab="engines" aria-selected="false">Engines (44-engine catalog)</button>
   <button type="button" role="tab" data-boot-tab="memory" aria-selected="false">Memory Slider</button>
   <button type="button" role="tab" data-boot-tab="share" aria-selected="false">Share / Import</button>
   <button type="button" role="tab" data-boot-tab="technical" aria-selected="false">Technical Details</button>
@@ -1202,7 +1202,7 @@ html[data-view] .boot-tab-visible.expert-only { display: block; }
   <p class="muted" id="best-of-saint-sub">Machine-tailored stock plan. Read-only until you confirm an explicit setting change.</p>
   <div class="split-hero" id="summary-split">GPU / CPU split: run ASCEND to compute</div>
   <div class="metric-grid">
-    <div class="metric"><span class="metric-label">Top engine (42-engine catalog)</span><b id="summary-engine">not run yet</b></div>
+    <div class="metric"><span class="metric-label">Top engine (44-engine catalog)</span><b id="summary-engine">not run yet</b></div>
     <div class="metric"><span class="metric-label">Memory cap</span><b id="summary-cap">not run yet</b></div>
     <div class="metric"><span class="metric-label">Big-MoE SSD streaming</span><b id="summary-ssd">not run yet</b></div>
     <div class="metric"><span class="metric-label">Dynamic Context vs Quant sweet spot</span><b id="summary-sweet">not run yet</b></div>
@@ -1224,7 +1224,7 @@ html[data-view] .boot-tab-visible.expert-only { display: block; }
   </div>
   <div class="ascend-actions">
     <button type="button" id="open-apply-modal" class="secondary-btn">Apply reviewed memory cap...</button>
-    <button type="button" id="show-engines-btn" class="secondary-btn">Open 42-engine catalog</button>
+    <button type="button" id="show-engines-btn" class="secondary-btn">Open 44-engine catalog</button>
   </div>
   <details class="ascend-raw"><summary>Ascend Summary text</summary><pre id="ascend-summary-text">Press ASCEND to build the live machine summary.</pre></details>
 </section>
@@ -2376,7 +2376,7 @@ html[data-view] .boot-tab-visible.expert-only { display: block; }
     } else {
       document.getElementById("summary-split").textContent = "GPU / CPU split unavailable (no runnable local model)";
     }
-    document.getElementById("summary-engine").textContent = (c.engine || "unconfirmed") + " (" + (c.engine_count || 42) + "-engine catalog)";
+    document.getElementById("summary-engine").textContent = (c.engine || "unconfirmed") + " (" + (c.engine_count || 44) + "-engine catalog)";
     document.getElementById("summary-cap").textContent = c.cap_gib !== null && c.cap_gib !== undefined ? c.cap_gib.toFixed(1) + " GiB RAM cap" : "unavailable";
     document.getElementById("summary-ssd").textContent = c.ssd_label || (c.ssd_active ? "Active" : "Standby");
     var sw = c.sweet_spot;

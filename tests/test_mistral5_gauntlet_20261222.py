@@ -200,7 +200,7 @@ def test_a3_engine_recommender_big_moe_ssd_streaming_advice(tmp_path):
     assert "advice-only engine choice withheld" not in text
     assert "advice-only engine choice: llama.cpp" in text
     assert "SSD-bound and unmeasured" in text
-    assert "Strata 0.2.36" in text
+    assert "Strata v0.2.38" in text
     assert "Basalt 0.9.0" in text
     assert "about 47 GB" in text and "does not fit" in text
     assert "reported, not measured by Saint" in text

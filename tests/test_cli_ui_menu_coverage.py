@@ -99,6 +99,8 @@ COMMAND_TO_FEATURE = {
     "reuse-hints": ("reuse-hints",),
     "batch-tuning": ("batch-tuning",),
     "engine-catalog": ("engine-catalog",),
+    "check-updates": ("engine-updates",),
+    "engines": ("engine-updates",),
     "buckwell": ("buckwell",),
     "engine-recommender": ("engine-recommender",),
     "ternary-kernel": ("ternary-kernel",),

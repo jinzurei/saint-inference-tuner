@@ -9,13 +9,17 @@ an endorsement; the numbers behind each row live in the report, not here.
 Counts match the report: 17 general-purpose engines plus 9 specialized or
 per-model engines, plus the P17 additions from the Atomic Chat and
 LookAtMyQuant READMEs and the Buckwell patch, plus five explicit additions
-from the engine lineup, plus Ult v0.2 (26 general + 16 specialized).
+from the engine lineup, plus Ult v0.2 and the later catalog additions
+(26 general + 18 specialized = 44 catalog rows).
 Ult v0.2 and Qwengine 2.0 are explicit catalog/advice-only additions
 from the Dec 22 2026 pass: neither is live-benchmarked on Linux by
-Saint. Strata (0.2.36, Mistral 5 Nano on 8 GB+ GPUs with long context)
-and Basalt (0.9.0, Mistral 5 Nano 95B on an RTX 5060 Ti 16 GB needing
-about 47 GB of system RAM for expert weights) carry reported-update
-notes that are not Saint live measurements.
+Saint. Strata (v0.2.38, project-reported Meta Muse-Glimmer 1.5 30B support
+and earlier Mistral 5 Nano on 8 GB+ GPUs notes) and Basalt (0.9.0, Mistral 5
+Nano 95B on an RTX 5060 Ti 16 GB needing about 47 GB of system RAM for
+expert weights) carry reported-update notes that are not Saint live
+measurements. Project Maya (v1.2.35) and LLM-SMDX are Dec 22 2026
+catalog/advice-only rows, not live-verified by Saint. DoSA / DoSA++ is
+long-context advice on the SGLang and vLLM rows, never a standalone engine.
 Report rows folded out, with the reason:
   - ExLlamaV2 is legacy; the report points at its successor ExLlamaV3.
   - hyperflare-inference / recipes is unverified beyond PRs and one post;
@@ -362,22 +366,31 @@ SPECIALIZED_ENGINES = (
               "weights, so it will NOT fit in 14-16 GB RAM machines like "
               "Laplace without huge swap (which would kill speed)."),
     _row("strata", SPECIALIZED, "specialized/community",
-         "CUDA (5090 tested; a 16 GB tier exists); Strata 0.2.36 runs large "
-         "MoE models like Mistral 5 Nano on 8 GB+ GPUs",
+         "CUDA (5090 tested; a 16 GB tier exists); project-reported support "
+         "across NVIDIA, AMD, Intel Arc and Apple Silicon for Meta Muse-Glimmer "
+         "1.5 30B in Strata v0.2.38; earlier Mistral 5 Nano notes on 8 GB+ GPUs",
          "curated pack (Q4-lite) for Qwen4-35B-A3B and a prior-gen model; "
-         "Mistral 5 Nano support in Strata 0.2.36",
+         "Mistral 5 Nano support; Strata v0.2.38 project-reported Meta "
+         "Muse-Glimmer 1.5 30B support",
          "MTP; DFlash2 per user posts",
-         "decode-bound chat and agents on 5090/3090; Strata 0.2.36 reported "
-         "to run large MoE models like Mistral 5 Nano on 8 GB+ GPUs with "
-         "long context; earlier 16 GB Balanced profile weak on huge prompts "
-         "(issue 7953)",
+         "decode-bound chat and agents on 5090/3090; Strata v0.2.38 adds "
+         "project-reported Meta Muse-Glimmer 1.5 30B support across NVIDIA, "
+         "AMD, Intel Arc and Apple Silicon (M1 to M5) plus updater "
+         "improvements, and earlier project notes reported Mistral 5 Nano on "
+         "8 GB+ GPUs with long context; earlier 16 GB Balanced profile weak "
+         "on huge prompts (issue 7953)",
          "https://github.com/Niko1221/Strata",
-         note="license unverified; the engine Bojie Li's reproduction used. "
-              "Strata 0.2.36 support for Mistral 5 Nano on 8 GB+ GPUs with "
-              "long context is a project-reported update: catalog/advice-only, "
-              "not live-benchmarked by Saint. Pros: large MoE on 8 GB+ VRAM "
-              "with long context. Cons: 8 GB+ long-context speeds unverified "
-              "here and curated packs change output."),
+         note="Strata v0.2.38 (0.2.38) bump dated Dec 22 2026: new Meta "
+              "Muse-Glimmer 1.5 30B support across NVIDIA, AMD, Intel Arc "
+              "and Apple Silicon (M1 to M5), plus updater improvements. "
+              "These v0.2.38 features and the earlier Mistral 5 Nano 8 GB+ "
+              "long-context support are project-reported, not measured by "
+              "Saint. Catalog/advice-only, not live-benchmarked by Saint; "
+              "the installed Strata runtime is untouched. Pros: broad new "
+              "hardware support and large MoE on 8 GB+ VRAM with long "
+              "context. Cons: speeds unverified here, curated packs change "
+              "output, and license terms are unverified. Updater notes are "
+              "project notes only; Saint never auto-updates Strata."),
     _row("seppia", SPECIALIZED, "specialized",
          "sm_86, sm_89, sm_120 prebuilts; Windows and Linux; 1M context on "
          "24 GiB",
@@ -495,18 +508,332 @@ SPECIALIZED_ENGINES = (
              "opt-in and labeled changes output; "
              "advice only; launch refused unless a buckwell binary path is configured; "
              "gated by oslayer (Basalt must be available on this OS)"),
+    _row(
+        "project-maya", SPECIALIZED, "community (catalog/advice-only)",
+        "Hybrid GPU+CPU MoE runner; NVIDIA CUDA from Volta V100 through RTX "
+        "50-series on Linux and Windows per community posts; AMD/Windows "
+        "support active via PRs (not a released claim); tensor parallelism "
+        "(TP=2); not live-verified by Saint on any OS",
+        "custom Maya-XS / Maya-M / Maya-L (MXFP4) GGUF quants (Maya-M: IQ3_S "
+        "experts + Q8_0 dense; Maya-L: MXFP4 at 59.96 GB); q8 KV cache "
+        "(changes output, opt-in)",
+        "MTP speculative drafting and DSpark (opt-in, changes output)",
+        "huge MoE models such as Mistral 5 Nano / NemoChonk 95B-A7B and "
+        "DeepSeek V4.1 Flash 1214 748B where combined RAM plus VRAM keeps "
+        "experts off SSD; community-reported figures (reported/external, "
+        "not measured by Saint on Laplace): DeepSeek V4.1 Flash 1214 (748B) "
+        "Maya-XS + DSpark on 1x RTX 5070 12 GB + 4-channel DDR4-2666 at "
+        "32.0 tok/s decode, 1,094 tok/s 8K prefill, 128K context (PR #1812); "
+        "Mistral 5 Nano (95B-A7B) Maya-M + q8 KV + MTP on RTX 3090 at 78 to "
+        "96.5 tok/s decode (32K to 256K) and 72.4 tok/s at 512K; Maya-L MXFP4 "
+        "(59.96 GB) on 2x V100 32 GB, v1.2.35, TP=2, q8 KV, MTP at 107 tok/s "
+        "at 20K, 105 tok/s at 250K, 81 tok/s at 500K",
+        "https://github.com/mw00/project-maya",
+        note="Project Maya (Maya Engine), latest cited release v1.2.35 "
+             "(Dec 21-22, 2026 @mayaengine posts). Label: changes output; "
+             "custom Maya-XS / Maya-M / Maya-L quant builds and q8 KV cache "
+             "or MTP drafting are opt-in and not stock lossless (changes "
+             "output). Pros: runs huge MoEs on mixed consumer GPUs plus DDR4 "
+             "RAM, wide Volta-to-RTX-50 CUDA reach, TP=2 and MTP/DSpark. "
+             "Cons: custom quants change output, performance tanks once "
+             "experts spill to SSD, community-reported numbers unverified by "
+             "Saint. RAM+VRAM spill caveat: needs enough combined RAM + VRAM "
+             "to keep experts off SSD. On Laplace (16 GB VRAM + 14.7 GiB RAM, "
+             "about 30.7 GiB total) a 60 GB Maya-L build (59.96 GB) still "
+             "spills to SSD unless a smaller quant such as Maya-XS or "
+             "Maya-M fits or RAM is upgraded. Advice-only: Saint does not "
+             "install, launch, or benchmark Maya; Maya is not live-verified "
+             "by Saint."),
+    _row(
+        "llm-smdx", SPECIALIZED, "community (catalog/advice-only)",
+        "Linux (x86_64) and Android/Termux; CPU by default, optional CUDA, "
+        "Vulkan, OpenGL and OpenGL ES backends (includes prebuilt/ x86_64 "
+        "Linux GPU libs); no official Windows or macOS build listed",
+        "GGUF and .mtmd (multimodal)",
+        "not verified by Saint (check upstream README for drafting options)",
+        "tiny about 4.6 MB pure-C zero-dependency local GGUF + multimodal "
+        "runtime (llm-smdx-cli, llm-smdx-http, llm-smdx-completion, "
+        "llm-smdx-mm) where a small footprint and no Python/PyTorch matter",
+        "https://github.com/qingcaimaomao/LLM-SMDX",
+        note="LLM-SMDX (https://github.com/qingcaimaomao/LLM-SMDX, README "
+             "and @qingcaimaomao post Dec 21, 2026). Pros: tiny about 4.6 MB "
+             "pure-C footprint, zero Python/PyTorch dependencies, GGUF plus "
+             ".mtmd multimodal support, Vulkan/CUDA/OpenGL/OpenGL ES backends "
+             "and Android Termux reach. Cons: author labels it a technical "
+             "preview (non-production service), Linux/Android only with no "
+             "official Windows or macOS build listed, and benchmarks are "
+             "unverified. Author-reported speed on 5 cores: 386 tok/s vs 332 "
+             "(vLLM) / 161 (llama.cpp); strictly author-reported and "
+             "unverified by Saint, not measured by Saint. Advice only: this "
+             "is an advice only catalog/advice-only row placed alongside "
+             "Project Maya; Saint never installs, launches, or benchmarks "
+             "LLM-SMDX."),
 )
 
 CATALOG = GENERAL_ENGINES + SPECIALIZED_ENGINES
 
+for _row_obj in CATALOG:
+    if _row_obj["name"] == "strata":
+        _row_obj["version"] = "v0.2.38"
+    elif _row_obj["name"] == "project-maya":
+        _row_obj["version"] = "v1.2.35"
+
+
+DOSA_SGLANG_REPO = "https://github.com/llm-sys/dosa-sglang"
+DOSA_VLLM_REPO = "https://github.com/llm-sys/dosa-vllm/tree/dosa-main"
+DOSA_ARTIFACT_URL = "https://github.com/llm-sys/dosapp-artifact"
+DOSA_HUB_URL = "https://github.com/llm-sys/flash-indexer"
+DOSA_README_URL = "https://github.com/llm-sys/flash-indexer/blob/main/README.md"
+DOSA_SCOPE = "DeepSeek Sparse Attention (DSA) models on CUDA/Linux"
+
+DOSA_BENCHMARK_TEXT = (
+    "Author-reported paper numbers (unverified by Saint): at 1M tokens on "
+    "DSA models, 17.5x faster indexing, 6.04x faster TTFT, 99.9% mean "
+    "recall, no retraining required."
+)
+
+DOSA_PATCH_NOTE = (
+    "DoSA for SGLang and DoSA for vLLM are patches/integrations, not "
+    "official upstream releases (Saint does not claim upstream PRs "
+    "sgl-project/sglang#44439 or vllm-project/vllm#63381 are merged)."
+)
+
+DOSA_SCOPE_NOTE = (
+    "Scope: DeepSeek Sparse Attention (DSA) models on CUDA/Linux only; on "
+    "Windows, macOS or non-CUDA hardware DoSA is scoped to CUDA/Linux and "
+    "is not recommended."
+)
+
+
+def dosa_advice(engine):
+    """DoSA++ long-context DSA advice for SGLang or vLLM (never an engine row)."""
+    if engine == "sglang":
+        integ = ("DoSA for SGLang: %s (upstream integration PR "
+                 "sgl-project/sglang#44439)" % DOSA_SGLANG_REPO)
+    elif engine == "vllm":
+        integ = ("DoSA for vLLM: %s (upstream integration PR "
+                 "vllm-project/vllm#63381)" % DOSA_VLLM_REPO)
+    else:
+        raise ValueError("DoSA advice applies only to SGLang and vLLM")
+    note = (
+        "DoSA++ (flash-indexer) long-context DSA advice for %s [changes "
+        "output, opt-in]: a training-free sparse-attention top-K indexer "
+        "kernel specifically for DeepSeek Sparse Attention (DSA) models at "
+        "ultra-long context (up to 1M tokens), NOT a standalone engine. "
+        "99.9%% mean recall is approximate recall, so this optimization "
+        "changes output (opt-in). %s Integration: %s. DoSA++ artifact: %s. "
+        "Hub: %s (README %s). %s %s"
+        % (engine, DOSA_BENCHMARK_TEXT, integ, DOSA_ARTIFACT_URL,
+           DOSA_HUB_URL, DOSA_README_URL, DOSA_PATCH_NOTE, DOSA_SCOPE_NOTE))
+    return {
+        "id": "dosa-plus-plus",
+        "name": "DoSA / DoSA++ (flash-indexer)",
+        "engine": engine,
+        "standalone_engine": False,
+        "label": "changes output",
+        "changes_output": True,
+        "opt_in": True,
+        "approximate_recall": "99.9% mean recall (author-reported)",
+        "scope": DOSA_SCOPE,
+        "platforms": ("linux",),
+        "requires_cuda": True,
+        "models": "DeepSeek Sparse Attention (DSA) models, up to 1M tokens",
+        "numbers_basis": "author-reported paper numbers, unverified by Saint",
+        "benchmarks": {
+            "indexing_speedup": 17.5,
+            "ttft_speedup": 6.04,
+            "mean_recall_pct": 99.9,
+            "context_tokens": 1000000,
+            "retraining_required": False,
+        },
+        "integration_repo": DOSA_SGLANG_REPO if engine == "sglang" else DOSA_VLLM_REPO,
+        "artifact_url": DOSA_ARTIFACT_URL,
+        "hub_url": DOSA_HUB_URL,
+        "upstream_pr": "sgl-project/sglang#44439" if engine == "sglang" else "vllm-project/vllm#63381",
+        "upstream_merged": False,
+        "patch_note": DOSA_PATCH_NOTE,
+        "note": note,
+        "advice_only": True,
+    }
+
+
+for _row_obj in CATALOG:
+    if _row_obj["name"] in ("sglang", "vllm"):
+        _d = dosa_advice(_row_obj["name"])
+        _row_obj["dosa"] = _d
+        _row_obj["note"] = (_row_obj.get("note", "") + " " if _row_obj.get("note") else "") + _d["note"]
+
+
+def _gh_meta(owner_repo, baseline="unpinned", notes=()):
+    return {
+        "kind": "github",
+        "repo": owner_repo,
+        "owner": owner_repo.split("/", 1)[0],
+        "name": owner_repo.split("/", 1)[1],
+        "baseline": baseline,
+        "catalog_version": baseline,
+        "release_url": "https://github.com/%s/releases" % owner_repo,
+        "notes": list(notes),
+    }
+
+
+def _pypi_meta(package, baseline="unpinned"):
+    return {
+        "kind": "pypi",
+        "package": package,
+        "baseline": baseline,
+        "catalog_version": baseline,
+        "release_url": "https://pypi.org/project/%s/" % package,
+        "notes": [],
+    }
+
+
+def _none_meta(baseline, reason, release_url):
+    return {
+        "kind": "none",
+        "baseline": baseline,
+        "catalog_version": baseline,
+        "release_url": release_url,
+        "upstream_status": "no upstream check",
+        "reason": reason,
+        "notes": [],
+    }
+
+
+_DOSA_UPDATE_NOTE = (
+    "DoSA / DoSA++ (flash-indexer) is an opt-in changes output patch for "
+    "DSA models on CUDA/Linux, not an engine and not an official upstream "
+    "release: " + DOSA_HUB_URL)
+
+UPDATE_METADATA = {
+    "llama.cpp": _gh_meta("ggml-org/llama.cpp", "unpinned"),
+    "ik_llama.cpp": _gh_meta("ikawrakow/ik_llama.cpp", "unpinned"),
+    "vllm": _gh_meta("vllm-project/vllm", "unpinned", (_DOSA_UPDATE_NOTE,)),
+    "sglang": _gh_meta("sgl-project/sglang", "unpinned", (_DOSA_UPDATE_NOTE,)),
+    "tensorrt-llm": _gh_meta("NVIDIA/TensorRT-LLM", "unpinned"),
+    "exllamav3-tabbyapi": _gh_meta("turboderp-org/exllamav3", "unpinned"),
+    "ktransformers": _gh_meta("kvcache-ai/ktransformers", "unpinned"),
+    "mlx": _gh_meta("ml-explore/mlx-lm", "unpinned"),
+    "koboldcpp": _gh_meta("LostRuins/koboldcpp", "unpinned"),
+    "mistral.rs": _gh_meta("EricLBuehler/mistral.rs", "unpinned"),
+    "aphrodite": _gh_meta("aphrodite-engine/aphrodite-engine", "unpinned"),
+    "mlc-llm": _gh_meta("mlc-ai/mlc-llm", "unpinned"),
+    "powerinfer": _gh_meta("Tiiny-AI/PowerInfer", "unpinned"),
+    "bitnet.cpp": _gh_meta("microsoft/BitNet", "unpinned"),
+    "onnxruntime-genai": _gh_meta("microsoft/onnxruntime-genai", "unpinned"),
+    "openvino-genai": _gh_meta("openvinotoolkit/openvino.genai", "unpinned"),
+    "tensorrt-edge-llm": _gh_meta("NVIDIA/TensorRT-Edge-LLM", "unpinned"),
+    "atomic-llama-cpp-turboquant": _gh_meta(
+        "AtomicBot-ai/atomic-llama-cpp-turboquant", "unpinned"),
+    "prismml-llama.cpp": _gh_meta("PrismML-Eng/llama.cpp", "unpinned"),
+    "mlx-vlm": _pypi_meta("mlx-vlm", "unpinned"),
+    "ollama": _gh_meta("ollama/ollama", "unpinned"),
+    "lm-studio": _none_meta(
+        "unpinned",
+        "no upstream check: LM Studio is a closed-source desktop app and "
+        "the catalog source URL is not a verified public release feed",
+        "https://github.com/LMStudio-AI/LM-Studio"),
+    "mlx-lm": _pypi_meta("mlx-lm", "unpinned"),
+    "localai": _gh_meta("localai/localai", "unpinned"),
+    "tgi": _gh_meta("huggingface/text-generation-inference", "unpinned"),
+    "ult": _none_meta(
+        "v0.2",
+        "no upstream check: Ult v0.2 upstream repo URL is unconfirmed and "
+        "the catalog source is a GitHub search link",
+        "https://github.com/search?q=Ult+v0.2+inference+engine&type=repositories"),
+    "qwengine": _gh_meta("satellitedown/qwengine", "unpinned"),
+    "qwengine-2": _gh_meta("satellitedown/qwengine", "2.0"),
+    "basalt": _gh_meta("jesdga95/basalt", "0.9.0"),
+    "strata": _gh_meta("Niko1221/Strata", "v0.2.38"),
+    "seppia": _gh_meta("sfumato-ai/seppia", "unpinned"),
+    "tensorfold": _gh_meta("ashhart/TensorFold", "v1.3.10"),
+    "qengine": _none_meta(
+        "unpinned",
+        "no upstream check: no verified public release repository URL; "
+        "the catalog source is a blog post",
+        "https://ai-muninn.com/en/blog/qengine-rtx5090-qwen38-27b-wsl2"),
+    "ninfer-4090": _gh_meta("jram4/ninfer-4090", "unpinned"),
+    "zedong-qwen38-decode": _gh_meta("zedong-peng/qwen38-4090-decode", "unpinned"),
+    "hyperqwen": _gh_meta("syv-ai/hyperqwen", "unpinned"),
+    "foundry-local": _gh_meta("microsoft/Foundry-Local", "unpinned"),
+    "litert-lm": _gh_meta("google-ai-edge/LiteRT-LM", "unpinned"),
+    "geniex": _gh_meta("qualcomm/GenieX", "unpinned"),
+    "fastflowlm": _gh_meta("AtomicBot-ai/Atomic-Chat", "unpinned"),
+    "lamq": _gh_meta("ShinMegamiBoson/lookatmyquant", "unpinned"),
+    "buckwell": _gh_meta("fawnster/buckwell-v1", "unpinned"),
+    "project-maya": _gh_meta("mw00/project-maya", "v1.2.35"),
+    "llm-smdx": _gh_meta("qingcaimaomao/LLM-SMDX", "unpinned"),
+}
+
+_NAME_ALIASES = {
+    "project maya": "project-maya",
+    "project-maya": "project-maya",
+    "maya": "project-maya",
+    "maya engine": "project-maya",
+    "maya-engine": "project-maya",
+    "maya engine (maya engine)": "project-maya",
+    "project maya (maya engine)": "project-maya",
+    "llm-smdx": "llm-smdx",
+    "llm smdx": "llm-smdx",
+}
+
 
 def by_name(name):
     """The catalog row for name, or ValueError for an unknown engine."""
+    raw = str(name or "")
+    canonical = _NAME_ALIASES.get(raw.strip().lower(), raw)
     for row in CATALOG:
-        if row["name"] == name:
+        if row["name"] == canonical:
             return row
     raise ValueError("unknown engine %r (catalog: %s)"
                      % (name, ", ".join(r["name"] for r in CATALOG)))
+
+
+def os_advice_notes(sensor):
+    """OS-specific notes for the Dec 22 catalog additions and DoSA++ advice."""
+    os_name = sensor.get("os", "unknown") if isinstance(sensor, dict) else "unknown"
+    notes = []
+    if os_name not in CONFIRMED_OS_NAMES_LOCAL:
+        notes.append(oslayer.UNKNOWN_PHRASE)
+    if os_name == "windows":
+        notes.append(
+            "LLM-SMDX on Windows (simulated OS notes, not tested on a real "
+            "Windows machine): no official LLM-SMDX build is listed for "
+            "Windows; LLM-SMDX is Linux (x86_64) and Android/Termux only.")
+    elif os_name == "macos":
+        notes.append(
+            "LLM-SMDX on macOS (simulated OS notes, not tested on a real "
+            "macOS machine): no official LLM-SMDX build is listed for macOS; "
+            "LLM-SMDX is Linux (x86_64) and Android/Termux only.")
+    else:
+        notes.append(
+            "LLM-SMDX: Linux (x86_64) and Android/Termux only; no official "
+            "Windows or macOS build is listed.")
+    if os_name == "linux":
+        backend = (sensor.get("gpu_backend") or "") if isinstance(sensor, dict) else ""
+        if backend and backend != "cuda":
+            notes.append(
+                "DoSA++ scope here: DoSA is scoped to CUDA/Linux; this "
+                "Linux host reports a non-CUDA GPU backend (%s), so DoSA is "
+                "not recommended on this hardware." % backend)
+        else:
+            notes.append(
+                "DoSA++ scope: CUDA/Linux for DeepSeek Sparse Attention "
+                "(DSA) models (opt-in, changes output); DoSA for SGLang and "
+                "DoSA for vLLM are patches/integrations, not official "
+                "upstream releases. On Windows, macOS or non-CUDA hardware "
+                "it is out of scope.")
+    else:
+        label = "Windows" if os_name == "windows" else (
+            "macOS" if os_name == "macos" else "this OS")
+        notes.append(
+            "DoSA++ scope on %s: DoSA is scoped to CUDA/Linux (DeepSeek "
+            "Sparse Attention models on CUDA on Linux), so it is not "
+            "recommended here; DoSA++ remains changes output and opt-in." % label)
+    return notes
+
+
+CONFIRMED_OS_NAMES_LOCAL = ("linux", "windows", "macos")
 
 
 def advice_choice(machine, model, engine_rows, os_sensor=None,
@@ -596,6 +923,7 @@ def lay_for(name):
 def attach_lay(catalog=CATALOG):
     for row in catalog:
         row["lay"] = lay_for(row["name"])
+        row["update_check"] = UPDATE_METADATA.get(row["name"])
     return catalog
 
 
@@ -626,6 +954,8 @@ def catalog_text(catalog=CATALOG):
             lines.append("  note: %s" % row["note"])
         lay = row.get("lay") or lay_for(row["name"])
         lines.append("  what: %s" % lay["what"])
+        if lay.get("why"):
+            lines.append("  why it helps: %s" % lay["why"])
         lines.append("  pros: %s" % lay["pros"])
         lines.append("  cons: %s" % lay["cons"])
         lines.append("  who it suits: %s" % lay["who"])

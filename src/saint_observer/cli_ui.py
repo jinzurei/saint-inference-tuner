@@ -104,6 +104,7 @@ EXPERT_FEATURES = (
     ("dio-check", "Direct I/O keep-or-revert (recorded pairs only, read-only)"),
     ("headroom", "Speculation memory headroom (caller-supplied bytes, read-only)"),
     ("engine-catalog", "Semi-trusted engine catalog (advice only)"),
+    ("engine-updates", "Engine update check (explicit online check only, report only)"),
     ("buckwell", "Buckwell launch plan (advice only; explicit --run stays on the CLI)"),
     ("roofline", "Roofline and drafting break-even (advice only)"),
     ("cliff-replay", "Cliff log replay (report only)"),
@@ -711,8 +712,12 @@ class CliUi:
             elif choice == 3:
                 self.current_plan = None
             elif choice == 4:
-                self.write("Goodbye. No service was started or restarted; "
-                           "any confirmed saint-spec run has finished.")
+                self.write("")
+                for line in _wrap_body_lines(
+                        ["Goodbye. No service was started or restarted; "
+                         "any confirmed saint-spec run has finished."],
+                        _frame_width()):
+                    self.write(line)
                 return 0
             elif choice == 5:
                 self.show_auto_ascend()
@@ -766,8 +771,12 @@ class CliUi:
             choice = self.ask_choice(
                 "Enter a number [1-%d]: " % quit_, 1, quit_)
             if choice is None or choice == quit_:
-                self.write("Goodbye. No service was started or restarted; "
-                           "any confirmed saint-spec run has finished.")
+                self.write("")
+                for line in _wrap_body_lines(
+                        ["Goodbye. No service was started or restarted; "
+                         "any confirmed saint-spec run has finished."],
+                        _frame_width()):
+                    self.write(line)
                 return "quit"
             if choice == back:
                 return
@@ -1134,6 +1143,33 @@ class CliUi:
             if model_result is not None:
                 self.write("\nMachine and model-aware engine detail:")
                 self.write(engine_recommender.render_text(model_result))
+
+    def show_engine_updates(self):
+        from . import engine_updates
+        sensor = self.deps.sensor()
+        self.write(oslayer.detected_os_phrase(sensor))
+        self._write_os_notes()
+        for line in _wrap_body_lines([
+            "OS framing: Linux live-verified; Windows and macOS are simulated.",
+            "Offline-first: normal tuning, ascend, studio, share, import and "
+            "benchmarks never contact update servers.",
+        ], _frame_width()):
+            self.write(line)
+        answer = self.ask("Contact upstream release APIs online now? [y/N]: ")
+        self.write("")
+        if not _apply.approved(answer):
+            for line in _wrap_body_lines([
+                "Online update check skipped. Nothing was contacted. Run "
+                "'saint check-updates' or answer y here for an explicit update "
+                "check.",
+            ], _frame_width()):
+                self.write(line)
+            return 0
+        report = engine_updates.scan(os_sensor=sensor)
+        width = min(max(40, _frame_width()), max(40, _terminal_width()))
+        for line in engine_updates.render_text(report, width=width).splitlines():
+            self.write(line)
+        return 0
 
     def show_buckwell(self):
         import argparse

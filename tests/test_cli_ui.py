@@ -1197,6 +1197,7 @@ class TestNewExpertFeatures:
             "dio-check": [""],
             "headroom": ["", "", "", "", "", "", ""],
             "engine-catalog": [],
+            "engine-updates": [],
             "buckwell": ["no", "", "", "", ""],
             "ternary-kernel": [],
             "roofline": ["1.0", "400", "", "", ""],

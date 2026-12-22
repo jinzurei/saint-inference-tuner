@@ -22,6 +22,7 @@ import struct
 import sys
 import tempfile
 import unittest
+import urllib.error
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -240,7 +241,8 @@ class NormalOutputCoverageTests(unittest.TestCase):
         return {"SAINT_STATE_DIR": self.state, "SAINT_ADAPTER_CONF": "",
                 "SAINT_LOG_DIR": self.log_dir,
                 "XDG_CONFIG_HOME": os.path.join(self.root, "config"),
-                "XDG_STATE_HOME": os.path.join(self.root, "xdg-state")}
+                "XDG_STATE_HOME": os.path.join(self.root, "xdg-state"),
+                "XDG_CACHE_HOME": os.path.join(self.root, "cache")}
 
     def run_cli(self, argv, os_name, extra=()):
         out, err = io.StringIO(), io.StringIO()
@@ -583,6 +585,12 @@ class NormalOutputCoverageTests(unittest.TestCase):
                 ["batch-tuning", "--p-cores", "8", "--e-cores", "8",
                  "--offload", "gpu"], n),
             ("engine-catalog",): lambda n: self.run_cli(["engine-catalog"], n),
+            ("check-updates",): lambda n: self.run_cli(
+                ["check-updates", "--refresh"], n,
+                extra=[mock.patch(
+                    "urllib.request.urlopen",
+                    side_effect=urllib.error.URLError("offline test"))]),
+            ("engines",): lambda n: self.run_cli(["engines"], n),
             ("ternary-kernel",): lambda n: self.run_cli(["ternary-kernel"], n),
             ("launch-snippets",): lambda n: self.run_cli(["launch-snippets"], n),
             ("cli-ui",): self.run_cli_ui_nontty,
@@ -727,7 +735,7 @@ class ExpertMenuNormalOutputCoverageTests(unittest.TestCase):
             "spec-candidates": [""], "spec-policy": [self.spec_inputs],
             "restart-manager": [""], "metrics-source": ["", ""],
             "dio-check": [""], "headroom": ["", "", "", "", "", "", ""],
-            "engine-catalog": [], "ternary-kernel": [],
+            "engine-catalog": [], "engine-updates": [], "ternary-kernel": [],
             "roofline": ["1.0", "400", "", "", ""],
             "cliff-replay": ["/nonexistent/cliff.jsonl"], "ab33-replay": [""], "gpu-unlock": ["n"],
             "idle-hardware": [], "igpu-check": [], "npu-check": [],

@@ -377,8 +377,8 @@ def test_studio_os_framing_in_json_and_simulated_caps(os_name, simulated):
     assert_clean_text(json.dumps(d))
 
 
-def test_engine_catalog_has_42_engines_and_studio_supports_selection():
-    assert len(ts.ENGINE_NAMES) == 42
+def test_engine_catalog_has_44_engines_and_studio_supports_selection():
+    assert len(ts.ENGINE_NAMES) == 44
     d = run_cli_json(["studio", "--engine", "vllm", "--dense", "--json",
                       "--no-scan", "--vram-gib", "24", "--ram-gib", "32"])
     assert d["engine"] == "vllm"
