@@ -1670,6 +1670,33 @@ html[data-view] .boot-tab-visible.expert-only { display: block; }
       r: 1.5 + rand() * 1.5, speed: 18 + rand() * 26, phase: rand() * 6.283
     });
   }
+  var ANGEL_WAVE_HEX = ["#F5C666", "#DA9244", "#BA56D6", "#52D4E0"];
+  var ANGEL_RAMP = [];
+  for (var stop = 0; stop < ANGEL_WAVE_HEX.length; stop++) {
+    var hexA = ANGEL_WAVE_HEX[stop], hexB = ANGEL_WAVE_HEX[(stop + 1) % ANGEL_WAVE_HEX.length];
+    var rA = parseInt(hexA.slice(1, 3), 16), gA = parseInt(hexA.slice(3, 5), 16), bA = parseInt(hexA.slice(5, 7), 16);
+    var rB = parseInt(hexB.slice(1, 3), 16), gB = parseInt(hexB.slice(3, 5), 16), bB = parseInt(hexB.slice(5, 7), 16);
+    for (var stepIdx = 0; stepIdx < 64; stepIdx++) {
+      var mix = stepIdx / 64;
+      var rr = Math.round(rA + (rB - rA) * mix);
+      var gg = Math.round(gA + (gB - gA) * mix);
+      var bb = Math.round(bA + (bB - bA) * mix);
+      ANGEL_RAMP.push("rgb(" + rr + "," + gg + "," + bb + ")");
+    }
+  }
+  var waveOriginX = logicalW * 0.47, waveOriginY = logicalH * 0.52;
+  var waveDots = brightDots.concat(midDots, latticeDots);
+  for (var wd = 0; wd < waveDots.length; wd++) {
+    var wdx = waveDots[wd].x - waveOriginX, wdy = waveDots[wd].y - waveOriginY;
+    waveDots[wd].waveDist = Math.sqrt(wdx * wdx + wdy * wdy);
+    waveDots[wd].waveAngle = Math.atan2(wdy, wdx);
+  }
+  function angelWaveColor(p, now, shift) {
+    var phase = p.waveDist / (logicalW * 0.56) - now * 0.00022 + shift +
+      0.09 * Math.sin(p.waveAngle * 3 + now * 0.00045);
+    phase -= Math.floor(phase);
+    return ANGEL_RAMP[Math.floor(phase * ANGEL_RAMP.length) % ANGEL_RAMP.length];
+  }
   function resizeAngel() {
     var dpr = window.devicePixelRatio || 1;
     angelCanvas.width = Math.round(logicalW * dpr);
@@ -1680,48 +1707,57 @@ html[data-view] .boot-tab-visible.expert-only { display: block; }
   window.addEventListener("resize", resizeAngel);
 
   function drawAngel(now) {
-    var t = (now % 14000) / 14000.0;
-    actx.fillStyle = PAL.charcoal;
+    actx.fillStyle = "#161616";
     actx.fillRect(0, 0, logicalW, logicalH);
-    var i, p, wave;
-    actx.fillStyle = PAL.dim_dot;
+    var i, p, pulse, color;
+    actx.shadowBlur = 0;
     for (i = 0; i < latticeDots.length; i++) {
       p = latticeDots[i];
-      actx.globalAlpha = p.hasBig ? 0.34 : 0.2;
+      actx.fillStyle = angelWaveColor(p, now, 0.18);
+      actx.globalAlpha = p.hasBig ? 0.3 + 0.08 * (0.5 + 0.5 * Math.sin(now * 0.001 + i)) : 0.16;
       actx.beginPath(); actx.arc(p.x, p.y, LAT.r_dim * 0.72, 0, 6.2832); actx.fill();
     }
-    actx.globalAlpha = 1;
+    actx.shadowBlur = 4;
     for (i = 0; i < midDots.length; i++) {
       p = midDots[i];
-      wave = 0.5 + 0.5 * Math.sin(6.2832 * (p.row / AROWS + t) + p.col * 0.015);
-      actx.fillStyle = wave > 0.82 ? PAL.bright_dot : PAL.dim_dot;
-      actx.globalAlpha = 0.65 + 0.35 * wave;
-      actx.beginPath(); actx.arc(p.x, p.y, LAT.r_dim * (1.05 + 0.35 * wave), 0, 6.2832); actx.fill();
+      pulse = 0.5 + 0.5 * Math.sin(6.2832 * (p.waveDist / (logicalW * 0.38) - now * 0.0003) + p.waveAngle);
+      color = angelWaveColor(p, now, 0);
+      actx.fillStyle = color;
+      actx.shadowColor = color;
+      actx.globalAlpha = 0.58 + 0.34 * pulse;
+      actx.beginPath(); actx.arc(p.x, p.y, LAT.r_dim * (1.02 + 0.34 * pulse), 0, 6.2832); actx.fill();
     }
+    actx.shadowBlur = 10;
     for (i = 0; i < brightDots.length; i++) {
       p = brightDots[i];
-      wave = 0.5 + 0.5 * Math.sin(6.2832 * (p.row / AROWS + t));
-      actx.fillStyle = (p.core || wave > 0.72) ? PAL.highlight : PAL.bright_dot;
-      actx.globalAlpha = 0.84 + 0.16 * wave;
-      actx.beginPath(); actx.arc(p.x, p.y, LAT.r_big * (0.94 + 0.1 * wave), 0, 6.2832); actx.fill();
+      pulse = 0.5 + 0.5 * Math.sin(6.2832 * (p.waveDist / (logicalW * 0.42) - now * 0.00028) + p.waveAngle * 0.7);
+      color = angelWaveColor(p, now, 0);
+      actx.fillStyle = color;
+      actx.shadowColor = color;
+      actx.globalAlpha = (p.core ? 0.9 : 0.82) + 0.08 * pulse;
+      actx.beginPath(); actx.arc(p.x, p.y, LAT.r_big * (0.92 + 0.1 * pulse + (p.core ? 0.04 : 0)), 0, 6.2832); actx.fill();
     }
+    actx.shadowBlur = 0;
     actx.globalAlpha = 1;
     for (i = 0; i < dust.length; i++) {
       p = dust[i];
       var dy = (p.y - (now * 0.001) * p.speed) % (logicalH * 0.62);
       if (dy < 0) { dy += logicalH * 0.62; }
-      actx.globalAlpha = 0.25 + 0.4 * (0.5 + 0.5 * Math.sin(now * 0.0015 + p.phase));
-      actx.fillStyle = PAL.bright_dot;
+      actx.globalAlpha = 0.22 + 0.34 * (0.5 + 0.5 * Math.sin(now * 0.0015 + p.phase));
+      actx.fillStyle = ANGEL_WAVE_HEX[i % ANGEL_WAVE_HEX.length];
       actx.beginPath(); actx.arc(p.x + 3 * Math.sin(now * 0.0008 + p.phase), dy, p.r, 0, 6.2832); actx.fill();
     }
+    actx.shadowBlur = 5;
     for (i = 0; i < specks.length; i++) {
       p = specks[i];
       var sy = (p.y - (now * 0.001) * p.speed) % logicalH;
       if (sy < 0) { sy += logicalH; }
-      actx.globalAlpha = 0.55 + 0.45 * Math.sin(now * 0.002 + p.phase);
-      actx.fillStyle = PAL.crimson_motion;
+      actx.globalAlpha = 0.55 + 0.4 * Math.sin(now * 0.002 + p.phase);
+      actx.fillStyle = "#DC143C";
+      actx.shadowColor = "#DC143C";
       actx.beginPath(); actx.arc(p.x + 12 * Math.sin(now * 0.0007 + p.phase), sy, p.r, 0, 6.2832); actx.fill();
     }
+    actx.shadowBlur = 0;
     actx.globalAlpha = 1;
   }
 
