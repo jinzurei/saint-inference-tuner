@@ -2189,6 +2189,9 @@ ALLOWED = {
     # Explicit engine update cache only: the task requires overwriting the fixed
     # local cache file in place on refresh (never logs, reports or measurements).
     ("engine_updates.py", "_write_cache", "open write mode w"): 1,
+    # share_card.py: the opt-in `saint share --card` PNG is written with exclusive
+    # create ("xb"), and the CLI refuses an existing --card-out path, so it never overwrites.
+    ("share_card.py", "write_share_card", "open write mode xb"): 1,
 }
 
 

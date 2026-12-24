@@ -171,6 +171,8 @@ SHARE_EXAMPLES = """examples:
   saint-tuner share --no-plan --context 8192 --memory-cap-gib 13
   saint-tuner share --include-hardware --qr
   saint-tuner share --kv-type q8_0 --json
+  saint-tuner share --card
+  saint-tuner share --card --card-title "16GB MoE Daily"
 """
 
 IMPORT_EXAMPLES = """examples:
@@ -2293,6 +2295,12 @@ def build_parser(prog=None):
     sh.add_argument("--json", action="store_true", help="print JSON with code and QR SVG")
     sh.add_argument("--technical", action="store_true",
                     help="include the full per-OS engine notes block in text output")
+    sh.add_argument("--card", action="store_true",
+                    help="also write a 1200x1200 social-media share card PNG")
+    sh.add_argument("--card-out", default=None, metavar="PATH",
+                    help="write the card PNG to PATH (implies --card; if PATH is a directory, a non-overwriting saint-share-card name inside it is used)")
+    sh.add_argument("--card-title", default=None, metavar="TEXT",
+                    help="optional name for your build, printed as the LED headline on the share card PNG (implies --card; use | to split two lines)")
 
     im = sp.add_parser(
         "import",

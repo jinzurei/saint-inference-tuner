@@ -1559,6 +1559,12 @@ def cmd_share(args, out=None, err=None, local_hw=None, sensor=None):
         print("\n".join(os_share_notes(sensor, technical=technical)), file=err)
         return 2
 
+    # card_out existence check
+    card_out = getattr(args, "card_out", None)
+    if card_out is not None and not os.path.isdir(card_out) and os.path.exists(card_out):
+        print("error: share card path already exists, not overwriting: %s" % card_out, file=err)
+        return 2
+
     qr_note = None
     try:
         svg = qr_svg(code, ecc="L")
@@ -1567,6 +1573,27 @@ def cmd_share(args, out=None, err=None, local_hw=None, sensor=None):
         qr_note = "QR omitted: %s. Copy the SAINT1 code text above or below instead." % exc
     changes_output = profile_changes_output(decoded)
     notes = os_share_notes(sensor, technical=technical)
+
+    card_path = None
+    card_requested = (bool(getattr(args, "card", False)) or getattr(args, "card_out", None) is not None
+                      or getattr(args, "card_title", None) is not None)
+    if card_requested:
+        from . import share_card
+        try:
+            if card_out is not None:
+                if os.path.isdir(card_out):
+                    card_path = share_card.default_card_path(card_out)
+                else:
+                    card_path = card_out
+            else:
+                card_path = share_card.default_card_path(".")
+            png_bytes = share_card.render_share_card_png(code, decoded, profile_to_flags(decoded), changes_output, include_hardware=include_hw, card_title=getattr(args, "card_title", None))
+            share_card.write_share_card(card_path, png_bytes)
+        except OSError as exc:
+            print("error: could not write share card PNG: %s" % exc, file=err)
+            return 2
+        card_path = os.path.abspath(card_path)
+
     if getattr(args, "json", False):
         payload = {
             "ok": True,
@@ -1583,6 +1610,8 @@ def cmd_share(args, out=None, err=None, local_hw=None, sensor=None):
         }
         if qr_note:
             payload["qr_note"] = qr_note
+        if card_path:
+            payload["card_png"] = card_path
         print(json.dumps(payload, indent=2, sort_keys=True), file=out)
         return 0
 
@@ -1601,11 +1630,16 @@ def cmd_share(args, out=None, err=None, local_hw=None, sensor=None):
         "Cons: recipient hardware can differ, so review the Safe Auto-Adapted flags after import; estimates are not measured speed.",
         "Nothing was applied, launched or written by this command.",
     ]
+    if card_path:
+        lines = [ln for ln in lines if ln != "Nothing was applied, launched or written by this command."]
+        lines.append("Nothing was applied or launched. Only the share card PNG was written.")
     if qr_note:
         lines.append(qr_note)
     elif getattr(args, "qr", False):
         lines.append("Terminal QR (scan with a phone or camera):")
         lines.append(qr_terminal(code, ecc="L"))
+    if card_path:
+        lines.append("Share card PNG (copy and paste this image to social media): %s" % card_path)
     lines.extend(notes)
     print("\n".join(lines), file=out)
     return 0
