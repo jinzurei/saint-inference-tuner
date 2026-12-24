@@ -1,5 +1,5 @@
 """Interactive terminal CLI UI for Saint (Update 2), Python standard library only.
-Saint v0.2.0 is the multi-engine, multi-OS tool: multi-engine recommendations through the engine recommender, engine catalog and adapters, with Linux verified live and Windows and macOS simulated until after release.
+Saint v0.2.0 is the multi-engine, multi-OS tool: multi-engine recommendations through the engine recommender, engine catalog and adapters, with Linux verified live; runnable macOS and Windows commands are built and unit-tested, with live GPU benchmarks post-release.
 
 Opens with a simple view: detected hardware and local models, the guided
 plan in short plain words, plain "what to try" advice when a model does
@@ -672,7 +672,7 @@ class CliUi:
         for line in _hermes_header("SAINT", "The Ascend Update (v0.2.0)", self.out):
             self.write(line)
         self.write("Saint CLI UI (standard library only)")
-        intro = ("Linux is verified live; Windows and macOS are simulated. "
+        intro = ("Linux is verified live; runnable macOS and Windows commands are built and unit-tested, with live GPU benchmarks post-release. "
                  "Stock weights stay the default; every changes output option is opt-in.")
         for wrapped in _wrap_body_lines([intro], _frame_width()):
             self.write(wrapped)
@@ -824,8 +824,8 @@ class CliUi:
         self.write("    that dot-sourced the launcher. Rollback restores the prior file after your y.")
         self.write("  macOS: same state-folder setting file plus saint-direct-io.sh (or launchd plist")
         self.write("    EnvironmentVariables). Saint cannot restart the engine; you restart it.")
-        self.write("  Both Windows and macOS paths were tested on simulated platforms only, not yet")
-        self.write("  on a real Windows or macOS machine.")
+        self.write("  Both Windows and macOS paths are runnable commands built and unit-tested;")
+        self.write("  live Mac/Windows GPU benchmarks are post-release.")
         if sensor.get("os") == "unknown":
             self.write("  " + UNKNOWN_PHRASE)
 
@@ -1150,7 +1150,7 @@ class CliUi:
         self.write(oslayer.detected_os_phrase(sensor))
         self._write_os_notes()
         for line in _wrap_body_lines([
-            "OS framing: Linux live-verified; Windows and macOS are simulated.",
+            "OS framing: Linux live-verified; runnable macOS and Windows commands are built and unit-tested, with live GPU benchmarks post-release.",
             "Offline-first: normal tuning, ascend, studio, share, import and "
             "benchmarks never contact update servers.",
         ], _frame_width()):
@@ -2792,8 +2792,7 @@ class CliUi:
                    "and game detection can only warn and those fields may say "
                    "unknown; the sample still prints. It may only warn when "
                    "the OS or a reading cannot be confirmed. Windows and "
-                   "macOS notes are simulated only, not tested on a real "
-                   "machine.")
+                   "macOS notes are runnable commands built and unit-tested; live GPU benchmarks are post-release.")
         if sensor.get("os") == "unknown":
             self.write(UNKNOWN_PHRASE)
         self.write("")

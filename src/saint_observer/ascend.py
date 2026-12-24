@@ -15,8 +15,8 @@ Tier 3: Opt-in at-your-own-risk hardware upgrades (each with a warning, a fallba
 and a note that applying needs explicit yes per GPU and per part; the wording never
 removes legal liability).
 The OS is detected once and the plan labels Linux, Windows and macOS differences the
-same way the other commands do; Linux is verified live, Windows and macOS are simulated
-until after release. Unknown OS prints Saint could not confirm support on this machine,
+same way the other commands do; Linux is verified live; runnable macOS and Windows commands are built and unit-tested,
+with live GPU benchmarks post-release. Unknown OS prints Saint could not confirm support on this machine,
 so it will not recommend this.
 """
 import json
@@ -561,7 +561,7 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
         "os_confirmed": confirmed_os,
         "os_phrase": None,
         "os_notes": [],
-        "simulated_os_note": "Windows and macOS notes are simulated only, not tested on a real machine.",
+        "simulated_os_note": "Runnable macOS and Windows commands are built and unit-tested; live Mac/Windows GPU benchmarks are post-release.",
         "checks": [],
         "sections": {TIER_STOCK: [], TIER_OUTPUT: [], TIER_HARDWARE: []},
         "advice": ADVICE_ONLY,
@@ -591,7 +591,7 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
         notes_all = oslayer.engine_notes(sensor)
         plan["os_phrase"] = os_phrase
         plan["os_notes"] = notes_all
-        plan["simulated_os_note"] = "Windows and macOS notes are simulated only, not tested on a real machine." if os_name in ("windows", "macos") else ("Linux is verified live.")
+        plan["simulated_os_note"] = "Runnable macOS and Windows commands are built and unit-tested; live Mac/Windows GPU benchmarks are post-release." if os_name in ("windows", "macos") else ("Linux is verified live.")
     else:
         plan["os_phrase"] = oslayer.UNKNOWN_PHRASE
         plan["os_notes"] = []
@@ -605,7 +605,7 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
                 pros="One read-only probe; nothing changes.",
                 cons="Unknown OS cannot be recommended.",
                 measured_label="measured by Saint (OS detection, source: saint-tuner os)",
-                technical="OS detected: %s. Linux is verified live; Windows and macOS are simulated until after release." % os_name,
+                technical="OS detected: %s. Linux is verified live; runnable macOS and Windows commands are built and unit-tested, with live GPU benchmarks post-release." % os_name,
                 tier=TIER_STOCK,
                 details={"os": os_name, "phrase": plan["os_phrase"]},
             )
@@ -764,7 +764,7 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
             "cpu-topology", "ok", "",
             why="Detects physical vs logical cores and P/E hybrid split so thread pinning fits the machine.",
             pros="Safer thread/batch-thread pinning when the CPU is hybrid.",
-            cons="Detection depends on /proc/cpuinfo; simulated on Windows and macOS.",
+            cons="Detection depends on /proc/cpuinfo; runnable commands on Windows and macOS are unit-tested only (no live GPU benchmarks yet).",
             measured_label="measured by Saint (cpu topology, source: saint-tuner cpu-topology)",
             technical="%s logical cpus, %s physical, hybrid %s" % (
                 topological_cpu.get("logical_cpus", "unknown"),
@@ -891,7 +891,7 @@ def run_ascend(args, sensor=None, hw=None, model_path=None, dirs=None,
             "idle-hardware", "ok", "",
             why="Reads iGPU, NPU, Optane and second GPU in a read-only probed pass.",
             pros="Each item is either detected, not detected, or could not confirm.",
-            cons="Linux probe only; Windows and macOS are simulated until after release.",
+            cons="Linux probe only; runnable macOS and Windows commands are built and unit-tested, with live GPU benchmarks post-release.",
             measured_label="measured by Saint (read-only probes, source: saint-tuner idle-hardware)" if confirmed_os else "simulated",
             technical="%d items detected (%s), %d unknown" % (
                 len(detected), ", ".join(it.get("id", "?") for it in detected) or "none", len(unknown)),
@@ -2076,12 +2076,51 @@ def cmd_ascend(args, out=None, err=None, sensor=None, stdin=None, input_fn=None)
     if plan.get("launch_plan") is None:
         plan["launch_plan"] = _build_launch_plan(plan, args, engine_path=engine_path)
 
+    try:
+        from saint_observer import engine_exec
+        lset = engine_exec.platform_launch_set(sensor=sensor, model=model_path)
+    except Exception:
+        lset = None
+
     if json_mode:
-        print(render_json(plan), file=out)
+        plan_out = dict(plan)
+        if lset is not None:
+            plan_out["runnable_launch_commands"] = lset
+        print(json.dumps(plan_out, indent=2), file=out)
     elif technical_mode or full_mode:
         print(render_text(plan, technical=True, full=True) + "\n\n" + render_technical_text(plan), file=out)
+        if lset is not None:
+            try:
+                print(engine_exec.active_engines_prefix_text(), end='', file=out)
+            except Exception:
+                pass
+            print("\n" + engine_exec.render_platform_set_text(lset), file=out)
+            if engine_exec.strata_shown_in_launch_set(lset):
+                try:
+                    ctx = getattr(args, 'context', None) or 131072
+                    ctx_default = getattr(args, 'context', None) is None
+                    guard = engine_exec.strata_guard_lines(engine_exec.sensor_vram_mib(sensor), ctx, (sensor or {}).get('os') or plan.get('os'), ctx_default, True)
+                    if guard:
+                        print(guard, end='', file=out)
+                except Exception:
+                    pass
     else:
         print(render_text(plan), file=out)
+        if lset is not None:
+            try:
+                print(engine_exec.active_engines_prefix_text(), end='', file=out)
+            except Exception:
+                pass
+            print("\n" + engine_exec.render_platform_set_text(lset), file=out)
+            if engine_exec.strata_shown_in_launch_set(lset):
+                try:
+                    ctx = getattr(args, 'context', None) or 131072
+                    ctx_default = getattr(args, 'context', None) is None
+                    guard = engine_exec.strata_guard_lines(engine_exec.sensor_vram_mib(sensor), ctx, (sensor or {}).get('os') or plan.get('os'), ctx_default, True)
+                    if guard:
+                        print(guard, end='', file=out)
+                except Exception:
+                    pass
 
     if json_mode or dry_run or no_prompt:
         return 0

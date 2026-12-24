@@ -640,7 +640,7 @@ def scan(refresh=False, timeout=DEFAULT_TIMEOUT, cache_file=None,
     phrase = oslayer.detected_os_phrase(os_sensor)
     summary = [
         phrase,
-        "OS framing: Linux live-verified; Windows and macOS are simulated. "
+        "OS framing: Linux live-verified; runnable macOS and Windows commands are built and unit-tested, with live GPU benchmarks post-release. "
         "DoSA++ advice on SGLang and vLLM is scoped to CUDA/Linux.",
     ]
     try:

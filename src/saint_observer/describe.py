@@ -24,7 +24,7 @@ from . import __version__, adapters, oslayer
 from .branding import CLI_COMMAND
 
 MANIFEST_SCHEMA_VERSION = 1
-OS_SIMULATION_NOTE = "Windows and macOS notes are simulated only, not tested on a real machine."
+OS_SIMULATION_NOTE = "Runnable macOS and Windows commands are built and unit-tested; live Mac/Windows GPU benchmarks are post-release."
 SAFETY = ("Saint changes no engine setting without your explicit approval each time; every change is logged and reversible. "
           "The observer, check and report never send inference requests; only apply does, and only after an "
           "explicit y on the terminal.")
@@ -235,7 +235,7 @@ def engine_adapters():
                        "send inference requests and never request a skip-listed path; only apply sends its fixed test "
                        "prompt to /completion, after an explicit y. Every setting has a llama-server default and can be "
                        "changed with a flag, an environment variable or the local adapter config file. Windows and macOS "
-                       "are simulated until after release; Linux is verified live.",
+                       "are runnable commands built and unit-tested, with live GPU benchmarks post-release; Linux is verified live.",
         "config": {"file": "$XDG_CONFIG_HOME/saint-inference-tuner/adapter.conf", "file_flag": "--adapter-config",
                    "file_env": "SAINT_ADAPTER_CONF",
                    "precedence": ["flag", "environment", "adapter config file", "built-in default"],

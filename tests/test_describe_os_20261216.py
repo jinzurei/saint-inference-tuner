@@ -17,9 +17,7 @@ EXISTING_KEYS = {
     "schema_version", "program", "version", "subcommands", "environment",
     "files_written", "exit_codes", "engine_adapters", "safety",
 }
-SIMULATION_NOTE = (
-    "Windows and macOS notes are simulated only, not tested on a real machine."
-)
+SIMULATION_NOTE = "Runnable macOS and Windows commands are built and unit-tested; live Mac/Windows GPU benchmarks are post-release."
 UNKNOWN_PHRASE = (
     "Saint could not confirm support on this machine, so it will not recommend this."
 )

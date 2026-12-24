@@ -211,7 +211,7 @@ class CatalogDec22Tests(unittest.TestCase):
         for sensor in (_sensor("Linux"), _sensor("Windows"), _sensor("Darwin")):
             snip = launch_snippets.render_text(sensor)
             self.assertIn("advice only", snip)
-            self.assertIn("simulated until after release", snip)
+            self.assertIn("unit-tested", snip)
             for note in launch_snippets.ENGINE_ADVICE_NOTES:
                 self.assertIn(note, snip)
             _assert_no_dashes(self, snip)
@@ -442,8 +442,8 @@ class SponsorsPromise4CrossOsSimulatedMessagingTests(unittest.TestCase):
         self.assertIn("multi-OS", cli.TOP_DESCRIPTION)
         self.assertIn("Windows", cli.TOP_DESCRIPTION)
         self.assertIn("macOS", cli.TOP_DESCRIPTION)
-        self.assertIn("simulated until after release", cli.TOP_DESCRIPTION)
-        self.assertIn("simulated only", describe.OS_SIMULATION_NOTE)
+        self.assertIn("runnable macOS and Windows commands are built and unit-tested", cli.TOP_DESCRIPTION)
+        self.assertIn("unit-tested", describe.OS_SIMULATION_NOTE)
 
         win = _sensor("Windows")
         mac = _sensor("Darwin")
@@ -457,7 +457,7 @@ class SponsorsPromise4CrossOsSimulatedMessagingTests(unittest.TestCase):
         for sensor, label in ((win, "Windows"), (mac, "macOS")):
             snip = launch_snippets.render_text(sensor)
             self.assertIn(label, snip)
-            self.assertIn("simulated until after release", snip)
+            self.assertIn("unit-tested", snip)
             self.assertNotIn(oslayer.UNKNOWN_PHRASE, snip)
 
             notes = oslayer.engine_notes(sensor)
@@ -471,9 +471,9 @@ class SponsorsPromise4CrossOsSimulatedMessagingTests(unittest.TestCase):
             self.assertEqual(desc["os"], sensor["os"])
             self.assertIn(label, desc["os_explanation"])
 
-            self.assertIn("simulated only", ps.speedup_os_explanation(sensor))
-            self.assertIn("simulated only", ps.verify_os_explanation(sensor))
-            self.assertIn("simulated only", ps.restore_os_explanation(sensor))
+            self.assertIn("unit-tested", ps.speedup_os_explanation(sensor))
+            self.assertIn("unit-tested", ps.verify_os_explanation(sensor))
+            self.assertIn("unit-tested", ps.restore_os_explanation(sensor))
 
             # memory slider data and per-OS cap notes work on simulated OSes
             snap_mem = memory_cap.machine_memory(

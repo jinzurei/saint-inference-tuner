@@ -65,8 +65,7 @@ RECURRENT_NOTE = (
     "restore whose generated tokens match the original run."
 )
 
-SIMULATED_NOTE = ("Windows and macOS notes are simulated only, not tested on a "
-                  "real machine.")
+SIMULATED_NOTE = "Runnable macOS and Windows commands are built and unit-tested; live Mac/Windows GPU benchmarks are post-release."
 
 
 def slot_action_url(base_url: str, slot_id: int, action: str) -> str:

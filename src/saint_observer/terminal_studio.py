@@ -221,13 +221,12 @@ def os_studio_notes(sensor=None, technical=False):
     os_name = sensor.get("os") if isinstance(sensor, dict) else "unknown"
     if not technical:
         if os_name in ("linux", "windows", "macos"):
-            return [phrase, "OS framing: Linux is live-verified; Windows and macOS notes are simulated."]
+            return [phrase, "OS framing: Linux is live-verified; runnable macOS and Windows commands are built and unit-tested, with live GPU benchmarks post-release."]
         return [phrase]
     lines = list(share_profile.os_share_notes(sensor, technical=True))
     lines.append(
         "OS framing: Linux launches and systemd MemoryMax caps are live-verified; "
-        "Windows and macOS launch and memory-cap notes are simulated until tested "
-        "on real machines.")
+        "runnable macOS and Windows commands are built and unit-tested, with live GPU benchmarks post-release.")
     if os_name not in ("linux", "windows", "macos"):
         if UNKNOWN_PHRASE not in lines:
             lines.append(UNKNOWN_PHRASE)
@@ -633,9 +632,9 @@ class StudioSession:
     def os_framing(self):
         if self.os_name == "linux":
             return ("Linux live-verified for llama.cpp flags and MemoryMax launch scope; "
-                    "Windows and macOS are simulated (not live-tested).")
+                    "Runnable macOS and Windows commands are built and unit-tested; live Mac/Windows GPU benchmarks are post-release.")
         if self.os_name in ("windows", "macos"):
-            return ("Windows and macOS notes are simulated (not live-tested); "
+            return ("Runnable macOS and Windows commands are built and unit-tested; live Mac/Windows GPU benchmarks are post-release; "
                     "Linux is the live-verified platform.")
         return UNKNOWN_PHRASE
 
@@ -1094,6 +1093,35 @@ def cmd_studio(args, out=None, err=None, stdin=None, local_hw=None, sensor=None,
             print("\n".join(os_studio_notes(sensor, technical=technical)), file=err)
             return 2
         print(text, file=out)
+        try:
+            from . import engine_exec
+            canon = engine_exec.canonical_engine_name(engine_arg)
+            if canon is not None:
+                launch = engine_exec.build_launch(canon, model=chosen_path, sensor=sensor)
+                print(engine_exec.render_launch_text(
+                    launch, heading="Runnable launch command"), file=out)
+        except Exception:
+            pass
+        try:
+            from . import engine_exec
+            print(engine_exec.active_engines_prefix_text(), end='', file=out)
+        except Exception:
+            pass
+        try:
+            from . import engine_exec
+            canon = engine_exec.canonical_engine_name(engine_arg)
+            if canon == 'strata':
+                if getattr(args, 'context', None) is not None:
+                    ctx = getattr(args, 'context')
+                    ctx_default = False
+                else:
+                    ctx = 131072
+                    ctx_default = True
+                guard = engine_exec.strata_guard_lines(engine_exec.sensor_vram_mib(sensor), ctx, getattr(session, 'os_name', None) or (sensor or {}).get('os'), ctx_default, True)
+                if guard:
+                    print(guard, end='', file=out)
+        except Exception:
+            pass
         return 0
 
     interactive_tty = (bool(is_tty) if is_tty is not None

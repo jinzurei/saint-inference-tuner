@@ -171,7 +171,7 @@ class TestOSBehavior(unittest.TestCase):
             sensor = _sensor(system)
             text = launch_snippets.render_text(sensor)
             self.assertNotIn(oslayer.UNKNOWN_PHRASE, text)
-            self.assertIn("simulated", text.lower())
+            self.assertIn("unit-tested", text.lower())
 
     def test_local_endpoint_tune_unknown_os_exits_2_exact_sentence(self):
         sensor = _unknown()

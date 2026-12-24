@@ -99,8 +99,8 @@ def endpoint_notes(sensor):
     """List catalog engines that serve an OpenAI-compatible local endpoint.
 
     Advice only, copy-only text: Saint does not start any server. OS is
-    named; Linux is verified live, Windows and macOS are simulated until
-    after release.
+    named; Linux is verified live, and runnable macOS and Windows commands
+    are built and unit-tested, with live GPU benchmarks post-release.
     """
     os_name = sensor.get("os", "unknown") if isinstance(sensor, dict) else "unknown"
     detected = oslayer.detected_os_phrase(sensor) if isinstance(sensor, dict) else "OS detected unknown."
@@ -108,7 +108,7 @@ def endpoint_notes(sensor):
         "OpenAI-compatible local endpoint engines (advice only, copy-only):",
         "OS detected: " + detected,
         "Source for every row: the engine's official project page in the catalog.",
-        "Linux is verified live; Windows and macOS are simulated until after release.",
+        "Linux is verified live; runnable macOS and Windows commands are built and unit-tested, with live GPU benchmarks post-release.",
     ]
     for name, port, formats in ENDPOINT_ENGINES:
         lines.append("  %s: port default %s, %s" % (name, port, formats))

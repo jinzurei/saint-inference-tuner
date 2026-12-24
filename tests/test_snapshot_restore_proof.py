@@ -26,8 +26,8 @@ from saint_observer import prefix_snapshot as ps  # noqa: E402
 
 UNKNOWN_PHRASE = ("Saint could not confirm support on this machine, so it will "
                   "not recommend this.")
-SIMULATED_NOTE = ("Windows and macOS notes are simulated only, not tested on a "
-                  "real machine.")
+SIMULATED_NOTE = ("Runnable macOS and Windows commands are built and unit-tested; "
+                  "live Mac/Windows GPU benchmarks are post-release.")
 
 EXPECTED_PHRASE = {
     "linux": "Saint detected Linux.",

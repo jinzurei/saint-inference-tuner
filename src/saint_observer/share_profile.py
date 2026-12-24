@@ -845,7 +845,7 @@ def inspect_profile(profile_or_code, local_hw=None):
     os_lines = [
         "This machine OS: %s. Imported build engine support on %s: %s."
         % (local_os, p["engine"], "yes" if engine_ok_os else "no"),
-        "Linux launches are verified live with llama.cpp flags; Windows and macOS launch notes are simulated until tested on real machines.",
+        "Linux launches are verified live with llama.cpp flags; runnable macOS and Windows commands are built and unit-tested, with live GPU benchmarks post-release.",
     ]
 
     dense_ngl = flags[flags.index("-ngl") + 1] if "-ngl" in flags else str(p["gpu_layers"])
@@ -1498,7 +1498,7 @@ def os_share_notes(sensor=None, technical=False):
     if not technical:
         os_name = sensor.get("os") if isinstance(sensor, dict) else "unknown"
         if os_name in ("linux", "windows", "macos"):
-            return [phrase, "OS framing: Linux is live-verified; Windows and macOS notes are simulated."]
+            return [phrase, "OS framing: Linux is live-verified; runnable macOS and Windows commands are built and unit-tested, with live GPU benchmarks post-release."]
         return [phrase]
     return [phrase] + list(oslayer.engine_notes(sensor))
 

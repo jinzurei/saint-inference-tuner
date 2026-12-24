@@ -368,7 +368,7 @@ def test_studio_os_framing_in_json_and_simulated_caps(os_name, simulated):
         assert UNKNOWN_PHRASE in " ".join(d["os_notes"])
         assert "systemd-run" not in d["launch_command"]
     elif simulated:
-        assert "simulated" in d["os"]["framing"].lower()
+        assert "unit-tested" in d["os"]["framing"].lower()
         assert "systemd-run" not in d["launch_command"]
         assert "Saint detected" in " ".join(d["os_notes"])
     else:

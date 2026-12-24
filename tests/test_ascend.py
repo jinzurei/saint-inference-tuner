@@ -71,7 +71,7 @@ def test_windows_simulated_note():
     sensor = _sensor("Windows", "x86_64")
     plan = ascend.run_ascend(_args(), sensor=sensor, hw=_hw())
     assert plan["os"] == "windows"
-    assert plan["simulated_os_note"] == "Windows and macOS notes are simulated only, not tested on a real machine."
+    assert plan["simulated_os_note"] == "Runnable macOS and Windows commands are built and unit-tested; live Mac/Windows GPU benchmarks are post-release."
     assert plan["os_confirmed"] is True
 
 
@@ -79,7 +79,7 @@ def test_macos_simulated_note():
     sensor = _sensor("Darwin", "arm64")
     plan = ascend.run_ascend(_args(), sensor=sensor, hw=_hw())
     assert plan["os"] == "macos"
-    assert plan["simulated_os_note"] == "Windows and macOS notes are simulated only, not tested on a real machine."
+    assert plan["simulated_os_note"] == "Runnable macOS and Windows commands are built and unit-tested; live Mac/Windows GPU benchmarks are post-release."
 
 
 def test_unknown_os_phrase():

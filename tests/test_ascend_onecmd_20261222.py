@@ -297,7 +297,7 @@ def test_summary_dynamic_across_os(system, os_id):
         assert "Linux (live" in text and "Saint detected Linux." in text
     elif os_id in ("windows", "macos"):
         assert plan["simulated_os_note"] in text
-        assert "simulated" in text.lower()
+        assert "unit-tested" in text.lower()
     else:
         assert plan["unknown_os_phrase"] in text
         assert "Plan ready to apply: no" in text

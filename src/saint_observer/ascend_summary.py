@@ -495,13 +495,13 @@ def fallback_engine_pick(plan, sensor):
 def os_launch_note(os_name):
     common = (
         "Linux: ELF binary on PATH or an explicit path, optional systemd-run --user memory scope, foreground terminal logs. "
-        "Windows: .exe binary and PATH or full path in PowerShell, no systemd-run scope, simulated only. "
-        "macOS: Mach-O/Homebrew binary on PATH, zsh foreground launch and unified memory pressure, no systemd-run scope, simulated only."
+        "Windows: .exe binary and PATH or full path in PowerShell, no systemd-run scope. "
+        "macOS: Mach-O/Homebrew binary on PATH, zsh foreground launch and unified memory pressure, no systemd-run scope."
     )
     if os_name == "windows":
-        return "Windows is simulated only: run in PowerShell (or the generated .ps1), check execution policy for local scripts. " + common
+        return "Windows: run in PowerShell (or the generated .ps1), check execution policy for local scripts. Runnable macOS and Windows commands are built and unit-tested; live Mac/Windows GPU benchmarks are post-release. " + common
     if os_name == "macos":
-        return "macOS is simulated only: launch from zsh/Terminal (or the generated .sh); unified memory means large RAM use can trigger swap. " + common
+        return "macOS: launch from zsh/Terminal (or the generated .sh); unified memory means large RAM use can trigger swap. Runnable macOS and Windows commands are built and unit-tested; live Mac/Windows GPU benchmarks are post-release. " + common
     if os_name != "linux":
         from saint_observer import oslayer
         return oslayer.UNKNOWN_PHRASE
@@ -544,7 +544,7 @@ def _fmt_cap_gib(value):
 def scoped_argv_for(plan, argv):
     """Wrap a launch argv in systemd-run MemoryMax scope on Linux when a cap is active.
 
-    Windows and macOS keep the plain argv and explain their simulated notes in
+    Windows and macOS keep the plain argv and explain their notes in
     memory_cap_note(plan, cap)."""
     plan = plan or {}
     mem = plan.get("memory_cap") or {}
@@ -571,13 +571,12 @@ def memory_cap_note(plan, cap=None):
                 "systemd-run --user --scope -p MemoryMax=%sG so the engine "
                 "process is capped at %s GiB RAM." % (cap_s, cap_s))
     if os_name == "windows":
-        return ("Simulated Windows note (not live-tested): no systemd-run on "
+        return ("Windows note: no systemd-run on "
                 "Windows; the %s GiB memory cap maps to a Job Object memory "
-                "limit in a native wrapper (simulated only)." % cap_s)
+                "limit in a native wrapper. Runnable macOS and Windows commands are built and unit-tested; live Mac/Windows GPU benchmarks are post-release." % cap_s)
     if os_name == "macos":
-        return ("Simulated macOS note (not live-tested): no systemd-run on macOS; "
-                "the %s GiB memory cap is an advisory budget on unified memory "
-                "(simulated only)." % cap_s)
+        return ("macOS note: no systemd-run on macOS; "
+                "the %s GiB memory cap is an advisory budget on unified memory. Runnable macOS and Windows commands are built and unit-tested; live Mac/Windows GPU benchmarks are post-release." % cap_s)
     from saint_observer import oslayer
     return oslayer.UNKNOWN_PHRASE
 
@@ -902,8 +901,8 @@ def render_summary(plan):
 
     os_name = plan.get("os") or "unknown"
     os_labels = {"linux": "Linux (live, verified by Saint)",
-                 "windows": "Windows (simulated notes, not live-tested)",
-                 "macos": "macOS (simulated notes, not live-tested)"}
+                 "windows": "Windows (runnable commands built and unit-tested; live GPU benchmarks post-release)",
+                 "macos": "macOS (runnable commands built and unit-tested; live GPU benchmarks post-release)"}
     lines = [
         "saint-tuner ascend - Ascend Summary (Best of Saint for this machine)",
         "",
@@ -923,9 +922,9 @@ def render_summary(plan):
     ram_txt = ("%.1f GiB" % (float(ram_mb) / 1024.0)) if ram_mb else "unknown"
     lines.append("  GPU: %s | VRAM: %s | RAM: %s" % (machine.get("gpu_name") or "unknown GPU", vram_txt, ram_txt))
     if plan.get("os_confirmed", os_name in ("linux", "windows", "macos")):
-        lines.append("  OS differences: Linux uses CUDA/ROCm and separate VRAM + RAM; Windows uses WDDM paging and PowerShell/.exe (simulated); macOS uses Apple unified memory and Metal (simulated).")
+        lines.append("  OS differences: Linux uses CUDA/ROCm and separate VRAM + RAM; Windows uses WDDM paging and PowerShell/.exe; macOS uses Apple unified memory and Metal.")
     else:
-        lines.append("  OS support comparison: Linux is live-verified; Windows and macOS are simulated notes only, not this machine.")
+        lines.append("  OS support comparison: Linux is live-verified; runnable macOS and Windows commands are built and unit-tested, with live GPU benchmarks post-release.")
 
     lines.append("")
     lines.append("Model:")

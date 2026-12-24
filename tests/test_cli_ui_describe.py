@@ -40,8 +40,7 @@ EXPECTED_OS_LABEL = {
     "macos": "Detected OS: macOS on Apple Silicon",
     "unknown": "Detected OS: unknown",
 }
-SIMULATION_NOTE = ("Windows and macOS notes are simulated only, not tested "
-                   "on a real machine.")
+SIMULATION_NOTE = "Runnable macOS and Windows commands are built and unit-tested; live Mac/Windows GPU benchmarks are post-release."
 
 
 def menu_number(fid):

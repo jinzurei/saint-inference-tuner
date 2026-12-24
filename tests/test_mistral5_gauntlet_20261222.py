@@ -355,13 +355,13 @@ def test_part_b_menu_intro_wrapped_at_80_columns(monkeypatch):
     ui.render_simple = lambda plan: "Saint CLI UI - Simple view\nMock body"
     assert ui.run() == 0
     lines = out.getvalue().splitlines()
-    intro_lines = [l for l in lines if l.startswith(("Linux is verified live", "stay the default"))]
+    intro_lines = [l for l in lines if l.startswith(("Linux is verified live", "unit-tested", "default; every changes"))]
     assert len(intro_lines) >= 2
     for l in intro_lines:
         assert len(l) <= 80
     joined = " ".join(intro_lines)
     assert joined == (
-        "Linux is verified live; Windows and macOS are simulated. "
+        "Linux is verified live; runnable macOS and Windows commands are built and unit-tested, with live GPU benchmarks post-release. "
         "Stock weights stay the default; every changes output option is opt-in.")
     for l in lines:
         if l.startswith(("╔", "║", "╚")):

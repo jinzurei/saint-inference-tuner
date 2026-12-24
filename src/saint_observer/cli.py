@@ -352,8 +352,7 @@ Run saint or Saint on a terminal to open the interactive terminal menu (Auto-Asc
 Custom Build Studio via 'saint studio', and offline Import and Inspect via 'saint import').
 When stdin or stdout is not a terminal, bare saint prints this CLI help and exits.
 Multi-engine: Saint recommends and checks engines through the engine recommender, the
-engine catalog and the engine adapters, not only llama.cpp. Linux is verified live; Windows
-and macOS are simulated until after release, and Saint says so.
+engine catalog and the engine adapters, not only llama.cpp. Linux is verified live; runnable macOS and Windows commands are built and unit-tested, with live GPU benchmarks post-release, and Saint says so.
 Saint changes no engine setting without your explicit approval each time; every change is logged and reversible.
 The observer, check and report never send inference requests and never reconfigure or restart the engine;
 the observer and check read only the engine's read-only HTTP endpoints (/health, /slots, /metrics) and local
@@ -2106,6 +2105,12 @@ def build_parser(prog=None):
                     help="with --check-updates, bypass the 6 hour cache")
     en.add_argument("--timeout", type=float, default=5.0, metavar="SECONDS",
                     help="per-request timeout with --check-updates (default: 5.0)")
+    en.add_argument("--launch-commands", action="store_true",
+                    help="print runnable launch commands from the engine adapter registry")
+    en.add_argument("--model", default=None, metavar="PATH",
+                    help="model path (optional) for --launch-commands")
+    en.add_argument("--engine", default=None, metavar="NAME",
+                    help="restrict --launch-commands to one canonical engine")
 
     ad = sp.add_parser(
         "ascend",
@@ -2122,7 +2127,7 @@ def build_parser(prog=None):
                      "Apply? y/N saves a profile, timestamped backups and an OS-appropriate "
                      "launcher script with undo instructions, an installed engine can be "
                      "offered a separate Launch now? y/N prompt. Windows and macOS are "
-                     "simulated; Linux is live. Unknown OS prints exactly: Saint could not "
+                     "runnable macOS and Windows commands are built and unit-tested, with live GPU benchmarks post-release; Linux is live. Unknown OS prints exactly: Saint could not "
                      "confirm support on this machine, so it will not recommend this."),
         epilog=_ex(ASCEND_EXAMPLES, prog), formatter_class=_Fmt)
     ad.add_argument("--model", metavar="PATH", default=None,
@@ -2194,7 +2199,7 @@ def build_parser(prog=None):
                      "catalog. Redraws VRAM fit, RAM/SSD spill and context-cliff tradeoff bars. "
                      "Exports deterministic JSON manifests with SHA-256 spec digests and offline "
                      "SAINT1 codes that omit hardware specs, paths, usernames and hostnames by "
-                     "default. Linux is live-verified; Windows and macOS are simulated; unknown "
+                     "default. Linux is live-verified; runnable macOS and Windows commands are built and unit-tested, with live GPU benchmarks post-release; unknown "
                      "OS prints: Saint could not confirm support on this machine, so it will "
                      "not recommend this."),
         epilog=_ex(STUDIO_EXAMPLES, prog), formatter_class=_Fmt)
@@ -3077,24 +3082,98 @@ def _main(argv=None):
     if cmd == "engines":
         from . import oslayer
         sensor = oslayer.detect()
+        if getattr(a, "launch_commands", False):
+            from . import engine_exec
+            model = getattr(a, "model", None)
+            engine_name = getattr(a, "engine", None)
+            try:
+                active = engine_exec.active_engines_dict_safe()
+                if engine_name:
+                    canon = engine_exec.canonical_engine_name_strict(engine_name)
+                    launch = engine_exec.build_launch(canon, model=model, sensor=sensor)
+                    if a.json:
+                        out = dict(launch)
+                        if active is not None:
+                            out["active_engines"] = active
+                        print(json.dumps(out, indent=2))
+                    else:
+                        if engine_exec.active_engines_prefix_text():
+                            sys.stdout.write(engine_exec.active_engines_prefix_text())
+                        if engine_exec.active_engine_first_line(active, engine_name):
+                            sys.stdout.write(engine_exec.active_engine_first_line(active, engine_name))
+                        print(engine_exec.render_launch_text(
+                                launch, heading="Runnable launch commands"))
+                        if engine_exec.strata_shown_in_launch_set(None, engine_name):
+                            ctx = getattr(a, "context", None) or 131072
+                            ctx_default = getattr(a, "context", None) is None
+                            if engine_exec.strata_guard_lines(
+                                engine_exec.sensor_vram_mib(sensor),
+                                ctx,
+                                sensor.get("os"),
+                                ctx_default,
+                                False):
+                                sys.stdout.write(engine_exec.strata_guard_lines(
+                                    engine_exec.sensor_vram_mib(sensor),
+                                    ctx,
+                                    sensor.get("os"),
+                                    ctx_default,
+                                    False))
+                    return 0
+                else:
+                    lset = engine_exec.platform_launch_set(sensor=sensor, model=model)
+                    if a.json:
+                        out = dict(lset)
+                        if active is not None:
+                            out["active_engines"] = active
+                        print(json.dumps(out, indent=2))
+                    else:
+                        if engine_exec.active_engines_prefix_text():
+                            sys.stdout.write(engine_exec.active_engines_prefix_text())
+                        if engine_exec.active_engine_first_line(active, engine_name):
+                            sys.stdout.write(engine_exec.active_engine_first_line(active, engine_name))
+                        print(engine_exec.render_platform_set_text(lset))
+                        if engine_exec.strata_shown_in_launch_set(lset, engine_name):
+                            ctx = getattr(a, "context", None) or 131072
+                            ctx_default = getattr(a, "context", None) is None
+                            if engine_exec.strata_guard_lines(
+                                engine_exec.sensor_vram_mib(sensor),
+                                ctx,
+                                sensor.get("os"),
+                                ctx_default,
+                                False):
+                                sys.stdout.write(engine_exec.strata_guard_lines(
+                                    engine_exec.sensor_vram_mib(sensor),
+                                    ctx,
+                                    sensor.get("os"),
+                                    ctx_default,
+                                    False))
+            except ValueError as exc:
+                print("error: %s" % exc, file=sys.stderr)
+                return 2
+            return 0
         if getattr(a, "check_updates", False):
             from . import engine_updates
             return engine_updates.cmd(a, os_sensor=sensor)
         from .engines import catalog as engine_catalog
+        from . import engine_exec
         names = [row["name"] for row in engine_catalog.CATALOG]
         os_summary = [
             oslayer.detected_os_phrase(sensor),
-            "OS framing: Linux live-verified; Windows and macOS are simulated.",
+            "OS framing: Linux live-verified; runnable macOS and Windows commands are built and unit-tested, with live GPU benchmarks post-release.",
         ]
+        active = engine_exec.active_engines_dict_safe()
         if a.json:
-            print(json.dumps({
+            out = {
                 "advice": "offline engine name list; pass --check-updates to check upstream releases",
                 "count": len(names),
                 "engines": names,
                 "os_summary": os_summary,
                 "os_notes": [oslayer.detected_os_phrase(sensor)]
                 + list(oslayer.engine_notes(sensor)),
-            }, indent=2))
+            }
+            if active is not None:
+                out["active_engines"] = active
+            print(json.dumps(out, indent=2))
             return 0
         import textwrap
         try:
@@ -3102,6 +3181,10 @@ def _main(argv=None):
             cols = max(40, min(int(shutil.get_terminal_size((80, 24)).columns), 100))
         except Exception:
             cols = 80
+        if engine_exec.active_engines_prefix_text():
+            sys.stdout.write(engine_exec.active_engines_prefix_text())
+        if engine_exec.active_engine_first_line(active, None):
+            sys.stdout.write(engine_exec.active_engine_first_line(active, None))
         print("Engines (%d catalog rows, advice only; offline list, no network used):"
               % len(names))
         for line in os_summary:

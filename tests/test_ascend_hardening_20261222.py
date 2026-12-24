@@ -224,8 +224,8 @@ def test_memory_cap_threads_saved_setting_into_scoped_launch_and_script(monkeypa
 
     win_note = ascend_summary.memory_cap_note({"os": "windows", "memory_cap": {"cap_gib": 17.5}})
     mac_note = ascend_summary.memory_cap_note({"os": "macos", "memory_cap": {"cap_gib": 17.5}})
-    assert "Simulated" in win_note and "Job Object" in win_note
-    assert "Simulated" in mac_note and "unified memory" in mac_note
+    assert "unit-tested" in win_note and "Job Object" in win_note
+    assert "unit-tested" in mac_note and "unified memory" in mac_note
     assert ascend_summary.scoped_argv_for({"os": "windows", "memory_cap": {"cap_gib": 17.5}}, ["a"]) == ["a"]
 
 
