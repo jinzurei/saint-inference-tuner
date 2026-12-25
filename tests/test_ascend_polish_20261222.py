@@ -31,10 +31,7 @@ from saint_observer import (  # noqa: E402
     memory_cap, oslayer, speed_levers, visual_assets, web_ui,
 )
 
-try:
-    import tomllib
-except ImportError:  # Python 3.9 compatibility path
-    tomllib = None
+import toml_compat as tomllib
 
 MIB = 1024 * 1024
 GIB = 1024 * MIB
@@ -315,7 +312,6 @@ def test_saint_ascend_subcommand_tty_shows_celtic_bar(fake_machine):
 # ---------------------------------------------------------------------------
 
 def test_pyproject_has_saint_and_capital_saint_scripts():
-    assert tomllib is not None
     root = Path(SRC).parent / "pyproject.toml"
     with open(str(root), "rb") as fh:
         data = tomllib.load(fh)

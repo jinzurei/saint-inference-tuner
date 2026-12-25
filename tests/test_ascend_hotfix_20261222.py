@@ -107,7 +107,9 @@ def test_json_outputs_are_single_valid_documents(capsys):
 
 
 def test_moe_ngl99_n_cpu_moe_roundtrip_no_false_oom():
-    hw = sp.local_hardware_summary()
+    hw = sp.local_hardware_summary({
+        "vram_gib": 16.0, "ram_gib": 32.0,
+        "gpu_name": "NVIDIA GeForce RTX 5060 Ti", "os_name": "linux"})
     p = sp.default_share_profile(hw)
     p.update({"gpu_layers": 99, "cpu_layers": 14, "model_layers": 40, "expert_gib": 10.0, "nonexpert_gib": 1.0})
     code = sp.encode_profile(p, include_hardware_specs=True, hardware=hw)

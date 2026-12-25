@@ -21,9 +21,13 @@ from saint_observer import cli, cli_ui, oslayer, spec_run_cli  # noqa: E402
 
 @pytest.fixture
 def persistent_dir():
-    root = tempfile.mkdtemp(
-        prefix="saint-spec-run-test-",
-        dir=os.environ.get("TMPDIR"))
+    # saint-spec refuses result paths under /tmp. Keep this module's scratch
+    # outside /tmp even when the suite TMPDIR is the usual system temp folder.
+    base = os.environ.get("SAINT_SPEC_RUN_TEST_ROOT")
+    if not base:
+        base = os.path.join(os.path.expanduser("~"), ".cache", "saint-spec-run-tests")
+    os.makedirs(base, exist_ok=True)
+    root = tempfile.mkdtemp(prefix="saint-spec-run-test-", dir=base)
     print("PERSISTENT_SPEC_RUN_TEST_PATH=%s" % root,
           file=sys.stderr, flush=True)
     return root

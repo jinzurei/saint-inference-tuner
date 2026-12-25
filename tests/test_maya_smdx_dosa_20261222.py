@@ -183,6 +183,8 @@ class TestDosaPlusPlusAdvice:
 
 class TestMayaRecommenderIntegration:
     def test_mistral5_spec_fixture_triggers_maya_and_spill_caveat(self):
+        if not os.path.isdir(SPEC_MODELS):
+            pytest.skip("Mistral 5 spec fixtures not present")
         files = sorted(f for f in os.listdir(SPEC_MODELS) if f.endswith(".gguf"))
         assert files, "expected Mistral 5 spec fixtures on disk"
         path = os.path.join(SPEC_MODELS, files[0])

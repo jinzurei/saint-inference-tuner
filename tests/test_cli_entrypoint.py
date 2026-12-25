@@ -8,12 +8,15 @@ python -m invocations keep the existing help/exit behavior.
 """
 import os
 import sys
-import tomllib
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SRC = os.path.join(os.path.dirname(HERE), "src")
+sys.path.insert(0, SRC)
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
 
 import pytest
-
-SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src")
-sys.path.insert(0, SRC)
+import toml_compat as tomllib
 
 from saint_observer import cli
 
