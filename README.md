@@ -4,8 +4,9 @@
 
 > Saint watches your local engine, recognizes when it is in a regime where a measured setting helps, and, only with your approval, applies that setting and checks that the output is unchanged.
 
-To our knowledge, Saint is the first automatic, regime-aware, quality-gated tuning layer for local inference (as of December 2026).
-Saint is more than that: the multi-engine, multi-OS tool that gives anyone the chance to run local AI, and we will keep building on it. Saint recommends and checks engines through its engine recommender, engine catalog and engine adapters, not llama.cpp alone, and the detected OS, Windows and macOS simulation, and unknown-OS refusal are shown for every feature. Linux is verified live; Windows and macOS are simulated until after release.
+To our knowledge, Saint is the first automatic, regime-aware, quality-gated tuning layer for local inference (as of early September 2026).
+To our knowledge, Saint is also the first tool to turn a local AI build into an offline shareable build card: a checksummed SAINT1 offline build code, a scannable QR code, and a user-named 1200x1200 LED PNG share card, with privacy-first opt-in hardware specs and anti-nuke import checks.
+Saint is more than that: the multi-engine, multi-OS tool that gives anyone the chance to run local AI, and we will keep building on it. Saint recommends and checks engines through its engine recommender, engine catalog and engine adapters, not llama.cpp alone, and the detected OS, the macOS and Windows command notes, and unknown-OS refusal are shown for every feature. Linux is verified live on real hardware; macOS and Windows ship runnable, unit-tested native commands (with live Mac and Windows GPU benchmarks coming post-release).
 
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25031686.svg)](https://doi.org/10.5281/zenodo.25031686)
 
@@ -13,13 +14,13 @@ Saint is more than that: the multi-engine, multi-OS tool that gives anyone the c
 
 *Decode speed on the author's machine under memory limits, direct I/O vs mmap forced off. Saint checks whether your engine's log shows the measured regime and, with your approval, applies it and checks that output is unchanged.*
 
-**Status:** v0.2.0 ships the multi-engine, multi-OS tool: the observer, the engine recommender and the engine catalog, plus one approval-gated setting (`saint-tuner apply`). Saint changes no engine setting without your explicit approval each time; every change is logged and reversible. Linux is verified live; Windows and macOS are simulated until after release. The trust ladder: observer, then approval-gated apply of one evidence-backed setting (both in v0.2.0), then advisor, then controller.
+**Status:** v0.2.0 ("The Ascend Update") is the multi-engine, multi-OS, terminal-native local AI tuner (no web UI): one-command `saint ascend`, the interactive terminal Custom Build Studio (`saint studio`), runnable launch commands across 6 engines, and offline build sharing with `saint share`. It builds on the observer, the engine recommender and the engine catalog, plus one approval-gated setting (`saint-tuner apply`). Saint changes no engine setting without your explicit approval each time; every change is logged and reversible. Linux is verified live on real hardware; macOS and Windows ship runnable, unit-tested native commands (with live Mac and Windows GPU benchmarks coming post-release). The trust ladder: observer, then approval-gated apply of one evidence-backed setting (both in v0.2.0), then advisor, then controller.
 
 **Jump to:** [Quickstart](#quickstart) | [How it works](docs/HOW_IT_WORKS.md) | [Safety](docs/SAFETY.md) | [Privacy](docs/PRIVACY.md) | [Cost](#what-it-costs-to-run) | [Compatibility](#compatibility) | [Limits](#limits) | [Contributing](#contributing)
 
 **Help wanted:** Saint has been measured on one machine. If you run it on yours, [share what you saw](https://github.com/jinzurei/saint-inference-tuner/discussions/1). See [Contributing](#contributing) and [CONTRIBUTING.md](CONTRIBUTING.md) for the other ways to help.
 
-Package / repo slug: `saint-inference-tuner`. Command: `saint-tuner` (the command `saint-observer` is kept as an alias).
+Package / repo slug: `saint-inference-tuner`. Commands: `saint` and `Saint`, alongside `saint-tuner` (the command `saint-observer` is kept as an alias).
 
 ## Abstract
 
@@ -28,6 +29,18 @@ Local AI is incredible, but for many people it has a major issue: a skill gap ca
 Mixture-of-experts (MoE) models make large language models practical on small GPUs by keeping most of their experts in host memory. How those experts are then read decides how fast the model decodes, and the best setting depends on the regime the machine is in: how much memory is free, what else is running, how long the prompt is. Saint is a small tool that watches a local engine (a llama.cpp `llama-server` or a compatible server, or any engine the engine catalog and adapters cover), labels the regime, and can apply one evidence-backed setting, but only after you type y on your terminal, and only after it has checked that the engine's output is identical before and after.
 
 The evidence behind that setting is a controlled comparison on one machine: across three quantizations of one MoE model and 12 memory-capped conditions (75 paired runs), direct I/O reads for the MoE expert cache decoded faster than the default memory-mapped path in every pair, at 5.08 to 13.66 tokens per second against 1.08 to 4.30. Those numbers come from one machine. The tool is model-agnostic: it works with whatever model your llama.cpp-compatible server runs.
+
+The Ascend Update adds the v0.2.0 kit on top of that:
+
+- **One command, and a terminal studio.** `saint ascend` scans this machine and prints a ranked upgrade plan. The interactive terminal Custom Build Studio (`saint studio`) lets you shape a build yourself, in the terminal.
+- **Six engines.** Saint prints runnable launch commands for llama.cpp, ik_llama.cpp, mlx_lm, vllm, sglang and strata, with native command forms for Linux, macOS and Windows. For strata on a 16 GB class GPU at long context, it adds the `GLIMMER_PREFILL_CHUNK` long-context prefill guard.
+- **Offline build sharing.** `saint share` packs a build into a checksummed `SAINT1` code, with `--qr` for a terminal QR code, `--json` for JSON with the code and a QR SVG, and `--card` for a zero-dependency 1200x1200 LED PNG share card. `--card-title` names your build on the card, and `--card-out` picks the output path and refuses to overwrite an existing file. Hardware specs stay out unless you opt in with `--include-hardware`, and paths, usernames and hostnames are never included. `saint import` inspects a code offline with strict anti-nuke checks and never applies or launches anything on its own.
+
+**Tested on:** Laplace, v0.2.0, a Qwen4-35B-A3B MoE model on llama.cpp b12977, 18 runs: stock 65.09 tok/s decode, 1,004.5 tok/s long-prompt prefill and 10.38 GiB RSS; with the Saint stacked stock-weight build, 69.77 tok/s decode, 1,121.3 tok/s prefill and 7.23 GiB RSS (-30.3% RAM). The opt-in `-ub 1024` setting, which changes output, reached 1,446.6 tok/s prefill (+44%).
+
+**Tested on:** Laplace, v0.2.0, a Qwen3-8B dense model on llama-server b12728, 18 runs: stock 80.78 tok/s with 11.04 GiB peak VRAM at 40,960 context; with the Studio build `-c 4096 -ngl 99 -lm auto -ctk f16 -ctv f16`, 80.75 tok/s with 5.94 GiB peak VRAM (-46.2%, 5.10 GiB freed, 18/18 token-exact).
+
+These v0.2.0 numbers sit alongside the v0.1.0 direct-I/O MoE proof below (12 of 12 conditions, 75 of 75 pairs). Like those, they come from one machine.
 
 ## The problem
 
@@ -55,7 +68,7 @@ The observer, `check` and `report` never send inference. Only `saint-tuner apply
 
 `saint-tuner ascend` is the single-command, full read-only upgrade scanner for this machine. One run collects every upgrade check: the OS, model discovery, memory, CPU topology, the engine catalog and engine recommendation, the upgrade stack, speed levers, idle hardware (iGPU, NPU, Optane, second GPU), autofit, bandwidth pools, cold experts, the CUDA runtime, prompt cache, and the roofline. It also lists the opt-in gpu-unlock and the output-changing hints. It never installs, downloads, starts, applies or edits anything.
 
-It prints a ranked plan in three sections: stock-weight (lossless) upgrades, opt-in "changes output" upgrades, and opt-in at-your-own-risk hardware upgrades. Hardware upgrades come with a warning, a fallback and a note that applying needs explicit yes per GPU and per part; wording on every line removes no legal liability. Linux is verified live; Windows and macOS are simulated until after release. When the OS is unknown, Saint prints exactly: "Saint could not confirm support on this machine, so it will not recommend this."
+It prints a ranked plan in three sections: stock-weight (lossless) upgrades, opt-in "changes output" upgrades, and opt-in at-your-own-risk hardware upgrades. Hardware upgrades come with a warning, a fallback and a note that applying needs explicit yes per GPU and per part; wording on every line removes no legal liability. Linux is verified live on real hardware; macOS and Windows ship runnable, unit-tested native commands (with live Mac and Windows GPU benchmarks coming post-release). When the OS is unknown, Saint prints exactly: "Saint could not confirm support on this machine, so it will not recommend this."
 
 ```sh
 saint-tuner ascend                                  # one read-only run
@@ -121,7 +134,7 @@ How to read this:
 
 ## Quickstart
 
-Requirements: Linux (verified live). Windows and macOS are simulated until after release. Python 3.9+, standard library only. The test suite is run on Python 3.9, 3.12 and 3.14. GPU is optional: `nvidia-smi` is queried only with `--gpu`. Any model a compatible server runs, dense or MoE.
+Requirements: Linux (verified live on real hardware). macOS and Windows ship runnable, unit-tested native commands (with live Mac and Windows GPU benchmarks coming post-release). Python 3.9+, standard library only. The test suite is run on Python 3.9, 3.12 and 3.14. GPU is optional: `nvidia-smi` is queried only with `--gpu`. Any model a compatible server runs, dense or MoE.
 
 ```sh
 python3 -m venv .venv

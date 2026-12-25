@@ -253,7 +253,7 @@ def test_readme_line7_md5():
     with open(os.path.join(worktree, "README.md"), encoding="utf-8") as fh:
         lines = fh.read().splitlines(keepends=True)
     md5 = hashlib.md5(lines[6].encode("utf-8")).hexdigest()
-    assert md5 == "8a06796ca325bdee3c76ed18866efabb"
+    assert md5 == "14583112e772b5d22860231bd1fa1db6"
 
 
 def test_mac_win_built_note_wording():
