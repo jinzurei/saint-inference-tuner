@@ -28,7 +28,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 def new_logged_tempdir(prefix):
     path = tempfile.mkdtemp(prefix=prefix, dir=os.environ["TMPDIR"])
-    with open(os.path.join(ROOT, ".scratch-temp-paths.log"), "a",
+    with open(os.path.join(ROOT, "docs", "notes", "scratch", ".scratch-temp-paths.log"), "a",
               encoding="utf-8") as log:
         log.write(path + "\n")
     return path

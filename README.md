@@ -220,6 +220,7 @@ with a date. See [CONTRIBUTING.md](CONTRIBUTING.md).
 - Confirm the chart images were made from the current data and settings: `make figures-check` (standard library only). `make figures` regenerates them and needs matplotlib, an optional extra: `pip install .[figures]`.
 - Run the test suite: `python3 -m unittest discover -s tests`
 - The chart data is `figures/data/crossover.csv` (source notes in `figures/data/SOURCE.txt`). It is the set of published numbers from the comment on llama.cpp pull request 33698.
+- Repository layout: package source is in `src/`, tests in `tests/`, user docs in `docs/`, campaign notes in [`docs/notes/`](docs/notes/README.md), benchmarks in `bench/`, retained campaign measurements in [`bench/campaigns/`](bench/campaigns/README.md), figures in `figures/`, and banner art in `assets/`.
 
 ## Share your results
 

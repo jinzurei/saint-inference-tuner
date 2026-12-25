@@ -44,7 +44,7 @@ def _write_fixture(path):
 class WeightAuditTests(unittest.TestCase):
     def test_header_tensor_sizes_are_reported_without_changing_file(self):
         scratch = tempfile.mkdtemp(prefix="saint-weight-audit-", dir=os.environ["TMPDIR"])
-        with (ROOT / ".weight-audit-scratch.log").open("a", encoding="utf-8") as log:
+        with (ROOT / "docs" / "notes" / "scratch" / ".weight-audit-scratch.log").open("a", encoding="utf-8") as log:
             log.write(scratch + "\n")
         model = Path(scratch) / "tiny.gguf"
         _write_fixture(model)
@@ -103,7 +103,7 @@ class WeightAuditTests(unittest.TestCase):
 
     def test_unreadable_or_invalid_file_returns_error(self):
         scratch = tempfile.mkdtemp(prefix="saint-weight-audit-invalid-", dir=os.environ["TMPDIR"])
-        with (ROOT / ".weight-audit-scratch.log").open("a", encoding="utf-8") as log:
+        with (ROOT / "docs" / "notes" / "scratch" / ".weight-audit-scratch.log").open("a", encoding="utf-8") as log:
             log.write(scratch + "\n")
         model = Path(scratch) / "not-gguf.bin"
         model.write_bytes(b"not a GGUF file")

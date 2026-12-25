@@ -8,7 +8,7 @@ rates measured over a recent window of samples:
 - ttft_s: optional latency; used only to judge whether a warning fired earlier
   than the slowdown itself, never as the trigger.
 
-The DEFAULT detector (since Dec 16 2026, CLIFF-DEFAULT-20261216-0742.md) is the
+The DEFAULT detector (since Dec 16 2026, docs/notes/CLIFF-DEFAULT-20261216-0742.md) is the
 latched combined-rate rule (CliffWarn): warn when the zram fill rate is at least
 DEFAULT_ZRAM_RATE_MIN AND the page cache drain rate is at least
 DEFAULT_DRAIN_RATE_MIN over the last DEFAULT_W samples, and keep the warning
@@ -25,14 +25,14 @@ sessions only (zero false alarms there, no firing in the signal-less cr0
 sessions) and verified on the 8 heavy sessions held out of tuning. Lower
 combined floors and an extreme-alone escape hatch (either rate at 3x its floor)
 were measured to fire on zram jitter and drain noise in those signal-less cr0
-sessions, so they were rejected; see cliff-default-20261216-0742/.
+sessions, so they were rejected; see bench/campaigns/cliff-default-20261216-0742/.
 
 The previous default (the instantaneous 100/50 MiB/s approach-rate rule, 2 of 80
 episodes warned early) is kept unchanged as warn_classic()/replay_classic() for
 comparison. The experimental latched variant from cliff32 (LatchedCliffWarn,
 replay_latched, cliff-replay --experimental-latched) with slightly higher floors
 (15/10 MiB/s) is kept as an opt-in, labeled alternative; see
-CLIFF32-20261215-2249.md. It is never the default.
+docs/notes/CLIFF32-20261215-2249.md. It is never the default.
 
 The zram level thresholds (green/amber/red on used bytes) stay as they are; this
 module adds a flag plus its lead time next to them. It never changes config,
@@ -53,10 +53,10 @@ FA_RATE_PER_24H = 1.0            # at most 1 false alarm per 24 h of samples
 TTFT_JUMP_FACTOR = 2.0           # a slowdown episode is a ttft jump of at least 2x
 
 # Default detector floors (cliff-default-20261216-0742, Dec 16 2026); see the
-# module docstring and CLIFF-DEFAULT-20261216-0742.md. Grid-searched on the 12
+# module docstring and docs/notes/CLIFF-DEFAULT-20261216-0742.md. Grid-searched on the 12
 # derived prefix sessions of the Dec 5 2026 crexp replay logs, requiring zero
 # false alarms and no firing in the signal-less cr0 sessions; verified on the 8
-# heavy sessions held out of tuning (cliff-default-20261216-0742/honest_default.txt).
+# heavy sessions held out of tuning (bench/campaigns/cliff-default-20261216-0742/honest_default.txt).
 DEFAULT_W = 5
 DEFAULT_ZRAM_RATE_MIN = 10 * MIB     # zram fill rate floor (combined rule)
 DEFAULT_DRAIN_RATE_MIN = 5 * MIB     # page cache drain rate floor (combined rule)
@@ -68,7 +68,7 @@ CLASSIC_DRAIN_RATE_MIN = 50 * MIB
 
 # Experimental latched detector (cliff32, Dec 15 2026). Tuned on the 12 derived
 # prefix sessions of the Dec 5 2026 crexp replay logs and evaluated on the 8 heavy
-# sessions held out of tuning; see CLIFF32-20261215-2249.md. It is opt-in, labeled
+# sessions held out of tuning; see docs/notes/CLIFF32-20261215-2249.md. It is opt-in, labeled
 # experimental, and never the default; the module-level warn() above is the default.
 LATCHED_ZRAM_RATE_MIN = 15 * MIB   # zram fill rate floor (combined rule)
 LATCHED_DRAIN_RATE_MIN = 10 * MIB  # page cache drain rate floor (combined rule)
@@ -179,7 +179,7 @@ class CliffWarn:
 
     The floors are tuned on the derived prefix sessions of the Dec 5 2026 crexp
     replay logs and verified on the heavy sessions held out of tuning
-    (CLIFF-DEFAULT-20261216-0742.md). Requiring both rates together is what keeps
+    (docs/notes/CLIFF-DEFAULT-20261216-0742.md). Requiring both rates together is what keeps
     it silent where the zram pool is pinned and only the cache churns.
 
     Like every detector here, the rates need timestamps: samples without them
@@ -232,7 +232,7 @@ class LatchedCliffWarn(CliffWarn):
     (15/10 MiB/s instead of 10/5). On the Dec 5 2026 crexp replay logs it warned
     early on 13 of 32 train and 23 of 48 held-out episodes with 0 false alarms.
     Tuned on the derived prefix sessions and evaluated on the heavy sessions held
-    out of tuning (CLIFF32-20261215-2249.md). Kept as an opt-in, labeled
+    out of tuning (docs/notes/CLIFF32-20261215-2249.md). Kept as an opt-in, labeled
     experimental alternative via cliff-replay --experimental-latched; it is never
     the default. The floors are log specific; never enable without the user's
     opt-in.
@@ -252,7 +252,7 @@ def warn_classic(samples, w=5, zram_rate_min=CLASSIC_ZRAM_RATE_MIN,
     is extreme (more than 3x the minimum); both together warn at the minimums.
     Its floors sit about an order of magnitude above the pre-episode rates in the
     crexp replay logs and its window falls back within seconds, so it warned
-    early on only 2 of 80 episodes; see CLIFF-DEFAULT-20261216-0742.md."""
+    early on only 2 of 80 episodes; see docs/notes/CLIFF-DEFAULT-20261216-0742.md."""
     norm = normalize(samples) if samples and not isinstance(samples[0], tuple) else samples
     if not norm:
         return {"warn": False, "zram_rate_bps": None, "drain_rate_bps": None}
@@ -573,7 +573,7 @@ def cmd_cliff_replay(a, os_sensor=None):
     else:
         print("cliff replay of %s" % path)
         _print_replay_block("default detector (latched combined-rate rule; see "
-                            "CLIFF-DEFAULT-20261216-0742.md)", res)
+                            "docs/notes/CLIFF-DEFAULT-20261216-0742.md)", res)
         print("verdict: %s" % ("keep the approach-rate warning" if res["kept"] else "do not keep it"))
         for r in res["reasons"]:
             print("  - %s" % r)
@@ -583,7 +583,7 @@ def cmd_cliff_replay(a, os_sensor=None):
             print("  - %s" % r)
         if res2 is not None:
             _print_replay_block("experimental latched detector (opt-in; cliff32 floors, "
-                                "see CLIFF32-20261215-2249.md)", res2)
+                                "see docs/notes/CLIFF32-20261215-2249.md)", res2)
             print("verdict (experimental): %s" % ("keep" if res2["kept"] else "do not keep"))
             for r in res2["reasons"]:
                 print("  - %s" % r)

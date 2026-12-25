@@ -83,7 +83,7 @@ def observer_args(**kw):
 
 TEMP_LOG = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-    "crossos-temp-dirs-20261215-1349.log",
+    "docs", "notes", "scratch", "crossos-temp-dirs-20261215-1349.log",
 )
 
 

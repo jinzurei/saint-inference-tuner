@@ -21,7 +21,7 @@ sys.path.insert(0, SRC)
 
 from saint_observer import apply_portable, oslayer, typed_ahead as ta
 
-TMP_LOG = os.path.join(ROOT, "scratch-tmp-dirs.log")
+TMP_LOG = os.path.join(ROOT, "docs", "notes", "scratch", "scratch-tmp-dirs.log")
 KEY, MOUSE, FOCUS = ta.KEY_EVENT, ta.MOUSE_EVENT, ta.FOCUS_EVENT
 WINDOW_SIZE, MENU = ta.WINDOW_BUFFER_SIZE_EVENT, ta.MENU_EVENT
 
