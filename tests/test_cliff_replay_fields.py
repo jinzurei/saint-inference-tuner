@@ -5,7 +5,7 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = os.path.join(
-    ROOT, "p32-cliff-acceptance-20261215-153252", "flatten_crexp.py"
+    ROOT, "bench", "campaigns", "p32-cliff-acceptance-20261215-153252", "flatten_crexp.py"
 )
 SPEC = importlib.util.spec_from_file_location("flatten_crexp", SCRIPT)
 flatten_crexp = importlib.util.module_from_spec(SPEC)

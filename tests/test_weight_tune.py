@@ -44,7 +44,7 @@ def _write_fixture(path):
 
 def _scratch(prefix):
     path = tempfile.mkdtemp(prefix=prefix, dir=os.environ["TMPDIR"])
-    with (ROOT / ".weight-tune-scratch.log").open("a", encoding="utf-8") as log:
+    with (ROOT / "docs" / "notes" / "scratch" / ".weight-tune-scratch.log").open("a", encoding="utf-8") as log:
         log.write(path + "\n")
     return Path(path)
 

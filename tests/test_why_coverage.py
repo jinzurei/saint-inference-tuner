@@ -22,7 +22,7 @@ from saint_observer import cli, cli_ui, oslayer, why_coverage  # noqa: E402
 
 class WhyCoverageTests(unittest.TestCase):
     def test_inventory_report_ids_match_the_explanation_registry(self):
-        report_path = Path(HERE).parent / "WHY-COVERAGE-20261216-1047.md"
+        report_path = Path(HERE).parent / "docs" / "notes" / "WHY-COVERAGE-20261216-1047.md"
         report = report_path.read_text(encoding="utf-8")
         section = report.split("Canonical feature IDs used by the coverage test:",
                                1)[1].split("## Part 2", 1)[0]
@@ -30,7 +30,7 @@ class WhyCoverageTests(unittest.TestCase):
         self.assertEqual(listed, set(why_coverage.WHY_COVERAGE))
 
     def test_final_audit_marks_each_feature_pass_for_every_criterion(self):
-        report_path = Path(HERE).parent / "WHY-COVERAGE-20261216-1047.md"
+        report_path = Path(HERE).parent / "docs" / "notes" / "WHY-COVERAGE-20261216-1047.md"
         report = report_path.read_text(encoding="utf-8")
         section = report.split("## Final audit", 1)[1].split(
             "## Part 4", 1)[0]

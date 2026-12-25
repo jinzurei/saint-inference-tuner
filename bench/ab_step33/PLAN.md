@@ -5,7 +5,7 @@ Status: protocol and guarded runner updated Dec 15 2026. Results are in
 
 ## What step 33 is
 
-From UPDATE-2-NOTES.md, the checklist line under "Looped models":
+From docs/notes/UPDATE-2-NOTES.md, the checklist line under "Looped models":
 "[~] 33 looped-model storage A/B". It is the measurement behind plan item 15
 ("Test storage behavior with warm reused experts"). An earlier shell draft lives at
 bench/looped_mmap_dio/run_ab.sh; the runner here (bench/ab_step33/run_ab.py) is

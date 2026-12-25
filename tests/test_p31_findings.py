@@ -240,7 +240,7 @@ class TestWebUiAdviceRows(unittest.TestCase):
 class TestReleaseNotes(unittest.TestCase):
     def test_p31_section(self):
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        with open(os.path.join(root, "RELEASE-NOTES-UPDATE-2.md"),
+        with open(os.path.join(root, "docs", "notes", "RELEASE-NOTES-UPDATE-2.md"),
                   encoding="utf-8") as f:
             text = f.read()
         self.assertIn("Basalt support and better hardware detection",

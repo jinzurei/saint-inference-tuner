@@ -50,6 +50,26 @@ The project is checked with ruff 0.17.6 using its default rule set plus the sett
 
 Figure-touching pull requests must run `make figures-check` locally, because CI skips the figure checks.
 
+## Repository layout
+
+The GitHub root keeps the standard project files (`README.md`, `LICENSE`, `NOTICE`, `CHANGELOG.md`, `CONTRIBUTING.md`, `Makefile`, `pyproject.toml`, `.gitignore`). Code and records live in folders:
+
+- `src/`: the `saint_observer` package
+- `tests/`: the unittest suite
+- `docs/`: user documentation
+- `docs/notes/`: retained campaign notes, audits, and progress logs
+- `bench/`: benchmark scripts and recorded runs
+- `bench/campaigns/`: retained campaign measurement folders
+- `bench/checks/`: retained live-check scripts
+- `evidence/`: the crossover evidence bundle
+- `figures/`: charts and the scripts that regenerate them
+- `assets/`: banner and preview images
+- `engine/`: the saint-spec C++ sources
+- `bin/`: helper scripts
+- `profiles/`: example profile data
+
+Nothing in those folders is removed when the layout is cleaned up: files are moved, and history stays with them.
+
 ## Licensing
 
 By contributing, you agree that your contribution is licensed under the Apache License 2.0. See LICENSE.

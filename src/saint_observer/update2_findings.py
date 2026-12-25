@@ -1941,7 +1941,7 @@ BOUNDED_OPEN_EVIDENCE = [
             "claimed."
         ),
         "not_claimed": "not a completed general identity claim; not a speedup claim",
-        "source": "SPEC7-20261215-2051.md",
+        "source": "docs/notes/SPEC7-20261215-2051.md",
     },
     {
         "id": "33-looped-storage-ab",
@@ -1953,7 +1953,7 @@ BOUNDED_OPEN_EVIDENCE = [
             "the speed result was inconclusive."
         ),
         "not_claimed": "not a speed win",
-        "source": "AB33-20261215-2033.md",
+        "source": "docs/notes/AB33-20261215-2033.md",
     },
     {
         "id": "35-buckwell-adapter",
@@ -1966,7 +1966,7 @@ BOUNDED_OPEN_EVIDENCE = [
             "claim."
         ),
         "not_claimed": "not a speed claim; not an identity claim",
-        "source": "BUCKWELL-LIVE-20261215-2024.md",
+        "source": "docs/notes/BUCKWELL-LIVE-20261215-2024.md",
     },
     {
         "id": "roadmap-bounded-gaps",
@@ -1986,7 +1986,7 @@ BOUNDED_OPEN_EVIDENCE = [
             "integration."
         ),
         "not_claimed": "not a speedup claim; not a llama.cpp ternary integration; not engine runtime pooling",
-        "source": "ROADMAP-GAP-20261215-2239.md",
+        "source": "docs/notes/ROADMAP-GAP-20261215-2239.md",
     },
 ]
 

@@ -13,7 +13,7 @@ from saint_observer.time_to_answer_cmd import build_report
 
 
 ROOT = Path(__file__).resolve().parents[1]
-KEPT_FIXTURE_LOG = ROOT / ".kept-test-fixtures.log"
+KEPT_FIXTURE_LOG = ROOT / "docs" / "notes" / "scratch" / ".kept-test-fixtures.log"
 
 
 def new_fixture_dir():
