@@ -1542,7 +1542,8 @@ def render_active_engines_text(result):
     running = result.get("running") or []
     installed = result.get("installed") or []
     if not active and not installed:
-        lines = ["No running or installed engines detected."]
+        lines.append("  none")
+        lines.append("No running or installed engines detected.")
     else:
         if active:
             for engine in active:

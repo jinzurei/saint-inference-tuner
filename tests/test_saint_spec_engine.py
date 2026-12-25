@@ -26,6 +26,23 @@ def _run(cmd, timeout=120):
     return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
 
 
+def _working_cxx():
+    """Return a C++ compiler that can find the standard library headers."""
+    seen = []
+    for name in ("c++", "g++", "clang++"):
+        cxx = shutil.which(name)
+        if not cxx or cxx in seen:
+            continue
+        seen.append(cxx)
+        probe = subprocess.run(
+            [cxx, "-std=c++17", "-x", "c++", "-c", "-", "-o", os.devnull],
+            input="#include <algorithm>\nint saint_cxx_probe;\n",
+            capture_output=True, text=True, timeout=30)
+        if probe.returncode == 0:
+            return cxx
+    return None
+
+
 def read_engine(name):
     with open(os.path.join(ENGINE, name), encoding="utf-8") as f:
         return f.read()
@@ -91,7 +108,7 @@ class EngineSourceInvariants(unittest.TestCase):
 
 class PolicyTestBinary(unittest.TestCase):
     def test_policy_test_compiles_and_passes(self):
-        cxx = shutil.which("c++") or shutil.which("g++")
+        cxx = _working_cxx()
         if not cxx:
             self.skipTest("no C++ compiler available")
         work = tempfile.mkdtemp(prefix="saint-policy-test-")

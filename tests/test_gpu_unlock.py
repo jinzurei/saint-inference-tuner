@@ -741,9 +741,19 @@ class TestAcceptedGpuUnlockReport(unittest.TestCase):
                 raise AssertionError("gpu-unlock must not read non-TTY stdin")
 
         import io
+        from saint_observer import oslayer
         stdout = io.StringIO()
         info = self._multi_gpu_info()
+        sensor = oslayer.detect(
+            platform_system="Linux", machine="x86_64", env={},
+            which=lambda name: "/usr/bin/nvidia-smi" if name == "nvidia-smi" else None,
+            read_text=lambda path: "",
+            run=lambda argv: type("R", (), {
+                "returncode": 0,
+                "stdout": "NVIDIA GeForce RTX 5060 Ti",
+            })())
         with mock.patch.object(gpu_unlock, "preflight", return_value=info), \
+                mock.patch.object(oslayer, "detect", return_value=sensor), \
                 mock.patch.object(gpu_unlock, "try_power_limit",
                                   side_effect=AssertionError("must not touch power")), \
                 mock.patch.object(gpu_unlock, "try_sm_clock",

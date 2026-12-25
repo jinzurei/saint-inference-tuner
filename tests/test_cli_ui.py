@@ -506,7 +506,32 @@ class TestNonTerminalAndWrites:
         path = os.path.join(SRC, "saint_observer", "cli_ui.py")
         with open(path, encoding="utf-8") as f:
             tree = ast.parse(f.read())
-        allowed = set(sys.stdlib_module_names) | {"saint_observer"}
+        stdlib = getattr(sys, "stdlib_module_names", None)
+        if stdlib is None:
+            # sys.stdlib_module_names exists from Python 3.10.
+            import importlib.util
+            import sysconfig
+            stdlib_dir = sysconfig.get_path("stdlib")
+            stdlib = set(sys.builtin_module_names)
+            for node in ast.walk(tree):
+                names = []
+                if isinstance(node, ast.Import):
+                    names = [alias.name.split(".")[0] for alias in node.names]
+                elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                    names = [node.module.split(".")[0]]
+                for name in names:
+                    if name == "saint_observer" or name in stdlib:
+                        continue
+                    spec = importlib.util.find_spec(name)
+                    origin = getattr(spec, "origin", None) if spec is not None else None
+                    if origin in (None, "built-in", "frozen"):
+                        if spec is not None:
+                            stdlib.add(name)
+                    elif (stdlib_dir
+                          and os.path.abspath(origin).startswith(os.path.abspath(stdlib_dir) + os.sep)
+                          and "site-packages" not in origin):
+                        stdlib.add(name)
+        allowed = set(stdlib) | {"saint_observer"}
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for alias in node.names:
