@@ -1,0 +1,1 @@
+base pid 81239: SAINT_GRAPH=base /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/qwen4/Qwen4-35B-A3B-Q4_K_M.gguf -c 8192 -np 1 -ngl 99 --n-cpu-moe 22 -fa on --cache-ram 0 --host 127.0.0.1 --port 18190 --metrics

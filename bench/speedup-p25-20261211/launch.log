@@ -1,0 +1,42 @@
+sb-nvfp4-ncm14 pid 1181592: LD_LIBRARY_PATH=/home/jin/llama.cpp/opt/llama-b12977:/home/jin/llama.cpp/opt/cudart-llama-b12977-bin-ubuntu-cuda-12.8-x64 /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/qwen4-nvfp4-stock/Qwen4-35B-A3B-NVFP4-Q8.gguf --ple /home/jin/models/qwen4-nvfp4-stock/Qwen4-35B-A3B-ngram-table-Q8_0.gguf -ot per_layer_token_embd=CPU -c 8192 -np 1 -ngl 99 -fa on --cache-ram 0 --host 127.0.0.1 --port 18225 --metrics -ctk q8_0 -ctv q8_0 --n-cpu-moe 14
+sb-nvfp4-ncm14 vram_mib_loaded 14904
+sb-nvfp4-ncm14 std exit 0 {"decode_tps_median_all": 56.13412955300386, "prompt_tps_median_long": 1144.0588511674887, "identity_across_reps": true}
+sb-nvfp4-ncm14 svg exit 0 {"decode_tps_median": 56.92508708620178, "acceptance": null, "identical_across_reps": true}
+sb-nvfp4-ncm14 vram_mib_after 14996 Fri Dec 11 10:33:45 AM MST 2026
+sb-nvfp4-ncm12 pid 1184026: LD_LIBRARY_PATH=/home/jin/llama.cpp/opt/llama-b12977:/home/jin/llama.cpp/opt/cudart-llama-b12977-bin-ubuntu-cuda-12.8-x64 /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/qwen4-nvfp4-stock/Qwen4-35B-A3B-NVFP4-Q8.gguf --ple /home/jin/models/qwen4-nvfp4-stock/Qwen4-35B-A3B-ngram-table-Q8_0.gguf -ot per_layer_token_embd=CPU -c 8192 -np 1 -ngl 99 -fa on --cache-ram 0 --host 127.0.0.1 --port 18225 --metrics -ctk q8_0 -ctv q8_0 --n-cpu-moe 12
+sb-nvfp4-ncm12 vram_mib_loaded 15770
+sb-nvfp4-ncm12 std exit 0 {"decode_tps_median_all": 55.99089750754788, "prompt_tps_median_long": 1233.5150806658387, "identity_across_reps": true}
+sb-nvfp4-ncm12 svg exit 0 {"decode_tps_median": 57.38875123255386, "acceptance": null, "identical_across_reps": true}
+sb-nvfp4-ncm12 vram_mib_after 15860 Fri Dec 11 10:35:55 AM MST 2026
+ik-nvfp4-ncm14 pid 1186050: GGML_CUDA_NO_PINNED=1 /home/jin/saint-update2-20261210-1905/engines/ik-llama-p20-20261211/build/bin/llama-server -m /home/jin/models/qwen4-nvfp4-stock/Qwen4-35B-A3B-NVFP4-Q8.gguf --ngram-file /home/jin/models/qwen4-nvfp4-stock/Qwen4-35B-A3B-ngram-table-Q8_0.gguf -ot per_layer_token_embd=CPU -c 8192 -np 1 -ngl 99 -fa on --host 127.0.0.1 --port 18225 --metrics -ctk q8_0 -ctv q8_0 -ncmoe 14
+ik-nvfp4-ncm14 FAILED to load Fri Dec 11 10:36:07 AM MST 2026
+sb-nvfp4-ncm14-df2-n4-pmin05 pid 1186117: LD_LIBRARY_PATH=/home/jin/llama.cpp/opt/llama-b12977:/home/jin/llama.cpp/opt/cudart-llama-b12977-bin-ubuntu-cuda-12.8-x64 /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/qwen4-nvfp4-stock/Qwen4-35B-A3B-NVFP4-Q8.gguf --ple /home/jin/models/qwen4-nvfp4-stock/Qwen4-35B-A3B-ngram-table-Q8_0.gguf -ot per_layer_token_embd=CPU -c 8192 -np 1 -ngl 99 -fa on --cache-ram 0 --host 127.0.0.1 --port 18225 --metrics -ctk q8_0 -ctv q8_0 --n-cpu-moe 14 -md /home/jin/models/qwen4/saint-addons-2026-12-05/Qwen4-35B-A3B-DFlash2-Q8_0.gguf --spec-type draft-dflash2 --spec-draft-n-max 4 --spec-draft-p-min 0.5 --spec-draft-ngl 99
+sb-nvfp4-ncm14-df2-n4-pmin05 vram_mib_loaded 15838
+sb-nvfp4-ncm14-df2-n4-pmin05 std exit 1 http.client.RemoteDisconnected: Remote end closed connection without response
+sb-nvfp4-ncm14-df2-n4-pmin05 svg exit 1 urllib.error.URLError: <urlopen error [Errno 111] Connection refused>
+sb-nvfp4-ncm14-df2-n4-pmin05 vram_mib_after 681 Fri Dec 11 10:36:41 AM MST 2026
+sb-nvfp4-ncm14-df2-n8-pmin05 pid 1186731: LD_LIBRARY_PATH=/home/jin/llama.cpp/opt/llama-b12977:/home/jin/llama.cpp/opt/cudart-llama-b12977-bin-ubuntu-cuda-12.8-x64 /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/qwen4-nvfp4-stock/Qwen4-35B-A3B-NVFP4-Q8.gguf --ple /home/jin/models/qwen4-nvfp4-stock/Qwen4-35B-A3B-ngram-table-Q8_0.gguf -ot per_layer_token_embd=CPU -c 8192 -np 1 -ngl 99 -fa on --cache-ram 0 --host 127.0.0.1 --port 18225 --metrics -ctk q8_0 -ctv q8_0 --n-cpu-moe 14 -md /home/jin/models/qwen4/saint-addons-2026-12-05/Qwen4-35B-A3B-DFlash2-Q8_0.gguf --spec-type draft-dflash2 --spec-draft-n-max 8 --spec-draft-p-min 0.5 --spec-draft-ngl 99
+sb-nvfp4-ncm14-df2-n8-pmin05 vram_mib_loaded 15846
+sb-nvfp4-ncm14-df2-n8-pmin05 std exit 1 http.client.RemoteDisconnected: Remote end closed connection without response
+sb-nvfp4-ncm14-df2-n8-pmin05 svg exit 1 urllib.error.URLError: <urlopen error [Errno 111] Connection refused>
+sb-nvfp4-ncm14-df2-n8-pmin05 vram_mib_after 681 Fri Dec 11 10:37:20 AM MST 2026
+ik-q4km-ncm14-kvq8-ref pid 1187721: GGML_CUDA_NO_PINNED=1 /home/jin/saint-update2-20261210-1905/engines/ik-llama-p20-20261211/build/bin/llama-server -m /home/jin/models/qwen4/Qwen4-35B-A3B-Q4_K_M.gguf -c 8192 -np 1 -ngl 99 -fa on --host 127.0.0.1 --port 18225 --metrics -ncmoe 14 -ctk q8_0 -ctv q8_0
+ik-q4km-ncm14-kvq8-ref FAILED to load Fri Dec 11 10:37:31 AM MST 2026
+ik-nvfp4-ncm14-b pid 1188899: GGML_CUDA_NO_PINNED=1 /home/jin/saint-update2-20261210-1905/engines/ik-llama-p20-20261211/build/bin/llama-server -m /home/jin/models/qwen4-nvfp4-stock/Qwen4-35B-A3B-NVFP4-Q8.gguf --ngram-file /home/jin/models/qwen4-nvfp4-stock/Qwen4-35B-A3B-ngram-table-Q8_0.gguf -ot per_layer_token_embd=CPU -c 8192 -np 1 -ngl 99 -fa on --host 127.0.0.1 --port 18231 --metrics -ctk q8_0 -ctv q8_0 -ncmoe 14
+ik-nvfp4-ncm14-b FAILED to load Fri Dec 11 10:38:47 AM MST 2026
+ik-nvfp4-ncm16-b pid 1189407: GGML_CUDA_NO_PINNED=1 /home/jin/saint-update2-20261210-1905/engines/ik-llama-p20-20261211/build/bin/llama-server -m /home/jin/models/qwen4-nvfp4-stock/Qwen4-35B-A3B-NVFP4-Q8.gguf --ngram-file /home/jin/models/qwen4-nvfp4-stock/Qwen4-35B-A3B-ngram-table-Q8_0.gguf -ot per_layer_token_embd=CPU -c 8192 -np 1 -ngl 99 -fa on --host 127.0.0.1 --port 18232 --metrics -ctk q8_0 -ctv q8_0 -ncmoe 16
+ik-nvfp4-ncm16-b FAILED to load Fri Dec 11 10:39:22 AM MST 2026
+sb-nvfp4-ncm18-df2-n4-pmin05 pid 1189937: LD_LIBRARY_PATH=/home/jin/llama.cpp/opt/llama-b12977:/home/jin/llama.cpp/opt/cudart-llama-b12977-bin-ubuntu-cuda-12.8-x64 /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/qwen4-nvfp4-stock/Qwen4-35B-A3B-NVFP4-Q8.gguf --ple /home/jin/models/qwen4-nvfp4-stock/Qwen4-35B-A3B-ngram-table-Q8_0.gguf -ot per_layer_token_embd=CPU -c 8192 -np 1 -ngl 99 -fa on --cache-ram 0 --host 127.0.0.1 --port 18233 --metrics -ctk q8_0 -ctv q8_0 --n-cpu-moe 18 -md /home/jin/models/qwen4/saint-addons-2026-12-05/Qwen4-35B-A3B-DFlash2-Q8_0.gguf --spec-type draft-dflash2 --spec-draft-n-max 4 --spec-draft-p-min 0.5 --spec-draft-ngl 99
+sb-nvfp4-ncm18-df2-n4-pmin05 vram_mib_loaded 14189
+sb-nvfp4-ncm18-df2-n4-pmin05 std exit 0 {"decode_tps_median_all": 49.35639114498707, "prompt_tps_median_long": 472.62780375239925, "identity_across_reps": false}
+sb-nvfp4-ncm18-df2-n4-pmin05 svg exit 0 {"decode_tps_median": 69.42768983943066, "acceptance": 0.6255969436485196, "identical_across_reps": true}
+sb-nvfp4-ncm18-df2-n4-pmin05 vram_mib_after 14348 Fri Dec 11 10:42:26 AM MST 2026
+sb-nvfp4-ncm18-df2-n8-pmin05 pid 1192870: LD_LIBRARY_PATH=/home/jin/llama.cpp/opt/llama-b12977:/home/jin/llama.cpp/opt/cudart-llama-b12977-bin-ubuntu-cuda-12.8-x64 /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/qwen4-nvfp4-stock/Qwen4-35B-A3B-NVFP4-Q8.gguf --ple /home/jin/models/qwen4-nvfp4-stock/Qwen4-35B-A3B-ngram-table-Q8_0.gguf -ot per_layer_token_embd=CPU -c 8192 -np 1 -ngl 99 -fa on --cache-ram 0 --host 127.0.0.1 --port 18234 --metrics -ctk q8_0 -ctv q8_0 --n-cpu-moe 18 -md /home/jin/models/qwen4/saint-addons-2026-12-05/Qwen4-35B-A3B-DFlash2-Q8_0.gguf --spec-type draft-dflash2 --spec-draft-n-max 8 --spec-draft-p-min 0.5 --spec-draft-ngl 99
+sb-nvfp4-ncm18-df2-n8-pmin05 vram_mib_loaded 14191
+sb-nvfp4-ncm18-df2-n8-pmin05 std exit 0 {"decode_tps_median_all": 50.12833157127289, "prompt_tps_median_long": 772.6021242820493, "identity_across_reps": true}
+sb-nvfp4-ncm18-df2-n8-pmin05 svg exit 0 {"decode_tps_median": 60.75151224053893, "acceptance": 0.5147744945567652, "identical_across_reps": true}
+sb-nvfp4-ncm18-df2-n8-pmin05 vram_mib_after 14392 Fri Dec 11 10:45:04 AM MST 2026
+ik-q4km-ncm14-kvq8-ref-b pid 1195994: GGML_CUDA_NO_PINNED=1 /home/jin/saint-update2-20261210-1905/engines/ik-llama-p20-20261211/build/bin/llama-server -m /home/jin/models/qwen4/Qwen4-35B-A3B-Q4_K_M.gguf -c 8192 -np 1 -ngl 99 -fa on --host 127.0.0.1 --port 18235 --metrics -ncmoe 14 -ctk q8_0 -ctv q8_0
+ik-q4km-ncm14-kvq8-ref-b vram_mib_loaded 15631
+ik-q4km-ncm14-kvq8-ref-b svg exit 0 {"decode_tps_median": 63.45952317357109, "acceptance": null, "identical_across_reps": true}
+ik-q4km-ncm14-kvq8-ref-b vram_mib_after 15643 Fri Dec 11 10:46:29 AM MST 2026

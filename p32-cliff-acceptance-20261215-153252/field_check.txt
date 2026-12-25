@@ -1,0 +1,26 @@
+field check: what cliff-replay can read at the top level of each real log
+
+/home/jin/models/qwen4/saint-stage-2026-12-05/crexp/runs_prefix.jsonl
+  timestamp   top-level keys tried: ts, t, time
+              found at top level: t
+  zram used   top-level keys tried: zram_used_bytes, zram_used_b, zram_used, zram, zram_orig_b, zram_compr_b
+              found at top level: NONE
+  page cache  top-level keys tried: page_cache_bytes, page_cache_b, cached_bytes, cached, page_cache, cached_kb
+              found at top level: NONE
+  ttft        top-level keys tried: ttft_s, ttft, ttft_ms, prompt_ms, ttft_s_baseline
+              found at top level: ttft_s, prompt_ms
+  zram / cache values are nested one level down under host_before: AnonPages_kB, Cached_kB, MemAvailable_kB, SwapFree_kB, SwapTotal_kB, pgmajfault, pswpin, pswpout, srv_RssAnon, srv_RssFile, srv_VmRSS, srv_VmSwap, srv_majflt, zram_compr_B, zram_memused_B, zram_orig_B
+  recorded values in that snapshot: zram_memused_B=1599516672 zram_orig_B=3723214848 Cached_kB=10380432
+
+/home/jin/models/qwen4/saint-stage-2026-12-05/crexp/runs_heavy.jsonl
+  timestamp   top-level keys tried: ts, t, time
+              found at top level: t
+  zram used   top-level keys tried: zram_used_bytes, zram_used_b, zram_used, zram, zram_orig_b, zram_compr_b
+              found at top level: NONE
+  page cache  top-level keys tried: page_cache_bytes, page_cache_b, cached_bytes, cached, page_cache, cached_kb
+              found at top level: NONE
+  ttft        top-level keys tried: ttft_s, ttft, ttft_ms, prompt_ms, ttft_s_baseline
+              found at top level: ttft_s, prompt_ms
+  zram / cache values are nested one level down under host_before: AnonPages_kB, Cached_kB, MemAvailable_kB, SwapFree_kB, SwapTotal_kB, pgmajfault, pswpin, pswpout, srv_RssAnon, srv_RssFile, srv_VmRSS, srv_VmSwap, srv_majflt, zram_compr_B, zram_memused_B, zram_orig_B
+  recorded values in that snapshot: zram_memused_B=1693130752 zram_orig_B=4032176128 Cached_kB=10579632
+

@@ -1,0 +1,176 @@
+{
+ "reference_server": "/home/jin/saint-update2-20261210-1905/llama-loop-src/bld/bin/llama-server",
+ "saint_spec": "/home/jin/saint-update2-20261210-1905/saint-spec-bin-202717/saint-spec",
+ "model": "/home/jin/models/qwen4/Qwen4-35B-A3B-Q4_K_M.gguf",
+ "draft": "/home/jin/models/qwen4/mtp-Qwen4-35B-A3B-Q4_K_M.gguf",
+ "port": 18194,
+ "n_predict": 256,
+ "min_prefix": 200,
+ "reference": {
+  "code": {
+   "id": "code",
+   "class": "struct/code",
+   "n_tokens": 256,
+   "tokens_md5": "92d8d117201beb29d980af9155503e56",
+   "prompt_tps": 4.888573847463163,
+   "decode_tps": 18.8336365795014
+  },
+  "prose": {
+   "id": "prose",
+   "class": "prose",
+   "n_tokens": 256,
+   "tokens_md5": "05f7cdf29182b072f5e3481909540c1c",
+   "prompt_tps": 14.999831251898417,
+   "decode_tps": 29.315112745348817
+  },
+  "long": {
+   "id": "long",
+   "class": "long-prefill",
+   "n_tokens": 256,
+   "tokens_md5": "001416f468976e9479967100ffa1fca2",
+   "prompt_tps": 336.78765038078876,
+   "decode_tps": 33.60418747710303
+  }
+ },
+ "modes": {
+  "fixed-k0": {
+   "per_prompt": {
+    "code": {
+     "decode_tps": 15.3855,
+     "prompt_tps": 5.418,
+     "n_drafted": 0,
+     "n_accept": 0,
+     "eos": false,
+     "compare": {
+      "identical": false,
+      "compared": 152,
+      "first_diff": 152,
+      "reason": "streams diverge at token 152"
+     }
+    },
+    "prose": {
+     "decode_tps": 16.2027,
+     "prompt_tps": 4.4443,
+     "n_drafted": 0,
+     "n_accept": 0,
+     "eos": true,
+     "compare": {
+      "identical": false,
+      "compared": 111,
+      "first_diff": 111,
+      "reason": "streams diverge at token 111"
+     }
+    },
+    "long": {
+     "decode_tps": 24.6985,
+     "prompt_tps": 236.2378,
+     "n_drafted": 0,
+     "n_accept": 0,
+     "eos": false,
+     "compare": {
+      "identical": false,
+      "compared": 249,
+      "first_diff": 249,
+      "reason": "streams diverge at token 249"
+     }
+    }
+   },
+   "decode_tps_median": 16.2027,
+   "prompt_tps_median": 5.418,
+   "identical_all": false
+  },
+  "fixed-k3": {
+   "per_prompt": {
+    "code": {
+     "decode_tps": 12.266,
+     "prompt_tps": 5.2762,
+     "n_drafted": 301,
+     "n_accept": 155,
+     "eos": false,
+     "compare": {
+      "identical": false,
+      "compared": 98,
+      "first_diff": 98,
+      "reason": "streams diverge at token 98"
+     }
+    },
+    "prose": {
+     "decode_tps": 13.3262,
+     "prompt_tps": 4.4888,
+     "n_drafted": 282,
+     "n_accept": 110,
+     "eos": true,
+     "compare": {
+      "identical": false,
+      "compared": 15,
+      "first_diff": 15,
+      "reason": "streams diverge at token 15"
+     }
+    },
+    "long": {
+     "decode_tps": 23.3658,
+     "prompt_tps": 217.0716,
+     "n_drafted": 288,
+     "n_accept": 159,
+     "eos": false,
+     "compare": {
+      "identical": false,
+      "compared": 25,
+      "first_diff": 25,
+      "reason": "streams diverge at token 25"
+     }
+    }
+   },
+   "decode_tps_median": 13.3262,
+   "prompt_tps_median": 5.2762,
+   "identical_all": false
+  },
+  "adaptive": {
+   "per_prompt": {
+    "code": {
+     "decode_tps": 15.5905,
+     "prompt_tps": 5.3408,
+     "n_drafted": 9,
+     "n_accept": 8,
+     "eos": false,
+     "compare": {
+      "identical": false,
+      "compared": 47,
+      "first_diff": 47,
+      "reason": "streams diverge at token 47"
+     }
+    },
+    "prose": {
+     "decode_tps": 16.6769,
+     "prompt_tps": 4.5269,
+     "n_drafted": 9,
+     "n_accept": 5,
+     "eos": false,
+     "compare": {
+      "identical": false,
+      "compared": 98,
+      "first_diff": 98,
+      "reason": "streams diverge at token 98"
+     }
+    },
+    "long": {
+     "decode_tps": 25.5072,
+     "prompt_tps": 229.8204,
+     "n_drafted": 135,
+     "n_accept": 118,
+     "eos": false,
+     "compare": {
+      "identical": false,
+      "compared": 37,
+      "first_diff": 37,
+      "reason": "streams diverge at token 37"
+     }
+    }
+   },
+   "decode_tps_median": 16.6769,
+   "prompt_tps_median": 5.3408,
+   "identical_all": false
+  }
+ },
+ "identical_all": false
+}

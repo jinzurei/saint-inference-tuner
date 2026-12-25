@@ -1,0 +1,19 @@
+b12977-draft-mtp-n1 rep0 code       prompt    22.6 t/s  decode  26.72 t/s  md5 85011e15
+b12977-draft-mtp-n1 rep0 math       prompt    31.6 t/s  decode  50.30 t/s  md5 72c2b939
+b12977-draft-mtp-n1 rep0 json       prompt    37.6 t/s  decode  55.32 t/s  md5 70f0d638
+b12977-draft-mtp-n1 rep0 prose      prompt    57.4 t/s  decode  56.44 t/s  md5 8381fb84
+b12977-draft-mtp-n1 rep0 agentic    prompt    48.2 t/s  decode  49.22 t/s  md5 1a810783
+b12977-draft-mtp-n1 rep0 long       prompt   477.8 t/s  decode  55.40 t/s  md5 070ab994
+b12977-draft-mtp-n1 rep1 code       prompt    92.0 t/s  decode  65.26 t/s  md5 85011e15
+b12977-draft-mtp-n1 rep1 math       prompt    32.0 t/s  decode  67.14 t/s  md5 72c2b939
+b12977-draft-mtp-n1 rep1 json       prompt    24.8 t/s  decode  65.11 t/s  md5 70f0d638
+b12977-draft-mtp-n1 rep1 prose      prompt    69.3 t/s  decode  58.32 t/s  md5 8381fb84
+b12977-draft-mtp-n1 rep1 agentic    prompt    15.3 t/s  decode  53.38 t/s  md5 1a810783
+b12977-draft-mtp-n1 rep1 long       prompt   603.9 t/s  decode  64.82 t/s  md5 070ab994
+b12977-draft-mtp-n1 rep2 code       prompt   147.6 t/s  decode  70.51 t/s  md5 85011e15
+b12977-draft-mtp-n1 rep2 math       prompt    26.6 t/s  decode  62.54 t/s  md5 72c2b939
+b12977-draft-mtp-n1 rep2 json       prompt    19.6 t/s  decode  60.07 t/s  md5 70f0d638
+b12977-draft-mtp-n1 rep2 prose      prompt    67.8 t/s  decode  61.43 t/s  md5 8381fb84
+b12977-draft-mtp-n1 rep2 agentic    prompt    75.1 t/s  decode  63.71 t/s  md5 1a810783
+b12977-draft-mtp-n1 rep2 long       prompt   661.6 t/s  decode  68.18 t/s  md5 070ab994
+{"decode_tps_median_all": 60.747117824019256, "prompt_tps_median_long": 603.851264027125, "identity_across_reps": true}

@@ -1,0 +1,12 @@
+looped-p2-residency-plan pid 1584532 args -ot blk\.14\.ffn_.*_exps=CPU,blk\.15\.ffn_.*_exps=CPU,blk\.16\.ffn_.*_exps=CPU,blk\.17\.ffn_.*_exps=CPU,blk\.18\.ffn_.*_exps=CPU,blk\.19\.ffn_.*_exps=CPU,blk\.24\.ffn_.*_exps=CPU,blk\.25\.ffn_.*_exps=CPU,blk\.26\.ffn_.*_exps=CPU,blk\.27\.ffn_.*_exps=CPU,blk\
+looped-p2-residency-plan vram_mib_loaded 11623
+looped-p2-residency-plan decode [8.03, 44.64, 51.67] deterministic True
+looped-p2-residency-plan smoke exit 0 vram_after 11735 Fri Dec 11 05:10:17 PM MST 2026
+looped-p2-ncm22-control pid 1585630 args --n-cpu-moe 22
+looped-p2-ncm22-control vram_mib_loaded 12375
+looped-p2-ncm22-control decode [8.09, 50.73, 51.56] deterministic True
+looped-p2-ncm22-control smoke exit 0 vram_after 12491 Fri Dec 11 05:10:56 PM MST 2026
+looped-p2-residency-plan-b pid 1586269 args -ot blk\.14\.ffn_.*_exps=CPU,blk\.15\.ffn_.*_exps=CPU,blk\.16\.ffn_.*_exps=CPU,blk\.17\.ffn_.*_exps=CPU,blk\.18\.ffn_.*_exps=CPU,blk\.19\.ffn_.*_exps=CPU,blk\.24\.ffn_.*_exps=CPU,blk\.25\.ffn_.*_exps=CPU,blk\.26\.ffn_.*_exps=CPU,blk\.27\.ffn_.*_exps=CPU,bl
+looped-p2-residency-plan-b vram_mib_loaded 11623
+looped-p2-residency-plan-b decode [9.34, 52.54, 53.3] deterministic True
+looped-p2-residency-plan-b smoke exit 0 vram_after 11735 Fri Dec 11 05:11:34 PM MST 2026

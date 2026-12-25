@@ -3,8 +3,10 @@ A fake local HTTP server (127.0.0.1, ephemeral port) serves canned responses; no
 The "compat" fixtures are a server shaped differently from llama-server (journal timing, a metrics path with a
 query string, extra skip paths, a custom metric prefix and timing-line format) described only by config."""
 import argparse
+import contextlib
 import dataclasses
 import http.server
+import io
 import json
 import os
 import subprocess
@@ -16,7 +18,7 @@ from unittest import mock
 
 SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src")
 sys.path.insert(0, SRC)
-from saint_observer import adapters, check, observer
+from saint_observer import adapters, check, cli, observer, oslayer
 
 ENV_VARS = ("SAINT_ADAPTER_CONF", "SAINT_BACKEND", "SAINT_UNIT", "SAINT_LOG_SOURCE", "SAINT_METRICS_PATH",
             "SAINT_EXTRA_SKIP_PATHS", "SAINT_METRIC_MAP", "XDG_CONFIG_HOME")
@@ -457,6 +459,122 @@ class CheckCliTests(Base):
         self.assertEqual(self.run_cli("--adapter-config", os.path.join(self.tmp.name, "nope.conf")).returncode, 2)
         self.assertEqual(self.run_cli("--log-source", "syslog").returncode, 2)
         self.assertEqual(self.run_cli("--metrics-path", "no-slash").returncode, 2)
+
+
+def sensor_for_os(name):
+    plat = {"linux": "Linux", "windows": "Windows", "macos": "Darwin", "unknown": "Plan9"}[name]
+    arch = "arm64" if name == "macos" else "x86_64"
+    return oslayer.detect(platform_system=plat, machine=arch, env={},
+                          which=lambda n: None, run=lambda a: None,
+                          read_text=lambda p: None)
+
+
+CHECK_OS_SENSORS = {name: sensor_for_os(name) for name in ("linux", "windows", "macos", "unknown")}
+SYSPLAT_FOR_OS = {"linux": "linux", "windows": "win32", "macos": "darwin", "unknown": "plan9"}
+
+
+class CheckOsNotesTests(Base):
+    def run_check_cli(self, sensor, *args):
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(oslayer, "detect", return_value=sensor), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = cli.main(["check", *args])
+        return rc, out.getvalue(), err.getvalue()
+
+    def assert_clean_dashes(self, text):
+        self.assertNotIn("\u2014", text)
+        self.assertNotIn("\u2013", text)
+
+    def test_text_output_explains_detected_os_on_every_platform(self):
+        with FakeServer(routes()) as srv:
+            for name, sensor in CHECK_OS_SENSORS.items():
+                with self.subTest(platform=name):
+                    rc, out, err = self.run_check_cli(
+                        sensor, "--backend", srv.url, "--log-source", self.logfile(LLAMA_LOG))
+                    self.assertEqual(rc, 0, out + err)
+                    self.assert_clean_dashes(out)
+                    self.assertIn("Engine timing from the systemd journal", out)
+                    self.assertIn("health, slots, metrics and skip_list", out)
+                    self.assertIn("simulated platforms only", out)
+                    for label in ("Linux:", "Windows:", "macOS:"):
+                        self.assertIn(label, out)
+                    if name == "unknown":
+                        self.assertIn("OS notes (Saint detected: unknown)", out)
+                        self.assertIn(oslayer.UNKNOWN_PHRASE, out)
+                    else:
+                        expected = {"linux": "Saint detected Linux.",
+                                    "windows": "Saint detected Windows.",
+                                    "macos": "Saint detected macOS on Apple Silicon."}[name]
+                        self.assertIn(expected, out)
+                        if name == "linux":
+                            self.assertIn("That is why it is available here.", out)
+                        else:
+                            self.assertIn("warn only", out)
+                            self.assertIn("So timing may be missing unless an engine log file is configured.", out)
+
+    def test_json_keeps_existing_keys_and_adds_os_notes(self):
+        with FakeServer(routes()) as srv:
+            for name, sensor in CHECK_OS_SENSORS.items():
+                with self.subTest(platform=name):
+                    rc, out, err = self.run_check_cli(
+                        sensor, "--backend", srv.url, "--log-source", self.logfile(LLAMA_LOG), "--json")
+                    self.assertEqual(rc, 0, out + err)
+                    doc = json.loads(out)
+                    self.assertTrue({"adapter", "adapter_config", "backend", "requests",
+                                     "passed", "results"}.issubset(doc))
+                    self.assertTrue(doc["passed"])
+                    self.assertEqual(doc["requests"], ["/health", "/slots", "/metrics"])
+                    self.assertEqual(len(doc["results"]), 5)
+                    self.assertEqual(doc["os"], name)
+                    self.assertIsInstance(doc["os_notes"], list)
+                    joined = "\n".join(doc["os_notes"])
+                    self.assert_clean_dashes(joined)
+                    for label in ("Linux:", "Windows:", "macOS:"):
+                        self.assertIn(label, joined)
+                    if name == "unknown":
+                        self.assertIn(oslayer.UNKNOWN_PHRASE, joined)
+                    else:
+                        self.assertIn("Saint detected", joined)
+
+    def test_journal_source_explains_why_timing_fails_or_warns(self):
+        with FakeServer(COMPAT_ROUTES) as srv:
+            for name in ("windows", "macos", "unknown"):
+                with self.subTest(platform=name):
+                    rc, out, _ = self.run_check_cli(
+                        CHECK_OS_SENSORS[name], "--adapter-config", self.conf(),
+                        "--backend", srv.url, "--json")
+                    self.assertEqual(rc, adapters.EXIT_CHECK_FAILED)
+                    doc = json.loads(out)
+                    self.assertEqual(doc["os"], name)
+                    timing = next(r for r in doc["results"] if r["requirement"] == "timing")
+                    self.assertFalse(timing["passed"])
+                    joined = "\n".join(doc["os_notes"])
+                    self.assertIn("Engine timing from the systemd journal", joined)
+                    if name == "unknown":
+                        self.assertIn(oslayer.UNKNOWN_PHRASE, joined)
+                    else:
+                        self.assertIn("So timing may be missing unless an engine log file is configured.", joined)
+
+    def test_detection_reads_sys_platform_without_real_hardware_probes(self):
+        with FakeServer(routes()) as srv:
+            for name, plat in SYSPLAT_FOR_OS.items():
+                with self.subTest(platform=name):
+                    out = io.StringIO()
+                    with mock.patch("sys.platform", plat), \
+                            mock.patch("platform.machine", return_value="arm64" if name == "macos" else "x86_64"), \
+                            mock.patch.object(oslayer, "_default_which", return_value=None), \
+                            mock.patch.object(oslayer, "_default_run", return_value=None), \
+                            mock.patch.dict(os.environ, {"SAINT_STATE_DIR": self.tmp.name}), \
+                            contextlib.redirect_stdout(out):
+                        rc = cli.main(["check", "--backend", srv.url,
+                                       "--log-source", self.logfile(LLAMA_LOG), "--json"])
+                    self.assertEqual(rc, 0)
+                    self.assertEqual(json.loads(out.getvalue())["os"], name)
+
+    def test_os_notes_fail_safe_when_sensor_is_missing(self):
+        for sensor in (None, {}, {"os": "unknown"}):
+            joined = "\n".join(check.os_notes(sensor))
+            self.assertIn(oslayer.UNKNOWN_PHRASE, joined)
 
 
 class AdapterDefinitionTests(unittest.TestCase):

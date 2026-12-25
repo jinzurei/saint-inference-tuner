@@ -1,0 +1,19 @@
+u2-control-nodraft rep0 code       prompt   147.0 t/s  decode  26.10 t/s  md5 92d8d117
+u2-control-nodraft rep0 math       prompt    30.2 t/s  decode  45.17 t/s  md5 4d954ff1
+u2-control-nodraft rep0 json       prompt    34.1 t/s  decode  51.25 t/s  md5 ffca9c35
+u2-control-nodraft rep0 prose      prompt    50.2 t/s  decode  57.50 t/s  md5 e425b546
+u2-control-nodraft rep0 agentic    prompt    54.4 t/s  decode  51.77 t/s  md5 f66b23f5
+u2-control-nodraft rep0 long       prompt   660.0 t/s  decode  56.02 t/s  md5 c23585d1
+u2-control-nodraft rep1 code       prompt    50.1 t/s  decode  54.69 t/s  md5 92d8d117
+u2-control-nodraft rep1 math       prompt   107.5 t/s  decode  61.19 t/s  md5 4d954ff1
+u2-control-nodraft rep1 json       prompt    82.2 t/s  decode  58.89 t/s  md5 ffca9c35
+u2-control-nodraft rep1 prose      prompt    61.5 t/s  decode  62.89 t/s  md5 e425b546
+u2-control-nodraft rep1 agentic    prompt    90.4 t/s  decode  59.43 t/s  md5 f66b23f5
+u2-control-nodraft rep1 long       prompt   795.9 t/s  decode  59.96 t/s  md5 c23585d1
+u2-control-nodraft rep2 code       prompt    97.7 t/s  decode  62.70 t/s  md5 92d8d117
+u2-control-nodraft rep2 math       prompt   127.7 t/s  decode  59.20 t/s  md5 4d954ff1
+u2-control-nodraft rep2 json       prompt    90.9 t/s  decode  59.77 t/s  md5 ffca9c35
+u2-control-nodraft rep2 prose      prompt    74.5 t/s  decode  65.26 t/s  md5 e425b546
+u2-control-nodraft rep2 agentic    prompt   101.7 t/s  decode  61.41 t/s  md5 f66b23f5
+u2-control-nodraft rep2 long       prompt   447.7 t/s  decode  61.78 t/s  md5 c23585d1
+{"decode_tps_median_all": 59.31410816829103, "prompt_tps_median_long": 659.957637005015, "identity_across_reps": true}

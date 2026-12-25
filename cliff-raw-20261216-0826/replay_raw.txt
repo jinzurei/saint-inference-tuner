@@ -1,0 +1,100 @@
+== Fresh raw replay: current default CliffWarn (z>=10 MiB/s AND d>=5 MiB/s, w=5, latch=300 s) ==
+  flat_prefix  amber 3 GiB  supplied={"early": 14, "episodes": 32, "false_alarms": 0, "late": 0, "missed": 18} local_host_before={"early": 14, "episodes": 32, "false_alarms": 0, "late": 0, "missed": 18}
+  flat_heavy   amber 3 GiB  supplied={"early": 28, "episodes": 48, "false_alarms": 0, "late": 4, "missed": 16} local_host_before={"early": 28, "episodes": 48, "false_alarms": 0, "late": 4, "missed": 16}
+  all 20       amber 3 GiB  total={"early": 42, "episodes": 80, "false_alarms": 0, "late": 4, "missed": 34}
+  flat_prefix  red 6 GiB    supplied={"early": 14, "episodes": 32, "false_alarms": 0, "late": 0, "missed": 18} local_host_before={"early": 14, "episodes": 32, "false_alarms": 0, "late": 0, "missed": 18}
+  flat_heavy   red 6 GiB    supplied={"early": 32, "episodes": 48, "false_alarms": 0, "late": 0, "missed": 16} local_host_before={"early": 32, "episodes": 48, "false_alarms": 0, "late": 0, "missed": 16}
+  all 20       red 6 GiB    total={"early": 46, "episodes": 80, "false_alarms": 0, "late": 0, "missed": 34}
+
+== Per-session episode classification (amber 3 GiB / red 6 GiB) ==
+  prefix_10_cr0    ff=None amber=None red=None eps=['@2:miss/miss(age=None)', '@5:miss/miss(age=None)', '@26:miss/miss(age=None)']
+  prefix_11_cr8192 ff=1    amber=13   red=22   eps=['@2:early/early(age=0.0)', '@16:early/early(age=0.0)']
+  prefix_12_cr1024 ff=3    amber=None red=None eps=['@2:miss/miss(age=None)', '@5:early/early(age=0.0)', '@26:early/early(age=17.6)']
+  prefix_1_cr0     ff=None amber=None red=None eps=['@2:miss/miss(age=None)', '@5:miss/miss(age=None)', '@26:miss/miss(age=None)']
+  prefix_2_cr1024  ff=3    amber=None red=None eps=['@2:miss/miss(age=None)', '@5:early/early(age=0.9)', '@26:early/early(age=16.1)']
+  prefix_3_cr2048  ff=5    amber=10   red=None eps=['@2:miss/miss(age=None)', '@26:early/early(age=0.9)']
+  prefix_4_cr8192  ff=5    amber=13   red=21   eps=['@2:miss/miss(age=None)', '@13:early/early(age=0.0)']
+  prefix_5_cr1024  ff=6    amber=None red=None eps=['@2:miss/miss(age=None)', '@5:miss/miss(age=None)', '@26:early/early(age=16.0)']
+  prefix_6_cr8192  ff=5    amber=14   red=22   eps=['@2:miss/miss(age=None)', '@12:early/early(age=2.1)']
+  prefix_7_cr0     ff=None amber=None red=None eps=['@2:miss/miss(age=None)', '@5:miss/miss(age=None)', '@26:miss/miss(age=None)']
+  prefix_8_cr2048  ff=5    amber=None red=None eps=['@2:miss/miss(age=None)', '@26:early/early(age=1.7)']
+  prefix_9_cr2048  ff=5    amber=11   red=None eps=['@2:miss/miss(age=None)', '@6:early/early(age=0.4)', '@9:early/early(age=0.0)', '@26:early/early(age=11.9)']
+  heavy_1_cr8192   ff=3    amber=5    red=18   eps=['@10:early/early(age=1.5)', '@12:early/early(age=0.0)']
+  heavy_2_cr2048   ff=2    amber=6    red=None eps=['@9:early/early(age=0.0)', '@18:early/early(age=6.5)', '@27:early/early(age=101.7)', '@36:early/early(age=172.8)', '@45:early/early(age=7.7)', '@54:early/early(age=19.8)', '@63:early/early(age=9.4)', '@72:early/early(age=93.0)']
+  heavy_3_cr2048   ff=2    amber=6    red=None eps=['@9:early/early(age=4.0)', '@18:early/early(age=4.6)', '@27:early/early(age=86.4)', '@36:early/early(age=165.7)', '@45:early/early(age=4.3)', '@54:early/early(age=94.7)', '@63:early/early(age=186.5)', '@72:early/early(age=267.4)']
+  heavy_4_cr8192   ff=2    amber=6    red=18   eps=['@10:early/early(age=0.0)', '@19:early/early(age=3.2)']
+  heavy_5_cr8192   ff=5    amber=5    red=18   eps=['@10:late/early(age=1.5)', '@12:late/early(age=0.0)', '@19:late/early(age=5.1)', '@28:late/early(age=136.2)']
+  heavy_6_cr2048   ff=2    amber=5    red=None eps=['@9:early/early(age=6.6)', '@18:early/early(age=4.1)', '@27:early/early(age=21.2)', '@36:early/early(age=16.2)', '@45:early/early(age=6.5)', '@54:early/early(age=80.2)', '@63:early/early(age=3.9)', '@72:early/early(age=10.4)']
+  heavy_7_cr0      ff=None amber=None red=None eps=['@9:miss/miss(age=None)', '@18:miss/miss(age=None)', '@27:miss/miss(age=None)', '@36:miss/miss(age=None)', '@45:miss/miss(age=None)', '@54:miss/miss(age=None)', '@63:miss/miss(age=None)', '@72:miss/miss(age=None)']
+  heavy_8_cr0      ff=None amber=None red=None eps=['@9:miss/miss(age=None)', '@18:miss/miss(age=None)', '@27:miss/miss(age=None)', '@36:miss/miss(age=None)', '@45:miss/miss(age=None)', '@54:miss/miss(age=None)', '@63:miss/miss(age=None)', '@72:miss/miss(age=None)']
+
+== Recorded host_before signal search for the 34 missed episodes ==
+  window = 2 samples (1-step rate)
+    MemAvailable_kB pos_pre_max=     490.2 KiB/s  non_miss_p95=     130.8 KiB/s  non_miss_max=     888.8 KiB/s
+    Cached_kB       pos_pre_max=     214.2 KiB/s  non_miss_p95=     142.6 KiB/s  non_miss_max=     446.3 KiB/s
+    SwapFree_kB     pos_pre_max=     349.5 KiB/s  non_miss_p95=     229.0 KiB/s  non_miss_max=     761.6 KiB/s
+    SwapTotal_kB    pos_pre_max=       0.0 KiB/s  non_miss_p95=       0.0 KiB/s  non_miss_max=       0.0 KiB/s
+    AnonPages_kB    pos_pre_max=     232.9 KiB/s  non_miss_p95=     224.2 KiB/s  non_miss_max=     549.6 KiB/s
+    pswpin          pos_pre_max=      43.5 KiB/s  non_miss_p95=      21.7 KiB/s  non_miss_max=     180.5 KiB/s
+    pswpout         pos_pre_max=      79.2 KiB/s  non_miss_p95=      60.7 KiB/s  non_miss_max=     166.2 KiB/s
+    pgmajfault      pos_pre_max=      45.1 KiB/s  non_miss_p95=      28.5 KiB/s  non_miss_max=     181.1 KiB/s
+    zram_orig_B     pos_pre_max=  182637.3 KiB/s  non_miss_p95=  206889.2 KiB/s  non_miss_max=  659661.2 KiB/s
+    zram_compr_B    pos_pre_max=  215442.5 KiB/s  non_miss_p95=  190692.3 KiB/s  non_miss_max=  612832.2 KiB/s
+    zram_memused_B  pos_pre_max=  221518.9 KiB/s  non_miss_p95=  189670.7 KiB/s  non_miss_max=  616820.3 KiB/s
+    srv_VmSwap      pos_pre_max=     159.0 KiB/s  non_miss_p95=     198.1 KiB/s  non_miss_max=     602.6 KiB/s
+    srv_VmRSS       pos_pre_max=     179.9 KiB/s  non_miss_p95=     273.9 KiB/s  non_miss_max=     528.2 KiB/s
+    srv_RssAnon     pos_pre_max=     168.2 KiB/s  non_miss_p95=     220.4 KiB/s  non_miss_max=     542.8 KiB/s
+    srv_RssFile     pos_pre_max=      55.6 KiB/s  non_miss_p95=     137.7 KiB/s  non_miss_max=     405.4 KiB/s
+    srv_majflt      pos_pre_max=      28.7 KiB/s  non_miss_p95=      15.7 KiB/s  non_miss_max=     177.4 KiB/s
+  window = 3 samples (2-step rate)
+    MemAvailable_kB pos_pre_max=     132.9 KiB/s  non_miss_p95=      54.7 KiB/s  non_miss_max=     303.1 KiB/s
+    Cached_kB       pos_pre_max=     164.2 KiB/s  non_miss_p95=      81.5 KiB/s  non_miss_max=     177.1 KiB/s
+    SwapFree_kB     pos_pre_max=      44.9 KiB/s  non_miss_p95=     142.4 KiB/s  non_miss_max=     424.6 KiB/s
+    SwapTotal_kB    pos_pre_max=       0.0 KiB/s  non_miss_p95=       0.0 KiB/s  non_miss_max=       0.0 KiB/s
+    AnonPages_kB    pos_pre_max=      22.9 KiB/s  non_miss_p95=     203.0 KiB/s  non_miss_max=     400.8 KiB/s
+    pswpin          pos_pre_max=      11.2 KiB/s  non_miss_p95=      18.3 KiB/s  non_miss_max=      70.2 KiB/s
+    pswpout         pos_pre_max=      35.2 KiB/s  non_miss_p95=      49.9 KiB/s  non_miss_max=     144.4 KiB/s
+    pgmajfault      pos_pre_max=      12.2 KiB/s  non_miss_p95=      24.6 KiB/s  non_miss_max=      72.2 KiB/s
+    zram_orig_B     pos_pre_max=   53620.5 KiB/s  non_miss_p95=  159186.9 KiB/s  non_miss_max=  587863.4 KiB/s
+    zram_compr_B    pos_pre_max=   11925.9 KiB/s  non_miss_p95=  149500.0 KiB/s  non_miss_max=  559823.1 KiB/s
+    zram_memused_B  pos_pre_max=   11688.7 KiB/s  non_miss_p95=  149374.4 KiB/s  non_miss_max=  560295.8 KiB/s
+    srv_VmSwap      pos_pre_max=      32.0 KiB/s  non_miss_p95=     150.3 KiB/s  non_miss_max=     575.0 KiB/s
+    srv_VmRSS       pos_pre_max=     394.7 KiB/s  non_miss_p95=     157.3 KiB/s  non_miss_max=     392.8 KiB/s
+    srv_RssAnon     pos_pre_max=      10.3 KiB/s  non_miss_p95=     197.1 KiB/s  non_miss_max=     387.6 KiB/s
+    srv_RssFile     pos_pre_max=     390.2 KiB/s  non_miss_p95=      70.9 KiB/s  non_miss_max=     393.4 KiB/s
+    srv_majflt      pos_pre_max=       7.7 KiB/s  non_miss_p95=      13.8 KiB/s  non_miss_max=      71.8 KiB/s
+  window = 5 samples (4-step rate)
+    MemAvailable_kB pos_pre_max=      53.2 KiB/s  non_miss_p95=      16.2 KiB/s  non_miss_max=     142.3 KiB/s
+    Cached_kB       pos_pre_max=      59.5 KiB/s  non_miss_p95=      35.3 KiB/s  non_miss_max=     128.9 KiB/s
+    SwapFree_kB     pos_pre_max=      41.4 KiB/s  non_miss_p95=      80.9 KiB/s  non_miss_max=     254.0 KiB/s
+    SwapTotal_kB    pos_pre_max=       0.0 KiB/s  non_miss_p95=       0.0 KiB/s  non_miss_max=       0.0 KiB/s
+    AnonPages_kB    pos_pre_max=      80.9 KiB/s  non_miss_p95=     133.4 KiB/s  non_miss_max=     307.4 KiB/s
+    pswpin          pos_pre_max=      10.3 KiB/s  non_miss_p95=      16.1 KiB/s  non_miss_max=      34.6 KiB/s
+    pswpout         pos_pre_max=      27.5 KiB/s  non_miss_p95=      44.3 KiB/s  non_miss_max=     101.6 KiB/s
+    pgmajfault      pos_pre_max=      12.5 KiB/s  non_miss_p95=      22.0 KiB/s  non_miss_max=      40.4 KiB/s
+    zram_orig_B     pos_pre_max=   32164.3 KiB/s  non_miss_p95=  123031.2 KiB/s  non_miss_max=  402036.3 KiB/s
+    zram_compr_B    pos_pre_max=    4740.5 KiB/s  non_miss_p95=  118539.6 KiB/s  non_miss_max=  386731.4 KiB/s
+    zram_memused_B  pos_pre_max=    5778.5 KiB/s  non_miss_p95=  118466.8 KiB/s  non_miss_max=  386713.9 KiB/s
+    srv_VmSwap      pos_pre_max=      10.6 KiB/s  non_miss_p95=     117.9 KiB/s  non_miss_max=     395.6 KiB/s
+    srv_VmRSS       pos_pre_max=      15.6 KiB/s  non_miss_p95=     116.5 KiB/s  non_miss_max=     359.2 KiB/s
+    srv_RssAnon     pos_pre_max=      70.7 KiB/s  non_miss_p95=     130.9 KiB/s  non_miss_max=     302.4 KiB/s
+    srv_RssFile     pos_pre_max=      31.1 KiB/s  non_miss_p95=      42.6 KiB/s  non_miss_max=     365.2 KiB/s
+    srv_majflt      pos_pre_max=       8.0 KiB/s  non_miss_p95=      16.7 KiB/s  non_miss_max=      37.9 KiB/s
+
+  absolute levels at missed episodes vs all other samples:
+    MemAvailable_kB miss=[9.92749e+06, 1.04745e+07]  non_miss=[2.73587e+06, 1.07101e+07]
+    Cached_kB       miss=[1.03728e+07, 1.10151e+07]  non_miss=[3.30403e+06, 1.11456e+07]
+    SwapFree_kB     miss=[2.56095e+07, 2.60823e+07]  non_miss=[1.75895e+07, 2.69322e+07]
+    SwapTotal_kB    miss=[3.08818e+07, 3.08818e+07]  non_miss=[3.08818e+07, 3.08818e+07]
+    AnonPages_kB    miss=[434680, 986672]  non_miss=[47124, 2.6192e+06]
+    pswpin          miss=[1.82671e+08, 2.25752e+08]  non_miss=[1.8262e+08, 2.25749e+08]
+    pswpout         miss=[3.50296e+08, 4.31279e+08]  non_miss=[3.50027e+08, 4.31262e+08]
+    pgmajfault      miss=[4.13561e+08, 4.7406e+08]  non_miss=[4.13493e+08, 4.74055e+08]
+    zram_orig_B     miss=[4.40364e+09, 4.84039e+09]  non_miss=[3.63346e+09, 1.29222e+10]
+    zram_compr_B    miss=[1.78971e+09, 1.93861e+09]  non_miss=[1.55015e+09, 9.78887e+09]
+    zram_memused_B  miss=[1.8208e+09, 1.97375e+09]  non_miss=[1.58882e+09, 9.83637e+09]
+    srv_VmSwap      miss=[729068, 877084]  non_miss=[0, 8.84527e+06]
+    srv_VmRSS       miss=[9.5753e+06, 1.12408e+07]  non_miss=[1.34331e+06, 1.12595e+07]
+    srv_RssAnon     miss=[240380, 682168]  non_miss=[19408, 2.51258e+06]
+    srv_RssFile     miss=[9.16248e+06, 1.0581e+07]  non_miss=[894964, 1.06374e+07]
+    srv_majflt      miss=[36925, 710398]  non_miss=[5114, 5.4811e+06]

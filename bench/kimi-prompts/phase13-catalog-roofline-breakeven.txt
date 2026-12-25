@@ -1,0 +1,20 @@
+You are working in /home/jin/saint-update2-20261210-1905/repo (branch update-2-dev, local only). Python project saint_observer.
+
+HARD RULES (verbatim, absolute):
+- Delete-nothing rule: "nothing under the project directories and nothing derived from measurements is ever deleted, and self-created scratch is not deleted either. Leave it in place and let /tmp reap itself on reboot. The rule stays absolute with zero cleanup actions."
+- Forbid ANY removal of any kind: no rm, rm -rf, rmdir, unlink, os.remove, shutil.rmtree, git clean, git rm, no remove-if-exists guards, no list .remove() flagged by repo tests, and no moving files out to empty a folder so you can remove it. Always use fresh, uniquely named directories. If a test or tool objects to a folder or file, STOP and report back.
+- Never write anything to /tmp. TMPDIR is already set to a fresh directory on disk; use it.
+- Never use sudo. Never git push, never commit (the reviewer commits), never post anything. Never start, stop or enable any systemd service. Do not use the GPU and do not launch any model or llama-server.
+- NO EDITING THE MODEL: never recommend edited or abliterated weights; NVFP4 only as hints. No early loop exit. Output-changing options stay opt-in and clearly labeled.
+- Do not touch README.md, engine/saint-spec/, bench/saint_spec_check/, or anything outside this repo except reading the research report below.
+- Run tests only with: ../venv/bin/python -m pytest -q -p no:cacheprovider  (TMPDIR stays on disk).
+
+INPUT: research report at /home/jin/saint-update2-20261210-1905/research-report-20261211.md (17 general-purpose + 9 specialized/per-model semi-trusted engines, and new methods).
+
+TASKS (keep changes tight, reuse existing modules src/saint_observer/engine_recommender.py, engines/, speed_ladder.py, spec_policy.py, draft_policy.py, ladder_defaults.py, bench/ladder_live/run_live.py):
+1. Finish bug 2 (see bench/ladder_live/FIXES-P12.md and bench/ladder_live/out-20261211-012616/recommend.txt): the llama.cpp-crossover engine row still says "exceeds VRAM+RAM" and "no estimate possible". When the machine has measured expert-cache ladder numbers (481.9 prompt / 39.1 decode tok/s, from the measured ladder) or the build is observed running, the crossover row must reuse those measured numbers as its estimate (labeled measured) and be marked as fitting. Add a regression test.
+2. Add the full semi-trusted engine catalog from the report to the engine recommender as ADVICE ONLY (never installs, downloads or switches anything): every engine from the report, each tagged with trust tier, hardware, weight formats, speculative-decoding support, winning regime, and a source URL from the report. Keep it as data (one module, e.g. src/saint_observer/engines/catalog.py). Qwengine must NEVER be recommended with its default (abliterated) checkpoint: only untouched base weights via --model-dir, and say so in its row. Claims must match the report; do not invent numbers. Tests: catalog count matches the report (17 + 9), required tags present on every row, Qwengine guard.
+3. Roofline ceiling estimate in the speed ladder: ceiling tok/s = memory bandwidth (bytes/s) / active bytes per token; show the ceiling and the fraction the current measured decode reaches. Labeled an estimate. Unit tests with hand-computed numbers.
+4. Draft break-even guard in the spec/draft policy: compute the acceptance rate at which drafting stops paying (from draft cost ratio and K) and turn drafting off (advice / policy decision, logged) when measured acceptance is below break-even. Unit tests.
+5. Run the full test suite; all tests must pass. Then run: ../venv/bin/python bench/ladder_live/run_live.py --help to see options, and if it can run without the GPU and without starting any model, run it into a NEW output directory and show the crossover row.
+Finish with a short summary listing files changed, test count, and anything left open, ending with a line "P13 DONE".

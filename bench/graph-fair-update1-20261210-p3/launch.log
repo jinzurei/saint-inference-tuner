@@ -1,0 +1,6 @@
+update1-fair-buildonly pid 154715: LLAMA_MOE_CACHE_DIRECT_IO=0 /home/jin/models/qwen4/direct-io-crossover/llama.cpp-src/bld/bin/llama-server -m /home/jin/models/qwen4/Qwen4-35B-A3B-Q4_K_M.gguf -c 8192 -np 1 -ngl 99 --n-cpu-moe 22 -fa on --cache-ram 0 --host 127.0.0.1 --port 18190 --metrics
+update1-fair-buildonly done Thu Dec 10 08:24:01 PM MST 2026
+update1-fair-control pid 159611: LLAMA_MOE_CACHE_DIRECT_IO=0 /home/jin/models/qwen4/direct-io-crossover/llama.cpp-src/bld/bin/llama-server -m /home/jin/models/qwen4/Qwen4-35B-A3B-Q4_K_M.gguf -c 8192 -np 1 -ngl 99 --n-cpu-moe 22 -fa on --cache-ram 0 --host 127.0.0.1 --port 18190 --metrics --moe-cache-mib 3072 --moe-cache-cpu-share 0
+update1-fair-control done Thu Dec 10 08:27:16 PM MST 2026
+update1-fair pid 163206: LLAMA_MOE_CACHE_DIRECT_IO=1 /home/jin/models/qwen4/direct-io-crossover/llama.cpp-src/bld/bin/llama-server -m /home/jin/models/qwen4/Qwen4-35B-A3B-Q4_K_M.gguf -c 8192 -np 1 -ngl 99 --n-cpu-moe 22 -fa on --cache-ram 0 --host 127.0.0.1 --port 18190 --metrics --moe-cache-mib 3072 --moe-cache-cpu-share 0
+update1-fair done Thu Dec 10 08:31:50 PM MST 2026

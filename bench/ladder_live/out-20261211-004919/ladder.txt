@@ -1,0 +1,12 @@
+speed ladder: estimates at every level; a row says measured only when Saint timed it on this machine
+level                        prompt tok/s             decode tok/s             shown as     basis                      memory   changes output  restart
+---------------------------- ------------------------ ------------------------ ------------ -------------------------- -------- --------------- -------
+stock llama.cpp b12977       331.0                    33.7                     measured     measured on this machine   yes      no              no
+ngram-mod drafting           496.8                    41.0                     estimate     cost model                 yes      no              yes
+  note: Saint's DEFAULT output-safe spec candidate, output identical on 6/6 prompts; ratio measured on this machine in the Dec 10 spec sweep, applied to the current row
+VRAM expert cache 3 GiB, dir 481.9                    39.1                     measured     measured on this machine   no       no              yes
+  note: crossover build (--moe-cache-mib 3072 --moe-cache-cpu-share 0)
+  memory: VRAM: needs 3072 MiB, 1422 MiB free
+stacked upgrades             no estimate possible     no estimate possible     no estimate possible -                          yes      no              yes
+  reason: fewer than two upgrades carry factor estimates, so there is nothing to stack
+("changes output" rows are hidden; pass include_output_changing=True to show them)

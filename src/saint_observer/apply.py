@@ -1,4 +1,4 @@
-"""saint-tuner apply and saint-tuner rollback: the one approval-gated change in v0.1.
+"""saint-tuner apply and saint-tuner rollback: the one approval-gated change in v0.2.0.
 
 Saint changes no engine setting without your explicit approval each time; every change is logged and reversible.
 
@@ -57,7 +57,7 @@ from datetime import datetime, timezone
 
 try:
     import fcntl
-except ImportError:             # not Linux or macOS; apply needs a terminal and a lock, so it refuses there
+except ImportError:             # Windows: apply_portable uses osport.FileLock and the console instead
     fcntl = None
 try:
     import termios
@@ -404,6 +404,14 @@ class Tty:
         # Input typed before the prompt starts being drawn is discarded; anything typed after it appears is kept. With
         # the flush after the prompt, a fast answer typed right after the prompt appeared could be thrown away.
         try:
+            from . import oslayer, osport
+            platform = osport.platform_name()
+            supported = platform in ("linux", "windows", "macos")
+            sensor = {"os": platform, "features": {
+                "systemd_dropin_settings": platform == "linux" if supported else "unknown",
+                "typed_ahead_clear": platform in ("linux", "macos") if supported else "unknown"}}
+            text = "\n".join(oslayer.engine_notes(
+                sensor, ("systemd_dropin_settings", "typed_ahead_clear"))) + "\n" + text
             with open(self.PATH, "r", encoding="utf-8") as inp:
                 flush_pending_input(inp.fileno())      # input typed before the prompt starts being drawn is not an answer
                 with open(self.PATH, "w", encoding="utf-8") as out:
@@ -917,8 +925,9 @@ class Run:
                           f"is needed. The restart without the setting did not finish ({describe_exit(e)}). Restart "
                           f"the engine yourself: {self.restart_hint()}")
             else:
+                extra = self._partial_restore_note(rec, e) if hasattr(self, "_partial_restore_note") else ""
                 self.loud(f"automatic rollback did not finish ({describe_exit(e)}). Restore by hand: saint-tuner "
-                          f"rollback --id {rec['id']}, then {self.restart_hint()}")
+                          f"rollback --id {rec['id']}, then {self.restart_hint()}" + (f"\n{extra}" if extra else ""))
             if not isinstance(e, (GateFailed, OSError)):
                 raise
         self.report_probes(self.say_err)
@@ -1106,18 +1115,58 @@ def _hard_exit(code):
     _EXIT(code)
 
 
+def platform_route():
+    """Which apply path this machine takes, from the OS sensor: ('systemd', sensor) when systemd user drop-ins are
+    available (Linux, unchanged), ('setting_file', sensor) on Windows and macOS, else ('unconfirmed', sensor)."""
+    from . import oslayer
+    sensor = oslayer.detect()
+    if oslayer.available(sensor["features"], "systemd_dropin_settings"):
+        return "systemd", sensor
+    if sensor.get("os") in ("windows", "macos"):
+        return "setting_file", sensor
+    return "unconfirmed", sensor
+
+
+def unconfirmed_text(command, sensor):
+    from . import oslayer
+    details = "\n".join(oslayer.engine_notes(sensor, ("systemd_dropin_settings",)))
+    return (f"saint-tuner {command}: {oslayer.UNKNOWN_PHRASE}\n{details}\n"
+            "Nothing was written.")
+
+
 def main(a, command):
+    from . import oslayer
+    route, sensor = platform_route()
+    if route == "unconfirmed":
+        _say_err(unconfirmed_text(command, sensor))
+        return EXIT_REFUSED
     ad = adapters.load(a)
-    tty = _open_tty()
-    if tty is None:
-        print(f"saint-tuner {command}: needs an interactive terminal (/dev/tty); nothing was written.",
-              file=sys.stderr)
-        return EXIT_DECLINED
-    r = Run(ad, tty, timeout=a.timeout)
+    if route == "setting_file":
+        from . import apply_portable
+        tty = apply_portable.open_console(sensor["os"])
+        if tty is None:
+            where = " and ".join(dict.fromkeys(apply_portable.CONSOLE_PATHS[sensor["os"]]))
+            details = "\n".join(oslayer.engine_notes(
+                sensor, ("systemd_dropin_settings", "typed_ahead_clear")))
+            print(f"saint-tuner {command}: needs an interactive console ({where}); nothing was written.\n{details}",
+                  file=sys.stderr)
+            return EXIT_DECLINED
+        r = apply_portable.PortableRun(ad, tty, sensor["os"], timeout=a.timeout)
+    else:
+        tty = _open_tty()
+        if tty is None:
+            details = "\n".join(oslayer.engine_notes(
+                sensor, ("systemd_dropin_settings", "typed_ahead_clear")))
+            print(f"saint-tuner {command}: needs an interactive terminal (/dev/tty); nothing was written.\n{details}",
+                  file=sys.stderr)
+            return EXIT_DECLINED
+        r = Run(ad, tty, timeout=a.timeout)
     try:
-        return r.apply() if command == "apply" else r.rollback(a.id)
+        rc = r.apply() if command == "apply" else r.rollback(a.id)
     except Refused as e:
-        _say_err(f"saint-tuner {command}: refused: {e}. {e.note}")
+        details = "\n".join(oslayer.engine_notes(
+            sensor, ("systemd_dropin_settings", "typed_ahead_clear")))
+        _say_err(f"saint-tuner {command}: refused: {e}. {e.note}\n{details}")
         return EXIT_REFUSED
     except KeyboardInterrupt:
         _say_err(f"saint-tuner {command}: interrupted. See the apply log for what was logged.")
@@ -1127,5 +1176,14 @@ def main(a, command):
         _hard_exit(128 + e.signum)
         return 128 + e.signum                # reached only when _EXIT is replaced (tests)
     except OSError as e:
-        _say_err(f"saint-tuner {command}: failed: {e}. See the apply log for what was logged.")
+        details = "\n".join(oslayer.engine_notes(
+            sensor, ("systemd_dropin_settings", "typed_ahead_clear")))
+        _say_err(f"saint-tuner {command}: failed: {e}. See the apply log for what was logged.\n{details}")
         return EXIT_FAILED
+    # Completed paths (applied, declined, no change proposed) get the same OS
+    # explanation the refusal paths print, so the normal output always names
+    # the detected OS and the Linux, Windows and macOS differences.
+    details = "\n".join(oslayer.engine_notes(
+        sensor, ("systemd_dropin_settings", "typed_ahead_clear")))
+    print(details, file=sys.stderr)
+    return rc

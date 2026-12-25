@@ -1,4 +1,4 @@
-"""Profiles file format + loader for the v0.1 observer.
+"""Profiles file format + loader for the v0.2.0 observer.
 
 A profile is a measured outcome per config for a regime cell. JSON, schema_version 1:
 

@@ -1,0 +1,103 @@
+pairing sensitivity: host_before (used for the acceptance run) vs host_after
+warn / amber / red are request indices of the first signal; eps, early, missed and FA are the built replay's counts
+
+prefix_1_cr0
+  host_before warn=None amber=None red=None eps=3 early=0 missed=3 FA=0 kept=False
+  host_after  warn=None amber=None red=None eps=3 early=0 missed=3 FA=0 kept=False
+  same warn/amber/red ordering: yes
+
+prefix_2_cr1024
+  host_before warn=None amber=None red=None eps=3 early=0 missed=3 FA=0 kept=False
+  host_after  warn=5 amber=None red=None eps=3 early=1 missed=2 FA=0 kept=True
+  same warn/amber/red ordering: NO
+
+prefix_3_cr2048
+  host_before warn=5 amber=10 red=None eps=2 early=0 missed=2 FA=0 kept=False
+  host_after  warn=9 amber=9 red=None eps=2 early=1 missed=1 FA=0 kept=True
+  same warn/amber/red ordering: NO
+
+prefix_4_cr8192
+  host_before warn=5 amber=13 red=21 eps=2 early=1 missed=1 FA=0 kept=True
+  host_after  warn=12 amber=12 red=20 eps=2 early=1 missed=1 FA=0 kept=True
+  same warn/amber/red ordering: NO
+
+prefix_5_cr1024
+  host_before warn=None amber=None red=None eps=3 early=0 missed=3 FA=0 kept=False
+  host_after  warn=5 amber=None red=None eps=3 early=1 missed=2 FA=0 kept=True
+  same warn/amber/red ordering: NO
+
+prefix_6_cr8192
+  host_before warn=5 amber=14 red=22 eps=2 early=0 missed=2 FA=0 kept=False
+  host_after  warn=12 amber=13 red=21 eps=2 early=1 missed=1 FA=0 kept=True
+  same warn/amber/red ordering: NO
+
+prefix_7_cr0
+  host_before warn=None amber=None red=None eps=3 early=0 missed=3 FA=0 kept=False
+  host_after  warn=None amber=None red=None eps=3 early=0 missed=3 FA=0 kept=False
+  same warn/amber/red ordering: yes
+
+prefix_8_cr2048
+  host_before warn=None amber=None red=None eps=2 early=0 missed=2 FA=0 kept=False
+  host_after  warn=26 amber=26 red=None eps=2 early=1 missed=1 FA=0 kept=True
+  same warn/amber/red ordering: NO
+
+prefix_9_cr2048
+  host_before warn=10 amber=11 red=None eps=4 early=0 missed=4 FA=0 kept=False
+  host_after  warn=9 amber=10 red=None eps=4 early=2 missed=2 FA=0 kept=True
+  same warn/amber/red ordering: NO
+
+prefix_10_cr0
+  host_before warn=None amber=None red=None eps=3 early=0 missed=3 FA=0 kept=False
+  host_after  warn=None amber=None red=None eps=3 early=0 missed=3 FA=0 kept=False
+  same warn/amber/red ordering: yes
+
+prefix_11_cr8192
+  host_before warn=5 amber=13 red=22 eps=2 early=1 missed=1 FA=0 kept=True
+  host_after  warn=12 amber=12 red=21 eps=2 early=1 missed=1 FA=0 kept=True
+  same warn/amber/red ordering: NO
+
+prefix_12_cr1024
+  host_before warn=None amber=None red=None eps=3 early=0 missed=3 FA=0 kept=False
+  host_after  warn=5 amber=None red=None eps=3 early=1 missed=2 FA=0 kept=True
+  same warn/amber/red ordering: NO
+
+heavy_1_cr8192
+  host_before warn=5 amber=5 red=18 eps=2 early=0 missed=2 FA=0 kept=False
+  host_after  warn=5 amber=4 red=17 eps=2 early=0 missed=2 FA=0 kept=False
+  same warn/amber/red ordering: NO
+
+heavy_2_cr2048
+  host_before warn=6 amber=6 red=None eps=8 early=0 missed=8 FA=0 kept=False
+  host_after  warn=5 amber=5 red=None eps=8 early=0 missed=8 FA=0 kept=False
+  same warn/amber/red ordering: NO
+
+heavy_3_cr2048
+  host_before warn=5 amber=6 red=None eps=8 early=0 missed=8 FA=0 kept=False
+  host_after  warn=5 amber=5 red=None eps=8 early=0 missed=8 FA=0 kept=False
+  same warn/amber/red ordering: NO
+
+heavy_4_cr8192
+  host_before warn=6 amber=6 red=18 eps=2 early=0 missed=2 FA=0 kept=False
+  host_after  warn=5 amber=5 red=17 eps=2 early=0 missed=2 FA=0 kept=False
+  same warn/amber/red ordering: NO
+
+heavy_5_cr8192
+  host_before warn=5 amber=5 red=18 eps=4 early=0 missed=4 FA=0 kept=False
+  host_after  warn=5 amber=4 red=17 eps=4 early=0 missed=4 FA=0 kept=False
+  same warn/amber/red ordering: NO
+
+heavy_6_cr2048
+  host_before warn=5 amber=5 red=None eps=8 early=0 missed=8 FA=0 kept=False
+  host_after  warn=5 amber=4 red=None eps=8 early=0 missed=8 FA=0 kept=False
+  same warn/amber/red ordering: NO
+
+heavy_7_cr0
+  host_before warn=None amber=None red=None eps=8 early=0 missed=8 FA=0 kept=False
+  host_after  warn=None amber=None red=None eps=8 early=0 missed=8 FA=0 kept=False
+  same warn/amber/red ordering: yes
+
+heavy_8_cr0
+  host_before warn=None amber=None red=None eps=8 early=0 missed=8 FA=0 kept=False
+  host_after  warn=None amber=None red=None eps=8 early=0 missed=8 FA=0 kept=False
+  same warn/amber/red ordering: yes
+

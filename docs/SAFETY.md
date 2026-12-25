@@ -76,6 +76,11 @@ named in the output.
 - Ctrl-C, SIGTERM or SIGHUP after the first write rolls the change back before Saint exits (exit 130, or 128
   plus the signal number).
 - Only the single character y approves, and input typed before the prompt starts being drawn is discarded.
+  On Linux and macOS that discard is the terminal driver call on the terminal the answer is read from. Windows has
+  no terminal flush on a file handle, so Saint removes the key presses queued at the front of the console input
+  buffer it opened and stops at the first record that is not a key press; that is best effort and Saint does not
+  claim the buffer is empty. Windows and macOS are covered by simulated consoles only; Linux is the platform the
+  tests actually run on.
 - Saint renames files with `renameat2` and `RENAME_NOREPLACE`, so it never overwrites a file, and it refuses
   if that is not available.
 - Before anything goes live, the drop-in directory's file system must prove with inert probe files (names

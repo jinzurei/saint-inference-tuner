@@ -1,0 +1,27 @@
+{
+ "label": "inkling2-mini-iq4nl",
+ "runs": [
+  {
+   "run": 0,
+   "decode_tps": 41.29877434415251,
+   "prompt_tps": 15.439402996884617,
+   "tokens_md5": "0a2c18e89e20f26667df495137692885",
+   "text": "from datetime import datetime\n\ndef parse_iso8601(date_str):\n    \"\"\"\n    Parses an ISO 8601 date string and returns a datetime object.\n\n    Args:\n        date_str (str): The ISO 8601 date string to parse.\n\n   "
+  },
+  {
+   "run": 1,
+   "decode_tps": 43.3218954360727,
+   "prompt_tps": 133.4534414306209,
+   "tokens_md5": "0a2c18e89e20f26667df495137692885",
+   "text": "from datetime import datetime\n\ndef parse_iso8601(date_str):\n    \"\"\"\n    Parses an ISO 8601 date string and returns a datetime object.\n\n    Args:\n        date_str (str): The ISO 8601 date string to parse.\n\n   "
+  },
+  {
+   "run": 2,
+   "decode_tps": 43.337660220361684,
+   "prompt_tps": 143.52543315527208,
+   "tokens_md5": "0a2c18e89e20f26667df495137692885",
+   "text": "from datetime import datetime\n\ndef parse_iso8601(date_str):\n    \"\"\"\n    Parses an ISO 8601 date string and returns a datetime object.\n\n    Args:\n        date_str (str): The ISO 8601 date string to parse.\n\n   "
+  }
+ ],
+ "deterministic": true
+}

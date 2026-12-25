@@ -1,0 +1,18 @@
+none pid 194867: /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/qwen4/Qwen4-35B-A3B-Q4_K_M.gguf -c 8192 -np 1 -ngl 99 --n-cpu-moe 22 -fa on --cache-ram 0 --host 127.0.0.1 --port 18190 --metrics --spec-type none
+none done Thu Dec 10 08:51:57 PM MST 2026
+draft-mtp-n1 pid 197056: /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/qwen4/Qwen4-35B-A3B-Q4_K_M.gguf -c 8192 -np 1 -ngl 99 --n-cpu-moe 22 -fa on --cache-ram 0 --host 127.0.0.1 --port 18190 --metrics -md /home/jin/models/qwen4/mtp-Qwen4-35B-A3B-Q4_K_M.gguf --spec-type draft-mtp --spec-draft-n-max 1
+draft-mtp-n1 done Thu Dec 10 08:53:55 PM MST 2026
+draft-mtp-n2 pid 199014: /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/qwen4/Qwen4-35B-A3B-Q4_K_M.gguf -c 8192 -np 1 -ngl 99 --n-cpu-moe 22 -fa on --cache-ram 0 --host 127.0.0.1 --port 18190 --metrics -md /home/jin/models/qwen4/mtp-Qwen4-35B-A3B-Q4_K_M.gguf --spec-type draft-mtp --spec-draft-n-max 2
+draft-mtp-n2 done Thu Dec 10 08:55:47 PM MST 2026
+draft-mtp-n3 pid 200925: /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/qwen4/Qwen4-35B-A3B-Q4_K_M.gguf -c 8192 -np 1 -ngl 99 --n-cpu-moe 22 -fa on --cache-ram 0 --host 127.0.0.1 --port 18190 --metrics -md /home/jin/models/qwen4/mtp-Qwen4-35B-A3B-Q4_K_M.gguf --spec-type draft-mtp --spec-draft-n-max 3
+draft-mtp-n3 done Thu Dec 10 08:57:44 PM MST 2026
+draft-dflash2-n3 pid 202841: /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/qwen4/Qwen4-35B-A3B-Q4_K_M.gguf -c 8192 -np 1 -ngl 99 --n-cpu-moe 22 -fa on --cache-ram 0 --host 127.0.0.1 --port 18190 --metrics -md /home/jin/models/qwen4/saint-addons-2026-12-05/Qwen4-35B-A3B-DFlash2-Q8_0.gguf --spec-type draft-dflash2 --spec-draft-n-max 3
+draft-dflash2-n3 done Thu Dec 10 08:59:37 PM MST 2026
+draft-dflash2-n7 pid 205065: /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/qwen4/Qwen4-35B-A3B-Q4_K_M.gguf -c 8192 -np 1 -ngl 99 --n-cpu-moe 22 -fa on --cache-ram 0 --host 127.0.0.1 --port 18190 --metrics -md /home/jin/models/qwen4/saint-addons-2026-12-05/Qwen4-35B-A3B-DFlash2-Q8_0.gguf --spec-type draft-dflash2 --spec-draft-n-max 7
+draft-dflash2-n7 done Thu Dec 10 09:01:55 PM MST 2026
+ngram-mod pid 207472: /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/qwen4/Qwen4-35B-A3B-Q4_K_M.gguf -c 8192 -np 1 -ngl 99 --n-cpu-moe 22 -fa on --cache-ram 0 --host 127.0.0.1 --port 18190 --metrics --spec-type ngram-mod
+ngram-mod done Thu Dec 10 09:03:37 PM MST 2026
+draft-mtp-ngram-mod pid 209007: /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/qwen4/Qwen4-35B-A3B-Q4_K_M.gguf -c 8192 -np 1 -ngl 99 --n-cpu-moe 22 -fa on --cache-ram 0 --host 127.0.0.1 --port 18190 --metrics -md /home/jin/models/qwen4/mtp-Qwen4-35B-A3B-Q4_K_M.gguf --spec-type draft-mtp,ngram-mod --spec-draft-n-max 3
+draft-mtp-ngram-mod done Thu Dec 10 09:05:29 PM MST 2026
+draft-dflash2-ngram-mod pid 210913: /home/jin/llama.cpp/opt/llama-b12977/llama-server -m /home/jin/models/qwen4/Qwen4-35B-A3B-Q4_K_M.gguf -c 8192 -np 1 -ngl 99 --n-cpu-moe 22 -fa on --cache-ram 0 --host 127.0.0.1 --port 18190 --metrics -md /home/jin/models/qwen4/saint-addons-2026-12-05/Qwen4-35B-A3B-DFlash2-Q8_0.gguf --spec-type draft-dflash2,ngram-mod --spec-draft-n-max 7
+draft-dflash2-ngram-mod done Thu Dec 10 09:07:34 PM MST 2026

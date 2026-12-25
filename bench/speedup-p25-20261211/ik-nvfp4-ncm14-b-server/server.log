@@ -1,0 +1,250 @@
+ggml_cuda_init: found 1 CUDA devices:
+  Device 0: NVIDIA GeForce RTX 5060 Ti, compute capability 12.0, VMM: yes, VRAM: 15901 MiB
+    NVFP4 W4A4 MMQ: available
+INFO [                    main] build info | tid="139643645771776" timestamp=1797010705 build=1 commit="40d4ad0"
+INFO [                    main] system info | tid="139643645771776" timestamp=1797010705 n_threads=8 n_threads_batch=-1 total_threads=16 system_info="AVX = 1 | AVX_VNNI = 1 | AVX2 = 1 | AVX512 = 1 | AVX512_VBMI = 1 | AVX512_VNNI = 1 | AVX512_BF16 = 1 | FMA = 1 | NEON = 0 | SVE = 0 | ARM_FMA = 0 | F16C = 1 | FP16_VA = 0 | WASM_SIMD = 0 | SSE3 = 1 | SSSE3 = 1 | VSX = 0 | MATMUL_INT8 = 0 | "
+CUDA0: using device CUDA0 - 15093 MiB free
+import_nvfp4: converted 120 nvfp4 tensors to nvfp4_ks; consumed 120 .scale tensors; kept 0 of 0 .input_scale values; mmap is off
+llama_model_loader: n-gram file /home/jin/models/qwen4-nvfp4-stock/Qwen4-35B-A3B-ngram-table-Q8_0.gguf: 1 tensors, added to the model
+llama_model_loader: loaded meta data with 65 key-value pairs and 882 tensors from /home/jin/models/qwen4-nvfp4-stock/Qwen4-35B-A3B-NVFP4-Q8.gguf (version GGUF V3 (latest))
+llama_model_loader: Dumping metadata keys/values. Note: KV overrides do not apply in this output.
+llama_model_loader: - kv   0:                       general.architecture str              = qwen4exp
+llama_model_loader: - kv   1:                               general.type str              = model
+llama_model_loader: - kv   2:                     general.sampling.top_k i32              = 20
+llama_model_loader: - kv   3:                     general.sampling.top_p f32              = 0.950000
+llama_model_loader: - kv   4:                      general.sampling.temp f32              = 1.000000
+llama_model_loader: - kv   5:                               general.name str              = Qwen4 35B A3B
+llama_model_loader: - kv   6:                           general.basename str              = Qwen4
+llama_model_loader: - kv   7:                         general.size_label str              = 35B-A3B
+llama_model_loader: - kv   8:                            general.license str              = apache-2.0
+llama_model_loader: - kv   9:                               general.tags arr[str,1]       = ["image-text-to-text"]
+llama_model_loader: - kv  10:                       qwen4exp.block_count u32              = 40
+llama_model_loader: - kv  11:                    qwen4exp.context_length u32              = 1048576
+llama_model_loader: - kv  12:                  qwen4exp.embedding_length u32              = 2048
+llama_model_loader: - kv  13:              qwen4exp.attention.head_count u32              = 16
+llama_model_loader: - kv  14:           qwen4exp.attention.head_count_kv u32              = 2
+llama_model_loader: - kv  15:           qwen4exp.rope.dimension_sections arr[i32,4]       = [11, 11, 10, 0]
+llama_model_loader: - kv  16:                    qwen4exp.rope.freq_base f32              = 10000000.000000
+llama_model_loader: - kv  17:  qwen4exp.attention.layer_norm_rms_epsilon f32              = 0.000001
+llama_model_loader: - kv  18:                      qwen4exp.expert_count u32              = 256
+llama_model_loader: - kv  19:                 qwen4exp.expert_used_count u32              = 8
+llama_model_loader: - kv  20:              qwen4exp.attention.key_length u32              = 256
+llama_model_loader: - kv  21:            qwen4exp.attention.value_length u32              = 256
+llama_model_loader: - kv  22:        qwen4exp.expert_feed_forward_length u32              = 512
+llama_model_loader: - kv  23: qwen4exp.expert_shared_feed_forward_length u32              = 512
+llama_model_loader: - kv  24:                   qwen4exp.ssm.conv_kernel u32              = 4
+llama_model_loader: - kv  25:                    qwen4exp.ssm.state_size u32              = 128
+llama_model_loader: - kv  26:                   qwen4exp.ssm.group_count u32              = 16
+llama_model_loader: - kv  27:                qwen4exp.ssm.time_step_rank u32              = 32
+llama_model_loader: - kv  28:                    qwen4exp.ssm.inner_size u32              = 4096
+llama_model_loader: - kv  29:        qwen4exp.attention.recurrent_layers arr[bool,40]     = [true, true, true, false, true, true,...
+llama_model_loader: - kv  30:           qwen4exp.full_attention_interval u32              = 4
+llama_model_loader: - kv  31:              qwen4exp.rope.dimension_count u32              = 64
+llama_model_loader: - kv  32:            qwen4exp.hyper_connection.count u32              = 4
+llama_model_loader: - kv  33:         qwen4exp.hyper_connection.low_rank u32              = 256
+llama_model_loader: - kv  34:      qwen4exp.attention.indexer.head_count u32              = 4
+llama_model_loader: - kv  35:      qwen4exp.attention.indexer.key_length u32              = 128
+llama_model_loader: - kv  36:           qwen4exp.attention.indexer.top_k u32              = 2048
+llama_model_loader: - kv  37:         qwen4exp.attention.compress_ratios arr[i32,40]      = [0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0, 4, ...
+llama_model_loader: - kv  38:                        qwen4exp.ple.layers arr[i32,1]       = [1]
+llama_model_loader: - kv  39:                    qwen4exp.ple.ngram_size u32              = 3
+llama_model_loader: - kv  40:               qwen4exp.ple.heads_per_ngram u32              = 8
+llama_model_loader: - kv  41:                   qwen4exp.ple.conv_kernel u32              = 4
+llama_model_loader: - kv  42:                  qwen4exp.ple.eos_token_id u32              = 248044
+llama_model_loader: - kv  43:                qwen4exp.ple.image_token_id u32              = 248056
+llama_model_loader: - kv  44:  qwen4exp.embedding_length_per_layer_input u32              = 128
+llama_model_loader: - kv  45:             qwen4exp.ple.layer_multipliers arr[u64,3]       = [23703573157769, 20109073645365, 8052...
+llama_model_loader: - kv  46:                  qwen4exp.ple.head_offsets arr[u64,16]      = [0, 10000019, 20000098, 30000201, 400...
+llama_model_loader: - kv  47:              qwen4exp.ple.head_vocab_sizes arr[u64,16]      = [10000019, 10000079, 10000103, 100001...
+llama_model_loader: - kv  48:                       tokenizer.ggml.model str              = gpt2
+llama_model_loader: - kv  49:                         tokenizer.ggml.pre str              = qwen4
+llama_model_loader: - kv  50:                      tokenizer.ggml.tokens arr[str,248320]  = ["!", "\"", "#", "$", "%", "&", "'", ...
+llama_model_loader: - kv  51:                  tokenizer.ggml.token_type arr[i32,248320]  = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, ...
+llama_model_loader: - kv  52:                      tokenizer.ggml.merges arr[str,247587]  = ["Ġ Ġ", "ĠĠ ĠĠ", "i n", "Ġ t",...
+llama_model_loader: - kv  53:                tokenizer.ggml.eos_token_id u32              = 248046
+llama_model_loader: - kv  54:            tokenizer.ggml.padding_token_id u32              = 248044
+llama_model_loader: - kv  55:               tokenizer.ggml.add_bos_token bool             = false
+llama_model_loader: - kv  56:               tokenizer.ggml.add_eos_token bool             = false
+llama_model_loader: - kv  57:                    tokenizer.chat_template str              = {#- Qwen4 Jinja chat template for com...
+llama_model_loader: - kv  58:                tokenizer.ggml.clean_spaces bool             = false
+llama_model_loader: - kv  59:               general.quantization_version u32              = 2
+llama_model_loader: - kv  60:                          general.file_type u32              = 39
+llama_model_loader: - kv  61:                      quantize.imatrix.file str              = q4-calib.gguf
+llama_model_loader: - kv  62:                   quantize.imatrix.dataset str              = calib.txt
+llama_model_loader: - kv  63:             quantize.imatrix.entries_count u32              = 632
+llama_model_loader: - kv  64:              quantize.imatrix.chunks_count u32              = 400
+llama_model_loader: - type  f32:  324 tensors
+llama_model_loader: - type  f16:    1 tensors
+llama_model_loader: - type q8_0:  417 tensors
+llama_model_loader: - type bf16:   20 tensors
+llama_model_loader: - type nvfp4_ks:  120 tensors
+load: 0 unused tokens
+load: printing all EOG tokens:
+load:   - 248044 ('<|endoftext|>')
+load:   - 248046 ('<|im_end|>')
+load:   - 248063 ('<|fim_pad|>')
+load:   - 248064 ('<|repo_name|>')
+load:   - 248065 ('<|file_sep|>')
+load: special tokens cache size = 33
+load: token to piece cache size = 1.7581 MB
+llm_load_print_meta: format           = GGUF V3 (latest)
+llm_load_print_meta: arch             = qwen4exp
+llm_load_print_meta: n_ctx_train      = 1048576
+llm_load_print_meta: n_embd           = 2048
+llm_load_print_meta: n_layer          = 40
+llm_load_print_meta: n_head           = 16
+llm_load_print_meta: n_head_kv        = 2
+llm_load_print_meta: n_rot            = 64
+llm_load_print_meta: n_swa            = 0
+llm_load_print_meta: n_swa_pattern    = 1
+llm_load_print_meta: n_embd_head_k    = 256
+llm_load_print_meta: n_embd_head_v    = 256
+llm_load_print_meta: n_gqa            = 8
+llm_load_print_meta: n_embd_k_gqa     = 512
+llm_load_print_meta: n_embd_v_gqa     = 512
+llm_load_print_meta: f_norm_eps       = 0.0e+00
+llm_load_print_meta: f_norm_rms_eps   = 1.0e-06
+llm_load_print_meta: f_clamp_kqv      = 0.0e+00
+llm_load_print_meta: f_max_alibi_bias = 0.0e+00
+llm_load_print_meta: f_logit_scale    = 0.0e+00
+llm_load_print_meta: n_ff             = 0
+llm_load_print_meta: n_expert         = 256
+llm_load_print_meta: n_expert_used    = 8
+llm_load_print_meta: causal attn      = 1
+llm_load_print_meta: pooling type     = 0
+llm_load_print_meta: rope type        = 40
+llm_load_print_meta: rope scaling     = linear
+llm_load_print_meta: freq_base_train  = 10000000.0
+llm_load_print_meta: freq_scale_train = 1
+llm_load_print_meta: n_ctx_orig_yarn  = 1048576
+llm_load_print_meta: rope_finetuned   = unknown
+llm_load_print_meta: mrope sections   = [11, 11, 10, 0]
+llm_load_print_meta: ssm_d_conv       = 4
+llm_load_print_meta: ssm_d_inner      = 4096
+llm_load_print_meta: ssm_d_state      = 128
+llm_load_print_meta: ssm_dt_rank      = 32
+llm_load_print_meta: ssm_n_group      = 16
+llm_load_print_meta: model type       = 35B.A3B
+llm_load_print_meta: model ftype      = NVFP4 - 4.5 bpw
+llm_load_print_meta: model params     = 55.518 B
+llm_load_print_meta: model size       = 40.128 GiB (6.209 BPW) 
+llm_load_print_meta: repeating layers = 39.121 GiB (6.166 BPW, 54.501 B parameters)
+llm_load_print_meta: general.name     = Qwen4 35B A3B
+print_info: vocab type            = BPE
+print_info: n_vocab               = 248320
+print_info: n_merges              = 247587
+print_info: BOS token             = 11 ','
+print_info: EOS token             = 248046 '<|im_end|>'
+print_info: EOT token             = 248046 '<|im_end|>'
+print_info: PAD token             = 248044 '<|endoftext|>'
+print_info: LF token              = 198 'Ċ'
+print_info: FIM PRE token         = 248060 '<|fim_prefix|>'
+print_info: FIM SUF token         = 248062 '<|fim_suffix|>'
+print_info: FIM MID token         = 248061 '<|fim_middle|>'
+print_info: FIM PAD token         = 248063 '<|fim_pad|>'
+print_info: FIM REP token         = 248064 '<|repo_name|>'
+print_info: FIM SEP token         = 248065 '<|file_sep|>'
+print_info: EOG token             = 248044 '<|endoftext|>'
+print_info: EOG token             = 248046 '<|im_end|>'
+print_info: EOG token             = 248063 '<|fim_pad|>'
+print_info: EOG token             = 248064 '<|repo_name|>'
+print_info: EOG token             = 248065 '<|file_sep|>'
+print_info: max token length      = 256
+======================================= HAVE_FANCY_SIMD is defined
+Oops: tensor with strange name per_layer_token_embd.weight
+------------------- Layer sizes:
+Layer  0:    483.08,      2.09,    485.18       52.00  MiB
+Layer  1:    504.49,      2.38,    506.86       52.00  MiB
+Layer  2:    483.08,      2.09,    485.18       52.00  MiB
+Layer  3:    478.95,     11.34,    490.30       52.00  MiB
+Layer  4:    483.08,      2.09,    485.18       52.00  MiB
+Layer  5:    483.08,      2.09,    485.18       52.00  MiB
+Layer  6:    483.08,      2.09,    485.18       52.00  MiB
+Layer  7:    478.95,     11.34,    490.30       52.00  MiB
+Layer  8:    483.08,      2.09,    485.18       52.00  MiB
+Layer  9:    483.08,      2.09,    485.18       52.00  MiB
+Layer 10:    483.08,      2.09,    485.18       52.00  MiB
+Layer 11:    478.95,     11.34,    490.30       52.00  MiB
+Layer 12:    483.08,      2.09,    485.18       52.00  MiB
+Layer 13:    483.08,      2.09,    485.18       52.00  MiB
+Layer 14:    483.08,      2.09,    485.18       52.00  MiB
+Layer 15:    478.95,     11.34,    490.30       52.00  MiB
+Layer 16:    483.08,      2.09,    485.18       52.00  MiB
+Layer 17:    483.08,      2.09,    485.18       52.00  MiB
+Layer 18:    483.08,      2.09,    485.18       52.00  MiB
+Layer 19:    478.95,     11.34,    490.30       52.00  MiB
+Layer 20:    483.08,      2.09,    485.18       52.00  MiB
+Layer 21:    483.08,      2.09,    485.18       52.00  MiB
+Layer 22:    483.08,      2.09,    485.18       52.00  MiB
+Layer 23:    478.95,     11.34,    490.30       52.00  MiB
+Layer 24:    483.08,      2.09,    485.18       52.00  MiB
+Layer 25:    483.08,      2.09,    485.18       52.00  MiB
+Layer 26:    483.08,      2.09,    485.18       52.00  MiB
+Layer 27:    478.95,     11.34,    490.30       52.00  MiB
+Layer 28:    483.08,      2.09,    485.18       52.00  MiB
+Layer 29:    483.08,      2.09,    485.18       52.00  MiB
+Layer 30:    483.08,      2.09,    485.18       52.00  MiB
+Layer 31:    478.95,     11.34,    490.30       52.00  MiB
+Layer 32:    483.08,      2.09,    485.18       52.00  MiB
+Layer 33:    483.08,      2.09,    485.18       52.00  MiB
+Layer 34:    483.08,      2.09,    485.18       52.00  MiB
+Layer 35:    478.95,     11.34,    490.30       52.00  MiB
+Layer 36:    483.08,      2.09,    485.18       52.00  MiB
+Layer 37:    483.08,      2.09,    485.18       52.00  MiB
+Layer 38:    483.08,      2.09,    485.18       52.00  MiB
+Layer 39:    478.95,     11.34,    490.30       52.00  MiB
+Layer 40:    519.59,    433.00,    952.59 MiB (output layer)
+--------------------------------------------------------------------------
+Total   :  19303.41,    609.53,  19912.94 MiB
+Memory required for model tensors + cache: 20433 MiB
+Memory available on all devices - compute: 14017 MiB
+llm_load_tensors: ggml ctx size =    1.05 MiB
+Tensor per_layer_token_embd.weight (size = 20752.42 MiB) buffer type overridden to CUDA_Host
+Tensor blk.26.ffn_up_exps.weight (size = 144.50 MiB) buffer type overridden to CUDA_Host
+Tensor blk.26.ffn_gate_exps.weight (size = 144.50 MiB) buffer type overridden to CUDA_Host
+Tensor blk.26.ffn_down_exps.weight (size = 146.00 MiB) buffer type overridden to CUDA_Host
+Tensor blk.27.ffn_up_exps.weight (size = 144.50 MiB) buffer type overridden to CUDA_Host
+Tensor blk.27.ffn_gate_exps.weight (size = 144.50 MiB) buffer type overridden to CUDA_Host
+Tensor blk.27.ffn_down_exps.weight (size = 146.00 MiB) buffer type overridden to CUDA_Host
+Tensor blk.28.ffn_up_exps.weight (size = 144.50 MiB) buffer type overridden to CUDA_Host
+Tensor blk.28.ffn_gate_exps.weight (size = 144.50 MiB) buffer type overridden to CUDA_Host
+Tensor blk.28.ffn_down_exps.weight (size = 146.00 MiB) buffer type overridden to CUDA_Host
+Tensor blk.29.ffn_up_exps.weight (size = 144.50 MiB) buffer type overridden to CUDA_Host
+Tensor blk.29.ffn_gate_exps.weight (size = 144.50 MiB) buffer type overridden to CUDA_Host
+Tensor blk.29.ffn_down_exps.weight (size = 146.00 MiB) buffer type overridden to CUDA_Host
+Tensor blk.30.ffn_up_exps.weight (size = 144.50 MiB) buffer type overridden to CUDA_Host
+Tensor blk.30.ffn_gate_exps.weight (size = 144.50 MiB) buffer type overridden to CUDA_Host
+Tensor blk.30.ffn_down_exps.weight (size = 146.00 MiB) buffer type overridden to CUDA_Host
+Tensor blk.31.ffn_up_exps.weight (size = 144.50 MiB) buffer type overridden to CUDA_Host
+Tensor blk.31.ffn_gate_exps.weight (size = 144.50 MiB) buffer type overridden to CUDA_Host
+Tensor blk.31.ffn_down_exps.weight (size = 146.00 MiB) buffer type overridden to CUDA_Host
+Tensor blk.32.ffn_up_exps.weight (size = 144.50 MiB) buffer type overridden to CUDA_Host
+Tensor blk.32.ffn_gate_exps.weight (size = 144.50 MiB) buffer type overridden to CUDA_Host
+Tensor blk.32.ffn_down_exps.weight (size = 146.00 MiB) buffer type overridden to CUDA_Host
+Tensor blk.33.ffn_up_exps.weight (size = 144.50 MiB) buffer type overridden to CUDA_Host
+Tensor blk.33.ffn_gate_exps.weight (size = 144.50 MiB) buffer type overridden to CUDA_Host
+Tensor blk.33.ffn_down_exps.weight (size = 146.00 MiB) buffer type overridden to CUDA_Host
+Tensor blk.34.ffn_up_exps.weight (size = 144.50 MiB) buffer type overridden to CUDA_Host
+Tensor blk.34.ffn_gate_exps.weight (size = 144.50 MiB) buffer type overridden to CUDA_Host
+Tensor blk.34.ffn_down_exps.weight (size = 146.00 MiB) buffer type overridden to CUDA_Host
+Tensor blk.35.ffn_up_exps.weight (size = 144.50 MiB) buffer type overridden to CUDA_Host
+Tensor blk.35.ffn_gate_exps.weight (size = 144.50 MiB) buffer type overridden to CUDA_Host
+Tensor blk.35.ffn_down_exps.weight (size = 146.00 MiB) buffer type overridden to CUDA_Host
+Tensor blk.36.ffn_up_exps.weight (size = 144.50 MiB) buffer type overridden to CUDA_Host
+Tensor blk.36.ffn_gate_exps.weight (size = 144.50 MiB) buffer type overridden to CUDA_Host
+Tensor blk.36.ffn_down_exps.weight (size = 146.00 MiB) buffer type overridden to CUDA_Host
+Tensor blk.37.ffn_up_exps.weight (size = 144.50 MiB) buffer type overridden to CUDA_Host
+Tensor blk.37.ffn_gate_exps.weight (size = 144.50 MiB) buffer type overridden to CUDA_Host
+Tensor blk.37.ffn_down_exps.weight (size = 146.00 MiB) buffer type overridden to CUDA_Host
+Tensor blk.38.ffn_up_exps.weight (size = 144.50 MiB) buffer type overridden to CUDA_Host
+Tensor blk.38.ffn_gate_exps.weight (size = 144.50 MiB) buffer type overridden to CUDA_Host
+Tensor blk.38.ffn_down_exps.weight (size = 146.00 MiB) buffer type overridden to CUDA_Host
+Tensor blk.39.ffn_up_exps.weight (size = 144.50 MiB) buffer type overridden to CUDA_Host
+Tensor blk.39.ffn_gate_exps.weight (size = 144.50 MiB) buffer type overridden to CUDA_Host
+Tensor blk.39.ffn_down_exps.weight (size = 146.00 MiB) buffer type overridden to CUDA_Host
+llm_load_tensors: offloading 40 repeating layers to GPU
+llm_load_tensors: offloading non-repeating layers to GPU
+llm_load_tensors: offloaded 41/41 layers to GPU
+llm_load_tensors:        CPU buffer size = 27357.73 MiB (total of 1 resident buffers)
+llm_load_tensors:      CUDA0 buffer size = 13733.03 MiB
+................

@@ -1,0 +1,56 @@
+== per-session: built-rule first firing vs amber vs episodes ==
+  prefix_10_cr0          fired=- amber=None episodes=[2, 5, 26]
+  prefix_11_cr8192       fired=5 amber=13 episodes=[2, 16]
+  prefix_12_cr1024       fired=- amber=None episodes=[2, 5, 26]
+  prefix_1_cr0           fired=- amber=None episodes=[2, 5, 26]
+  prefix_2_cr1024        fired=- amber=None episodes=[2, 5, 26]
+  prefix_3_cr2048        fired=5 amber=10 episodes=[2, 26]
+  prefix_4_cr8192        fired=5 amber=13 episodes=[2, 13]
+  prefix_5_cr1024        fired=- amber=None episodes=[2, 5, 26]
+  prefix_6_cr8192        fired=5 amber=14 episodes=[2, 12]
+  prefix_7_cr0           fired=- amber=None episodes=[2, 5, 26]
+  prefix_8_cr2048        fired=- amber=None episodes=[2, 26]
+  prefix_9_cr2048        fired=10 amber=11 episodes=[2, 6, 9, 26]
+  heavy_1_cr8192         fired=5 amber=5 episodes=[10, 12]
+  heavy_2_cr2048         fired=6 amber=6 episodes=[9, 18, 27, 36, 45, 54, 63, 72]
+  heavy_3_cr2048         fired=5 amber=6 episodes=[9, 18, 27, 36, 45, 54, 63, 72]
+  heavy_4_cr8192         fired=6 amber=6 episodes=[10, 19]
+  heavy_5_cr8192         fired=5 amber=5 episodes=[10, 12, 19, 28]
+  heavy_6_cr2048         fired=5 amber=5 episodes=[9, 18, 27, 36, 45, 54, 63, 72]
+  heavy_7_cr0            fired=- amber=None episodes=[9, 18, 27, 36, 45, 54, 63, 72]
+  heavy_8_cr0            fired=- amber=None episodes=[9, 18, 27, 36, 45, 54, 63, 72]
+
+== built rule, acceptance-replay scoring (no latch) ==
+  train(prefix)    episodes=32 early=2 missed=30
+  heldout(heavy)   episodes=48 early=0 missed=48
+
+== built trigger + latch 60 s ==
+  train(prefix)    {"early": 5, "episodes": 32, "false_alarms": 0, "missed": 27, "sessions_warned": 5}
+  heldout(heavy)   {"early": 8, "episodes": 48, "false_alarms": 0, "missed": 40, "sessions_warned": 6}
+
+== combo grid search (train only), zero false alarms on train ==
+  best train early=13; top 12 (early, z, d, latch, totals):
+    z=15 d= 10 latch=120.0  {"early": 13, "episodes": 32, "false_alarms": 0, "missed": 19, "sessions_warned": 9}
+    z=15 d= 10 latch= 60.0  {"early": 13, "episodes": 32, "false_alarms": 0, "missed": 19, "sessions_warned": 9}
+    z=15 d= 10 latch= 30.0  {"early": 13, "episodes": 32, "false_alarms": 0, "missed": 19, "sessions_warned": 9}
+    z=10 d= 10 latch=120.0  {"early": 13, "episodes": 32, "false_alarms": 0, "missed": 19, "sessions_warned": 9}
+    z=10 d= 10 latch= 60.0  {"early": 13, "episodes": 32, "false_alarms": 0, "missed": 19, "sessions_warned": 9}
+    z=10 d= 10 latch= 30.0  {"early": 13, "episodes": 32, "false_alarms": 0, "missed": 19, "sessions_warned": 9}
+    z= 5 d= 10 latch=120.0  {"early": 13, "episodes": 32, "false_alarms": 0, "missed": 19, "sessions_warned": 9}
+    z= 5 d= 10 latch= 60.0  {"early": 13, "episodes": 32, "false_alarms": 0, "missed": 19, "sessions_warned": 9}
+    z= 5 d= 10 latch= 30.0  {"early": 13, "episodes": 32, "false_alarms": 0, "missed": 19, "sessions_warned": 9}
+    z=20 d= 10 latch=120.0  {"early": 11, "episodes": 32, "false_alarms": 0, "missed": 21, "sessions_warned": 9}
+    z=20 d= 10 latch= 60.0  {"early": 11, "episodes": 32, "false_alarms": 0, "missed": 21, "sessions_warned": 9}
+    z=20 d= 10 latch= 30.0  {"early": 11, "episodes": 32, "false_alarms": 0, "missed": 21, "sessions_warned": 9}
+
+== train-best combo on held-out heavy sessions ==
+  z=15 d= 10 latch=120.0 train={"early": 13, "episodes": 32, "false_alarms": 0, "missed": 19, "sessions_warned": 9}
+    heldout={"early": 28, "episodes": 48, "false_alarms": 0, "missed": 20, "sessions_warned": 6}
+  z=15 d= 10 latch= 60.0 train={"early": 13, "episodes": 32, "false_alarms": 0, "missed": 19, "sessions_warned": 9}
+    heldout={"early": 28, "episodes": 48, "false_alarms": 0, "missed": 20, "sessions_warned": 6}
+  z=15 d= 10 latch= 30.0 train={"early": 13, "episodes": 32, "false_alarms": 0, "missed": 19, "sessions_warned": 9}
+    heldout={"early": 28, "episodes": 48, "false_alarms": 0, "missed": 20, "sessions_warned": 6}
+  z=10 d= 10 latch=120.0 train={"early": 13, "episodes": 32, "false_alarms": 0, "missed": 19, "sessions_warned": 9}
+    heldout={"early": 28, "episodes": 48, "false_alarms": 0, "missed": 20, "sessions_warned": 6}
+  z=10 d= 10 latch= 60.0 train={"early": 13, "episodes": 32, "false_alarms": 0, "missed": 19, "sessions_warned": 9}
+    heldout={"early": 28, "episodes": 48, "false_alarms": 0, "missed": 20, "sessions_warned": 6}

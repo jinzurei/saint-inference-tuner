@@ -1,0 +1,7 @@
+Preflight run-check at 2026-12-15T17:00:51-07:00
+Game-related processes:
+
+GPU status:
+NVIDIA GeForce RTX 5060 Ti, 547, 16311, 7
+GPU compute processes:
+

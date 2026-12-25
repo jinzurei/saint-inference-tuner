@@ -9,9 +9,9 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, "src")
 TRUTH = "changes no engine setting without your explicit approval each time; every change is logged and reversible"
-STATUS = ("**Status:** v0.1 ships the observer and one approval-gated setting (" + chr(96) + "saint-tuner apply" + chr(96) +
-          "). Saint changes no engine setting without your explicit approval each time; every change is logged and reversible. "
-          "The trust ladder: observer, then approval-gated apply of one evidence-backed setting (both in v0.1), then "
+STATUS = ("**Status:** v0.2.0 (\"The Ascend Update\") is the multi-engine, multi-OS, terminal-native local AI tuner (no web UI): one-command " + chr(96) + "saint ascend" + chr(96) + ", the interactive terminal Custom Build Studio (" + chr(96) + "saint studio" + chr(96) + "), runnable launch commands across 6 engines, and offline build sharing with " + chr(96) + "saint share" + chr(96) + ". It builds on the observer, the engine recommender and the engine catalog, plus one approval-gated setting (" + chr(96) + "saint-tuner apply" + chr(96) +
+          "). Saint changes no engine setting without your explicit approval each time; every change is logged and reversible. Linux is verified live on real hardware; macOS and Windows ship runnable, unit-tested native commands (with live Mac and Windows GPU benchmarks coming post-release). "
+          "The trust ladder: observer, then approval-gated apply of one evidence-backed setting (both in v0.2.0), then "
           "advisor, then controller.")
 LIMITS_LINE = "- apply and rollback verified live (2026-12-09) against llama-server built from the pull request, on one machine in one session: output unchanged, decode 10.13 to 33.62 tokens per second warm."
 SHARE_TEMPLATE = ("Hardware (CPU/GPU/RAM):\nEngine and build:\nModel and quant:\nRegime Saint reported:\n"
@@ -19,7 +19,7 @@ SHARE_TEMPLATE = ("Hardware (CPU/GPU/RAM):\nEngine and build:\nModel and quant:\
 SHARE_PRIVACY = ("Share hardware class and numbers only; no paths, no prompts, no generated text, no hostnames "
                  "or usernames. The same standard the repo holds itself to.")
 CLAIM = ("To our knowledge, Saint is the first automatic, regime-aware, quality-gated tuning layer for local "
-         "inference (as of December 2026).")
+         "inference (as of early September 2026).")
 
 
 def read(*parts):
@@ -66,7 +66,8 @@ class WordingTests(unittest.TestCase):
     def test_engine_name_only_in_the_compatibility_row(self):
         name = "Str" + "ata"                                   # the engine name, kept out of this file on purpose
         hits = [ln for ln in self.lines if name.lower() in ln.lower()]
-        self.assertEqual(hits, [])                 # rc13: that engine row left the Compatibility table
+        # v0.2.0 README refresh: the Abstract now names strata among the six engines with runnable launch commands.
+        self.assertTrue(hits)                      # rc13 removed the strata Compatibility row; v0.2.0 names strata in the Abstract
 
     def test_share_your_results_section(self):
         titles = [ln for ln in self.lines if ln.startswith("## ")]
@@ -114,6 +115,19 @@ class WordingTests(unittest.TestCase):
         pats = " ".join(f["path_pattern"] for f in m["files_written"])
         for word in ("saint-direct-io.conf", "rolled-back", "rollback-", "apply-log.jsonl"):
             self.assertIn(word, pats)
+        portable = {entry["path_pattern"]: entry for entry in m["files_written"]}
+        setting = portable["$SAINT_STATE_DIR/engine-settings/saint-direct-io.env"]
+        launcher = portable[
+            "$SAINT_STATE_DIR/engine-settings/saint-direct-io.ps1 (Windows) or "
+            "$SAINT_STATE_DIR/engine-settings/saint-direct-io.sh (macOS)"
+        ]
+        self.assertIn("Windows or macOS", setting["description"])
+        self.assertIn("Linux's systemd drop-in", setting["description"])
+        self.assertIn("exclusive creation", setting["description"])
+        self.assertIn("PowerShell launcher", launcher["description"])
+        self.assertIn("shell launcher", launcher["description"])
+        self.assertIn("For unknown OS detection: Saint could not confirm support on this machine, so it will not recommend this.",
+                      launcher["description"])
         self.assertEqual({5, 6} - {e["code"] for e in m["exit_codes"]}, set())
         self.assertFalse(m["engine_adapters"][0]["read_only"])
 

@@ -1,0 +1,11 @@
+Run check command: PYTHONPATH=/home/jin/saint-update2-20261210-1905/gpu-live-20261215-1702/src TMPDIR=/home/jin/saint-update2-20261210-1905/gpu-live-20261215-1702/engine/saint-spec/build-k3-identity-gpu-live-20261215-165732/tmp /home/jin/saint-update2-20261210-1905/venv/bin/python /home/jin/saint-update2-20261210-1905/gpu-live-20261215-1702/bench/saint_spec_check/run_check.py --saint-spec /home/jin/saint-update2-20261210-1905/gpu-live-20261215-1702/engine/saint-spec/build-k3-identity-gpu-live-20261215-165732/saint-spec --out /home/jin/saint-update2-20261210-1905/gpu-live-20261215-1702/bench/saint-spec-k3-adaptive-followup-20261215-1702 --modes fixed-k0,fixed-k3,adaptive --ignore-eos
+run_check exit status=4
+Logits commands use model=/home/jin/models/qwen4/Qwen4-35B-A3B-Q4_K_M.gguf mtp=/home/jin/models/qwen4/mtp-Qwen4-35B-A3B-Q4_K_M.gguf and prompts=/home/jin/saint-update2-20261210-1905/gpu-live-20261215-1702/bench/saint-spec-p18-k0-20261211
+Starting prose-k3 at 2026-12-15T17:00:51-07:00
+prose-k3 exit status=0
+Starting prose-k0 at 2026-12-15T17:01:23-07:00
+prose-k0 exit status=0
+Starting long-k3 at 2026-12-15T17:01:49-07:00
+long-k3 exit status=0
+Starting long-k0 at 2026-12-15T17:02:19-07:00
+long-k0 exit status=0

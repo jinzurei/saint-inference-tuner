@@ -1,0 +1,104 @@
+episode-level detail (lead = episode time minus signal time; negative = signal after the slowdown)
+
+prefix_10_cr0  warn@- amber@- red@-  episodes=3
+    ep@req=  2 ratio= 3.21 ttft=  0.823 warn_active=no lead_warn=None s lead_amber=None s lead_red=None s
+    ep@req=  5 ratio=27.48 ttft= 16.312 warn_active=no lead_warn=None s lead_amber=None s lead_red=None s
+    ep@req= 26 ratio=27.13 ttft= 15.565 warn_active=no lead_warn=None s lead_amber=None s lead_red=None s
+prefix_11_cr8192  warn@5 amber@13 red@22  episodes=2
+    ep@req=  2 ratio= 9.16 ttft=  2.170 warn_active=no lead_warn=-4.4 s lead_amber=-13.1 s lead_red=-65.0 s
+    ep@req= 16 ratio= 2.17 ttft=  2.514 warn_active=yes lead_warn=13.6 s lead_amber=5.0 s lead_red=-46.9 s
+prefix_12_cr1024  warn@- amber@- red@-  episodes=3
+    ep@req=  2 ratio= 5.60 ttft=  1.354 warn_active=no lead_warn=None s lead_amber=None s lead_red=None s
+    ep@req=  5 ratio=26.17 ttft= 18.653 warn_active=no lead_warn=None s lead_amber=None s lead_red=None s
+    ep@req= 26 ratio=29.70 ttft= 20.519 warn_active=no lead_warn=None s lead_amber=None s lead_red=None s
+prefix_1_cr0  warn@- amber@- red@-  episodes=3
+    ep@req=  2 ratio= 3.08 ttft=  0.746 warn_active=no lead_warn=None s lead_amber=None s lead_red=None s
+    ep@req=  5 ratio=26.60 ttft= 15.777 warn_active=no lead_warn=None s lead_amber=None s lead_red=None s
+    ep@req= 26 ratio=26.81 ttft= 15.412 warn_active=no lead_warn=None s lead_amber=None s lead_red=None s
+prefix_2_cr1024  warn@- amber@- red@-  episodes=3
+    ep@req=  2 ratio= 4.18 ttft=  1.137 warn_active=no lead_warn=None s lead_amber=None s lead_red=None s
+    ep@req=  5 ratio=27.61 ttft= 18.460 warn_active=no lead_warn=None s lead_amber=None s lead_red=None s
+    ep@req= 26 ratio=33.49 ttft= 20.716 warn_active=no lead_warn=None s lead_amber=None s lead_red=None s
+prefix_3_cr2048  warn@5 amber@10 red@-  episodes=2
+    ep@req=  2 ratio= 4.32 ttft=  1.055 warn_active=no lead_warn=-4.0 s lead_amber=-10.1 s lead_red=None s
+    ep@req= 26 ratio=79.19 ttft= 50.588 warn_active=no lead_warn=20.5 s lead_amber=14.5 s lead_red=None s
+prefix_4_cr8192  warn@5 amber@13 red@21  episodes=2
+    ep@req=  2 ratio= 4.35 ttft=  1.118 warn_active=no lead_warn=-3.4 s lead_amber=-11.5 s lead_red=-51.4 s
+    ep@req= 13 ratio= 3.05 ttft=  3.483 warn_active=yes lead_warn=8.1 s lead_amber=0.0 s lead_red=-39.9 s
+prefix_5_cr1024  warn@- amber@- red@-  episodes=3
+    ep@req=  2 ratio= 5.03 ttft=  1.220 warn_active=no lead_warn=None s lead_amber=None s lead_red=None s
+    ep@req=  5 ratio=26.80 ttft= 18.398 warn_active=no lead_warn=None s lead_amber=None s lead_red=None s
+    ep@req= 26 ratio=31.80 ttft= 20.440 warn_active=no lead_warn=None s lead_amber=None s lead_red=None s
+prefix_6_cr8192  warn@5 amber@14 red@22  episodes=2
+    ep@req=  2 ratio= 4.83 ttft=  1.198 warn_active=no lead_warn=-3.6 s lead_amber=-14.2 s lead_red=-61.5 s
+    ep@req= 12 ratio= 2.04 ttft=  1.600 warn_active=no lead_warn=7.0 s lead_amber=-3.7 s lead_red=-50.9 s
+prefix_7_cr0  warn@- amber@- red@-  episodes=3
+    ep@req=  2 ratio= 3.16 ttft=  0.793 warn_active=no lead_warn=None s lead_amber=None s lead_red=None s
+    ep@req=  5 ratio=26.91 ttft= 15.967 warn_active=no lead_warn=None s lead_amber=None s lead_red=None s
+    ep@req= 26 ratio=30.81 ttft= 17.691 warn_active=no lead_warn=None s lead_amber=None s lead_red=None s
+prefix_8_cr2048  warn@- amber@- red@-  episodes=2
+    ep@req=  2 ratio= 8.00 ttft=  1.971 warn_active=no lead_warn=None s lead_amber=None s lead_red=None s
+    ep@req= 26 ratio=86.23 ttft= 53.146 warn_active=no lead_warn=None s lead_amber=None s lead_red=None s
+prefix_9_cr2048  warn@10 amber@11 red@-  episodes=4
+    ep@req=  2 ratio= 7.38 ttft=  1.958 warn_active=no lead_warn=-9.6 s lead_amber=-10.6 s lead_red=None s
+    ep@req=  6 ratio= 3.01 ttft=  0.827 warn_active=no lead_warn=-4.9 s lead_amber=-6.0 s lead_red=None s
+    ep@req=  9 ratio= 2.03 ttft=  1.659 warn_active=no lead_warn=-1.9 s lead_amber=-3.0 s lead_red=None s
+    ep@req= 26 ratio=85.64 ttft= 52.928 warn_active=no lead_warn=14.9 s lead_amber=13.8 s lead_red=None s
+heavy_1_cr8192  warn@5 amber@5 red@18  episodes=2
+    ep@req= 10 ratio= 2.42 ttft=  3.315 warn_active=no lead_warn=12.6 s lead_amber=12.6 s lead_red=-103.6 s
+    ep@req= 12 ratio= 2.43 ttft=  6.558 warn_active=no lead_warn=21.5 s lead_amber=21.5 s lead_red=-94.7 s
+heavy_2_cr2048  warn@6 amber@6 red@-  episodes=8
+    ep@req=  9 ratio=32.79 ttft= 39.292 warn_active=no lead_warn=7.4 s lead_amber=7.4 s lead_red=None s
+    ep@req= 18 ratio=33.77 ttft= 59.036 warn_active=no lead_warn=81.8 s lead_amber=81.8 s lead_red=None s
+    ep@req= 27 ratio=32.48 ttft= 49.629 warn_active=no lead_warn=177.1 s lead_amber=177.1 s lead_red=None s
+    ep@req= 36 ratio=38.57 ttft= 31.160 warn_active=no lead_warn=248.2 s lead_amber=248.2 s lead_red=None s
+    ep@req= 45 ratio=36.92 ttft= 51.511 warn_active=no lead_warn=305.9 s lead_amber=305.9 s lead_red=None s
+    ep@req= 54 ratio=54.63 ttft= 51.089 warn_active=no lead_warn=385.4 s lead_amber=385.4 s lead_red=None s
+    ep@req= 63 ratio=41.82 ttft= 53.997 warn_active=no lead_warn=464.7 s lead_amber=464.7 s lead_red=None s
+    ep@req= 72 ratio=38.04 ttft= 49.562 warn_active=no lead_warn=548.4 s lead_amber=548.4 s lead_red=None s
+heavy_3_cr2048  warn@5 amber@6 red@-  episodes=8
+    ep@req=  9 ratio=37.16 ttft= 36.524 warn_active=no lead_warn=10.6 s lead_amber=7.3 s lead_red=None s
+    ep@req= 18 ratio=48.51 ttft= 52.565 warn_active=no lead_warn=75.8 s lead_amber=72.5 s lead_red=None s
+    ep@req= 27 ratio=47.82 ttft= 54.098 warn_active=no lead_warn=157.6 s lead_amber=154.3 s lead_red=None s
+    ep@req= 36 ratio=37.98 ttft= 33.898 warn_active=no lead_warn=236.9 s lead_amber=233.6 s lead_red=None s
+    ep@req= 45 ratio=50.92 ttft= 55.468 warn_active=no lead_warn=297.2 s lead_amber=293.9 s lead_red=None s
+    ep@req= 54 ratio=39.99 ttft= 55.587 warn_active=no lead_warn=387.5 s lead_amber=384.2 s lead_red=None s
+    ep@req= 63 ratio=31.45 ttft= 49.516 warn_active=no lead_warn=479.3 s lead_amber=476.0 s lead_red=None s
+    ep@req= 72 ratio=42.50 ttft= 48.605 warn_active=no lead_warn=560.3 s lead_amber=557.0 s lead_red=None s
+heavy_4_cr8192  warn@6 amber@6 red@18  episodes=2
+    ep@req= 10 ratio= 2.66 ttft=  3.446 warn_active=no lead_warn=11.4 s lead_amber=11.4 s lead_red=-96.0 s
+    ep@req= 19 ratio= 2.57 ttft=  7.445 warn_active=no lead_warn=110.6 s lead_amber=110.6 s lead_red=3.2 s
+heavy_5_cr8192  warn@5 amber@5 red@18  episodes=4
+    ep@req= 10 ratio= 2.57 ttft=  3.447 warn_active=no lead_warn=13.8 s lead_amber=13.8 s lead_red=-100.7 s
+    ep@req= 12 ratio= 2.33 ttft=  6.983 warn_active=no lead_warn=22.9 s lead_amber=22.9 s lead_red=-91.6 s
+    ep@req= 19 ratio= 2.08 ttft=  8.503 warn_active=no lead_warn=119.6 s lead_amber=119.6 s lead_red=5.1 s
+    ep@req= 28 ratio= 2.21 ttft= 12.709 warn_active=no lead_warn=348.6 s lead_amber=348.6 s lead_red=234.1 s
+heavy_6_cr2048  warn@5 amber@5 red@-  episodes=8
+    ep@req=  9 ratio=37.24 ttft= 32.029 warn_active=no lead_warn=11.0 s lead_amber=11.0 s lead_red=None s
+    ep@req= 18 ratio=42.91 ttft= 50.062 warn_active=no lead_warn=67.6 s lead_amber=67.6 s lead_red=None s
+    ep@req= 27 ratio=48.11 ttft= 50.225 warn_active=no lead_warn=146.1 s lead_amber=146.1 s lead_red=None s
+    ep@req= 36 ratio=38.19 ttft= 31.062 warn_active=no lead_warn=220.2 s lead_amber=220.2 s lead_red=None s
+    ep@req= 45 ratio=52.32 ttft= 47.568 warn_active=no lead_warn=273.4 s lead_amber=273.4 s lead_red=None s
+    ep@req= 54 ratio=50.05 ttft= 46.849 warn_active=no lead_warn=347.1 s lead_amber=347.1 s lead_red=None s
+    ep@req= 63 ratio=45.55 ttft= 47.467 warn_active=no lead_warn=420.1 s lead_amber=420.1 s lead_red=None s
+    ep@req= 72 ratio=31.60 ttft= 51.368 warn_active=no lead_warn=498.7 s lead_amber=498.7 s lead_red=None s
+heavy_7_cr0  warn@- amber@- red@-  episodes=8
+    ep@req=  9 ratio=31.27 ttft= 18.317 warn_active=no lead_warn=None s lead_amber=None s lead_red=None s
+    ep@req= 18 ratio=33.42 ttft= 17.850 warn_active=no lead_warn=None s lead_amber=None s lead_red=None s
+    ep@req= 27 ratio=29.86 ttft= 17.422 warn_active=no lead_warn=None s lead_amber=None s lead_red=None s
+    ep@req= 36 ratio=29.65 ttft= 18.152 warn_active=no lead_warn=None s lead_amber=None s lead_red=None s
+    ep@req= 45 ratio=32.89 ttft= 17.696 warn_active=no lead_warn=None s lead_amber=None s lead_red=None s
+    ep@req= 54 ratio=30.83 ttft= 17.500 warn_active=no lead_warn=None s lead_amber=None s lead_red=None s
+    ep@req= 63 ratio=26.79 ttft= 18.047 warn_active=no lead_warn=None s lead_amber=None s lead_red=None s
+    ep@req= 72 ratio=30.31 ttft= 18.994 warn_active=no lead_warn=None s lead_amber=None s lead_red=None s
+heavy_8_cr0  warn@- amber@- red@-  episodes=8
+    ep@req=  9 ratio=30.58 ttft= 17.546 warn_active=no lead_warn=None s lead_amber=None s lead_red=None s
+    ep@req= 18 ratio=33.28 ttft= 18.463 warn_active=no lead_warn=None s lead_amber=None s lead_red=None s
+    ep@req= 27 ratio=32.11 ttft= 17.896 warn_active=no lead_warn=None s lead_amber=None s lead_red=None s
+    ep@req= 36 ratio=28.59 ttft= 17.860 warn_active=no lead_warn=None s lead_amber=None s lead_red=None s
+    ep@req= 45 ratio=42.45 ttft= 24.146 warn_active=no lead_warn=None s lead_amber=None s lead_red=None s
+    ep@req= 54 ratio=29.92 ttft= 19.900 warn_active=no lead_warn=None s lead_amber=None s lead_red=None s
+    ep@req= 63 ratio=30.10 ttft= 19.553 warn_active=no lead_warn=None s lead_amber=None s lead_red=None s
+    ep@req= 72 ratio=28.02 ttft= 19.968 warn_active=no lead_warn=None s lead_amber=None s lead_red=None s
+
+totals: {"amber_before": 36, "both_amber_red": 14, "both_warn_amber": 44, "both_warn_red": 14, "episodes": 80, "red_before": 3, "warn_active": 2, "warn_before": 37, "warn_equal_amber": 24, "warn_less_lead_than_amber": 0, "warn_more_lead_than_amber": 20, "warn_more_lead_than_red": 14}

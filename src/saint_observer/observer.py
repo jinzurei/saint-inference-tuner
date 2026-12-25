@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""v0.1 observer: manual-start. It watches and reports; it sends no inference and changes no engine setting.
+"""v0.2.0 observer: manual-start. It watches and reports across engines; it sends no inference and changes no engine setting.
 
 Never: restarts/reconfigures the engine, sends inference requests, sits in the 8080 proxy path,
 reads /proc/<pid>/environ, stores prompt/generated text, writes outside ./data,
@@ -11,6 +11,7 @@ touches the GPU unless --gpu is given AND the llama-server unit is active. Stdli
 Stop with Ctrl-C / SIGTERM (writes a note record). Not a unit, not enabled at boot.
 """
 import argparse
+import collections
 import hashlib
 import json
 import os
@@ -22,10 +23,10 @@ import urllib.error
 import urllib.request
 from datetime import datetime
 
-from . import adapters
+from . import adapters, memtruth
 from .branding import PRODUCT_NAME
 
-VERSION = "0.1.0"; SCHEMA = 1
+VERSION = "0.2.0"; SCHEMA = 1
 HOME = os.path.expanduser("~")
 # Data dir: ./data under the working directory (override with SAINT_DATA_DIR); never inside the installed package.
 DATA = os.environ.get("SAINT_DATA_DIR") or os.path.join(os.getcwd(), "data")
@@ -50,6 +51,10 @@ def lab_lock_file():
     """Path whose existence sets the lab flag (SAINT_LAB_LOCK_FILE). None when unset."""
     return os.environ.get("SAINT_LAB_LOCK_FILE") or None
 GAME_RE = re.compile(r"\.minecraft|steamapps/common|gamescope|wine|proton|SteamLaunch|overwatch|lutris|heroic|\.exe( |$)", re.IGNORECASE)
+# The Linux-only readings the observer makes, explained per feature on other systems.
+OBSERVER_FEATURE_IDS = ("proc_sys_readings", "cgroup_pressure", "zram", "systemd_memory_cap",
+                        "systemd_dropin_settings", "game_detection", "systemd_journal",
+                        "engine_unit_detection")
 
 
 def set_adapter(adapter):
@@ -114,7 +119,13 @@ def srv_pid():
     return (pid if pid > 0 else None), d.get("ActiveState", "unknown")
 
 def cgroup_dir():
-    uid = os.getuid()
+    from . import osport
+    if osport.platform_name() != "linux":
+        return None
+    try:
+        uid = os.getuid()
+    except AttributeError:
+        return None
     return f"/sys/fs/cgroup/user.slice/user-{uid}.slice/user@{uid}.service/app.slice/{UNIT}"
 
 def temps():
@@ -129,17 +140,32 @@ def temps():
     return out
 
 def game_running():
-    for pid in filter(str.isdigit, os.listdir("/proc")):
+    try:
+        names = os.listdir("/proc")
+    except OSError:
+        return False
+    for pid in filter(str.isdigit, names):
         c = rd(f"/proc/{pid}/cmdline", 2048)
         if c and GAME_RE.search(c.replace("\0", " ")): return True
     return False
 
+def os_support_notes(sensor):
+    """Plain-language notes for each OS-dependent observer feature, including Linux, Windows and macOS differences."""
+    from . import oslayer
+    if not isinstance(sensor, dict):
+        return []
+    return oslayer.engine_notes(sensor, OBSERVER_FEATURE_IDS)
+
 def os_sample(pid, gpu):
+    from . import oslayer
+    sensor = oslayer.detect()
+    notes = os_support_notes(sensor)
     mi = kv_file("/proc/meminfo", {"MemAvailable", "Cached", "SwapFree", "SwapTotal", "Dirty"})
     vm = kv_file("/proc/vmstat", {"pgmajfault", "pgfault", "pswpin", "pswpout", "workingset_refault_file", "workingset_refault_anon", "pgscan_direct", "allocstall_normal", "oom_kill"})
     mm = (rd("/sys/block/zram0/mm_stat") or "").split()
     s = {"memavail_kb": mi.get("MemAvailable"), "cached_kb": mi.get("Cached"), "swapfree_kb": mi.get("SwapFree"), "dirty_kb": mi.get("Dirty"),
-         "vm": vm, "psi_mem": psi("memory"), "psi_io": psi("io"), "psi_cpu": psi("cpu"), "temps_c": temps()}
+         "vm": vm, "psi_mem": psi("memory"), "psi_io": psi("io"), "psi_cpu": psi("cpu"), "temps_c": temps(),
+         "os_notes": notes}
     if len(mm) >= 3: s["zram_orig_b"], s["zram_compr_b"], s["zram_used_b"] = int(mm[0]), int(mm[1]), int(mm[2])
     nv = {}
     for l in (rd("/proc/diskstats") or "").splitlines():
@@ -153,7 +179,7 @@ def os_sample(pid, gpu):
         if len(stat) > 9: s["srv_majflt"] = int(stat[9])
         cg = cgroup_dir()
         for k, f in (("cg_mem_cur_b", "memory.current"), ("cg_swap_cur_b", "memory.swap.current")):
-            v = rd(f"{cg}/{f}")
+            v = rd(f"{cg}/{f}") if cg else None
             if v and v.strip().isdigit(): s[k] = int(v)
         if gpu:
             q = sh(["nvidia-smi", "--query-gpu=utilization.gpu,memory.used,temperature.gpu,clocks.sm", "--format=csv,noheader,nounits"], 4).strip().split(",")
@@ -164,8 +190,20 @@ def os_sample(pid, gpu):
 
 # ---------------- engine adapter (read-only) ----------------
 def identity():
+    from . import oslayer, osport
+    platform = osport.platform_name()
+    if platform != "linux":
+        value = False if platform in ("windows", "macos") else "unknown"
+        sensor = {"os": platform, "features": {"engine_unit_detection": value}}
+        note = "\n".join(oslayer.engine_notes(sensor, ("engine_unit_detection",)))
+        return ({"unit_active": "unknown", "main_pid": None, "unit_md5": None, "unit_enabled": None,
+                 "key_flags": {}, "identity_hash": hashlib.sha1(b"non-linux").hexdigest()[:12],
+                 "os_note": note}, None, None)
     pid, state = srv_pid()
-    md5 = hashlib.md5(open(UNIT_FILE, "rb").read()).hexdigest() if os.path.exists(UNIT_FILE) else None
+    md5 = None
+    if os.path.exists(UNIT_FILE):
+        with open(UNIT_FILE, "rb") as f:
+            md5 = hashlib.md5(f.read()).hexdigest()
     argv = None
     if pid:
         c = rd(f"/proc/{pid}/cmdline")
@@ -412,13 +450,68 @@ def make_tail(adapter=None):
     """Timing-line tailer for the adapter's configured log source (else the default log file)."""
     ad = adapter or ADAPTER
     kind, where = adapters.resolve_log_source(ad, unit=ad.unit, default_file=LOG_FILE)
+    if kind == "journal":
+        from . import osport
+        if osport.platform_name() != "linux" and LOG_FILE and os.path.exists(LOG_FILE):
+            return LogTail(LOG_FILE, ad, state_path=tail_state_file()), "file", LOG_FILE
     return (JournalTail(where, ad) if kind == "journal" else LogTail(where, ad, state_path=tail_state_file())), kind, where
 
-# ---------------- regime (v0.1: coarse; thresholds are ASSUMED starting points, not fitted) ----------------
+# ---------------- regime (v0.2.0: coarse; thresholds are ASSUMED starting points, not fitted) ----------------
 def zram_level(used_b):
     if used_b is None: return "unknown"
     g = used_b / 2**30
     return "green" if g < 3 else "amber" if g < 6 else "red"
+
+ZRAM_STAT = "/sys/block/zram0/mm_stat"
+ZRAM_WARN_PCT = 85.0        # warn above 85% of the memory used in the compressed pool
+
+def zram_used_b():
+    """Bytes used in the compressed pool (/sys/block/zram0/mm_stat field 3, same as the
+    existing zram sample). None when unreadable."""
+    mm = (rd(ZRAM_STAT) or "").split()
+    if len(mm) < 3: return None
+    try: return int(mm[2])
+    except (ValueError, IndexError): return None
+
+def zram_memused_b():
+    """Bytes of memory used in the compressed pool (mm_stat field 4). None when unreadable."""
+    mm = (rd(ZRAM_STAT) or "").split()
+    if len(mm) < 4: return None
+    try: return int(mm[3])
+    except (ValueError, IndexError): return None
+
+def zram_warn(used_b, memused_b):
+    """True when the compressed pool holds over ZRAM_WARN_PCT percent of the memory used,
+    i.e. the compressed data is close to fitting the memory spent on it: little is being
+    saved. Pure function; the caller reads the file, this only decides."""
+    if used_b is None or memused_b is None: return False
+    try:
+        used_b = float(used_b); memused_b = float(memused_b)
+    except (TypeError, ValueError): return False
+    if used_b <= 0 or memused_b <= 0: return False
+    return 100.0 * used_b / memused_b > ZRAM_WARN_PCT
+
+ZRAM_BUF = collections.deque(maxlen=16)      # (ts, zram_used_b, page_cache_b, ttft_s) for the approach rate
+ZRAM_WARNED_AT = {}                           # per-24h ledger of warning episodes, for the false-alarm count
+
+def cliff_finding(samples=None, w=None, zram_rate_min=None, drain_rate_min=None):
+    """Report-only approach-rate warning for the observer. Returns a finding dict or None.
+    Never changes config, never restarts anything, never edits the model."""
+    from . import cliff_warning
+    res = cliff_warning.warn(samples if samples is not None else
+                             [dict(ts=s[0], zram_used_bytes=s[1], page_cache_bytes=s[2], ttft_s=s[3])
+                              for s in ZRAM_BUF],
+                             w=cliff_warning.DEFAULT_W if w is None else w,
+                             zram_rate_min=(cliff_warning.DEFAULT_ZRAM_RATE_MIN
+                                            if zram_rate_min is None else zram_rate_min),
+                             drain_rate_min=(cliff_warning.DEFAULT_DRAIN_RATE_MIN
+                                             if drain_rate_min is None else drain_rate_min))
+    if not res["warn"]:
+        return None
+    return {"type": "finding", "id": "zram-cliff", "msg": "zram approach rate rising: the "
+            "compressed pool is filling and the page cache is draining. Warning "
+            "only; no action taken. See docs/AGENT_INTERFACE.md for the replay command.",
+            "zram_rate_bps": res["zram_rate_bps"], "drain_rate_bps": res["drain_rate_bps"]}
 
 # Generic session-label vocabulary shipped by default. A raw session name (the part of a
 # marker file name before the first dot) is recorded as-is only if it is one of these;
@@ -479,9 +572,20 @@ def run(a):
     tail, src_kind, src_where = make_tail()
     emit({"type": "note", "msg": "observer start", "version": VERSION, "interval": a.interval, "backend": BACKEND, "gpu_sampling": a.gpu, "log_file": LOG_FILE,
           "adapter": ADAPTER.name, "adapter_config": bool(ADAPTER.conf_file), "log_source": f"{src_kind}:{src_where}"})
+    from . import oslayer, osport
+    print("\n".join(os_support_notes(oslayer.detect())))
+    platform = osport.platform_name()
+    if platform != "linux" and ADAPTER.log_source == "journal":
+        sensor = {"os": platform, "features": {
+            "systemd_journal": False if platform in ("windows", "macos") else "unknown"}}
+        notes = oslayer.engine_notes(sensor, ("systemd_journal",))
+        if src_kind == "file":
+            notes.append("Saint read the configured engine log file: " + str(src_where))
+        emit({"type": "note", "msg": "\n".join(notes)})
     last_hash, last_os, last_regime, last_idle_eng = None, 0, 0, 0
     t_end = now() + a.duration if a.duration else None
     recent_busy = 0.0
+    mtruth = memtruth.MemTruth()      # looped memory pressure vs unique file bytes, header parsed once per file
     while not stop["v"] and (t_end is None or now() < t_end):
         t = now()
         try:
@@ -492,6 +596,19 @@ def run(a):
             if eng.get("busy"): recent_busy = t
             if t - last_os >= a.interval:
                 emit({"type": "os", "pid": pid, **os_sample(pid, a.gpu and ident["unit_active"] == "active")}); last_os = t
+                u, mu = zram_used_b(), zram_memused_b()
+                ckb = kv_file("/proc/meminfo", {"Cached"}).get("Cached")
+                tt = None
+                try:
+                    tt = float(getattr(a, "ttft_s", None) or 0) or None
+                except (TypeError, ValueError):
+                    tt = None
+                ZRAM_BUF.append((t, u, ckb * 1024.0 if ckb is not None else None, tt))
+                f = cliff_finding()
+                if f is not None:
+                    ZRAM_WARNED_AT[t] = True
+                    f["zram_used_b"], f["zram_memused_b"] = u, mu
+                    emit(f)
             if eng.get("busy") or t - last_idle_eng >= 15:
                 emit({"type": "engine", **eng}); last_idle_eng = t
             delivered = True
@@ -512,8 +629,11 @@ def run(a):
                 gaming, busy = game_running(), (t - recent_busy) < 60
                 emit({"type": "regime", "machine_use": ("game-under-load" if busy else "gaming") if gaming else ("inference" if busy else "idle"),
                       "zram": zram_level(int(mm[2]) if len(mm) >= 3 else None), "session_source": session_source(), "lab": int(lab_flag()), "engine_up": eng.get("up", False),
-                      "contaminated": False, "profile": "unmeasured", "note": "v0.1 coarse label; load/prompt/drafter axes need request data"})
+                      "contaminated": False, "profile": "unmeasured", "note": "v0.2.0 coarse label; load/prompt/drafter axes need request data"})
                 last_regime = t
+                if argv:
+                    mrec = mtruth.sample(argv, kv_file("/proc/meminfo", {"MemAvailable"}).get("MemAvailable"), memtruth.read_log_tail(LOG_FILE))
+                    if mrec: emit({"type": "memtruth", **mrec})
         except Exception as e:                                   # never die on a sampling error
             emit({"type": "note", "msg": "sample error", "err": repr(e)[:300]})
         time.sleep(max(0.2, min(1.0 if (t - recent_busy) < 30 else 2.0, a.interval)))
@@ -522,8 +642,18 @@ def run(a):
 def once(a):
     set_adapter(adapters.load(a))
     ident, argv, pid = identity()
-    print(json.dumps({"ident": ident, "engine": engine_sample() if ident["unit_active"] == "active" else {"up": False},
-                      "os": os_sample(pid, False), "game_running": game_running(), "session_source": session_source()}, indent=1)[:6000])
+    ZRAM_BUF.clear()
+    u, mu = zram_used_b(), zram_memused_b()
+    ckb = kv_file("/proc/meminfo", {"Cached"}).get("Cached")
+    ZRAM_BUF.append((now(), u, ckb * 1024.0 if ckb is not None else None, None))
+    f = cliff_finding()
+    payload = {"ident": ident, "engine": engine_sample() if ident["unit_active"] == "active" else {"up": False},
+               "os": os_sample(pid, False), "game_running": game_running(),
+               "memtruth": memtruth.MemTruth().sample(argv, kv_file("/proc/meminfo", {"MemAvailable"}).get("MemAvailable"), memtruth.read_log_tail(LOG_FILE)), "session_source": session_source()}
+    text = json.dumps(payload, indent=1)
+    print(text)
+    if f is not None:
+        print(json.dumps(f))
 
 def report(a):
     d = a.date or datetime.now().strftime("%Y-%m-%d"); p = os.path.join(DATA, f"observer-{d}.jsonl")
@@ -545,7 +675,7 @@ def report(a):
     print(f"# {PRODUCT_NAME} observer v{VERSION} report {d}\nspan {datetime.fromtimestamp(first):%H:%M:%S}-{datetime.fromtimestamp(last):%H:%M:%S}  records {cnt}")
     print("identities:", sorted(idh)); print("regime minutes:", {f"{a_}/{b}": v // 60 for (a_, b), v in reg.items()})
     print(f"requests from log: decode n={len(dec)} median {med(dec)} tok/s; prompt n={len(pe)} median {med(pe)} tok/s; draft mean_len median {med(drafts)} (n={len(drafts)})")
-    print("profile/mismatch table: not implemented in v0.1 build (no profiles file yet). Findings only; no recommendations.")
+    print("profile/mismatch table: not implemented in v0.2.0 build (no profiles file yet). Findings only; no recommendations.")
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)

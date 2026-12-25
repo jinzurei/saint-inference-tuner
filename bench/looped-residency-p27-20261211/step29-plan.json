@@ -1,0 +1,57 @@
+{
+ "budget": 9610281728,
+ "plan": {
+  "resident_indices": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11,
+   12,
+   13,
+   20,
+   21,
+   22,
+   23
+  ],
+  "cpu_indices": [
+   14,
+   15,
+   16,
+   17,
+   18,
+   19,
+   24,
+   25,
+   26,
+   27,
+   28,
+   29,
+   30,
+   31,
+   32,
+   33,
+   34,
+   35,
+   36,
+   37,
+   38,
+   39
+  ],
+  "resident_bytes": 9553803776,
+  "resident_fraction": 0.4505463254542382,
+  "argv": [
+   "-ot",
+   "blk\\.14\\.ffn_.*_exps,blk\\.15\\.ffn_.*_exps,blk\\.16\\.ffn_.*_exps,blk\\.17\\.ffn_.*_exps,blk\\.18\\.ffn_.*_exps,blk\\.19\\.ffn_.*_exps,blk\\.24\\.ffn_.*_exps,blk\\.25\\.ffn_.*_exps,blk\\.26\\.ffn_.*_exps,blk\\.27\\.ffn_.*_exps,blk\\.28\\.ffn_.*_exps,blk\\.29\\.ffn_.*_exps,blk\\.30\\.ffn_.*_exps,blk\\.31\\.ffn_.*_exps,blk\\.32\\.ffn_.*_exps,blk\\.33\\.ffn_.*_exps,blk\\.34\\.ffn_.*_exps,blk\\.35\\.ffn_.*_exps,blk\\.36\\.ffn_.*_exps,blk\\.37\\.ffn_.*_exps,blk\\.38\\.ffn_.*_exps,blk\\.39\\.ffn_.*_exps=CPU"
+  ],
+  "argv_style": "-ot",
+  "note": "whole physical layers only, never individual experts; applying needs an engine restart and your approval"
+ }
+}

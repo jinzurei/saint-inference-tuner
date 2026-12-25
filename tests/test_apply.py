@@ -892,7 +892,8 @@ class PromptCannotBeBypassedTests(Fixture):
                          "--extra-skip-path"}
         for name, extra in (("apply", {"--timeout"}), ("rollback", {"--timeout", "--id"})):
             flags = {o for a in subs[name]._actions for o in a.option_strings}
-            self.assertEqual(flags, adapter_flags | extra, name)
+            # --technical only shows the technical detail of the explanation; it skips no prompt.
+            self.assertEqual(flags - {"--technical"}, adapter_flags | extra, name)
 
     def test_no_environment_variable_or_config_key_skips_the_prompt(self):
         with open(apply.__file__, encoding="utf-8") as f:
@@ -1638,8 +1639,12 @@ class GoLiveProofTests(Fixture):
                 mock.patch.object(apply, "_open_tty", return_value=FakeTty([])), \
                 mock.patch.object(apply.Run, "apply", side_effect=exc), contextlib.redirect_stderr(err):
             self.assertEqual(apply.main(a, "apply"), apply.EXIT_REFUSED)
-        self.assertEqual(err.getvalue().strip(), "saint-tuner apply: refused: the drop-in changed. No setting was "
-                         "changed (at most the empty lock file apply.lock was created).")
+        text = err.getvalue().strip()
+        self.assertTrue(text.startswith("saint-tuner apply: refused: the drop-in changed. No setting was "
+                                        "changed (at most the empty lock file apply.lock was created)."))
+        self.assertIn("OS notes (Saint detected: Linux)", text)
+        self.assertIn("Windows: There is no systemd here", text)
+        self.assertIn("macOS: There is no systemd here", text)
 
 
 
@@ -2134,22 +2139,59 @@ def scan(source):
 #   apply.py: write_new (a file created with O_EXCL, then written), the terminal prompt (/dev/tty, a device), the
 #     two renameat2 calls (the RENAME_NOREPLACE probe on paths that do not exist, and the rename itself), and the
 #     open of the empty lock file apply.lock (O_RDWR | O_CREAT, never written, only flock'ed).
+#   basalt_tune.py: write_proposal (same reviewed pattern as apply.py write_new: a fresh proposal name created
+#     with O_EXCL, then written), and RealRunner's popen (the real sweep runner launches basalt serve under the
+#     memory cap scope, one trial at a time, and stops it again; injectable, like restart_manager's popen).
+#   llama_cpp_tune.py: write_proposal (same reviewed pattern as apply.py write_new), and RealRunner's popen (the real
+#     sweep runner launches llama-server under the memory cap scope, one trial at a time, and stops it again;
+#     injectable, like restart_manager's popen).
+#   ascend.py: _write_profile rewrites the Tier 1 profile in place with a timestamped backup of the existing copy
+#     (and appends one audit line), so the overwrite is reviewed and logged, not an in-place truncate of a log.
+#   ascend.py: _write_profile also makes a timestamped copy of the existing profile before rewriting it (shutil.copy2
+#     of the existing file to a fresh backup name).
 # Every file Saint writes is a fresh name, an exclusive create, or an append, with one reviewed exception: the log
 # tailer's own per-process temporary state file (observer.py _save_state), which holds only the tailer's offset
 # and is renamed onto the tailer's state file by that same save. No log, report, record or measurement file is ever
 # truncated or rewritten in place.
 ALLOWED = {
+    ("restart_manager.py", "RestartManager.__init__", "attr popen"): 1,
+    ("restart_manager.py", "RestartManager.start", "attr popen"): 1,
+    ("restart_manager.py", "RestartManager.start", "open write mode xb"): 1,
     ("apply.py", "Tty.ask", "open write mode w"): 1,
     ("apply.py", "write_new", "fdopen write mode w"): 1,
     ("apply.py", "rename_noreplace", "call renameat2"): 1,
     ("apply.py", "no_replace_available", "call renameat2"): 1,
     ("apply.py", "StateLock.__enter__", "os.open for writing without O_EXCL or O_APPEND"): 1,
+    # osport.py is the cross-OS port layer: its writes are the deliberate, safe ones Jin approved.
+    ("osport.py", "atomic_replace", "call replace"): 1,  # atomic publish via os.replace (never truncates in place)
+    ("osport.py", "rename_noreplace", "call renameat2"): 1,  # Linux path, RENAME_NOREPLACE only (never overwrites)
+    ("osport.py", "FileLock.__enter__", "os.open for writing without O_EXCL or O_APPEND"): 1,  # lock file is never written to
+    ("osport.py", "_tty", "open write mode w+"): 1,  # prompt echo only, same as apply.py Tty.ask
+    ("osport.py", "move_noreplace", "attr rename"): 1,  # Windows only: os.rename never replaces an existing destination there
+    ("apply_portable.py", "Console.ask", "open write mode w"): 1,  # prompt echo to CONOUT$ or /dev/tty, same as apply.py Tty.ask
     ("logrotate.py", "copy_verified", "open write mode xb"): 1,
     ("logrotate.py", "make_gz", "open write mode xb"): 1,
     ("logrotate.py", "run_rotation", "attr remove"): 2,
     ("observer.py", "LogTail._save_state", "call replace"): 1,
     ("observer.py", "LogTail._save_state", "open write mode w"): 1,
     ("report.py", "write_reports", "open write mode x"): 2,
+    # weight_tune.py writes a fresh output and a fresh audit file, each opened exclusively.
+    ("weight_tune.py", "tune_weights", "open write mode x"): 1,
+    ("weight_tune.py", "tune_weights", "open write mode xb"): 1,
+    ("basalt_tune.py", "write_proposal", "fdopen write mode w"): 1,
+    ("basalt_tune.py", "RealRunner.__init__", "attr popen"): 1,
+    ("basalt_tune.py", "RealRunner.__call__", "attr popen"): 1,
+    ("llama_cpp_tune.py", "write_proposal", "fdopen write mode w"): 1,
+    ("llama_cpp_tune.py", "RealRunner.__init__", "attr popen"): 1,
+    ("llama_cpp_tune.py", "RealRunner.__call__", "attr popen"): 1,
+    ("ascend.py", "_write_profile", "open write mode w"): 1,
+    ("ascend.py", "_write_profile", "call shutil.copy2"): 1,
+    # Explicit engine update cache only: the task requires overwriting the fixed
+    # local cache file in place on refresh (never logs, reports or measurements).
+    ("engine_updates.py", "_write_cache", "open write mode w"): 1,
+    # share_card.py: the opt-in `saint share --card` PNG is written with exclusive
+    # create ("xb"), and the CLI refuses an existing --card-out path, so it never overwrites.
+    ("share_card.py", "write_share_card", "open write mode xb"): 1,
 }
 
 

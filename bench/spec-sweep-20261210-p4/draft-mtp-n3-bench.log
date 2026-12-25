@@ -1,0 +1,7 @@
+draft-mtp-n3 rep0 code       prompt   188.1 t/s  decode  21.75 t/s  md5 85782adf
+draft-mtp-n3 rep0 math       prompt    31.7 t/s  decode  33.19 t/s  md5 7787eaba
+draft-mtp-n3 rep0 json       prompt     3.2 t/s  decode  36.54 t/s  md5 ffca9c35
+draft-mtp-n3 rep0 prose      prompt    27.6 t/s  decode  34.90 t/s  md5 56c148ef
+draft-mtp-n3 rep0 agentic    prompt     5.2 t/s  decode  34.61 t/s  md5 0245e978
+draft-mtp-n3 rep0 long       prompt   339.1 t/s  decode  42.42 t/s  md5 d22c8438
+{"decode_tps_median_all": 34.754944556857595, "prompt_tps_median_long": 339.1224919249209, "identity_across_reps": true}

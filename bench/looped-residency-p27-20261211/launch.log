@@ -1,0 +1,10 @@
+looped-p2-ncm22-control pid 1582636 args --n-cpu-moe 22
+looped-p2-ncm22-control vram_mib_loaded 12379
+looped-p2-ncm22-control decode [11.33, 50.03, 51.15] deterministic True
+looped-p2-ncm22-control smoke exit 0 vram_after 12495 Fri Dec 11 05:08:24 PM MST 2026
+looped-p2-residency-plan pid 1583211 args -ot blk\.14\.ffn_.*_exps,blk\.15\.ffn_.*_exps,blk\.16\.ffn_.*_exps,blk\.17\.ffn_.*_exps,blk\.18\.ffn_.*_exps,blk\.19\.ffn_.*_exps,blk\.24\.ffn_.*_exps,blk\.25\.ffn_.*_exps,blk\.26\.ffn_.*_exps,blk\.27\.ffn_.*_exps,blk\.28\.ffn_.*_exps,blk\.29\.ffn_.*_exps,bl
+looped-p2-residency-plan FAILED to load Fri Dec 11 05:08:36 PM MST 2026
+looped-p2-ncm22-control-b pid 1583292 args --n-cpu-moe 22
+looped-p2-ncm22-control-b vram_mib_loaded 12379
+looped-p2-ncm22-control-b decode [10.12, 49.94, 51.58] deterministic True
+looped-p2-ncm22-control-b smoke exit 0 vram_after 12495 Fri Dec 11 05:09:12 PM MST 2026

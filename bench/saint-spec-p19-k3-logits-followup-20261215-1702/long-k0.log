@@ -1,0 +1,6 @@
+0.00.093.660 I saint-spec: ignore_eos = true
+0.00.445.199 W llama_model_loader: tensor overrides to CPU are used with mmap enabled - consider using --load-mode none for better performance
+0.07.341.829 I cmn          init: llama threadpool init, n_threads = 8
+0.10.497.334 I saint-spec ctx: n_ctx = 8192, n_batch = 4096, n_ubatch = 512, n_seq_max = 1, n_rs_seq = 0, flash_attn = enabled, kv_unified = false, swa_full = false, n_threads = 8, n_threads_batch = 8
+saint-dump-logits pos 105 top-5: 10292 29.149178 7520 17.196394 15031 16.838537 2686 15.799530 1235 15.658742
+0.26.214.538 I saint-spec fixed: prompt 3464 tok 286.99 t/s, decode 120 tok 37.28 t/s, drafted 0 accepted 0

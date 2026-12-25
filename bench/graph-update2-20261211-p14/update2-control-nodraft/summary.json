@@ -1,0 +1,56 @@
+{
+ "label": "update2-control-nodraft",
+ "per_prompt": {
+  "code": {
+   "class": "struct/code",
+   "prompt_tps_median": 31.271914030665428,
+   "decode_tps_median": 36.74369586248693,
+   "tokens_md5": [
+    "92d8d117201beb29d980af9155503e56"
+   ]
+  },
+  "math": {
+   "class": "conv",
+   "prompt_tps_median": 34.63156708428032,
+   "decode_tps_median": 41.81308762760575,
+   "tokens_md5": [
+    "4d954ff13c6880b3ef5e217406c971b5"
+   ]
+  },
+  "json": {
+   "class": "struct/code",
+   "prompt_tps_median": 25.183982986820382,
+   "decode_tps_median": 37.24732074909474,
+   "tokens_md5": [
+    "ffca9c35b4765f4fdb33754fb1a941b2"
+   ]
+  },
+  "prose": {
+   "class": "prose",
+   "prompt_tps_median": 27.265384209025527,
+   "decode_tps_median": 45.2293580747973,
+   "tokens_md5": [
+    "e425b546cdd44e3fcf5a976679487b73"
+   ]
+  },
+  "agentic": {
+   "class": "struct/code",
+   "prompt_tps_median": 29.812360999866836,
+   "decode_tps_median": 39.969936338079826,
+   "tokens_md5": [
+    "f66b23f5d78aa6a596cb044fc76407da"
+   ]
+  },
+  "long": {
+   "class": "long-prefill",
+   "prompt_tps_median": 469.61521775576506,
+   "decode_tps_median": 38.81226552825473,
+   "tokens_md5": [
+    "c23585d141f17d1ef9b8eabafb7c77dd"
+   ]
+  }
+ },
+ "identity_across_reps": true,
+ "decode_tps_median_all": 39.73709037237384,
+ "prompt_tps_median_long": 469.61521775576506
+}

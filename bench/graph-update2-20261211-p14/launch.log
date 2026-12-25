@@ -1,0 +1,4 @@
+update2 pid 568698: LLAMA_MOE_CACHE_DIRECT_IO=0 /home/jin/models/qwen4/direct-io-crossover/llama.cpp-src/bld/bin/llama-server -m /home/jin/models/qwen4/Qwen4-35B-A3B-Q4_K_M.gguf -c 8192 -np 1 -ngl 99 --n-cpu-moe 22 -fa on --cache-ram 0 --host 127.0.0.1 --port 18190 --metrics --moe-cache-mib 3072 --moe-cache-cpu-share 0 --spec-type ngram-mod
+update2 done Fri Dec 11 01:53:48 AM MST 2026
+update2-control-nodraft pid 572590: LLAMA_MOE_CACHE_DIRECT_IO=0 /home/jin/models/qwen4/direct-io-crossover/llama.cpp-src/bld/bin/llama-server -m /home/jin/models/qwen4/Qwen4-35B-A3B-Q4_K_M.gguf -c 8192 -np 1 -ngl 99 --n-cpu-moe 22 -fa on --cache-ram 0 --host 127.0.0.1 --port 18190 --metrics --moe-cache-mib 3072 --moe-cache-cpu-share 0
+update2-control-nodraft done Fri Dec 11 01:57:00 AM MST 2026

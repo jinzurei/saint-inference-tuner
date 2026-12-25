@@ -1,0 +1,21 @@
+You are working in /home/jin/saint-update2-20261210-1905/repo (branch update-2-dev, local only). Python project saint_observer, plus C++ engine in engine/saint-spec/.
+
+HARD RULES (verbatim, absolute):
+- Delete-nothing rule: "nothing under the project directories and nothing derived from measurements is ever deleted, and self-created scratch is not deleted either. Leave it in place and let /tmp reap itself on reboot. The rule stays absolute with zero cleanup actions."
+- Forbid ANY removal of any kind: no rm, rm -rf, rmdir, unlink, os.remove, shutil.rmtree, git clean, git rm, no remove-if-exists guards, no list .remove() flagged by repo tests, and no moving files out to empty a folder so you can remove it. Always use fresh, uniquely named directories. If a test or tool objects to a folder or file, STOP and report back.
+- Never write anything to /tmp. TMPDIR is already set to a fresh directory on disk; use it.
+- Never use sudo. Never git push, never commit (the reviewer commits), never post anything. Never start, stop or enable any systemd service. Do not use the GPU and do not launch any model or llama-server.
+- NO EDITING THE MODEL: never recommend edited or abliterated weights; NVFP4 only as hints. No early loop exit. Output-changing options stay opt-in and clearly labeled.
+- Do not touch README.md, bench/saint_spec_check/, any upstream llama.cpp source, or anything outside this repo.
+- Run tests only with: ../venv/bin/python -m pytest -q -p no:cacheprovider  (TMPDIR stays on disk).
+
+CONTEXT: commit c93ff9c already added a roofline ceiling estimate (speed_ladder.py), a draft break-even guard (draft_policy.py) and the engine catalog (src/saint_observer/engines/catalog.py). Reuse them; do not duplicate.
+
+TASKS (keep changes tight):
+1. Known-GPU memory bandwidth lookup table (one data module) used by the roofline: include at least RTX 5060 Ti 16GB 448 GB/s, RTX 5070 Ti laptop 672 GB/s, RTX 5090 1792 GB/s, RTX 4090 1008 GB/s, RTX 3090 936 GB/s, RTX 5070 Ti desktop 896 GB/s, RTX 5080 960 GB/s, RTX 4080 716.8 GB/s, RTX 3060 12GB 360 GB/s. Every value is labeled "spec-sheet ceiling" unless a measured bandwidth is supplied. Match GPU names from nvidia-smi strings. Unit tests.
+2. Make sure the roofline ceiling (with its label and fraction reached) and the draft break-even guard verdict both appear in the speed ladder text output and the CLI output path that prints the ladder. Unit tests on the rendered text.
+3. Add advice-only hints, with tests: (a) Qwen4 n-gram RAM residency check: when ngram drafting is used, advise keeping the n-gram table resident in RAM rather than memory-mapped, labeled as an observed single-run community result, not a guarantee; (b) prefix / conversation-state reuse hint for agent loops (repeated long shared prefixes): advise enabling prompt-prefix caching; advice only, no setting is changed.
+4. In the engine catalog, make the Qwengine entry's NVFP4 weight reference explicitly labeled "optional hint only" (and still base weights via --model-dir only, never the default abliterated checkpoint). Add/adjust a test asserting that label.
+5. engine/saint-spec/: add a minimal debug option --saint-dump-logits <pos> to saint-spec.cpp (and the server if it shares arg parsing) that prints the top-5 token ids and logits at generated position <pos> to stderr, off by default, no effect on output. Do NOT touch upstream llama.cpp. Do not build with the GPU or run any model; just keep the code compiling-correct by reading the existing build.sh (you may run build.sh only if it builds on CPU without launching anything; otherwise skip the build and say so).
+6. Run the full test suite; all must pass.
+Finish with a short summary listing files changed, test count, and anything left open, ending with a line "P14 DONE".

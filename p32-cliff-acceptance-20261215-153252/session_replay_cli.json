@@ -1,0 +1,281 @@
+[{
+ "episodes": 35,
+ "early": 2,
+ "late": 0,
+ "missed": 33,
+ "false_alarms": 0,
+ "span_h": 0.377,
+ "fa_per_24h": 0.0,
+ "kept": true,
+ "reasons": []
+}
+,{
+ "episodes": 3,
+ "early": 0,
+ "late": 0,
+ "missed": 3,
+ "false_alarms": 0,
+ "span_h": 0.016,
+ "fa_per_24h": 0.0,
+ "kept": false,
+ "reasons": [
+  "the approach rate never warned earlier than the zram level thresholds"
+ ]
+}
+,{
+ "episodes": 2,
+ "early": 1,
+ "late": 0,
+ "missed": 1,
+ "false_alarms": 0,
+ "span_h": 0.037,
+ "fa_per_24h": 0.0,
+ "kept": true,
+ "reasons": []
+}
+,{
+ "episodes": 3,
+ "early": 0,
+ "late": 0,
+ "missed": 3,
+ "false_alarms": 0,
+ "span_h": 0.018,
+ "fa_per_24h": 0.0,
+ "kept": false,
+ "reasons": [
+  "the approach rate never warned earlier than the zram level thresholds"
+ ]
+}
+,{
+ "episodes": 3,
+ "early": 0,
+ "late": 0,
+ "missed": 3,
+ "false_alarms": 0,
+ "span_h": 0.016,
+ "fa_per_24h": 0.0,
+ "kept": false,
+ "reasons": [
+  "the approach rate never warned earlier than the zram level thresholds"
+ ]
+}
+,{
+ "episodes": 3,
+ "early": 0,
+ "late": 0,
+ "missed": 3,
+ "false_alarms": 0,
+ "span_h": 0.018,
+ "fa_per_24h": 0.0,
+ "kept": false,
+ "reasons": [
+  "the approach rate never warned earlier than the zram level thresholds"
+ ]
+}
+,{
+ "episodes": 2,
+ "early": 0,
+ "late": 0,
+ "missed": 2,
+ "false_alarms": 0,
+ "span_h": 0.013,
+ "fa_per_24h": 0.0,
+ "kept": false,
+ "reasons": [
+  "the approach rate never warned earlier than the zram level thresholds"
+ ]
+}
+,{
+ "episodes": 2,
+ "early": 1,
+ "late": 0,
+ "missed": 1,
+ "false_alarms": 0,
+ "span_h": 0.039,
+ "fa_per_24h": 0.0,
+ "kept": true,
+ "reasons": []
+}
+,{
+ "episodes": 3,
+ "early": 0,
+ "late": 0,
+ "missed": 3,
+ "false_alarms": 0,
+ "span_h": 0.018,
+ "fa_per_24h": 0.0,
+ "kept": false,
+ "reasons": [
+  "the approach rate never warned earlier than the zram level thresholds"
+ ]
+}
+,{
+ "episodes": 2,
+ "early": 0,
+ "late": 0,
+ "missed": 2,
+ "false_alarms": 0,
+ "span_h": 0.039,
+ "fa_per_24h": 0.0,
+ "kept": false,
+ "reasons": [
+  "the approach rate never warned earlier than the zram level thresholds"
+ ]
+}
+,{
+ "episodes": 3,
+ "early": 0,
+ "late": 0,
+ "missed": 3,
+ "false_alarms": 0,
+ "span_h": 0.017,
+ "fa_per_24h": 0.0,
+ "kept": false,
+ "reasons": [
+  "the approach rate never warned earlier than the zram level thresholds"
+ ]
+}
+,{
+ "episodes": 2,
+ "early": 0,
+ "late": 0,
+ "missed": 2,
+ "false_alarms": 0,
+ "span_h": 0.014,
+ "fa_per_24h": 0.0,
+ "kept": false,
+ "reasons": [
+  "the approach rate never warned earlier than the zram level thresholds"
+ ]
+}
+,{
+ "episodes": 4,
+ "early": 0,
+ "late": 0,
+ "missed": 4,
+ "false_alarms": 0,
+ "span_h": 0.014,
+ "fa_per_24h": 0.0,
+ "kept": false,
+ "reasons": [
+  "the approach rate never warned earlier than the zram level thresholds"
+ ]
+}
+,{
+ "episodes": 50,
+ "early": 0,
+ "late": 0,
+ "missed": 50,
+ "false_alarms": 0,
+ "span_h": 1.6,
+ "fa_per_24h": 0.0,
+ "kept": false,
+ "reasons": [
+  "the approach rate never warned earlier than the zram level thresholds"
+ ]
+}
+,{
+ "episodes": 2,
+ "early": 0,
+ "late": 0,
+ "missed": 2,
+ "false_alarms": 0,
+ "span_h": 0.287,
+ "fa_per_24h": 0.0,
+ "kept": false,
+ "reasons": [
+  "the approach rate never warned earlier than the zram level thresholds"
+ ]
+}
+,{
+ "episodes": 8,
+ "early": 0,
+ "late": 0,
+ "missed": 8,
+ "false_alarms": 0,
+ "span_h": 0.163,
+ "fa_per_24h": 0.0,
+ "kept": false,
+ "reasons": [
+  "the approach rate never warned earlier than the zram level thresholds"
+ ]
+}
+,{
+ "episodes": 8,
+ "early": 0,
+ "late": 0,
+ "missed": 8,
+ "false_alarms": 0,
+ "span_h": 0.165,
+ "fa_per_24h": 0.0,
+ "kept": false,
+ "reasons": [
+  "the approach rate never warned earlier than the zram level thresholds"
+ ]
+}
+,{
+ "episodes": 2,
+ "early": 0,
+ "late": 0,
+ "missed": 2,
+ "false_alarms": 0,
+ "span_h": 0.294,
+ "fa_per_24h": 0.0,
+ "kept": false,
+ "reasons": [
+  "the approach rate never warned earlier than the zram level thresholds"
+ ]
+}
+,{
+ "episodes": 4,
+ "early": 0,
+ "late": 0,
+ "missed": 4,
+ "false_alarms": 0,
+ "span_h": 0.277,
+ "fa_per_24h": 0.0,
+ "kept": false,
+ "reasons": [
+  "the approach rate never warned earlier than the zram level thresholds"
+ ]
+}
+,{
+ "episodes": 8,
+ "early": 0,
+ "late": 0,
+ "missed": 8,
+ "false_alarms": 0,
+ "span_h": 0.148,
+ "fa_per_24h": 0.0,
+ "kept": false,
+ "reasons": [
+  "the approach rate never warned earlier than the zram level thresholds"
+ ]
+}
+,{
+ "episodes": 8,
+ "early": 0,
+ "late": 0,
+ "missed": 8,
+ "false_alarms": 0,
+ "span_h": 0.072,
+ "fa_per_24h": 0.0,
+ "kept": false,
+ "reasons": [
+  "the approach rate never warned earlier than the zram level thresholds"
+ ]
+}
+,{
+ "episodes": 8,
+ "early": 0,
+ "late": 0,
+ "missed": 8,
+ "false_alarms": 0,
+ "span_h": 0.075,
+ "fa_per_24h": 0.0,
+ "kept": false,
+ "reasons": [
+  "the approach rate never warned earlier than the zram level thresholds"
+ ]
+}
+]

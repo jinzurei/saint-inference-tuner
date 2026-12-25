@@ -26,7 +26,7 @@ raises `schema_version`.
 | `environment` | array | Every environment variable the tool reads, plus `SAINT_ALERT_MESSAGE`, which the tool sets for the alert hook. |
 | `files_written` | array | Every file the tool writes, with its path pattern and schema version. |
 | `exit_codes` | array | Exit codes and their meanings, with the subcommands they apply to. |
-| `engine_adapters` | array | The engine adapter (one generalized llama.cpp-compatible adapter in v0.1) with its settings and verification status. |
+| `engine_adapters` | array | The engine adapter (one generalized llama.cpp-compatible adapter in v0.2.0) with its settings and verification status, plus the engine recommender, engine catalog and adapters that cover engines beyond llama.cpp. |
 | `safety` | string | The safety rule in one sentence: Saint changes no engine setting without your explicit approval each time; every change is logged and reversible. The observer, check and report never send inference requests; only apply does, and only after an explicit y. |
 
 ## `subcommands[]`
@@ -81,7 +81,7 @@ listed.
 |---|---|---|
 | `id` | string | Adapter id: `llama-server-compatible`. |
 | `name` | string | Display name. |
-| `read_only` | boolean | `true` when nothing in the tool writes engine configuration through this adapter. `false` in v0.1, because `apply` and `rollback` can write one systemd user drop-in, each time after an explicit y. |
+| `read_only` | boolean | `true` when nothing in the tool writes engine configuration through this adapter. `false` in v0.2.0, because `apply` and `rollback` can write one systemd user drop-in, each time after an explicit y. |
 | `writes` | string | What is written through this adapter and when: only `apply` and `rollback`, after an explicit y. |
 | `verification` | object | `{"status": ..., "date": ...}`. `status` is `pending live verification` until `saint-tuner check` has passed against a running server, then `Verified live` with an ISO `date` (`null` while pending). |
 | `request_paths` | array | The only HTTP paths the observer and `check` request with the built-in defaults (all GET). |
@@ -107,9 +107,11 @@ listed.
 
 `saint-tuner check [--adapter-config PATH] [--backend URL] [--unit U] [--log-source journal|file:PATH] [--metrics-path PATH] [--extra-skip-path PATH] [--json]`
 prints one line per requirement, in this order: `health`, `slots`, `metrics`,
-`timing`, `skip_list`. Each line starts with `PASS` or `FAIL`. With `--json`
+`timing`, `skip_list`. Each line starts with `PASS` or `FAIL`, followed by OS
+notes naming the detected OS, how Linux, Windows and macOS differ for the
+check and why timing may warn or fail. With `--json`
 it prints one object with `adapter`, `adapter_config` (file name or `null`), `backend`, `passed`, `requests` (the
-paths it requested) and `results` (a list of `{requirement, passed, detail}`).
+paths it requested), `results` (a list of `{requirement, passed, detail}`), `os` and `os_notes`.
 It makes only the GETs listed in the adapter's `request_paths` and, apart from appending one line to `check-log.jsonl` (see History below), changes
 nothing. Exit 0 only if all five pass, otherwise 4.
 
@@ -117,6 +119,21 @@ Adapter settings follow the precedence flag, environment, adapter config file, b
 default. Environment variables for them: `SAINT_ADAPTER_CONF`, `SAINT_BACKEND`,
 `SAINT_UNIT`, `SAINT_LOG_SOURCE`, `SAINT_METRICS_PATH`, `SAINT_EXTRA_SKIP_PATHS`
 and `SAINT_METRIC_MAP` (see the `environment` array and `engine_adapters[].config`).
+
+## The `report` subcommand
+
+`saint-tuner report --date YYYY-MM-DD [--data-dir DIR] [--profiles FILE] [--out-dir DIR]`
+reads `observer-YYYY-MM-DD.jsonl` and writes a new Markdown and JSON report pair
+(never overwriting existing files: a numeric suffix `-1`, `-2`, ... is appended).
+The JSON object keeps its existing fields (`date`, `version`, `header`,
+`regime_budget`, `request_stats`, `guard_flags`, `cliff_findings`, `mismatch`,
+`data_quality`) and adds `os` and `os_notes`. The Markdown report adds a
+`7. OS support notes` section with the same lines. Both name the detected OS,
+explain per feature how Linux, Windows and macOS differ for reading observer
+data and writing the report, and say why it may not work. When OS detection is
+unknown, the notes include `Saint could not confirm support on this machine, so
+it will not recommend this.` Windows and macOS notes are simulated only, not
+tested on a real machine.
 
 ## The `apply` and `rollback` subcommands
 
@@ -198,6 +215,14 @@ instead of a raw error. The by-hand steps are `mv -n` commands: move the applied
 (`prior.moved_to` in the rollback file), then restart the engine. A refusal because the drop-in
 changed while the question was open ends with "No setting was changed (at most the empty lock file apply.lock
 was created)." A terminal hangup (SIGHUP) exits 129 after the rollback has run.
+
+Input typed before the prompt is drawn is discarded before the prompt appears. On Linux and macOS that is the
+terminal driver call on the terminal the answer is read from. Windows has no terminal flush on a file handle, so
+Saint removes the key presses queued at the front of the console input buffer it opened and stops at the first
+record that is not a key press; that is best effort and Saint does not claim the buffer is empty. When the Windows
+drain cannot be built or cannot read the buffer, Saint falls back to the bounded C runtime key poll and says which
+mechanism ran. Windows and macOS are covered by simulated consoles only; Linux is the platform the tests actually
+run on. `saint-tuner os` prints this under the `typed_ahead_clear` line for the detected OS.
 
 ## Safety
 

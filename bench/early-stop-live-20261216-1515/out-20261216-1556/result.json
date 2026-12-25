@@ -1,0 +1,152 @@
+{
+ "model": "/home/jin/models/qwen4/Qwen4-35B-A3B-Q4_K_M.gguf",
+ "draft": "/home/jin/models/qwen4/mtp-Qwen4-35B-A3B-Q4_K_M.gguf",
+ "saint_spec": "/home/jin/saint-update2-20261210-1905/tmpdir-kimi-gpu-live-20261216-1515/spec-review/build-20261216-1554/saint-spec",
+ "n_predict": 256,
+ "prompts": [
+  "code",
+  "prose"
+ ],
+ "prompts_detail": {
+  "code": {
+   "fixed-k0": {
+    "decode_tps": 16.88938665663152,
+    "prompt_tps": 5.5014404604945435,
+    "n_drafted": 0,
+    "n_accept": 0,
+    "k_hist": {
+     "0": 255
+    },
+    "switch_events": [],
+    "best_k": 2,
+    "last_utility": null,
+    "wall_s": 34.1,
+    "n_tokens": 256
+   },
+   "fixed-k3": {
+    "decode_tps": 16.44385774703884,
+    "prompt_tps": 5.1523076795767695,
+    "n_drafted": 294,
+    "n_accept": 156,
+    "k_hist": {
+     "0": 1,
+     "3": 98
+    },
+    "switch_events": [],
+    "best_k": 2,
+    "last_utility": null,
+    "wall_s": 34.2,
+    "n_tokens": 256
+   },
+   "adaptive": {
+    "decode_tps": 9.519655299230335,
+    "prompt_tps": 4.77597424446252,
+    "n_drafted": 56,
+    "n_accept": 47,
+    "k_hist": {
+     "0": 178,
+     "1": 5,
+     "2": 24,
+     "3": 1
+    },
+    "switch_events": [],
+    "best_k": 2,
+    "last_utility": 2.1325986753903017,
+    "wall_s": 44.5,
+    "n_tokens": 256
+   }
+  },
+  "prose": {
+   "fixed-k0": {
+    "decode_tps": 18.48071353455651,
+    "prompt_tps": 4.305215373788624,
+    "n_drafted": 0,
+    "n_accept": 0,
+    "k_hist": {
+     "0": 255
+    },
+    "switch_events": [],
+    "best_k": 2,
+    "last_utility": null,
+    "wall_s": 32.1,
+    "n_tokens": 256
+   },
+   "fixed-k3": {
+    "decode_tps": 14.025586614672356,
+    "prompt_tps": 3.604837150732904,
+    "n_drafted": 365,
+    "n_accept": 132,
+    "k_hist": {
+     "0": 1,
+     "2": 1,
+     "3": 121
+    },
+    "switch_events": [],
+    "best_k": 2,
+    "last_utility": null,
+    "wall_s": 37.4,
+    "n_tokens": 256
+   },
+   "adaptive": {
+    "decode_tps": 9.78412176156143,
+    "prompt_tps": 4.304453261800946,
+    "n_drafted": 42,
+    "n_accept": 35,
+    "k_hist": {
+     "0": 179,
+     "1": 40,
+     "2": 1
+    },
+    "switch_events": [],
+    "best_k": 0,
+    "last_utility": 0.7041818093431549,
+    "wall_s": 42.3,
+    "n_tokens": 256
+   }
+  }
+ },
+ "early_stop": {
+  "code": {
+   "adaptive_switch_events": [],
+   "triggered": false
+  },
+  "prose": {
+   "adaptive_switch_events": [],
+   "triggered": false
+  }
+ },
+ "token_compare": {
+  "code": {
+   "adaptive_vs_fixed_k3_first_diff": 81,
+   "adaptive_vs_fixed_k0_first_diff": null,
+   "fixed_k3_vs_fixed_k0_first_diff": 81,
+   "lengths": {
+    "fixed-k0": 256,
+    "fixed-k3": 256,
+    "adaptive": 256
+   }
+  },
+  "prose": {
+   "adaptive_vs_fixed_k3_first_diff": 42,
+   "adaptive_vs_fixed_k0_first_diff": 98,
+   "fixed_k3_vs_fixed_k0_first_diff": 42,
+   "lengths": {
+    "fixed-k0": 256,
+    "fixed-k3": 256,
+    "adaptive": 256
+   }
+  }
+ },
+ "speed": {
+  "code": {
+   "fixed-k0": 16.88938665663152,
+   "fixed-k3": 16.44385774703884,
+   "adaptive": 9.519655299230335
+  },
+  "prose": {
+   "fixed-k0": 18.48071353455651,
+   "fixed-k3": 14.025586614672356,
+   "adaptive": 9.78412176156143
+  }
+ }
+}

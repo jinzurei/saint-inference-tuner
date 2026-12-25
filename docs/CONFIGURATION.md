@@ -29,7 +29,7 @@ are used from the repo checkout.
 
 ## Engines
 
-v0.1 ships one generalized adapter for llama.cpp-compatible servers. Its
+v0.2.0 ships one generalized adapter for llama.cpp-compatible servers, plus the engine recommender, engine catalog and adapters that cover other engines. Its
 built-in defaults are llama.cpp `llama-server`. Whatever can differ between
 servers is a setting, not code: the server URL, the systemd unit, the health,
 slots and metrics paths (the metrics path may carry a query string), the

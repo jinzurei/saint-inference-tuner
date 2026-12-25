@@ -15,11 +15,17 @@ CHECK_LOG_NAME = "check-log.jsonl"
 
 
 def state_dir():
+    # $SAINT_STATE_DIR wins; else $XDG_STATE_HOME/saint-inference-tuner/apply on Linux. On macOS
+    # and Windows the per-OS default comes from osport (~/Library/Application Support/saint and
+    # %APPDATA%\saint). Linux behaviour is byte-for-byte identical to before.
     p = os.environ.get("SAINT_STATE_DIR")
     if p:
         return p
     base = os.environ.get("XDG_STATE_HOME") or os.path.join(os.path.expanduser("~"), ".local", "state")
-    return os.path.join(base, "saint-inference-tuner", "apply")
+    from . import osport
+    if osport.platform_name() == "linux":
+        return os.path.join(base, "saint-inference-tuner", "apply")
+    return osport.state_dir()
 
 
 def log_path():

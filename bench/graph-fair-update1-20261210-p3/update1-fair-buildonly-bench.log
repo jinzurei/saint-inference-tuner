@@ -1,0 +1,19 @@
+update1-fair-buildonly rep0 code       prompt   208.3 t/s  decode  20.14 t/s  md5 92d8d117
+update1-fair-buildonly rep0 math       prompt    26.8 t/s  decode  37.40 t/s  md5 72c2b939
+update1-fair-buildonly rep0 json       prompt    29.5 t/s  decode  26.34 t/s  md5 8987f758
+update1-fair-buildonly rep0 prose      prompt    18.0 t/s  decode  21.59 t/s  md5 05f7cdf2
+update1-fair-buildonly rep0 agentic    prompt     4.8 t/s  decode  29.25 t/s  md5 023469ea
+update1-fair-buildonly rep0 long       prompt   333.1 t/s  decode  33.21 t/s  md5 001416f4
+update1-fair-buildonly rep1 code       prompt    34.5 t/s  decode  39.60 t/s  md5 92d8d117
+update1-fair-buildonly rep1 math       prompt    11.2 t/s  decode  42.99 t/s  md5 72c2b939
+update1-fair-buildonly rep1 json       prompt     5.7 t/s  decode  31.46 t/s  md5 8987f758
+update1-fair-buildonly rep1 prose      prompt    29.4 t/s  decode  40.20 t/s  md5 05f7cdf2
+update1-fair-buildonly rep1 agentic    prompt     5.1 t/s  decode  27.19 t/s  md5 023469ea
+update1-fair-buildonly rep1 long       prompt   262.4 t/s  decode  31.72 t/s  md5 001416f4
+update1-fair-buildonly rep2 code       prompt    32.4 t/s  decode  39.34 t/s  md5 92d8d117
+update1-fair-buildonly rep2 math       prompt     8.6 t/s  decode  41.46 t/s  md5 72c2b939
+update1-fair-buildonly rep2 json       prompt     7.0 t/s  decode  29.49 t/s  md5 8987f758
+update1-fair-buildonly rep2 prose      prompt    27.0 t/s  decode  34.51 t/s  md5 05f7cdf2
+update1-fair-buildonly rep2 agentic    prompt     5.8 t/s  decode  37.80 t/s  md5 023469ea
+update1-fair-buildonly rep2 long       prompt   287.9 t/s  decode  32.58 t/s  md5 001416f4
+{"decode_tps_median_all": 32.892912994532345, "prompt_tps_median_long": 287.88043316159934, "identity_across_reps": true}

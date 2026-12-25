@@ -1,0 +1,864 @@
+== flat_heavy/heavy_1_cr8192.jsonl  samples=45 episodes=2
+   zram max 9355.3 MiB
+     0 t=1796581344.4 z=  1614.7MiB zr= -999.00MiB/s dr= -999.00MiB/s ttft= 22.560
+     1 t=1796581367.1 z=  1803.2MiB zr=    8.30MiB/s dr=   -9.09MiB/s ttft=  1.525
+     2 t=1796581369.4 z=  1857.8MiB zr=    9.69MiB/s dr=   10.65MiB/s ttft=  1.691
+     3 t=1796581371.9 z=  2276.2MiB zr=   24.04MiB/s dr=    9.05MiB/s ttft=  1.701
+     4 t=1796581374.3 z=  2559.9MiB zr=   31.61MiB/s dr=   21.83MiB/s ttft=  1.603
+     5 t=1796581376.5 z=  3155.9MiB zr=  143.03MiB/s dr=  117.61MiB/s ttft=  1.972
+     6 t=1796581379.3 z=  3307.7MiB zr=  147.19MiB/s dr=   91.85MiB/s ttft=  2.679
+     7 t=1796581382.7 z=  3229.2MiB zr=   88.19MiB/s dr=   97.41MiB/s ttft=  2.064
+     8 t=1796581385.6 z=  3703.9MiB zr=  100.61MiB/s dr=   92.31MiB/s ttft=  1.222
+     9 t=1796581387.6 z=  3701.8MiB zr=   49.36MiB/s dr=   64.32MiB/s ttft=  1.367
+    10 t=1796581389.1 z=  3272.8MiB zr=   -3.55MiB/s dr=   24.63MiB/s ttft=  3.315 EP
+    11 t=1796581393.5 z=  4166.1MiB zr=   86.92MiB/s dr=   73.75MiB/s ttft=  2.697
+    12 t=1796581398.1 z=  4480.1MiB zr=   62.36MiB/s dr=   38.53MiB/s ttft=  6.558 EP
+    13 t=1796581407.0 z=  4856.1MiB zr=   59.38MiB/s dr=   36.34MiB/s ttft=  7.656
+    14 t=1796581419.8 z=  5107.3MiB zr=   59.77MiB/s dr=   38.98MiB/s ttft= 10.106
+    15 t=1796581437.7 z=  5409.8MiB zr=   28.12MiB/s dr=   23.95MiB/s ttft= 14.279
+    16 t=1796581459.2 z=  5713.9MiB zr=   20.17MiB/s dr=   17.74MiB/s ttft=  9.171
+    17 t=1796581476.3 z=  6012.7MiB zr=   16.69MiB/s dr=   18.91MiB/s ttft=  6.302
+    18 t=1796581492.8 z=  6218.3MiB zr=   15.23MiB/s dr=   19.06MiB/s ttft=  4.602
+    19 t=1796581498.0 z=  5737.2MiB zr=    5.43MiB/s dr=    5.55MiB/s ttft=  8.912
+    20 t=1796581517.4 z=  6393.5MiB zr=   11.68MiB/s dr=   14.20MiB/s ttft=  7.229
+    21 t=1796581535.6 z=  6633.3MiB zr=   10.48MiB/s dr=    8.22MiB/s ttft= 11.080
+    22 t=1796581560.1 z=  6898.7MiB zr=   10.10MiB/s dr=    5.52MiB/s ttft= 13.601
+    23 t=1796581590.8 z=  7180.7MiB zr=   15.56MiB/s dr=   12.52MiB/s ttft= 13.673
+    24 t=1796581622.1 z=  7456.0MiB zr=   10.15MiB/s dr=    8.73MiB/s ttft= 19.754
+    25 t=1796581658.9 z=  7730.3MiB zr=    8.90MiB/s dr=   10.36MiB/s ttft= 13.557
+    26 t=1796581692.7 z=  8026.1MiB zr=    8.50MiB/s dr=    9.72MiB/s ttft=  8.705
+    27 t=1796581722.6 z=  8240.7MiB zr=    8.04MiB/s dr=    8.89MiB/s ttft=  6.935
+    28 t=1796581732.5 z=  7916.1MiB zr=    4.17MiB/s dr=    3.77MiB/s ttft= 13.111
+    29 t=1796581764.7 z=  8433.2MiB zr=    6.64MiB/s dr=    7.65MiB/s ttft=  9.421
+    30 t=1796581799.8 z=  8647.1MiB zr=    5.80MiB/s dr=    6.04MiB/s ttft= 12.704
+    31 t=1796581837.0 z=  8916.9MiB zr=    5.91MiB/s dr=    7.74MiB/s ttft= 16.185
+    32 t=1796581876.8 z=  9138.6MiB zr=    8.47MiB/s dr=    8.40MiB/s ttft= 15.881
+    33 t=1796581919.3 z=  9141.9MiB zr=    4.58MiB/s dr=    2.85MiB/s ttft= 21.964
+    34 t=1796581967.0 z=  9019.9MiB zr=    2.23MiB/s dr=    0.82MiB/s ttft= 14.180
+    35 t=1796582006.0 z=  9022.4MiB zr=    0.62MiB/s dr=   -1.06MiB/s ttft=  8.837
+    36 t=1796582044.7 z=  9017.1MiB zr=   -0.72MiB/s dr=    0.42MiB/s ttft=  7.859
+    37 t=1796582056.2 z=  8433.0MiB zr=   -5.18MiB/s dr=   -3.59MiB/s ttft= 14.577
+    38 t=1796582093.3 z=  8915.1MiB zr=   -0.83MiB/s dr=    0.24MiB/s ttft= 10.608
+    39 t=1796582138.0 z=  9175.7MiB zr=    1.16MiB/s dr=    3.12MiB/s ttft= 15.544
+    40 t=1796582184.8 z=  9128.7MiB zr=    0.80MiB/s dr=    2.35MiB/s ttft= 17.403
+    41 t=1796582232.5 z=  9101.2MiB zr=    3.79MiB/s dr=    5.30MiB/s ttft= 16.478
+    42 t=1796582277.4 z=  9208.3MiB zr=    1.59MiB/s dr=    2.85MiB/s ttft= 23.253
+    43 t=1796582330.2 z=  9355.3MiB zr=    0.93MiB/s dr=    0.32MiB/s ttft= 16.229
+    44 t=1796582377.9 z=  9309.1MiB zr=    0.93MiB/s dr=    0.36MiB/s ttft=  9.884
+== flat_heavy/heavy_2_cr2048.jsonl  samples=73 episodes=8
+   zram max 3890.6 MiB
+     0 t=1796582439.7 z=  1515.2MiB zr= -999.00MiB/s dr= -999.00MiB/s ttft= 25.260
+     1 t=1796582465.1 z=  1757.3MiB zr=    9.52MiB/s dr=   -3.80MiB/s ttft=  1.169
+     2 t=1796582467.1 z=  2072.6MiB zr=   20.30MiB/s dr=   26.20MiB/s ttft=  1.134
+     3 t=1796582469.0 z=  2016.2MiB zr=   17.05MiB/s dr=   31.57MiB/s ttft=  1.420
+     4 t=1796582471.3 z=  2294.9MiB zr=   24.63MiB/s dr=   30.78MiB/s ttft=  1.879
+     5 t=1796582473.9 z=  2606.9MiB zr=   95.93MiB/s dr=  109.78MiB/s ttft=  2.695
+     6 t=1796582477.5 z=  3290.7MiB zr=  117.28MiB/s dr=   64.73MiB/s ttft=  2.382
+     7 t=1796582480.7 z=  2540.6MiB zr=   45.11MiB/s dr=   13.36MiB/s ttft=  1.599
+     8 t=1796582483.0 z=  2644.1MiB zr=   29.81MiB/s dr=   35.43MiB/s ttft=  1.198
+     9 t=1796582484.9 z=  2881.2MiB zr=   24.92MiB/s dr=   54.49MiB/s ttft= 39.292 EP
+    10 t=1796582524.5 z=  3225.0MiB zr=   -1.40MiB/s dr=   -6.89MiB/s ttft=  2.689
+    11 t=1796582528.4 z=  2957.8MiB zr=    8.73MiB/s dr=   12.46MiB/s ttft=  2.408
+    12 t=1796582532.0 z=  3436.8MiB zr=   16.17MiB/s dr=    0.04MiB/s ttft=  2.816
+    13 t=1796582536.0 z=  3454.5MiB zr=   11.23MiB/s dr=   -4.80MiB/s ttft=  3.284
+    14 t=1796582541.0 z=  3718.6MiB zr=   29.93MiB/s dr=   58.96MiB/s ttft=  4.354
+    15 t=1796582546.6 z=  3748.5MiB zr=   43.47MiB/s dr=   26.36MiB/s ttft=  4.696
+    16 t=1796582552.9 z=  3863.4MiB zr=   20.46MiB/s dr=   31.85MiB/s ttft=  2.359
+    17 t=1796582556.4 z=  3157.9MiB zr=  -14.50MiB/s dr=   29.88MiB/s ttft=  1.748
+    18 t=1796582559.3 z=  3364.9MiB zr=  -19.24MiB/s dr=  -15.78MiB/s ttft= 59.036 EP
+    19 t=1796582618.7 z=  3781.3MiB zr=    0.45MiB/s dr=   -2.18MiB/s ttft=  3.470
+    20 t=1796582623.8 z=  3558.7MiB zr=   -4.30MiB/s dr=   -7.83MiB/s ttft=  2.347
+    21 t=1796582627.6 z=  3833.5MiB zr=    9.49MiB/s dr=   -3.37MiB/s ttft=  3.075
+    22 t=1796582632.4 z=  3713.6MiB zr=    4.77MiB/s dr=    3.57MiB/s ttft=  4.808
+    23 t=1796582638.6 z=  3598.6MiB zr=   -9.17MiB/s dr=  -10.27MiB/s ttft=  3.603
+    24 t=1796582643.5 z=  3729.5MiB zr=    8.69MiB/s dr=    9.77MiB/s ttft=  4.366
+    25 t=1796582649.2 z=  3834.7MiB zr=    0.05MiB/s dr=   10.59MiB/s ttft=  2.220
+    26 t=1796582652.3 z=  3180.4MiB zr=  -26.88MiB/s dr=  -18.70MiB/s ttft=  1.528
+    27 t=1796582654.6 z=  3448.0MiB zr=   -9.41MiB/s dr=   -4.22MiB/s ttft= 49.629 EP
+    28 t=1796582704.5 z=  3822.5MiB zr=    1.52MiB/s dr=    1.56MiB/s ttft=  2.555
+    29 t=1796582708.0 z=  3417.6MiB zr=   -7.09MiB/s dr=   -5.12MiB/s ttft=  1.927
+    30 t=1796582710.8 z=  3839.1MiB zr=   11.25MiB/s dr=    0.87MiB/s ttft=  1.735
+    31 t=1796582713.3 z=  3478.7MiB zr=    0.52MiB/s dr=   -0.61MiB/s ttft=  1.665
+    32 t=1796582715.7 z=  3185.5MiB zr=  -56.50MiB/s dr=    4.80MiB/s ttft=  2.184
+    33 t=1796582718.5 z=  3080.2MiB zr=  -32.11MiB/s dr=    3.48MiB/s ttft=  2.393
+    34 t=1796582721.6 z=  2681.4MiB zr= -107.01MiB/s dr=  -55.08MiB/s ttft=  1.816
+    35 t=1796582724.2 z=  3166.3MiB zr=  -28.81MiB/s dr=  -67.39MiB/s ttft=  0.808
+    36 t=1796582725.7 z=  2974.2MiB zr=  -21.28MiB/s dr=  -65.58MiB/s ttft= 31.160 EP
+    37 t=1796582757.0 z=  3276.5MiB zr=    5.10MiB/s dr=  -14.53MiB/s ttft=  2.776
+    38 t=1796582760.9 z=  3495.8MiB zr=   20.72MiB/s dr=    7.66MiB/s ttft=  2.512
+    39 t=1796582764.2 z=  3547.2MiB zr=    9.51MiB/s dr=   10.56MiB/s ttft=  1.787
+    40 t=1796582766.9 z=  3250.8MiB zr=    6.71MiB/s dr=    6.04MiB/s ttft=  3.036
+    41 t=1796582771.0 z=  3885.3MiB zr=   43.55MiB/s dr=   48.39MiB/s ttft=  3.945
+    42 t=1796582775.7 z=  3878.1MiB zr=   25.84MiB/s dr=   25.85MiB/s ttft=  2.610
+    43 t=1796582779.2 z=  3586.8MiB zr=    2.65MiB/s dr=   35.49MiB/s ttft=  1.414
+    44 t=1796582781.3 z=  2943.8MiB zr=  -21.30MiB/s dr=    3.48MiB/s ttft=  1.395
+    45 t=1796582783.4 z=  3419.8MiB zr=  -37.45MiB/s dr=    3.89MiB/s ttft= 51.511 EP
+    46 t=1796582835.2 z=  3824.2MiB zr=   -0.91MiB/s dr=    2.39MiB/s ttft=  3.405
+    47 t=1796582839.9 z=  3550.3MiB zr=   -0.60MiB/s dr=   -9.80MiB/s ttft=  2.213
+    48 t=1796582843.1 z=  3794.8MiB zr=   13.78MiB/s dr=    5.62MiB/s ttft=  3.181
+    49 t=1796582847.1 z=  3817.3MiB zr=    6.24MiB/s dr=    3.77MiB/s ttft=  2.900
+    50 t=1796582850.8 z=  3446.2MiB zr=  -24.20MiB/s dr=  -21.47MiB/s ttft=  2.311
+    51 t=1796582854.1 z=  3373.6MiB zr=  -12.44MiB/s dr=   33.57MiB/s ttft=  3.601
+    52 t=1796582858.5 z=  3860.0MiB zr=    4.23MiB/s dr=    7.49MiB/s ttft=  1.924
+    53 t=1796582861.2 z=  3172.0MiB zr=  -45.96MiB/s dr=  -34.65MiB/s ttft=  0.935
+    54 t=1796582862.9 z=  3305.9MiB zr=  -11.61MiB/s dr=   19.22MiB/s ttft= 51.089 EP
+    55 t=1796582914.1 z=  3796.2MiB zr=    7.04MiB/s dr=   -4.95MiB/s ttft=  3.285
+    56 t=1796582918.5 z=  3350.7MiB zr=   -8.49MiB/s dr=   -8.86MiB/s ttft=  2.211
+    57 t=1796582921.6 z=  3796.6MiB zr=   10.33MiB/s dr=    4.44MiB/s ttft=  1.930
+    58 t=1796582924.4 z=  3462.5MiB zr=    2.55MiB/s dr=    1.94MiB/s ttft=  3.228
+    59 t=1796582928.5 z=  3635.4MiB zr=  -11.16MiB/s dr=    7.53MiB/s ttft=  3.557
+    60 t=1796582932.9 z=  3721.0MiB zr=   25.72MiB/s dr=   23.41MiB/s ttft=  3.841
+    61 t=1796582937.6 z=  3890.6MiB zr=    5.88MiB/s dr=   -1.82MiB/s ttft=  1.929
+    62 t=1796582940.2 z=  3258.7MiB zr=  -12.82MiB/s dr=  -32.72MiB/s ttft=  1.291
+    63 t=1796582942.2 z=  3437.3MiB zr=  -14.47MiB/s dr=   -0.23MiB/s ttft= 53.997 EP
+    64 t=1796582996.5 z=  3820.1MiB zr=    1.56MiB/s dr=   -1.62MiB/s ttft=  3.664
+    65 t=1796583001.3 z=  3504.6MiB zr=   -6.06MiB/s dr=    2.58MiB/s ttft=  2.741
+    66 t=1796583005.1 z=  3699.7MiB zr=    6.80MiB/s dr=    4.28MiB/s ttft=  4.031
+    67 t=1796583010.2 z=  3851.5MiB zr=    6.10MiB/s dr=    2.28MiB/s ttft=  2.799
+    68 t=1796583013.6 z=  3472.5MiB zr=  -20.24MiB/s dr=    0.48MiB/s ttft=  3.088
+    69 t=1796583017.6 z=  3752.8MiB zr=   15.23MiB/s dr=   -8.42MiB/s ttft=  3.105
+    70 t=1796583021.5 z=  3712.1MiB zr=    0.76MiB/s dr=   -0.43MiB/s ttft=  1.762
+    71 t=1796583023.9 z=  3061.7MiB zr=  -57.40MiB/s dr=  -20.74MiB/s ttft=  1.303
+    72 t=1796583025.9 z=  3555.5MiB zr=    6.74MiB/s dr=  -24.35MiB/s ttft= 49.562 EP
+== flat_heavy/heavy_3_cr2048.jsonl  samples=73 episodes=8
+   zram max 3939.9 MiB
+     0 t=1796583090.7 z=  1600.2MiB zr= -999.00MiB/s dr= -999.00MiB/s ttft= 24.985
+     1 t=1796583115.9 z=  1728.5MiB zr=    5.10MiB/s dr=   11.23MiB/s ttft=  0.788
+     2 t=1796583117.4 z=  1986.3MiB zr=   14.45MiB/s dr=    8.69MiB/s ttft=  0.864
+     3 t=1796583119.0 z=  2261.7MiB zr=   23.36MiB/s dr=   15.13MiB/s ttft=  1.352
+     4 t=1796583121.1 z=  2927.3MiB zr=   43.62MiB/s dr=   25.32MiB/s ttft=  1.625
+     5 t=1796583123.5 z=  2943.6MiB zr=  159.37MiB/s dr=  129.04MiB/s ttft=  2.385
+     6 t=1796583126.8 z=  3229.9MiB zr=  132.96MiB/s dr=  131.21MiB/s ttft=  2.552
+     7 t=1796583130.1 z=  2695.6MiB zr=   39.23MiB/s dr=   38.94MiB/s ttft=  1.564
+     8 t=1796583132.4 z=  2831.8MiB zr=   -8.45MiB/s dr=   48.07MiB/s ttft=  0.983
+     9 t=1796583134.1 z=  2599.4MiB zr=  -32.42MiB/s dr=  -12.60MiB/s ttft= 36.524 EP
+    10 t=1796583170.8 z=  3339.3MiB zr=    2.48MiB/s dr=   -2.58MiB/s ttft=  3.074
+    11 t=1796583175.0 z=  3494.1MiB zr=   17.80MiB/s dr=   14.34MiB/s ttft=  2.287
+    12 t=1796583178.3 z=  3202.2MiB zr=    8.08MiB/s dr=    6.39MiB/s ttft=  2.553
+    13 t=1796583181.7 z=  3430.3MiB zr=   17.48MiB/s dr=    4.60MiB/s ttft=  2.869
+    14 t=1796583185.6 z=  3870.0MiB zr=   36.04MiB/s dr=   19.69MiB/s ttft=  3.301
+    15 t=1796583189.7 z=  3799.2MiB zr=   20.68MiB/s dr=   16.00MiB/s ttft=  3.632
+    16 t=1796583194.7 z=  3810.5MiB zr=   37.16MiB/s dr=    8.42MiB/s ttft=  2.024
+    17 t=1796583197.4 z=  3172.2MiB zr=  -16.34MiB/s dr=   -0.45MiB/s ttft=  1.084
+    18 t=1796583199.3 z=  3422.2MiB zr=  -32.61MiB/s dr=   -3.52MiB/s ttft= 52.565 EP
+    19 t=1796583252.1 z=  3771.5MiB zr=   -0.45MiB/s dr=   -2.93MiB/s ttft=  2.981
+    20 t=1796583256.3 z=  3454.7MiB zr=   -5.78MiB/s dr=   -2.16MiB/s ttft=  2.279
+    21 t=1796583259.5 z=  3480.7MiB zr=    4.97MiB/s dr=    7.75MiB/s ttft=  3.635
+    22 t=1796583264.1 z=  3809.7MiB zr=    5.98MiB/s dr=    2.25MiB/s ttft=  3.887
+    23 t=1796583269.0 z=  3749.3MiB zr=   -1.31MiB/s dr=    3.29MiB/s ttft=  2.878
+    24 t=1796583272.6 z=  3431.8MiB zr=   -1.40MiB/s dr=   -3.14MiB/s ttft=  3.231
+    25 t=1796583276.8 z=  3635.6MiB zr=    8.97MiB/s dr=    1.70MiB/s ttft=  1.768
+    26 t=1796583279.2 z=  3080.5MiB zr=  -48.18MiB/s dr=  -19.24MiB/s ttft=  1.131
+    27 t=1796583281.1 z=  3462.8MiB zr=  -23.67MiB/s dr=    9.45MiB/s ttft= 54.098 EP
+    28 t=1796583335.5 z=  3669.4MiB zr=    3.78MiB/s dr=    5.46MiB/s ttft=  3.010
+    29 t=1796583339.7 z=  3507.4MiB zr=   -2.04MiB/s dr=   -3.27MiB/s ttft=  1.918
+    30 t=1796583342.5 z=  3775.3MiB zr=   10.98MiB/s dr=    1.43MiB/s ttft=  2.553
+    31 t=1796583346.0 z=  3769.4MiB zr=    4.72MiB/s dr=   -2.32MiB/s ttft=  2.841
+    32 t=1796583349.7 z=  3723.5MiB zr=    3.82MiB/s dr=  -38.12MiB/s ttft=  2.459
+    33 t=1796583352.8 z=  3482.1MiB zr=   -1.92MiB/s dr=    6.29MiB/s ttft=  2.553
+    34 t=1796583356.1 z=  2511.6MiB zr=  -93.38MiB/s dr=  -20.20MiB/s ttft=  1.874
+    35 t=1796583358.8 z=  2643.0MiB zr=  -88.25MiB/s dr=   -8.35MiB/s ttft=  0.893
+    36 t=1796583360.4 z=  2614.1MiB zr= -103.17MiB/s dr=  -42.47MiB/s ttft= 33.898 EP
+    37 t=1796583394.5 z=  3268.0MiB zr=   -5.14MiB/s dr=   -6.36MiB/s ttft=  2.661
+    38 t=1796583398.6 z=  3512.5MiB zr=   23.54MiB/s dr=    0.76MiB/s ttft=  2.303
+    39 t=1796583401.7 z=  3377.6MiB zr=   17.11MiB/s dr=   -5.36MiB/s ttft=  1.824
+    40 t=1796583404.5 z=  3527.3MiB zr=   20.71MiB/s dr=    9.31MiB/s ttft=  2.776
+    41 t=1796583408.1 z=  3526.4MiB zr=   18.95MiB/s dr=   14.64MiB/s ttft=  3.133
+    42 t=1796583412.4 z=  3772.0MiB zr=   18.88MiB/s dr=   42.53MiB/s ttft=  3.059
+    43 t=1796583416.3 z=  3818.1MiB zr=   30.19MiB/s dr=   29.13MiB/s ttft=  1.685
+    44 t=1796583418.8 z=  3080.9MiB zr=  -31.26MiB/s dr=    4.55MiB/s ttft=  1.089
+    45 t=1796583420.7 z=  3099.3MiB zr=  -34.10MiB/s dr=   12.31MiB/s ttft= 55.468 EP
+    46 t=1796583476.6 z=  3939.9MiB zr=    2.61MiB/s dr=   -6.82MiB/s ttft=  3.324
+    47 t=1796583481.5 z=  3381.8MiB zr=   -6.69MiB/s dr=    0.42MiB/s ttft=  2.596
+    48 t=1796583485.4 z=  3825.6MiB zr=   11.18MiB/s dr=    3.28MiB/s ttft=  3.037
+    49 t=1796583489.9 z=  3533.1MiB zr=    6.27MiB/s dr=    1.01MiB/s ttft=  3.192
+    50 t=1796583494.5 z=  3381.8MiB zr=  -31.28MiB/s dr=    7.46MiB/s ttft=  3.127
+    51 t=1796583498.9 z=  3739.7MiB zr=   20.56MiB/s dr=    2.97MiB/s ttft=  4.096
+    52 t=1796583504.7 z=  3836.1MiB zr=    0.55MiB/s dr=    9.56MiB/s ttft=  2.561
+    53 t=1796583508.5 z=  3145.5MiB zr=  -20.84MiB/s dr=  -10.06MiB/s ttft=  1.390
+    54 t=1796583511.0 z=  3288.4MiB zr=   -5.64MiB/s dr=   12.74MiB/s ttft= 55.587 EP
+    55 t=1796583566.9 z=  3745.0MiB zr=    0.08MiB/s dr=   -0.04MiB/s ttft=  3.296
+    56 t=1796583572.0 z=  3556.8MiB zr=   -4.15MiB/s dr=   -2.90MiB/s ttft=  2.667
+    57 t=1796583575.8 z=  3797.0MiB zr=    9.67MiB/s dr=    6.41MiB/s ttft=  3.039
+    58 t=1796583580.1 z=  3480.4MiB zr=    2.78MiB/s dr=    1.42MiB/s ttft=  3.558
+    59 t=1796583585.2 z=  3453.9MiB zr=  -15.90MiB/s dr=   10.67MiB/s ttft=  4.569
+    60 t=1796583591.2 z=  3731.0MiB zr=    9.05MiB/s dr=   11.93MiB/s ttft=  5.358
+    61 t=1796583597.6 z=  3860.0MiB zr=    2.88MiB/s dr=  -12.88MiB/s ttft=  2.060
+    62 t=1796583600.5 z=  3225.9MiB zr=  -12.45MiB/s dr=  -13.74MiB/s ttft=  1.574
+    63 t=1796583602.8 z=  3600.5MiB zr=    8.31MiB/s dr=  -22.01MiB/s ttft= 49.516 EP
+    64 t=1796583652.5 z=  3779.9MiB zr=    0.80MiB/s dr=   -2.82MiB/s ttft=  2.297
+    65 t=1796583655.9 z=  3318.8MiB zr=   -9.30MiB/s dr=   -6.98MiB/s ttft=  2.597
+    66 t=1796583660.2 z=  3362.6MiB zr=    2.29MiB/s dr=    0.94MiB/s ttft=  3.901
+    67 t=1796583666.2 z=  3877.3MiB zr=    4.37MiB/s dr=    1.82MiB/s ttft=  4.406
+    68 t=1796583671.5 z=  3799.9MiB zr=    1.06MiB/s dr=   -3.62MiB/s ttft=  3.387
+    69 t=1796583675.7 z=  3751.6MiB zr=   21.83MiB/s dr=    2.86MiB/s ttft=  3.369
+    70 t=1796583679.8 z=  3478.5MiB zr=    5.93MiB/s dr=    2.22MiB/s ttft=  1.448
+    71 t=1796583681.9 z=  2932.7MiB zr=  -60.10MiB/s dr=   -4.72MiB/s ttft=  1.144
+    72 t=1796583683.8 z=  3136.3MiB zr=  -54.17MiB/s dr=   14.04MiB/s ttft= 48.605 EP
+== flat_heavy/heavy_4_cr8192.jsonl  samples=46 episodes=2
+   zram max 9380.7 MiB
+     0 t=1796583747.8 z=  1684.7MiB zr= -999.00MiB/s dr= -999.00MiB/s ttft= 24.279
+     1 t=1796583772.2 z=  1831.5MiB zr=    6.00MiB/s dr=    7.86MiB/s ttft=  1.031
+     2 t=1796583774.0 z=  2085.5MiB zr=   15.28MiB/s dr=   23.94MiB/s ttft=  1.481
+     3 t=1796583776.4 z=  2772.4MiB zr=   37.95MiB/s dr=   36.38MiB/s ttft=  1.430
+     4 t=1796583778.6 z=  2697.4MiB zr=   32.82MiB/s dr=   36.27MiB/s ttft=  1.440
+     5 t=1796583780.8 z=  2684.8MiB zr=   99.70MiB/s dr=  153.10MiB/s ttft=  2.273
+     6 t=1796583783.9 z=  3305.7MiB zr=  123.26MiB/s dr=  103.53MiB/s ttft=  3.263
+     7 t=1796583787.9 z=  3689.7MiB zr=   79.66MiB/s dr=   58.33MiB/s ttft=  2.305
+     8 t=1796583790.9 z=  3800.1MiB zr=   89.41MiB/s dr=   67.72MiB/s ttft=  2.109
+     9 t=1796583793.9 z=  3973.4MiB zr=   98.30MiB/s dr=   47.86MiB/s ttft=  1.293
+    10 t=1796583795.3 z=  3432.8MiB zr=   11.13MiB/s dr=   27.41MiB/s ttft=  3.446 EP
+    11 t=1796583799.7 z=  4332.4MiB zr=   54.50MiB/s dr=   56.45MiB/s ttft=  2.789
+    12 t=1796583803.8 z=  4246.2MiB zr=   34.59MiB/s dr=   56.12MiB/s ttft=  5.179
+    13 t=1796583812.0 z=  4845.8MiB zr=   48.10MiB/s dr=   45.78MiB/s ttft=  7.512
+    14 t=1796583824.5 z=  5138.4MiB zr=   58.42MiB/s dr=   43.50MiB/s ttft=  9.651
+    15 t=1796583839.6 z=  5385.3MiB zr=   26.40MiB/s dr=   30.78MiB/s ttft= 14.143
+    16 t=1796583860.8 z=  5676.2MiB zr=   25.09MiB/s dr=   18.28MiB/s ttft=  9.183
+    17 t=1796583878.4 z=  6025.1MiB zr=   17.77MiB/s dr=   16.28MiB/s ttft=  6.275
+    18 t=1796583891.3 z=  6184.4MiB zr=   15.66MiB/s dr=   21.03MiB/s ttft=  2.903
+    19 t=1796583894.5 z=  5634.5MiB zr=    4.54MiB/s dr=    7.72MiB/s ttft=  7.445 EP
+    20 t=1796583913.4 z=  6445.8MiB zr=   14.64MiB/s dr=   15.01MiB/s ttft=  6.991
+    21 t=1796583932.6 z=  6562.5MiB zr=    9.90MiB/s dr=   16.00MiB/s ttft= 12.236
+    22 t=1796583952.6 z=  6840.7MiB zr=   10.71MiB/s dr=   10.79MiB/s ttft= 12.703
+    23 t=1796583982.7 z=  7184.8MiB zr=   17.57MiB/s dr=   14.31MiB/s ttft= 13.412
+    24 t=1796584011.7 z=  7463.4MiB zr=   10.36MiB/s dr=   11.43MiB/s ttft= 19.395
+    25 t=1796584048.3 z=  7737.4MiB zr=   10.16MiB/s dr=    7.77MiB/s ttft= 13.146
+    26 t=1796584082.7 z=  8028.3MiB zr=    9.13MiB/s dr=    6.61MiB/s ttft=  8.996
+    27 t=1796584112.5 z=  8225.9MiB zr=    8.02MiB/s dr=    7.55MiB/s ttft=  6.974
+    28 t=1796584122.8 z=  7875.0MiB zr=    3.70MiB/s dr=    4.24MiB/s ttft= 12.154
+    29 t=1796584143.8 z=  8409.9MiB zr=    7.04MiB/s dr=    7.14MiB/s ttft=  8.264
+    30 t=1796584177.4 z=  8656.9MiB zr=    6.64MiB/s dr=    5.07MiB/s ttft= 13.433
+    31 t=1796584215.6 z=  8952.2MiB zr=    7.04MiB/s dr=    7.57MiB/s ttft= 16.234
+    32 t=1796584255.1 z=  9125.4MiB zr=    9.45MiB/s dr=    8.08MiB/s ttft= 16.171
+    33 t=1796584300.8 z=  9132.5MiB zr=    4.60MiB/s dr=    5.41MiB/s ttft= 22.194
+    34 t=1796584355.4 z=  9012.6MiB zr=    2.00MiB/s dr=    2.46MiB/s ttft= 13.727
+    35 t=1796584399.6 z=  9031.9MiB zr=    0.43MiB/s dr=    0.06MiB/s ttft=  9.075
+    36 t=1796584439.8 z=  9021.4MiB zr=   -0.56MiB/s dr=    0.03MiB/s ttft=  7.971
+    37 t=1796584451.6 z=  8448.1MiB zr=   -4.54MiB/s dr=   -5.88MiB/s ttft= 14.472
+    38 t=1796584489.5 z=  9006.4MiB zr=   -0.05MiB/s dr=   -0.72MiB/s ttft=  8.922
+    39 t=1796584530.2 z=  9211.8MiB zr=    1.38MiB/s dr=    1.61MiB/s ttft= 16.112
+    40 t=1796584576.7 z=  9207.5MiB zr=    1.36MiB/s dr=    1.47MiB/s ttft= 16.642
+    41 t=1796584625.8 z=  9182.1MiB zr=    4.21MiB/s dr=    4.37MiB/s ttft= 16.307
+    42 t=1796584674.1 z=  9283.1MiB zr=    1.50MiB/s dr=    0.95MiB/s ttft= 22.756
+    43 t=1796584723.4 z=  9369.9MiB zr=    0.82MiB/s dr=   -0.17MiB/s ttft= 15.764
+    44 t=1796584763.4 z=  9380.7MiB zr=    0.93MiB/s dr=   -0.70MiB/s ttft=  9.267
+    45 t=1796584804.7 z=  9335.6MiB zr=    0.86MiB/s dr=    0.69MiB/s ttft=  8.915
+== flat_heavy/heavy_5_cr8192.jsonl  samples=44 episodes=4
+   zram max 9352.9 MiB
+     0 t=1796584845.4 z=  1578.6MiB zr= -999.00MiB/s dr= -999.00MiB/s ttft= 23.882
+     1 t=1796584869.4 z=  1839.5MiB zr=   10.85MiB/s dr=  -64.77MiB/s ttft=  0.848
+     2 t=1796584870.9 z=  2037.3MiB zr=   17.94MiB/s dr=  -45.41MiB/s ttft=  0.983
+     3 t=1796584872.6 z=  2335.5MiB zr=   27.78MiB/s dr=  -25.61MiB/s ttft=  1.224
+     4 t=1796584874.6 z=  2756.4MiB zr=   40.29MiB/s dr=  -17.89MiB/s ttft=  1.788
+     5 t=1796584877.1 z=  3150.1MiB zr=  169.99MiB/s dr=  143.95MiB/s ttft=  1.774
+     6 t=1796584879.7 z=  3320.7MiB zr=  147.42MiB/s dr=  119.11MiB/s ttft=  3.285
+     7 t=1796584883.7 z=  3355.1MiB zr=   92.19MiB/s dr=   97.15MiB/s ttft=  2.618
+     8 t=1796584887.1 z=  3899.3MiB zr=   91.63MiB/s dr=   69.86MiB/s ttft=  1.538
+     9 t=1796584889.4 z=  3819.6MiB zr=   54.46MiB/s dr=   95.00MiB/s ttft=  1.341
+    10 t=1796584890.9 z=  3343.2MiB zr=    2.00MiB/s dr=   15.55MiB/s ttft=  3.447 EP
+    11 t=1796584895.4 z=  4286.1MiB zr=   79.29MiB/s dr=    7.16MiB/s ttft=  2.999
+    12 t=1796584900.1 z=  4379.6MiB zr=   37.02MiB/s dr=   52.68MiB/s ttft=  6.983 EP
+    13 t=1796584910.9 z=  4818.3MiB zr=   46.47MiB/s dr=   17.98MiB/s ttft=  8.041
+    14 t=1796584923.3 z=  5123.7MiB zr=   55.00MiB/s dr=   43.68MiB/s ttft=  8.443
+    15 t=1796584936.3 z=  5449.0MiB zr=   28.43MiB/s dr=   32.81MiB/s ttft= 12.582
+    16 t=1796584956.5 z=  5686.8MiB zr=   23.15MiB/s dr=   17.20MiB/s ttft=  9.344
+    17 t=1796584974.4 z=  6010.6MiB zr=   18.77MiB/s dr=   19.86MiB/s ttft=  6.252
+    18 t=1796584991.7 z=  6227.2MiB zr=   16.14MiB/s dr=   17.52MiB/s ttft=  4.093
+    19 t=1796584996.7 z=  5830.8MiB zr=    6.32MiB/s dr=    9.47MiB/s ttft=  8.503 EP
+    20 t=1796585015.3 z=  6417.2MiB zr=   12.42MiB/s dr=   14.18MiB/s ttft=  7.056
+    21 t=1796585033.3 z=  6631.4MiB zr=   10.54MiB/s dr=   13.23MiB/s ttft= 11.015
+    22 t=1796585058.6 z=  6909.4MiB zr=   10.19MiB/s dr=    7.99MiB/s ttft= 12.690
+    23 t=1796585089.6 z=  7185.3MiB zr=   14.59MiB/s dr=   14.23MiB/s ttft= 13.377
+    24 t=1796585119.4 z=  7432.3MiB zr=    9.75MiB/s dr=   10.12MiB/s ttft= 18.250
+    25 t=1796585154.2 z=  7742.1MiB zr=    9.19MiB/s dr=    8.20MiB/s ttft= 13.233
+    26 t=1796585188.4 z=  8009.2MiB zr=    8.47MiB/s dr=    9.51MiB/s ttft=  7.967
+    27 t=1796585218.8 z=  8242.4MiB zr=    8.18MiB/s dr=    7.88MiB/s ttft=  5.759
+    28 t=1796585225.7 z=  7684.4MiB zr=    2.37MiB/s dr=    3.23MiB/s ttft= 12.709 EP
+    29 t=1796585259.4 z=  8432.7MiB zr=    6.56MiB/s dr=    7.87MiB/s ttft=  9.010
+    30 t=1796585294.1 z=  8640.2MiB zr=    5.97MiB/s dr=    4.48MiB/s ttft= 12.853
+    31 t=1796585330.8 z=  8898.2MiB zr=    5.85MiB/s dr=    4.25MiB/s ttft= 16.028
+    32 t=1796585380.9 z=  9112.6MiB zr=    9.21MiB/s dr=    8.41MiB/s ttft= 16.007
+    33 t=1796585426.7 z=  9109.0MiB zr=    4.04MiB/s dr=    2.34MiB/s ttft= 21.122
+    34 t=1796585475.9 z=  8994.8MiB zr=    1.95MiB/s dr=    3.27MiB/s ttft= 14.313
+    35 t=1796585519.5 z=  9009.9MiB zr=    0.59MiB/s dr=    1.24MiB/s ttft=  9.339
+    36 t=1796585556.5 z=  8962.3MiB zr=   -0.86MiB/s dr=   -0.33MiB/s ttft=  7.347
+    37 t=1796585567.4 z=  8413.7MiB zr=   -4.94MiB/s dr=   -4.30MiB/s ttft= 13.752
+    38 t=1796585610.8 z=  8942.2MiB zr=   -0.39MiB/s dr=    0.24MiB/s ttft=  9.414
+    39 t=1796585651.4 z=  9189.5MiB zr=    1.36MiB/s dr=   -1.20MiB/s ttft= 14.970
+    40 t=1796585699.7 z=  9171.1MiB zr=    1.46MiB/s dr=    1.94MiB/s ttft= 16.021
+    41 t=1796585747.6 z=  9211.0MiB zr=    4.42MiB/s dr=    5.35MiB/s ttft= 16.315
+    42 t=1796585792.5 z=  9279.9MiB zr=    1.86MiB/s dr=    1.16MiB/s ttft= 22.601
+    43 t=1796585842.1 z=  9352.9MiB zr=    0.86MiB/s dr=    2.02MiB/s ttft= 15.322
+== flat_heavy/heavy_6_cr2048.jsonl  samples=73 episodes=8
+   zram max 3882.7 MiB
+     0 t=1796585940.7 z=  1576.7MiB zr= -999.00MiB/s dr= -999.00MiB/s ttft= 24.128
+     1 t=1796585964.9 z=  1810.6MiB zr=    9.63MiB/s dr=   -0.76MiB/s ttft=  0.953
+     2 t=1796585966.7 z=  2001.8MiB zr=   16.33MiB/s dr=   26.06MiB/s ttft=  1.529
+     3 t=1796585969.0 z=  1998.7MiB zr=   14.90MiB/s dr=   34.25MiB/s ttft=  1.519
+     4 t=1796585971.4 z=  2762.2MiB zr=   38.61MiB/s dr=   22.21MiB/s ttft=  2.120
+     5 t=1796585974.2 z=  3226.3MiB zr=  153.43MiB/s dr=  121.78MiB/s ttft=  3.466
+     6 t=1796585978.6 z=  3430.3MiB zr=  120.35MiB/s dr=   55.14MiB/s ttft=  2.388
+     7 t=1796585981.6 z=  2699.8MiB zr=   55.43MiB/s dr=    1.75MiB/s ttft=  1.392
+     8 t=1796585983.7 z=  2814.1MiB zr=    4.22MiB/s dr=   39.16MiB/s ttft=  0.860
+     9 t=1796585985.2 z=  2837.6MiB zr=  -35.28MiB/s dr=   14.67MiB/s ttft= 32.029 EP
+    10 t=1796586017.4 z=  3275.0MiB zr=   -4.00MiB/s dr=   -2.82MiB/s ttft=  1.782
+    11 t=1796586020.2 z=  3480.0MiB zr=   20.22MiB/s dr=   15.21MiB/s ttft=  2.041
+    12 t=1796586023.1 z=  3205.5MiB zr=    9.92MiB/s dr=   14.41MiB/s ttft=  2.376
+    13 t=1796586026.3 z=  3532.2MiB zr=   16.90MiB/s dr=    5.63MiB/s ttft=  2.362
+    14 t=1796586029.7 z=  3882.7MiB zr=   49.44MiB/s dr=   38.98MiB/s ttft=  2.938
+    15 t=1796586033.5 z=  3785.2MiB zr=   22.90MiB/s dr=   16.89MiB/s ttft=  3.362
+    16 t=1796586037.7 z=  3419.9MiB zr=   14.73MiB/s dr=   24.97MiB/s ttft=  1.591
+    17 t=1796586039.9 z=  2843.6MiB zr=  -50.50MiB/s dr=   -0.62MiB/s ttft=  1.167
+    18 t=1796586041.8 z=  3001.4MiB zr=  -72.70MiB/s dr=   -3.84MiB/s ttft= 50.062 EP
+    19 t=1796586092.1 z=  3811.6MiB zr=    0.45MiB/s dr=    1.40MiB/s ttft=  2.640
+    20 t=1796586095.9 z=  3621.1MiB zr=    3.46MiB/s dr=   -7.62MiB/s ttft=  2.212
+    21 t=1796586099.0 z=  3652.9MiB zr=   13.69MiB/s dr=   10.59MiB/s ttft=  3.187
+    22 t=1796586103.1 z=  3823.8MiB zr=   13.41MiB/s dr=   -0.12MiB/s ttft=  3.820
+    23 t=1796586107.8 z=  3815.6MiB zr=    0.26MiB/s dr=   -4.50MiB/s ttft=  3.031
+    24 t=1796586111.5 z=  3458.9MiB zr=  -10.37MiB/s dr=   19.26MiB/s ttft=  3.642
+    25 t=1796586116.1 z=  3811.6MiB zr=    9.29MiB/s dr=  -17.28MiB/s ttft=  1.837
+    26 t=1796586118.6 z=  3088.9MiB zr=  -47.46MiB/s dr=  -17.59MiB/s ttft=  1.044
+    27 t=1796586120.3 z=  3182.7MiB zr=  -50.79MiB/s dr=   -9.62MiB/s ttft= 50.225 EP
+    28 t=1796586170.7 z=  3746.8MiB zr=    4.87MiB/s dr=   -0.78MiB/s ttft=  3.829
+    29 t=1796586175.5 z=  3575.6MiB zr=   -3.98MiB/s dr=   -2.62MiB/s ttft=  1.869
+    30 t=1796586178.1 z=  3798.4MiB zr=   11.92MiB/s dr=    5.70MiB/s ttft=  2.108
+    31 t=1796586181.1 z=  3473.7MiB zr=    4.78MiB/s dr=    3.43MiB/s ttft=  2.610
+    32 t=1796586184.5 z=  3646.3MiB zr=   -7.29MiB/s dr=  -15.67MiB/s ttft=  2.452
+    33 t=1796586187.6 z=  3589.0MiB zr=    1.10MiB/s dr=    6.80MiB/s ttft=  2.208
+    34 t=1796586190.5 z=  2713.7MiB zr=  -87.72MiB/s dr=  -35.28MiB/s ttft=  1.597
+    35 t=1796586192.8 z=  2751.0MiB zr=  -61.59MiB/s dr=  -67.39MiB/s ttft=  0.813
+    36 t=1796586194.3 z=  2567.9MiB zr= -109.66MiB/s dr=  -49.20MiB/s ttft= 31.062 EP
+    37 t=1796586225.6 z=  3227.7MiB zr=   -9.51MiB/s dr=  -12.49MiB/s ttft=  2.607
+    38 t=1796586229.2 z=  3341.3MiB zr=   16.19MiB/s dr=   -0.72MiB/s ttft=  2.117
+    39 t=1796586232.2 z=  3535.1MiB zr=   19.90MiB/s dr=    5.25MiB/s ttft=  1.685
+    40 t=1796586234.7 z=  3238.8MiB zr=   16.61MiB/s dr=   13.21MiB/s ttft=  1.995
+    41 t=1796586237.5 z=  3424.7MiB zr=   16.48MiB/s dr=   53.40MiB/s ttft=  2.792
+    42 t=1796586241.1 z=  3835.4MiB zr=   41.80MiB/s dr=   45.44MiB/s ttft=  2.377
+    43 t=1796586244.2 z=  3495.7MiB zr=   -3.31MiB/s dr=   35.44MiB/s ttft=  1.147
+    44 t=1796586246.0 z=  3020.9MiB zr=  -19.31MiB/s dr=  -33.37MiB/s ttft=  0.909
+    45 t=1796586247.6 z=  3238.6MiB zr=  -18.43MiB/s dr=  -48.62MiB/s ttft= 47.568 EP
+    46 t=1796586295.4 z=  3717.8MiB zr=   -2.16MiB/s dr=    0.41MiB/s ttft=  3.152
+    47 t=1796586299.6 z=  3385.6MiB zr=   -1.99MiB/s dr=   -2.47MiB/s ttft=  1.666
+    48 t=1796586302.3 z=  3415.7MiB zr=    7.01MiB/s dr=    6.03MiB/s ttft=  3.022
+    49 t=1796586306.2 z=  3727.3MiB zr=    8.34MiB/s dr=    1.65MiB/s ttft=  3.158
+    50 t=1796586310.1 z=  3768.9MiB zr=    3.46MiB/s dr=    2.51MiB/s ttft=  2.484
+    51 t=1796586313.4 z=  3419.2MiB zr=    2.43MiB/s dr=    4.21MiB/s ttft=  3.243
+    52 t=1796586317.4 z=  3813.4MiB zr=   26.33MiB/s dr=   -1.57MiB/s ttft=  1.381
+    53 t=1796586319.5 z=  3108.1MiB zr=  -46.39MiB/s dr=   -8.13MiB/s ttft=  0.936
+    54 t=1796586321.3 z=  3269.3MiB zr=  -44.94MiB/s dr=   -6.35MiB/s ttft= 46.849 EP
+    55 t=1796586368.4 z=  3796.5MiB zr=    6.87MiB/s dr=   -5.17MiB/s ttft=  2.667
+    56 t=1796586372.5 z=  3615.8MiB zr=   -3.59MiB/s dr=   -4.42MiB/s ttft=  2.104
+    57 t=1796586375.5 z=  3600.7MiB zr=    8.80MiB/s dr=    5.03MiB/s ttft=  2.069
+    58 t=1796586378.3 z=  3380.7MiB zr=    1.95MiB/s dr=   -1.26MiB/s ttft=  3.001
+    59 t=1796586382.1 z=  3786.2MiB zr=   -0.75MiB/s dr=   45.25MiB/s ttft=  3.389
+    60 t=1796586386.2 z=  3555.5MiB zr=   -4.38MiB/s dr=   26.78MiB/s ttft=  3.379
+    61 t=1796586390.4 z=  3829.5MiB zr=   15.40MiB/s dr=   10.55MiB/s ttft=  1.476
+    62 t=1796586392.5 z=  3092.5MiB zr=  -20.31MiB/s dr=   -6.55MiB/s ttft=  1.042
+    63 t=1796586394.3 z=  3168.6MiB zr=  -50.89MiB/s dr=  -22.75MiB/s ttft= 47.467 EP
+    64 t=1796586441.9 z=  3776.8MiB zr=    3.97MiB/s dr=   -3.10MiB/s ttft=  2.844
+    65 t=1796586445.8 z=  3117.7MiB zr=  -12.85MiB/s dr=   -7.35MiB/s ttft=  2.961
+    66 t=1796586449.6 z=  3831.4MiB zr=   12.93MiB/s dr=    4.01MiB/s ttft=  3.423
+    67 t=1796586454.1 z=  3456.8MiB zr=    4.82MiB/s dr=    1.56MiB/s ttft=  2.561
+    68 t=1796586457.5 z=  3656.4MiB zr=   -7.74MiB/s dr=    3.71MiB/s ttft=  3.889
+    69 t=1796586462.5 z=  3688.3MiB zr=   34.13MiB/s dr=   37.99MiB/s ttft=  4.345
+    70 t=1796586467.7 z=  3832.7MiB zr=    0.07MiB/s dr=   -5.48MiB/s ttft=  1.988
+    71 t=1796586470.5 z=  3193.4MiB zr=  -16.07MiB/s dr=  -16.73MiB/s ttft=  1.626
+    72 t=1796586472.9 z=  3697.1MiB zr=    2.65MiB/s dr=   16.87MiB/s ttft= 51.368 EP
+== flat_heavy/heavy_7_cr0.jsonl  samples=73 episodes=8
+   zram max 1825.9 MiB
+     0 t=1796586539.9 z=  1669.4MiB zr= -999.00MiB/s dr= -999.00MiB/s ttft= 27.112
+     1 t=1796586567.2 z=  1750.0MiB zr=    2.95MiB/s dr=  -85.31MiB/s ttft=  0.625
+     2 t=1796586568.5 z=  1749.1MiB zr=    2.79MiB/s dr=  -97.68MiB/s ttft=  0.576
+     3 t=1796586569.7 z=  1752.4MiB zr=    2.78MiB/s dr=  -93.21MiB/s ttft=  0.833
+     4 t=1796586571.3 z=  1746.2MiB zr=    2.45MiB/s dr=  -84.60MiB/s ttft=  1.060
+     5 t=1796586573.0 z=  1746.0MiB zr=   -0.69MiB/s dr=  -61.20MiB/s ttft=  1.095
+     6 t=1796586574.8 z=  1740.0MiB zr=   -1.43MiB/s dr=   11.82MiB/s ttft=  1.569
+     7 t=1796586577.1 z=  1751.3MiB zr=   -0.14MiB/s dr=   28.82MiB/s ttft=  0.853
+     8 t=1796586578.6 z=  1747.9MiB zr=    0.24MiB/s dr=   19.63MiB/s ttft=  0.586
+     9 t=1796586579.9 z=  1747.6MiB zr=    0.23MiB/s dr=   13.93MiB/s ttft= 18.317 EP
+    10 t=1796586598.3 z=  1825.9MiB zr=    3.66MiB/s dr=  -10.14MiB/s ttft=  0.510
+    11 t=1796586599.5 z=  1817.5MiB zr=    2.96MiB/s dr=  -16.89MiB/s ttft=  0.640
+    12 t=1796586600.9 z=  1812.1MiB zr=    2.88MiB/s dr=   -6.27MiB/s ttft=  1.090
+    13 t=1796586602.6 z=  1812.0MiB zr=    2.83MiB/s dr=  -14.56MiB/s ttft=  1.091
+    14 t=1796586604.5 z=  1819.2MiB zr=   -1.08MiB/s dr=   65.09MiB/s ttft=  1.320
+    15 t=1796586606.5 z=  1785.0MiB zr=   -4.61MiB/s dr=   26.28MiB/s ttft=  1.705
+    16 t=1796586608.9 z=  1748.9MiB zr=   -7.89MiB/s dr=   -4.96MiB/s ttft=  0.826
+    17 t=1796586610.4 z=  1748.6MiB zr=   -8.20MiB/s dr=   16.12MiB/s ttft=  0.534
+    18 t=1796586611.6 z=  1743.4MiB zr=  -10.65MiB/s dr=  -18.03MiB/s ttft= 17.850 EP
+    19 t=1796586629.6 z=  1755.0MiB zr=   -1.30MiB/s dr=    4.73MiB/s ttft=  0.572
+    20 t=1796586630.9 z=  1749.7MiB zr=    0.04MiB/s dr=   -8.57MiB/s ttft=  0.642
+    21 t=1796586632.2 z=  1756.5MiB zr=    0.36MiB/s dr=   -3.84MiB/s ttft=  0.943
+    22 t=1796586633.8 z=  1799.6MiB zr=    2.52MiB/s dr=   -1.53MiB/s ttft=  1.078
+    23 t=1796586635.6 z=  1798.6MiB zr=    7.20MiB/s dr=  -41.62MiB/s ttft=  1.184
+    24 t=1796586637.4 z=  1745.9MiB zr=   -0.58MiB/s dr=   19.13MiB/s ttft=  1.542
+    25 t=1796586639.6 z=  1744.6MiB zr=   -1.61MiB/s dr=    6.12MiB/s ttft=  0.812
+    26 t=1796586641.1 z=  1739.2MiB zr=   -8.29MiB/s dr=   17.09MiB/s ttft=  0.583
+    27 t=1796586642.3 z=  1738.4MiB zr=   -8.99MiB/s dr=   31.63MiB/s ttft= 17.422 EP
+    28 t=1796586659.9 z=  1745.5MiB zr=   -0.02MiB/s dr=   -1.34MiB/s ttft=  0.598
+    29 t=1796586661.2 z=  1766.9MiB zr=    1.04MiB/s dr=   11.79MiB/s ttft=  0.810
+    30 t=1796586662.7 z=  1764.9MiB zr=    1.19MiB/s dr=   -9.38MiB/s ttft=  0.855
+    31 t=1796586664.3 z=  1785.9MiB zr=    2.16MiB/s dr=   -5.35MiB/s ttft=  1.056
+    32 t=1796586666.0 z=  1780.4MiB zr=    5.68MiB/s dr=   55.49MiB/s ttft=  1.221
+    33 t=1796586667.9 z=  1780.0MiB zr=    1.97MiB/s dr=   -8.01MiB/s ttft=  1.580
+    34 t=1796586670.1 z=  1751.3MiB zr=   -1.83MiB/s dr=   20.95MiB/s ttft=  0.892
+    35 t=1796586671.7 z=  1787.6MiB zr=    0.23MiB/s dr=   26.71MiB/s ttft=  0.612
+    36 t=1796586673.0 z=  1760.2MiB zr=   -2.89MiB/s dr=  -44.27MiB/s ttft= 18.152 EP
+    37 t=1796586691.3 z=  1741.0MiB zr=   -1.66MiB/s dr=  -11.16MiB/s ttft=  0.641
+    38 t=1796586692.8 z=  1765.0MiB zr=    0.61MiB/s dr=   -2.91MiB/s ttft=  0.740
+    39 t=1796586694.2 z=  1763.9MiB zr=   -1.06MiB/s dr=  -12.62MiB/s ttft=  0.871
+    40 t=1796586695.8 z=  1750.5MiB zr=   -0.42MiB/s dr=    2.21MiB/s ttft=  1.052
+    41 t=1796586697.5 z=  1749.0MiB zr=    1.29MiB/s dr=   96.40MiB/s ttft=  1.374
+    42 t=1796586699.6 z=  1747.8MiB zr=   -2.52MiB/s dr=   18.47MiB/s ttft=  1.517
+    43 t=1796586701.8 z=  1747.2MiB zr=   -2.18MiB/s dr=   18.00MiB/s ttft=  0.801
+    44 t=1796586703.3 z=  1746.9MiB zr=   -0.48MiB/s dr=    6.03MiB/s ttft=  0.538
+    45 t=1796586704.5 z=  1746.2MiB zr=   -0.40MiB/s dr=  -59.48MiB/s ttft= 17.696 EP
+    46 t=1796586722.4 z=  1816.5MiB zr=    3.02MiB/s dr=  -12.71MiB/s ttft=  0.599
+    47 t=1796586723.7 z=  1760.4MiB zr=    0.60MiB/s dr=    0.25MiB/s ttft=  0.595
+    48 t=1796586724.9 z=  1759.9MiB zr=    0.60MiB/s dr=  -11.80MiB/s ttft=  1.015
+    49 t=1796586726.7 z=  1760.6MiB zr=    0.65MiB/s dr=    5.02MiB/s ttft=  1.082
+    50 t=1796586728.4 z=  1760.1MiB zr=   -9.30MiB/s dr=    8.87MiB/s ttft=  1.150
+    51 t=1796586730.3 z=  1755.9MiB zr=   -0.68MiB/s dr=   -4.59MiB/s ttft=  1.342
+    52 t=1796586732.3 z=  1747.0MiB zr=   -1.74MiB/s dr=   17.20MiB/s ttft=  0.842
+    53 t=1796586733.8 z=  1743.6MiB zr=   -2.38MiB/s dr=    6.47MiB/s ttft=  0.568
+    54 t=1796586735.1 z=  1743.5MiB zr=   -2.50MiB/s dr=   17.91MiB/s ttft= 17.500 EP
+    55 t=1796586752.7 z=  1772.6MiB zr=    0.74MiB/s dr=   -3.64MiB/s ttft=  0.571
+    56 t=1796586754.1 z=  1764.4MiB zr=    0.80MiB/s dr=    9.00MiB/s ttft=  0.791
+    57 t=1796586755.6 z=  1756.9MiB zr=    0.61MiB/s dr=   -2.30MiB/s ttft=  1.026
+    58 t=1796586757.3 z=  1756.2MiB zr=    0.57MiB/s dr=   -3.95MiB/s ttft=  1.148
+    59 t=1796586759.2 z=  1754.7MiB zr=   -2.76MiB/s dr=   35.81MiB/s ttft=  1.725
+    60 t=1796586761.6 z=  1746.9MiB zr=   -2.32MiB/s dr=  -14.41MiB/s ttft=  1.720
+    61 t=1796586764.0 z=  1746.4MiB zr=   -1.26MiB/s dr=  -13.02MiB/s ttft=  0.906
+    62 t=1796586765.5 z=  1746.3MiB zr=   -1.20MiB/s dr=   19.54MiB/s ttft=  0.674
+    63 t=1796586766.9 z=  1746.3MiB zr=   -1.09MiB/s dr=  -10.91MiB/s ttft= 18.047 EP
+    64 t=1796586785.1 z=  1793.2MiB zr=    1.97MiB/s dr=   -2.35MiB/s ttft=  0.522
+    65 t=1796586786.4 z=  1750.6MiB zr=    0.19MiB/s dr=   -6.28MiB/s ttft=  0.670
+    66 t=1796586787.7 z=  1755.7MiB zr=    0.42MiB/s dr=    2.08MiB/s ttft=  1.006
+    67 t=1796586789.4 z=  1753.4MiB zr=    0.32MiB/s dr=    0.18MiB/s ttft=  1.117
+    68 t=1796586791.2 z=  1752.8MiB zr=   -6.66MiB/s dr=   -7.43MiB/s ttft=  1.429
+    69 t=1796586793.2 z=  1759.3MiB zr=    1.27MiB/s dr=   65.41MiB/s ttft=  1.558
+    70 t=1796586795.4 z=  1758.5MiB zr=    0.37MiB/s dr=   -4.27MiB/s ttft=  0.903
+    71 t=1796586797.0 z=  1758.3MiB zr=    0.65MiB/s dr=   -3.08MiB/s ttft=  0.627
+    72 t=1796586798.3 z=  1757.9MiB zr=    0.71MiB/s dr=   -8.27MiB/s ttft= 18.994 EP
+== flat_heavy/heavy_8_cr0.jsonl  samples=73 episodes=8
+   zram max 1953.9 MiB
+     0 t=1796586832.3 z=  1538.0MiB zr= -999.00MiB/s dr= -999.00MiB/s ttft= 26.085
+     1 t=1796586858.6 z=  1756.3MiB zr=    8.32MiB/s dr=  -21.69MiB/s ttft=  0.539
+     2 t=1796586859.8 z=  1775.0MiB zr=    8.63MiB/s dr=  -18.93MiB/s ttft=  0.633
+     3 t=1796586861.1 z=  1775.4MiB zr=    8.25MiB/s dr=  -25.36MiB/s ttft=  0.822
+     4 t=1796586862.6 z=  1795.4MiB zr=    8.50MiB/s dr=  -16.75MiB/s ttft=  1.000
+     5 t=1796586864.3 z=  1799.2MiB zr=    7.51MiB/s dr=   41.65MiB/s ttft=  1.192
+     6 t=1796586866.2 z=  1739.6MiB zr=   -5.50MiB/s dr=   35.03MiB/s ttft=  1.674
+     7 t=1796586868.6 z=  1754.6MiB zr=   -2.79MiB/s dr=   58.84MiB/s ttft=  0.838
+     8 t=1796586870.1 z=  1754.2MiB zr=   -5.53MiB/s dr=    8.46MiB/s ttft=  0.574
+     9 t=1796586871.3 z=  1753.2MiB zr=   -6.55MiB/s dr=  -24.78MiB/s ttft= 17.546 EP
+    10 t=1796586889.0 z=  1770.5MiB zr=    1.36MiB/s dr=  -14.01MiB/s ttft=  0.531
+    11 t=1796586890.2 z=  1766.6MiB zr=    0.55MiB/s dr=  -13.78MiB/s ttft=  0.721
+    12 t=1796586891.7 z=  1790.7MiB zr=    1.69MiB/s dr=   -4.77MiB/s ttft=  1.087
+    13 t=1796586893.4 z=  1808.7MiB zr=    2.51MiB/s dr=    5.06MiB/s ttft=  1.132
+    14 t=1796586895.3 z=  1808.3MiB zr=    6.00MiB/s dr=    9.48MiB/s ttft=  1.340
+    15 t=1796586897.4 z=  1746.5MiB zr=   -2.80MiB/s dr=   16.18MiB/s ttft=  1.643
+    16 t=1796586899.7 z=  1739.8MiB zr=   -6.33MiB/s dr=   12.55MiB/s ttft=  0.880
+    17 t=1796586901.2 z=  1736.6MiB zr=   -9.27MiB/s dr=   16.19MiB/s ttft=  0.555
+    18 t=1796586902.5 z=  1736.4MiB zr=  -10.05MiB/s dr=   30.49MiB/s ttft= 18.463 EP
+    19 t=1796586921.1 z=  1787.2MiB zr=    1.72MiB/s dr=   -6.11MiB/s ttft=  0.532
+    20 t=1796586922.3 z=  1834.9MiB zr=    4.20MiB/s dr=   -8.63MiB/s ttft=  0.575
+    21 t=1796586923.6 z=  1833.7MiB zr=    4.34MiB/s dr=  -20.64MiB/s ttft=  0.892
+    22 t=1796586925.1 z=  1822.0MiB zr=    3.77MiB/s dr=  -13.77MiB/s ttft=  1.002
+    23 t=1796586926.8 z=  1785.9MiB zr=   -0.23MiB/s dr=   33.74MiB/s ttft=  1.189
+    24 t=1796586928.7 z=  1752.4MiB zr=  -12.93MiB/s dr=   37.72MiB/s ttft=  1.454
+    25 t=1796586930.8 z=  1746.5MiB zr=  -12.11MiB/s dr=   74.75MiB/s ttft=  0.856
+    26 t=1796586932.3 z=  1746.4MiB zr=  -10.57MiB/s dr=   47.56MiB/s ttft=  0.557
+    27 t=1796586933.5 z=  1746.3MiB zr=   -5.99MiB/s dr=    7.63MiB/s ttft= 17.896 EP
+    28 t=1796586951.5 z=  1753.5MiB zr=    0.05MiB/s dr=   -3.14MiB/s ttft=  0.580
+    29 t=1796586952.8 z=  1757.0MiB zr=    0.48MiB/s dr=  -17.32MiB/s ttft=  0.612
+    30 t=1796586954.1 z=  1748.9MiB zr=    0.12MiB/s dr=   -8.53MiB/s ttft=  0.800
+    31 t=1796586955.6 z=  1745.4MiB zr=   -0.04MiB/s dr=    7.12MiB/s ttft=  1.123
+    32 t=1796586957.4 z=  1745.3MiB zr=   -1.40MiB/s dr=    7.76MiB/s ttft=  1.196
+    33 t=1796586959.2 z=  1738.4MiB zr=   -2.89MiB/s dr=   40.24MiB/s ttft=  1.531
+    34 t=1796586961.4 z=  1740.0MiB zr=   -1.21MiB/s dr=   33.27MiB/s ttft=  0.896
+    35 t=1796586963.1 z=  1739.6MiB zr=   -0.77MiB/s dr=   37.08MiB/s ttft=  0.625
+    36 t=1796586964.4 z=  1738.8MiB zr=   -0.92MiB/s dr=   40.59MiB/s ttft= 17.860 EP
+    37 t=1796586982.3 z=  1786.4MiB zr=    2.07MiB/s dr=   -9.24MiB/s ttft=  0.548
+    38 t=1796586983.7 z=  1786.1MiB zr=    2.07MiB/s dr=   -6.35MiB/s ttft=  0.673
+    39 t=1796586985.0 z=  1784.9MiB zr=    2.06MiB/s dr=  -29.47MiB/s ttft=  0.814
+    40 t=1796586986.6 z=  1782.6MiB zr=    1.97MiB/s dr=   -8.72MiB/s ttft=  1.071
+    41 t=1796586988.3 z=  1781.7MiB zr=   -0.77MiB/s dr=    7.76MiB/s ttft=  1.299
+    42 t=1796586990.3 z=  1753.8MiB zr=   -4.86MiB/s dr=  -19.51MiB/s ttft=  1.563
+    43 t=1796586992.6 z=  1752.7MiB zr=   -4.25MiB/s dr=   36.94MiB/s ttft=  0.875
+    44 t=1796586994.2 z=  1751.9MiB zr=   -4.03MiB/s dr=  -16.76MiB/s ttft=  0.569
+    45 t=1796586995.4 z=  1750.7MiB zr=   -4.38MiB/s dr=  -12.96MiB/s ttft= 24.146 EP
+    46 t=1796587019.8 z=  1953.9MiB zr=    6.81MiB/s dr=    4.09MiB/s ttft=  0.726
+    47 t=1796587021.3 z=  1947.0MiB zr=    6.78MiB/s dr=   -1.62MiB/s ttft=  0.709
+    48 t=1796587022.8 z=  1944.7MiB zr=    6.75MiB/s dr=    1.40MiB/s ttft=  1.227
+    49 t=1796587024.8 z=  1901.6MiB zr=    5.14MiB/s dr=    1.63MiB/s ttft=  1.349
+    50 t=1796587027.0 z=  1860.6MiB zr=  -12.87MiB/s dr=   18.83MiB/s ttft=  1.562
+    51 t=1796587029.3 z=  1779.3MiB zr=  -20.82MiB/s dr=   39.04MiB/s ttft=  1.700
+    52 t=1796587031.8 z=  1764.9MiB zr=  -19.88MiB/s dr=   23.62MiB/s ttft=  1.056
+    53 t=1796587033.6 z=  1779.3MiB zr=  -13.96MiB/s dr=   73.00MiB/s ttft=  0.665
+    54 t=1796587035.0 z=  1778.0MiB zr=  -10.38MiB/s dr=   17.64MiB/s ttft= 19.900 EP
+    55 t=1796587055.0 z=  1869.2MiB zr=    3.50MiB/s dr=  -10.00MiB/s ttft=  0.722
+    56 t=1796587056.6 z=  1868.3MiB zr=    4.17MiB/s dr=  -15.64MiB/s ttft=  0.829
+    57 t=1796587058.2 z=  1871.4MiB zr=    3.75MiB/s dr=  -22.33MiB/s ttft=  1.062
+    58 t=1796587060.0 z=  1839.0MiB zr=    2.44MiB/s dr=  -11.37MiB/s ttft=  1.355
+    59 t=1796587062.1 z=  1829.9MiB zr=   -5.57MiB/s dr=    8.40MiB/s ttft=  1.735
+    60 t=1796587064.5 z=  1816.9MiB zr=   -6.46MiB/s dr=   25.04MiB/s ttft=  1.855
+    61 t=1796587067.1 z=  1811.6MiB zr=   -6.68MiB/s dr=   57.02MiB/s ttft=  1.043
+    62 t=1796587068.8 z=  1803.7MiB zr=   -3.99MiB/s dr=   18.93MiB/s ttft=  0.650
+    63 t=1796587070.2 z=  1787.5MiB zr=   -5.22MiB/s dr=   -4.72MiB/s ttft= 19.553 EP
+    64 t=1796587089.9 z=  1903.7MiB zr=    3.42MiB/s dr=   -3.38MiB/s ttft=  0.539
+    65 t=1796587091.2 z=  1871.1MiB zr=    2.46MiB/s dr=  -20.31MiB/s ttft=  0.703
+    66 t=1796587092.7 z=  1870.4MiB zr=    2.80MiB/s dr=   -5.43MiB/s ttft=  0.999
+    67 t=1796587094.4 z=  1853.0MiB zr=    2.71MiB/s dr=   -8.53MiB/s ttft=  1.317
+    68 t=1796587096.4 z=  1826.0MiB zr=  -12.02MiB/s dr=   32.28MiB/s ttft=  1.447
+    69 t=1796587098.5 z=  1807.5MiB zr=   -8.76MiB/s dr=   29.19MiB/s ttft=  1.767
+    70 t=1796587100.9 z=  1810.7MiB zr=   -7.21MiB/s dr=   28.04MiB/s ttft=  0.938
+    71 t=1796587102.6 z=  1823.3MiB zr=   -3.65MiB/s dr=   46.79MiB/s ttft=  0.713
+    72 t=1796587104.0 z=  1845.3MiB zr=    2.54MiB/s dr=   -2.72MiB/s ttft= 19.968 EP
+== flat_prefix/prefix_10_cr0.jsonl  samples=27 episodes=3
+   zram max 1806.2 MiB
+     0 t=1796580757.7 z=  1568.1MiB zr= -999.00MiB/s dr= -999.00MiB/s ttft= 23.571
+     1 t=1796580781.4 z=  1795.9MiB zr=    9.60MiB/s dr=    0.75MiB/s ttft=  0.256
+     2 t=1796580781.8 z=  1779.3MiB zr=    8.77MiB/s dr=    1.76MiB/s ttft=  0.823 EP
+     3 t=1796580782.8 z=  1774.2MiB zr=    8.19MiB/s dr=    0.15MiB/s ttft=  0.641
+     4 t=1796580783.7 z=  1773.9MiB zr=    7.92MiB/s dr=   -3.34MiB/s ttft=  0.594
+     5 t=1796580784.5 z=  1773.8MiB zr=   -7.17MiB/s dr=  -39.24MiB/s ttft= 16.312 EP
+     6 t=1796580800.9 z=  1790.4MiB zr=    0.58MiB/s dr=   -7.73MiB/s ttft=  0.679
+     7 t=1796580801.8 z=  1796.8MiB zr=    1.19MiB/s dr=   -8.85MiB/s ttft=  0.601
+     8 t=1796580802.6 z=  1796.7MiB zr=    1.20MiB/s dr=   -4.58MiB/s ttft=  0.571
+     9 t=1796580803.4 z=  1796.7MiB zr=    1.21MiB/s dr=   -3.92MiB/s ttft=  0.575
+    10 t=1796580804.2 z=  1796.3MiB zr=    1.80MiB/s dr=  -22.26MiB/s ttft=  0.585
+    11 t=1796580805.0 z=  1796.3MiB zr=   -0.14MiB/s dr=   -6.85MiB/s ttft=  0.577
+    12 t=1796580805.7 z=  1796.3MiB zr=   -0.13MiB/s dr=   -4.69MiB/s ttft=  0.585
+    13 t=1796580806.6 z=  1805.4MiB zr=    2.79MiB/s dr=   50.09MiB/s ttft=  0.619
+    14 t=1796580807.4 z=  1806.2MiB zr=    3.09MiB/s dr=   40.58MiB/s ttft=  0.572
+    15 t=1796580808.2 z=  1806.1MiB zr=    3.07MiB/s dr=   39.87MiB/s ttft=  0.600
+    16 t=1796580809.0 z=  1805.6MiB zr=    2.90MiB/s dr=   38.70MiB/s ttft=  0.576
+    17 t=1796580809.7 z=  1805.6MiB zr=    0.06MiB/s dr=  -14.00MiB/s ttft=  0.581
+    18 t=1796580810.5 z=  1805.6MiB zr=   -0.19MiB/s dr=   -5.73MiB/s ttft=  0.576
+    19 t=1796580811.3 z=  1805.6MiB zr=   -0.18MiB/s dr=   -3.36MiB/s ttft=  0.582
+    20 t=1796580812.1 z=  1805.6MiB zr=   -0.02MiB/s dr=   -3.40MiB/s ttft=  0.578
+    21 t=1796580812.9 z=  1805.6MiB zr=   -0.01MiB/s dr=   -8.77MiB/s ttft=  0.591
+    22 t=1796580813.7 z=  1805.6MiB zr=    0.00MiB/s dr=   -9.87MiB/s ttft=  0.602
+    23 t=1796580814.5 z=  1805.6MiB zr=   -0.00MiB/s dr=  -15.78MiB/s ttft=  0.574
+    24 t=1796580815.3 z=  1805.5MiB zr=   -0.01MiB/s dr=  -14.69MiB/s ttft=  0.574
+    25 t=1796580816.1 z=  1805.5MiB zr=   -0.01MiB/s dr=   -9.36MiB/s ttft=  0.574
+    26 t=1796580816.8 z=  1805.5MiB zr=   -0.01MiB/s dr=   -7.91MiB/s ttft= 15.565 EP
+== flat_prefix/prefix_11_cr8192.jsonl  samples=27 episodes=2
+   zram max 7180.1 MiB
+     0 t=1796580847.0 z=  1564.0MiB zr= -999.00MiB/s dr= -999.00MiB/s ttft= 22.095
+     1 t=1796580869.2 z=  1814.4MiB zr=   11.26MiB/s dr=    6.34MiB/s ttft=  0.237
+     2 t=1796580869.6 z=  1801.7MiB zr=   10.52MiB/s dr=    7.51MiB/s ttft=  2.170 EP
+     3 t=1796580872.0 z=  2483.5MiB zr=   36.77MiB/s dr=   11.82MiB/s ttft=  0.818
+     4 t=1796580873.0 z=  2458.1MiB zr=   34.34MiB/s dr=   25.98MiB/s ttft=  0.797
+     5 t=1796580874.0 z=  2457.7MiB zr=  134.38MiB/s dr=  200.51MiB/s ttft=  0.633
+     6 t=1796580874.8 z=  2007.3MiB zr=   39.54MiB/s dr=  148.49MiB/s ttft=  0.919
+     7 t=1796580875.9 z=  2006.9MiB zr= -121.26MiB/s dr=  242.94MiB/s ttft=  0.717
+     8 t=1796580876.9 z=  2076.8MiB zr=  -98.75MiB/s dr=  183.26MiB/s ttft=  0.934
+     9 t=1796580878.0 z=  2365.7MiB zr=  -22.95MiB/s dr=  181.67MiB/s ttft=  0.747
+    10 t=1796580879.0 z=  2365.2MiB zr=   84.57MiB/s dr=  203.78MiB/s ttft=  0.780
+    11 t=1796580880.0 z=  2365.1MiB zr=   88.24MiB/s dr=  209.29MiB/s ttft=  0.815
+    12 t=1796580881.1 z=  2419.8MiB zr=   82.40MiB/s dr=  221.05MiB/s ttft=  1.381
+    13 t=1796580882.7 z=  3284.8MiB zr=  197.94MiB/s dr=  106.10MiB/s ttft=  1.695
+    14 t=1796580884.6 z=  4362.3MiB zr=  357.24MiB/s dr=  135.35MiB/s ttft=  1.071
+    15 t=1796580885.9 z=  4601.6MiB zr=  377.65MiB/s dr=  101.29MiB/s ttft=  1.157
+    16 t=1796580887.7 z=  4708.9MiB zr=  345.69MiB/s dr=  131.08MiB/s ttft=  2.514 EP
+    17 t=1796580890.8 z=  5272.9MiB zr=  244.73MiB/s dr=  115.67MiB/s ttft=  4.577
+    18 t=1796580897.2 z=  5491.4MiB zr=   89.60MiB/s dr=   64.55MiB/s ttft=  4.967
+    19 t=1796580905.3 z=  5729.6MiB zr=   58.10MiB/s dr=   62.19MiB/s ttft=  5.910
+    20 t=1796580914.0 z=  5971.8MiB zr=   47.91MiB/s dr=   30.50MiB/s ttft=  6.065
+    21 t=1796580924.1 z=  6140.7MiB zr=   26.10MiB/s dr=   24.78MiB/s ttft=  6.643
+    22 t=1796580934.6 z=  6392.1MiB zr=   24.11MiB/s dr=   26.06MiB/s ttft=  6.614
+    23 t=1796580945.4 z=  6591.2MiB zr=   21.50MiB/s dr=   14.59MiB/s ttft=  6.564
+    24 t=1796580956.7 z=  6768.0MiB zr=   18.66MiB/s dr=   17.53MiB/s ttft=  7.280
+    25 t=1796580967.5 z=  7004.1MiB zr=   19.88MiB/s dr=   25.28MiB/s ttft=  7.396
+    26 t=1796580980.6 z=  7180.1MiB zr=   17.13MiB/s dr=   17.59MiB/s ttft=  5.136
+== flat_prefix/prefix_12_cr1024.jsonl  samples=27 episodes=3
+   zram max 2472.6 MiB
+     0 t=1796581001.5 z=  1588.2MiB zr= -999.00MiB/s dr= -999.00MiB/s ttft= 25.289
+     1 t=1796581027.0 z=  1812.4MiB zr=    8.81MiB/s dr=    0.10MiB/s ttft=  0.242
+     2 t=1796581027.3 z=  1803.1MiB zr=    8.34MiB/s dr=   -2.29MiB/s ttft=  1.354 EP
+     3 t=1796581028.9 z=  1971.7MiB zr=   14.01MiB/s dr=    5.22MiB/s ttft=  1.153
+     4 t=1796581030.3 z=  2365.7MiB zr=   27.05MiB/s dr=   18.52MiB/s ttft=  0.713
+     5 t=1796581031.2 z=  1883.4MiB zr=   16.69MiB/s dr=   92.94MiB/s ttft= 18.653 EP
+     6 t=1796581050.0 z=  2472.6MiB zr=   29.48MiB/s dr=   30.24MiB/s ttft=  1.202
+     7 t=1796581051.5 z=  2113.1MiB zr=    6.27MiB/s dr=   21.98MiB/s ttft=  0.717
+     8 t=1796581052.4 z=  1949.8MiB zr=  -18.81MiB/s dr=    1.51MiB/s ttft=  0.709
+     9 t=1796581053.3 z=  1878.0MiB zr=   -0.25MiB/s dr=    1.24MiB/s ttft=  0.616
+    10 t=1796581054.1 z=  1877.9MiB zr= -145.01MiB/s dr=  -57.43MiB/s ttft=  0.681
+    11 t=1796581055.0 z=  1875.5MiB zr=  -66.98MiB/s dr=   -1.56MiB/s ttft=  0.659
+    12 t=1796581055.9 z=  1879.2MiB zr=  -20.32MiB/s dr=   -9.53MiB/s ttft=  0.656
+    13 t=1796581056.7 z=  1831.4MiB zr=  -13.59MiB/s dr=   75.34MiB/s ttft=  0.637
+    14 t=1796581057.6 z=  1831.1MiB zr=  -13.48MiB/s dr=   60.63MiB/s ttft=  0.615
+    15 t=1796581058.4 z=  1830.8MiB zr=  -13.15MiB/s dr=  -18.32MiB/s ttft=  0.621
+    16 t=1796581059.2 z=  1830.8MiB zr=  -14.42MiB/s dr=    6.59MiB/s ttft=  0.599
+    17 t=1796581060.1 z=  1822.2MiB zr=   -2.77MiB/s dr=   -1.71MiB/s ttft=  0.645
+    18 t=1796581060.9 z=  1821.8MiB zr=   -2.83MiB/s dr=    6.42MiB/s ttft=  0.611
+    19 t=1796581061.7 z=  1814.6MiB zr=   -4.89MiB/s dr=  125.17MiB/s ttft=  0.689
+    20 t=1796581062.6 z=  1814.6MiB zr=   -4.79MiB/s dr=   85.50MiB/s ttft=  0.628
+    21 t=1796581063.4 z=  1814.6MiB zr=   -2.24MiB/s dr=   31.90MiB/s ttft=  0.622
+    22 t=1796581064.3 z=  1817.0MiB zr=   -1.43MiB/s dr=   28.88MiB/s ttft=  0.638
+    23 t=1796581065.1 z=  1815.9MiB zr=    0.36MiB/s dr=  -86.62MiB/s ttft=  0.608
+    24 t=1796581065.9 z=  1814.7MiB zr=    0.04MiB/s dr=  -65.94MiB/s ttft=  0.612
+    25 t=1796581066.7 z=  1817.3MiB zr=    0.82MiB/s dr=  -54.87MiB/s ttft=  0.691
+    26 t=1796581067.6 z=  1816.0MiB zr=   -0.30MiB/s dr=   15.25MiB/s ttft= 20.519 EP
+== flat_prefix/prefix_1_cr0.jsonl  samples=27 episodes=3
+   zram max 1826.3 MiB
+     0 t=1796579708.8 z=  1525.4MiB zr= -999.00MiB/s dr= -999.00MiB/s ttft= 22.978
+     1 t=1796579732.0 z=  1800.6MiB zr=   11.90MiB/s dr=  -15.95MiB/s ttft=  0.242
+     2 t=1796579732.3 z=  1791.0MiB zr=   11.32MiB/s dr=  -18.71MiB/s ttft=  0.746 EP
+     3 t=1796579733.2 z=  1783.1MiB zr=   10.55MiB/s dr=  -22.35MiB/s ttft=  0.613
+     4 t=1796579734.1 z=  1783.1MiB zr=   10.21MiB/s dr=  -23.18MiB/s ttft=  0.593
+     5 t=1796579734.9 z=  1787.0MiB zr=   -4.69MiB/s dr=   50.18MiB/s ttft= 15.777 EP
+     6 t=1796579750.8 z=  1826.0MiB zr=    1.90MiB/s dr=   -6.02MiB/s ttft=  0.703
+     7 t=1796579751.7 z=  1826.3MiB zr=    2.34MiB/s dr=   -5.73MiB/s ttft=  0.577
+     8 t=1796579752.4 z=  1826.2MiB zr=    2.34MiB/s dr=   -4.02MiB/s ttft=  0.568
+     9 t=1796579753.2 z=  1826.2MiB zr=    2.13MiB/s dr=  -23.91MiB/s ttft=  0.572
+    10 t=1796579754.0 z=  1826.2MiB zr=    0.06MiB/s dr=  -35.00MiB/s ttft=  0.575
+    11 t=1796579754.8 z=  1826.1MiB zr=   -0.04MiB/s dr=   -8.65MiB/s ttft=  0.580
+    12 t=1796579755.6 z=  1822.0MiB zr=   -1.33MiB/s dr=   45.50MiB/s ttft=  0.613
+    13 t=1796579756.4 z=  1821.8MiB zr=   -1.37MiB/s dr=   32.08MiB/s ttft=  0.587
+    14 t=1796579757.2 z=  1821.1MiB zr=   -1.59MiB/s dr=   28.45MiB/s ttft=  0.574
+    15 t=1796579757.9 z=  1821.0MiB zr=   -1.61MiB/s dr=   32.54MiB/s ttft=  0.568
+    16 t=1796579758.7 z=  1820.8MiB zr=   -0.37MiB/s dr=  -19.15MiB/s ttft=  0.566
+    17 t=1796579759.5 z=  1820.8MiB zr=   -0.32MiB/s dr=   -8.42MiB/s ttft=  0.566
+    18 t=1796579760.3 z=  1820.8MiB zr=   -0.09MiB/s dr=  -10.25MiB/s ttft=  0.568
+    19 t=1796579761.0 z=  1820.8MiB zr=   -0.07MiB/s dr=  -11.15MiB/s ttft=  0.570
+    20 t=1796579761.8 z=  1820.8MiB zr=   -0.02MiB/s dr=  -11.06MiB/s ttft=  0.570
+    21 t=1796579762.6 z=  1820.8MiB zr=   -0.00MiB/s dr=   -8.75MiB/s ttft=  0.575
+    22 t=1796579763.4 z=  1820.8MiB zr=   -0.00MiB/s dr=   -3.21MiB/s ttft=  0.569
+    23 t=1796579764.1 z=  1820.8MiB zr=   -0.00MiB/s dr=   -1.74MiB/s ttft=  0.569
+    24 t=1796579764.9 z=  1820.8MiB zr=    0.00MiB/s dr=   -1.26MiB/s ttft=  0.575
+    25 t=1796579765.7 z=  1820.7MiB zr=   -0.02MiB/s dr=   -1.27MiB/s ttft=  0.575
+    26 t=1796579766.5 z=  1820.7MiB zr=   -0.02MiB/s dr=   -2.00MiB/s ttft= 15.412 EP
+== flat_prefix/prefix_2_cr1024.jsonl  samples=27 episodes=3
+   zram max 2461.9 MiB
+     0 t=1796579796.3 z=  1565.0MiB zr= -999.00MiB/s dr= -999.00MiB/s ttft= 23.048
+     1 t=1796579819.5 z=  1800.3MiB zr=   10.14MiB/s dr=  -12.35MiB/s ttft=  0.272
+     2 t=1796579819.9 z=  1793.9MiB zr=    9.71MiB/s dr=   -0.54MiB/s ttft=  1.137 EP
+     3 t=1796579821.3 z=  1896.8MiB zr=   13.29MiB/s dr=   19.74MiB/s ttft=  0.840
+     4 t=1796579822.4 z=  2180.5MiB zr=   23.62MiB/s dr=   17.05MiB/s ttft=  0.669
+     5 t=1796579823.3 z=  1829.8MiB zr=    7.89MiB/s dr=  206.58MiB/s ttft= 18.460 EP
+     6 t=1796579841.9 z=  2461.9MiB zr=   30.42MiB/s dr=   30.47MiB/s ttft=  1.204
+     7 t=1796579843.3 z=  2207.5MiB zr=   14.12MiB/s dr=   11.03MiB/s ttft=  0.779
+     8 t=1796579844.3 z=  1998.3MiB zr=   -8.32MiB/s dr=   13.33MiB/s ttft=  0.712
+     9 t=1796579845.2 z=  1838.3MiB zr=    0.39MiB/s dr=    2.54MiB/s ttft=  0.632
+    10 t=1796579846.1 z=  1836.9MiB zr= -149.17MiB/s dr=  -42.53MiB/s ttft=  0.676
+    11 t=1796579847.0 z=  1824.0MiB zr= -103.86MiB/s dr=   65.19MiB/s ttft=  0.629
+    12 t=1796579847.8 z=  1824.0MiB zr=  -49.33MiB/s dr=   51.75MiB/s ttft=  0.650
+    13 t=1796579848.7 z=  1823.7MiB zr=   -4.20MiB/s dr=   85.80MiB/s ttft=  0.636
+    14 t=1796579849.5 z=  1823.5MiB zr=   -3.87MiB/s dr=   87.64MiB/s ttft=  0.614
+    15 t=1796579850.3 z=  1823.4MiB zr=   -0.16MiB/s dr=  -65.82MiB/s ttft=  0.606
+    16 t=1796579851.1 z=  1823.4MiB zr=   -0.18MiB/s dr=  -55.94MiB/s ttft=  0.605
+    17 t=1796579852.0 z=  1823.4MiB zr=   -0.10MiB/s dr=  -41.35MiB/s ttft=  0.600
+    18 t=1796579852.8 z=  1823.4MiB zr=   -0.05MiB/s dr=  -29.04MiB/s ttft=  0.616
+    19 t=1796579853.6 z=  1823.3MiB zr=   -0.05MiB/s dr=  -35.84MiB/s ttft=  0.605
+    20 t=1796579854.4 z=  1823.3MiB zr=   -0.04MiB/s dr=  -19.87MiB/s ttft=  0.616
+    21 t=1796579855.2 z=  1817.8MiB zr=   -1.70MiB/s dr=  119.73MiB/s ttft=  0.680
+    22 t=1796579856.1 z=  1817.5MiB zr=   -1.73MiB/s dr=   93.61MiB/s ttft=  0.617
+    23 t=1796579856.9 z=  1817.2MiB zr=   -1.81MiB/s dr=  101.83MiB/s ttft=  0.609
+    24 t=1796579857.7 z=  1817.1MiB zr=   -1.85MiB/s dr=   84.77MiB/s ttft=  0.598
+    25 t=1796579858.5 z=  1816.7MiB zr=   -0.35MiB/s dr=  -46.73MiB/s ttft=  0.618
+    26 t=1796579859.4 z=  1816.7MiB zr=   -0.27MiB/s dr=  -28.77MiB/s ttft= 20.716 EP
+== flat_prefix/prefix_3_cr2048.jsonl  samples=27 episodes=2
+   zram max 3242.0 MiB
+     0 t=1796579894.8 z=  1639.1MiB zr= -999.00MiB/s dr= -999.00MiB/s ttft= 22.978
+     1 t=1796579917.9 z=  1804.3MiB zr=    7.14MiB/s dr=  -28.55MiB/s ttft=  0.244
+     2 t=1796579918.2 z=  1801.3MiB zr=    6.91MiB/s dr=  -16.18MiB/s ttft=  1.055 EP
+     3 t=1796579919.6 z=  1851.5MiB zr=    8.56MiB/s dr=    6.00MiB/s ttft=  0.893
+     4 t=1796579920.7 z=  2056.0MiB zr=   16.07MiB/s dr=   -4.78MiB/s ttft=  1.283
+     5 t=1796579922.3 z=  2664.1MiB zr=  195.52MiB/s dr=  157.78MiB/s ttft=  0.925
+     6 t=1796579923.4 z=  2189.3MiB zr=   75.67MiB/s dr=  127.14MiB/s ttft=  1.182
+     7 t=1796579924.8 z=  2300.1MiB zr=   86.47MiB/s dr=  125.60MiB/s ttft=  0.748
+     8 t=1796579925.8 z=  2297.7MiB zr=   47.87MiB/s dr=  169.76MiB/s ttft=  0.779
+     9 t=1796579926.8 z=  2548.0MiB zr=  -25.99MiB/s dr=  153.72MiB/s ttft=  1.381
+    10 t=1796579928.3 z=  3204.0MiB zr=  203.78MiB/s dr=  132.06MiB/s ttft=  0.776
+    11 t=1796579929.4 z=  3242.0MiB zr=  204.36MiB/s dr=  102.58MiB/s ttft=  0.731
+    12 t=1796579930.3 z=  3116.2MiB zr=  179.12MiB/s dr=   63.50MiB/s ttft=  0.761
+    13 t=1796579931.3 z=  2995.8MiB zr=   97.74MiB/s dr=  103.86MiB/s ttft=  0.694
+    14 t=1796579932.2 z=  2350.6MiB zr= -220.16MiB/s dr=   35.85MiB/s ttft=  0.632
+    15 t=1796579933.1 z=  2350.6MiB zr= -242.31MiB/s dr=  -79.01MiB/s ttft=  0.679
+    16 t=1796579933.9 z=  2350.7MiB zr= -212.01MiB/s dr=   28.42MiB/s ttft=  0.693
+    17 t=1796579934.8 z=  2259.2MiB zr= -209.74MiB/s dr=  -40.47MiB/s ttft=  0.756
+    18 t=1796579935.8 z=  2090.1MiB zr=  -72.86MiB/s dr=   55.75MiB/s ttft=  0.643
+    19 t=1796579936.6 z=  1960.9MiB zr= -108.68MiB/s dr=   61.38MiB/s ttft=  0.654
+    20 t=1796579937.5 z=  1873.2MiB zr= -134.25MiB/s dr=   10.85MiB/s ttft=  0.659
+    21 t=1796579938.4 z=  1821.2MiB zr= -124.03MiB/s dr=   49.58MiB/s ttft=  0.693
+    22 t=1796579939.3 z=  1884.8MiB zr=  -59.02MiB/s dr=  -31.05MiB/s ttft=  0.643
+    23 t=1796579940.1 z=  1919.4MiB zr=  -11.84MiB/s dr=  -34.89MiB/s ttft=  0.715
+    24 t=1796579941.1 z=  2041.8MiB zr=   47.21MiB/s dr=   81.16MiB/s ttft=  0.671
+    25 t=1796579941.9 z=  1947.2MiB zr=   35.36MiB/s dr=   37.28MiB/s ttft=  0.639
+    26 t=1796579942.8 z=  1844.2MiB zr=  -11.51MiB/s dr=   35.45MiB/s ttft= 50.588 EP
+== flat_prefix/prefix_4_cr8192.jsonl  samples=27 episodes=2
+   zram max 7206.6 MiB
+     0 t=1796580008.3 z=  1583.2MiB zr= -999.00MiB/s dr= -999.00MiB/s ttft= 25.051
+     1 t=1796580033.5 z=  1813.3MiB zr=    9.13MiB/s dr=  -81.11MiB/s ttft=  0.257
+     2 t=1796580033.8 z=  1805.9MiB zr=    8.71MiB/s dr=  -82.86MiB/s ttft=  1.118 EP
+     3 t=1796580035.2 z=  1867.4MiB zr=   10.55MiB/s dr=  -56.41MiB/s ttft=  0.791
+     4 t=1796580036.2 z=  2086.5MiB zr=   18.01MiB/s dr=  -55.31MiB/s ttft=  0.823
+     5 t=1796580037.2 z=  2248.9MiB zr=  115.69MiB/s dr=  287.62MiB/s ttft=  0.427
+     6 t=1796580037.8 z=  1904.2MiB zr=   24.98MiB/s dr=  293.04MiB/s ttft=  0.810
+     7 t=1796580038.8 z=  1904.5MiB zr=   10.28MiB/s dr=  167.68MiB/s ttft=  0.655
+     8 t=1796580039.7 z=  1938.1MiB zr=  -42.91MiB/s dr=  220.44MiB/s ttft=  0.902
+     9 t=1796580040.8 z=  1943.5MiB zr=  -86.45MiB/s dr=  174.03MiB/s ttft=  0.770
+    10 t=1796580041.7 z=  1943.2MiB zr=    9.81MiB/s dr=  193.47MiB/s ttft=  0.783
+    11 t=1796580042.8 z=  2136.8MiB zr=   58.76MiB/s dr=  253.56MiB/s ttft=  0.779
+    12 t=1796580043.8 z=  2186.0MiB zr=   60.42MiB/s dr=  220.94MiB/s ttft=  1.142
+    13 t=1796580045.3 z=  3105.7MiB zr=  257.01MiB/s dr=   76.52MiB/s ttft=  3.483 EP
+    14 t=1796580049.1 z=  4546.8MiB zr=  353.16MiB/s dr=  125.07MiB/s ttft=  1.000
+    15 t=1796580050.4 z=  4706.8MiB zr=  337.35MiB/s dr=   46.86MiB/s ttft=  1.620
+    16 t=1796580052.6 z=  4857.5MiB zr=  303.20MiB/s dr=  105.51MiB/s ttft=  1.887
+    17 t=1796580055.3 z=  5275.9MiB zr=  217.26MiB/s dr=  101.99MiB/s ttft=  3.254
+    18 t=1796580059.6 z=  5485.2MiB zr=   89.78MiB/s dr=   69.24MiB/s ttft=  5.521
+    19 t=1796580067.1 z=  5687.8MiB zr=   58.81MiB/s dr=   76.05MiB/s ttft=  5.522
+    20 t=1796580075.5 z=  5920.5MiB zr=   46.37MiB/s dr=   34.12MiB/s ttft=  6.306
+    21 t=1796580085.2 z=  6176.2MiB zr=   30.10MiB/s dr=   34.89MiB/s ttft=  6.689
+    22 t=1796580095.4 z=  6344.0MiB zr=   23.98MiB/s dr=   22.71MiB/s ttft=  7.077
+    23 t=1796580106.9 z=  6595.2MiB zr=   22.79MiB/s dr=   15.11MiB/s ttft=  7.085
+    24 t=1796580119.3 z=  6804.2MiB zr=   20.18MiB/s dr=   16.90MiB/s ttft=  7.840
+    25 t=1796580132.8 z=  6999.4MiB zr=   17.30MiB/s dr=   16.49MiB/s ttft=  7.885
+    26 t=1796580147.0 z=  7206.6MiB zr=   16.72MiB/s dr=   13.73MiB/s ttft=  5.074
+== flat_prefix/prefix_5_cr1024.jsonl  samples=27 episodes=3
+   zram max 2466.5 MiB
+     0 t=1796580168.4 z=  1585.2MiB zr= -999.00MiB/s dr= -999.00MiB/s ttft= 24.001
+     1 t=1796580192.6 z=  1832.9MiB zr=   10.26MiB/s dr=  -16.12MiB/s ttft=  0.243
+     2 t=1796580192.9 z=  1816.2MiB zr=    9.43MiB/s dr=   -6.51MiB/s ttft=  1.220 EP
+     3 t=1796580194.4 z=  1922.1MiB zr=   12.98MiB/s dr=   -2.50MiB/s ttft=  0.944
+     4 t=1796580195.6 z=  2124.1MiB zr=   19.84MiB/s dr=    3.34MiB/s ttft=  0.687
+     5 t=1796580196.5 z=  1834.4MiB zr=    0.38MiB/s dr=  120.66MiB/s ttft= 18.398 EP
+     6 t=1796580215.0 z=  2466.5MiB zr=   29.46MiB/s dr=   14.94MiB/s ttft=  1.205
+     7 t=1796580216.4 z=  2233.8MiB zr=   14.12MiB/s dr=    7.70MiB/s ttft=  0.778
+     8 t=1796580217.4 z=  2088.2MiB zr=   -1.64MiB/s dr=   22.38MiB/s ttft=  0.741
+     9 t=1796580218.4 z=  1838.3MiB zr=    0.18MiB/s dr=   13.37MiB/s ttft=  0.657
+    10 t=1796580219.2 z=  1836.3MiB zr= -148.02MiB/s dr=   32.17MiB/s ttft=  0.613
+    11 t=1796580220.1 z=  1836.3MiB zr= -109.28MiB/s dr=   96.94MiB/s ttft=  0.653
+    12 t=1796580220.9 z=  1835.7MiB zr=  -71.99MiB/s dr=  -52.83MiB/s ttft=  0.612
+    13 t=1796580221.7 z=  1835.5MiB zr=   -0.84MiB/s dr=   -5.22MiB/s ttft=  0.606
+    14 t=1796580222.5 z=  1835.4MiB zr=   -0.27MiB/s dr=    7.80MiB/s ttft=  0.614
+    15 t=1796580223.4 z=  1835.4MiB zr=   -0.26MiB/s dr=   76.28MiB/s ttft=  0.640
+    16 t=1796580224.2 z=  1835.4MiB zr=   -0.09MiB/s dr=   76.08MiB/s ttft=  0.649
+    17 t=1796580225.1 z=  1834.0MiB zr=   -0.45MiB/s dr=   66.35MiB/s ttft=  0.606
+    18 t=1796580225.9 z=  1834.0MiB zr=   -0.44MiB/s dr=   65.03MiB/s ttft=  0.616
+    19 t=1796580226.7 z=  1833.9MiB zr=   -0.44MiB/s dr=  -57.87MiB/s ttft=  0.615
+    20 t=1796580227.5 z=  1833.1MiB zr=   -0.67MiB/s dr=  -44.56MiB/s ttft=  0.596
+    21 t=1796580228.3 z=  1833.1MiB zr=   -0.26MiB/s dr=  -26.84MiB/s ttft=  0.611
+    22 t=1796580229.2 z=  1833.1MiB zr=   -0.27MiB/s dr=  -26.95MiB/s ttft=  0.595
+    23 t=1796580230.0 z=  1833.0MiB zr=   -0.28MiB/s dr=  -17.89MiB/s ttft=  0.620
+    24 t=1796580230.8 z=  1832.9MiB zr=   -0.07MiB/s dr=  -15.00MiB/s ttft=  0.621
+    25 t=1796580231.6 z=  1833.9MiB zr=    0.23MiB/s dr=  121.07MiB/s ttft=  0.643
+    26 t=1796580232.5 z=  1833.5MiB zr=    0.12MiB/s dr=  120.62MiB/s ttft= 20.440 EP
+== flat_prefix/prefix_6_cr8192.jsonl  samples=27 episodes=2
+   zram max 7216.3 MiB
+     0 t=1796580267.3 z=  1570.5MiB zr= -999.00MiB/s dr= -999.00MiB/s ttft= 27.585
+     1 t=1796580295.0 z=  1812.1MiB zr=    8.71MiB/s dr=  -84.35MiB/s ttft=  0.248
+     2 t=1796580295.4 z=  1803.8MiB zr=    8.30MiB/s dr=  -85.46MiB/s ttft=  1.198 EP
+     3 t=1796580296.8 z=  1922.6MiB zr=   11.90MiB/s dr=  -72.64MiB/s ttft=  0.948
+     4 t=1796580298.0 z=  2316.9MiB zr=   24.26MiB/s dr=  -56.55MiB/s ttft=  0.683
+     5 t=1796580298.9 z=  2420.5MiB zr=  155.39MiB/s dr=  122.13MiB/s ttft=  0.643
+     6 t=1796580299.7 z=  1983.6MiB zr=   41.60MiB/s dr=  195.42MiB/s ttft=  0.968
+     7 t=1796580300.9 z=  2030.3MiB zr=   26.49MiB/s dr=  215.55MiB/s ttft=  0.818
+     8 t=1796580302.0 z=  2030.3MiB zr=  -72.72MiB/s dr=  139.52MiB/s ttft=  0.671
+     9 t=1796580302.8 z=  2030.3MiB zr=  -99.58MiB/s dr=  303.20MiB/s ttft=  0.685
+    10 t=1796580303.8 z=  2054.5MiB zr=   17.21MiB/s dr=  214.76MiB/s ttft=  0.864
+    11 t=1796580304.9 z=  2054.2MiB zr=    5.98MiB/s dr=  218.92MiB/s ttft=  0.784
+    12 t=1796580305.9 z=  2061.5MiB zr=    7.91MiB/s dr=  246.14MiB/s ttft=  1.600 EP
+    13 t=1796580307.7 z=  2823.5MiB zr=  162.89MiB/s dr=   80.25MiB/s ttft=  1.377
+    14 t=1796580309.6 z=  3720.9MiB zr=  288.41MiB/s dr=   71.47MiB/s ttft=  2.643
+    15 t=1796580312.6 z=  4861.6MiB zr=  364.89MiB/s dr=   71.28MiB/s ttft=  1.972
+    16 t=1796580315.1 z=  5063.4MiB zr=  327.92MiB/s dr=   65.13MiB/s ttft=  2.412
+    17 t=1796580317.8 z=  5266.9MiB zr=  242.33MiB/s dr=   87.64MiB/s ttft=  2.600
+    18 t=1796580321.3 z=  5477.7MiB zr=  150.34MiB/s dr=  113.83MiB/s ttft=  4.549
+    19 t=1796580327.4 z=  5690.2MiB zr=   56.11MiB/s dr=   59.41MiB/s ttft=  5.392
+    20 t=1796580335.1 z=  5924.6MiB zr=   43.07MiB/s dr=   40.70MiB/s ttft=  6.526
+    21 t=1796580345.5 z=  6077.1MiB zr=   29.24MiB/s dr=   34.82MiB/s ttft=  6.652
+    22 t=1796580356.8 z=  6378.8MiB zr=   25.35MiB/s dr=   17.34MiB/s ttft=  6.981
+    23 t=1796580367.7 z=  6596.3MiB zr=   22.47MiB/s dr=   19.47MiB/s ttft=  6.948
+    24 t=1796580380.6 z=  6788.5MiB zr=   18.99MiB/s dr=   18.40MiB/s ttft=  7.568
+    25 t=1796580393.5 z=  6942.6MiB zr=   18.03MiB/s dr=   15.40MiB/s ttft=  7.670
+    26 t=1796580406.5 z=  7216.3MiB zr=   16.86MiB/s dr=   20.91MiB/s ttft=  5.415
+== flat_prefix/prefix_7_cr0.jsonl  samples=27 episodes=3
+   zram max 1820.0 MiB
+     0 t=1796580428.1 z=  1581.5MiB zr= -999.00MiB/s dr= -999.00MiB/s ttft= 25.317
+     1 t=1796580453.6 z=  1757.7MiB zr=    6.92MiB/s dr=    4.79MiB/s ttft=  0.251
+     2 t=1796580453.9 z=  1748.7MiB zr=    6.47MiB/s dr=    7.59MiB/s ttft=  0.793 EP
+     3 t=1796580455.0 z=  1759.3MiB zr=    6.61MiB/s dr=    3.12MiB/s ttft=  0.644
+     4 t=1796580455.8 z=  1775.2MiB zr=    6.99MiB/s dr=    0.85MiB/s ttft=  0.593
+     5 t=1796580456.6 z=  1774.9MiB zr=    5.64MiB/s dr=  -40.81MiB/s ttft= 15.967 EP
+     6 t=1796580472.7 z=  1820.0MiB zr=    3.80MiB/s dr=    0.27MiB/s ttft=  0.746
+     7 t=1796580473.7 z=  1775.0MiB zr=    0.84MiB/s dr=   -4.58MiB/s ttft=  0.593
+     8 t=1796580474.5 z=  1775.0MiB zr=   -0.01MiB/s dr=   -2.28MiB/s ttft=  0.573
+     9 t=1796580475.2 z=  1774.5MiB zr=   -0.02MiB/s dr=   -1.05MiB/s ttft=  0.570
+    10 t=1796580476.0 z=  1771.7MiB zr=  -14.57MiB/s dr=   10.62MiB/s ttft=  0.625
+    11 t=1796580476.9 z=  1771.7MiB zr=   -1.05MiB/s dr=  119.48MiB/s ttft=  0.578
+    12 t=1796580477.6 z=  1771.7MiB zr=   -1.05MiB/s dr=  121.73MiB/s ttft=  0.582
+    13 t=1796580478.4 z=  1771.7MiB zr=   -0.90MiB/s dr=  117.40MiB/s ttft=  0.572
+    14 t=1796580479.2 z=  1771.6MiB zr=   -0.03MiB/s dr=   35.07MiB/s ttft=  0.569
+    15 t=1796580480.0 z=  1771.5MiB zr=   -0.05MiB/s dr=  -11.77MiB/s ttft=  0.575
+    16 t=1796580480.8 z=  1771.5MiB zr=   -0.04MiB/s dr=  -15.62MiB/s ttft=  0.569
+    17 t=1796580481.5 z=  1771.5MiB zr=   -0.04MiB/s dr=  -11.93MiB/s ttft=  0.601
+    18 t=1796580482.4 z=  1771.5MiB zr=   -0.03MiB/s dr=  -14.68MiB/s ttft=  0.572
+    19 t=1796580483.1 z=  1771.5MiB zr=   -0.02MiB/s dr=  -16.52MiB/s ttft=  0.605
+    20 t=1796580483.9 z=  1768.8MiB zr=   -0.88MiB/s dr=  -26.17MiB/s ttft=  0.575
+    21 t=1796580484.7 z=  1768.7MiB zr=   -0.89MiB/s dr=  -26.14MiB/s ttft=  0.600
+    22 t=1796580485.5 z=  1768.5MiB zr=   -0.97MiB/s dr=  -26.09MiB/s ttft=  0.583
+    23 t=1796580486.3 z=  1768.5MiB zr=   -0.95MiB/s dr=  -27.48MiB/s ttft=  0.582
+    24 t=1796580487.1 z=  1768.5MiB zr=   -0.09MiB/s dr=  -11.67MiB/s ttft=  0.604
+    25 t=1796580487.9 z=  1767.7MiB zr=   -0.32MiB/s dr=  -12.15MiB/s ttft=  0.574
+    26 t=1796580488.6 z=  1767.7MiB zr=   -0.24MiB/s dr=   -9.89MiB/s ttft= 17.691 EP
+== flat_prefix/prefix_8_cr2048.jsonl  samples=27 episodes=2
+   zram max 2334.1 MiB
+     0 t=1796580520.8 z=  1548.4MiB zr= -999.00MiB/s dr= -999.00MiB/s ttft= 26.726
+     1 t=1796580547.7 z=  1817.5MiB zr=   10.02MiB/s dr=  -96.99MiB/s ttft=  0.246
+     2 t=1796580548.1 z=  1811.6MiB zr=    9.67MiB/s dr=  -98.49MiB/s ttft=  1.971 EP
+     3 t=1796580550.3 z=  1861.8MiB zr=   10.63MiB/s dr=  -69.75MiB/s ttft=  0.833
+     4 t=1796580551.4 z=  2014.8MiB zr=   15.27MiB/s dr=  -71.43MiB/s ttft=  1.035
+     5 t=1796580552.6 z=  2287.8MiB zr=   95.36MiB/s dr=  179.69MiB/s ttft=  0.481
+     6 t=1796580553.2 z=  2004.3MiB zr=   37.28MiB/s dr=  175.05MiB/s ttft=  0.865
+     7 t=1796580554.3 z=  2220.9MiB zr=   89.72MiB/s dr=  171.06MiB/s ttft=  0.769
+     8 t=1796580555.3 z=  2220.6MiB zr=   52.57MiB/s dr=  234.24MiB/s ttft=  0.794
+     9 t=1796580556.3 z=  2220.2MiB zr=  -18.38MiB/s dr=  255.80MiB/s ttft=  0.779
+    10 t=1796580557.3 z=  2293.3MiB zr=   70.61MiB/s dr=  207.97MiB/s ttft=  0.776
+    11 t=1796580558.3 z=  2201.8MiB zr=   -4.78MiB/s dr=  163.55MiB/s ttft=  0.678
+    12 t=1796580559.2 z=  2001.3MiB zr=  -56.02MiB/s dr=  108.31MiB/s ttft=  0.627
+    13 t=1796580560.0 z=  1965.3MiB zr=  -68.50MiB/s dr=  -42.76MiB/s ttft=  0.711
+    14 t=1796580560.9 z=  1903.3MiB zr= -107.56MiB/s dr=  -41.73MiB/s ttft=  0.639
+    15 t=1796580561.8 z=  1903.2MiB zr=  -85.71MiB/s dr= -128.93MiB/s ttft=  0.710
+    16 t=1796580562.7 z=  2147.0MiB zr=   41.63MiB/s dr=  -67.98MiB/s ttft=  0.766
+    17 t=1796580563.7 z=  2334.1MiB zr=  101.29MiB/s dr=  -60.26MiB/s ttft=  0.689
+    18 t=1796580564.6 z=  2208.8MiB zr=   84.39MiB/s dr=   28.92MiB/s ttft=  0.666
+    19 t=1796580565.5 z=  2000.2MiB zr=   26.17MiB/s dr=   85.29MiB/s ttft=  0.679
+    20 t=1796580566.4 z=  1862.2MiB zr=  -77.63MiB/s dr=   34.41MiB/s ttft=  0.649
+    21 t=1796580567.2 z=  1885.3MiB zr= -126.48MiB/s dr=   54.37MiB/s ttft=  0.627
+    22 t=1796580568.1 z=  1955.0MiB zr=  -72.00MiB/s dr=  -16.60MiB/s ttft=  0.730
+    23 t=1796580569.0 z=  2076.6MiB zr=   21.59MiB/s dr=   54.03MiB/s ttft=  0.656
+    24 t=1796580569.9 z=  1982.7MiB zr=   34.29MiB/s dr=   61.44MiB/s ttft=  0.633
+    25 t=1796580570.8 z=  1888.7MiB zr=    0.95MiB/s dr=   32.02MiB/s ttft=  0.616
+    26 t=1796580571.6 z=  1827.9MiB zr=  -36.35MiB/s dr=   41.85MiB/s ttft= 53.146 EP
+== flat_prefix/prefix_9_cr2048.jsonl  samples=27 episodes=4
+   zram max 3091.4 MiB
+     0 t=1796580640.2 z=  1638.5MiB zr= -999.00MiB/s dr= -999.00MiB/s ttft= 24.152
+     1 t=1796580664.5 z=  1801.6MiB zr=    6.71MiB/s dr= -164.48MiB/s ttft=  0.265
+     2 t=1796580664.9 z=  1882.3MiB zr=    9.88MiB/s dr= -164.16MiB/s ttft=  1.958 EP
+     3 t=1796580667.1 z=  1890.8MiB zr=    9.37MiB/s dr= -132.44MiB/s ttft=  0.865
+     4 t=1796580668.2 z=  1891.7MiB zr=    9.04MiB/s dr= -115.37MiB/s ttft=  0.756
+     5 t=1796580669.1 z=  1892.1MiB zr=   19.43MiB/s dr=  215.13MiB/s ttft=  0.275
+     6 t=1796580669.5 z=  1891.7MiB zr=    2.02MiB/s dr=  233.72MiB/s ttft=  0.827 EP
+     7 t=1796580670.6 z=  1891.5MiB zr=    0.18MiB/s dr=  214.70MiB/s ttft=  0.728
+     8 t=1796580671.5 z=  1887.9MiB zr=   -1.13MiB/s dr=  202.21MiB/s ttft=  0.818
+     9 t=1796580672.5 z=  2125.4MiB zr=   68.78MiB/s dr=   92.77MiB/s ttft=  1.659 EP
+    10 t=1796580674.4 z=  3046.0MiB zr=  235.96MiB/s dr=   81.54MiB/s ttft=  0.861
+    11 t=1796580675.5 z=  3091.4MiB zr=  242.84MiB/s dr=   71.20MiB/s ttft=  0.709
+    12 t=1796580676.4 z=  2893.3MiB zr=  204.64MiB/s dr=   39.67MiB/s ttft=  0.752
+    13 t=1796580677.4 z=  2739.3MiB zr=  126.58MiB/s dr=   57.37MiB/s ttft=  0.862
+    14 t=1796580678.5 z=  2441.6MiB zr= -148.24MiB/s dr=   19.87MiB/s ttft=  0.685
+    15 t=1796580679.4 z=  2440.1MiB zr= -167.92MiB/s dr=  -35.06MiB/s ttft=  0.684
+    16 t=1796580680.3 z=  2436.0MiB zr= -117.96MiB/s dr=   20.57MiB/s ttft=  0.774
+    17 t=1796580681.3 z=  2385.2MiB zr=  -90.67MiB/s dr=    4.85MiB/s ttft=  0.783
+    18 t=1796580682.3 z=  2390.1MiB zr=  -13.59MiB/s dr=  130.95MiB/s ttft=  0.701
+    19 t=1796580683.2 z=  2182.2MiB zr=  -67.75MiB/s dr=  117.70MiB/s ttft=  0.647
+    20 t=1796580684.0 z=  2053.6MiB zr= -102.42MiB/s dr=    9.34MiB/s ttft=  0.637
+    21 t=1796580684.9 z=  1961.4MiB zr= -117.19MiB/s dr=    7.21MiB/s ttft=  0.669
+    22 t=1796580685.8 z=  1966.8MiB zr= -119.46MiB/s dr= -104.01MiB/s ttft=  0.751
+    23 t=1796580686.8 z=  2132.9MiB zr=  -13.67MiB/s dr=   50.55MiB/s ttft=  0.674
+    24 t=1796580687.7 z=  2040.6MiB zr=   -3.58MiB/s dr=   39.94MiB/s ttft=  0.642
+    25 t=1796580688.5 z=  1943.4MiB zr=   -5.00MiB/s dr=   56.34MiB/s ttft=  0.618
+    26 t=1796580689.3 z=  1848.9MiB zr=  -33.73MiB/s dr=   49.41MiB/s ttft= 52.928 EP

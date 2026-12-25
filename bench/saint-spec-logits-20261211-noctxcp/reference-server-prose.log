@@ -1,0 +1,20 @@
+0.00.089.594 I srv  llama_server: initializing ...
+0.00.089.605 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.090.305 W srv  server_setup: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+0.00.091.876 I srv    load_model: loading model '/home/jin/models/qwen4/Qwen4-35B-A3B-Q4_K_M.gguf'
+0.00.477.070 W llama_model_loader: tensor overrides to CPU are used with mmap enabled - consider using --load-mode none for better performance
+0.08.017.291 I cmn          init: llama threadpool init, n_threads = 8
+0.12.296.287 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 8192, kv_unified = 'false'
+0.12.297.799 W srv          init: --cache-idle-slots requires --cache-ram, disabling
+0.12.310.484 W srv          init: chat template supports preserving reasoning, it is enabled by default (may use more tokens, disable via --no-reasoning-preserve)
+0.12.310.544 I srv  server_run_i: model loaded
+0.12.310.714 I srv  server_on_li: listening on http://127.0.0.1:18194
+0.13.989.707 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 0, t_last = -1
+0.13.989.732 I slot launch_slot_: id  0 | task 0 | processing task, is_child = 0
+0.22.262.651 I slot print_timing: id  0 | task 0 | prompt eval time =    4703.87 ms /    24 tokens (  195.99 ms per token,     5.10 tokens per second)
+0.22.262.654 I slot print_timing: id  0 | task 0 |        eval time =    3568.04 ms /    32 tokens (  115.10 ms per token,     8.69 tokens per second)
+0.22.262.655 I slot print_timing: id  0 | task 0 |       total time =    8271.91 ms /    56 tokens
+0.22.262.659 I slot print_timing: id  0 | task 0 |    graphs reused =         31
+0.22.262.660 I slot print_timing: id  0 | task 0 |   graph reallocs =          1    /     0        (same size) / (changed size)
+0.22.262.723 I slot      release: id  0 | task 0 | stop processing: n_tokens = 55, truncated = 0
+0.22.266.727 I srv    operator(): operator(): cleaning up before exit...
