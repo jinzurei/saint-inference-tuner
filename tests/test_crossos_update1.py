@@ -84,9 +84,10 @@ class MemoryInfoPerPlatformTests(unittest.TestCase):
 
 class DirResolutionPerOSTests(unittest.TestCase):
     def test_linux_state_dir(self):
-        with mock.patch.dict(os.environ, {}, clear=True):
-            d = osport.state_dir()
-        self.assertIn(".local/state/saint-inference-tuner/apply", d)
+        with mock.patch("sys.platform", "linux"):
+            with mock.patch.dict(os.environ, {}, clear=True):
+                d = osport.state_dir()
+            self.assertIn(".local/state/saint-inference-tuner/apply", d)
 
     def test_macos_state_dir(self):
         with mock.patch("sys.platform", "darwin"):

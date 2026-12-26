@@ -59,6 +59,8 @@ def render_text(report):
         "Output identity comparison (caller-supplied greedy token ids)",
         "Label: " + report["label"],
         "Identical prompts: %d/%d" % (report["passed"], report["total"]),
+        "Generated tokens compared: baseline %d, candidate %d" % (
+            report.get("generated_tokens_base", 0), report.get("generated_tokens_cand", 0)),
     ]
     for prompt_id, result in report["per_prompt"].items():
         if result.get("identical"):
@@ -66,8 +68,19 @@ def render_text(report):
         elif result.get("missing"):
             lines.append("  %s: changes output (missing from candidate)" % prompt_id)
         else:
-            lines.append("  %s: changes output (first token divergence at %d)" %
-                         (prompt_id, result["first_divergence"]))
+            detail = "first token divergence at %d" % result["first_divergence"]
+            extra = ""
+            if "baseline_token" in result or "candidate_token" in result:
+                base_tok = result.get("baseline_token")
+                cand_tok = result.get("candidate_token")
+                extra = "; baseline token %s, candidate token %s" % (
+                    "end of trace" if base_tok is None else base_tok,
+                    "end of trace" if cand_tok is None else cand_tok,
+                )
+            lines.append("  %s: changes output (%s)%s" % (prompt_id, detail, extra))
+            if result.get("baseline_text_snippet") is not None or result.get("candidate_text_snippet") is not None:
+                lines.append("    baseline text: %s" % result.get("baseline_text_snippet", ""))
+                lines.append("    candidate text: %s" % result.get("candidate_text_snippet", ""))
     lines.extend((
         "No speedup was measured or is claimed.",
         "No server was contacted, no inference was sent, no setting was changed, "

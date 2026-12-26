@@ -1976,7 +1976,8 @@ def build_parser(prog=None):
                      "by the caller. Reuses prompt_cache.analyze to advise on the cache_prompt "
                      "and n_cache_reuse per-request fields and the --slot-save-path restart "
                      "flag. Every knob is labeled output-neutral: cache reuse returns the same "
-                     "tokens for the same prompt. Accepts prompts from one or more --prompt "
+                     "tokens for the same prompt. Use --replay PATH instead to compare equivalent recorded runs with "
+                     "token and tool checks. Replay only ranks recorded runs and changes nothing. Prompt analysis accepts one or more --prompt "
                      "arguments or --prompt-file PATH with one prompt per line; with no prompts "
                      "it explains what the command needs. Saint does not invent prompts, does "
                      "not send a request, restart a server, apply a setting or edit weights, and "
@@ -1984,6 +1985,23 @@ def build_parser(prog=None):
                      "prints exactly: Saint could not confirm support on this machine, so it "
                      "will not recommend this."),
         epilog=_ex(PROMPT_CACHE_EXAMPLES, prog), formatter_class=_Fmt)
+    pc.add_argument("--replay", metavar="PATH",
+                    help="rank recorded cache runs by total time to first token, requiring "
+                         "identical greedy tokens and successful tool checks. Read JSON "
+                         "from PATH or - for stdin. See docs/cache-replay.md")
+    pc.add_argument("--replay-convert", metavar="TRACES",
+                    help="convert recorded MLX traces into replay JSON and print it. "
+                         "Requires --manifest TURNS. Does not rank unless you pass the output to --replay")
+    pc.add_argument("--manifest", metavar="TURNS",
+                    help="turn id to kind JSON for --replay-convert, or - for stdin")
+    pc.add_argument("--replay-baseline", metavar="NAME", default="cache",
+                    help="baseline run name for --replay-convert (default: cache)")
+    pc.add_argument("--memory-cap-gb", type=float, default=None, metavar="GB",
+                    help="reject replay runs whose recorded peak_gb exceeds this cap")
+    pc.add_argument("--write-card", metavar="PATH", default=None,
+                    help="write a descriptive build card from the winning replay run. "
+                         "PATH ending in .json writes the profile JSON, PATH ending in .png writes the card PNG, "
+                         "otherwise PATH.json and PATH.png are written. Existing files are not overwritten")
     pc.add_argument("--prompt", action="append", default=None, metavar="TEXT",
                     help="one recent request prompt; repeatable")
     pc.add_argument("--prompt-file", action="append", default=None, metavar="PATH",
@@ -2301,6 +2319,8 @@ def build_parser(prog=None):
                     help="write the card PNG to PATH (implies --card; if PATH is a directory, a non-overwriting saint-share-card name inside it is used)")
     sh.add_argument("--card-title", default=None, metavar="TEXT",
                     help="optional name for your build, printed as the LED headline on the share card PNG (implies --card; use | to split two lines)")
+    sh.add_argument("--descriptive", default=None, metavar="PATH",
+                    help="read a descriptive build profile JSON and print it labeled descriptive, not applied")
 
     im = sp.add_parser(
         "import",
@@ -3386,6 +3406,19 @@ def main(argv=None):
         return _dispatch_bare_start(argv if bare_flags_only else [])
     if not argv or any(arg in ("-h", "--help") for arg in argv):
         return _main(argv)
+    if argv[0] == "prompt-cache" and "--replay-convert" in argv:
+        # Converter stdout is replay JSON. Keep it pure so a pipe or redirect stays valid.
+        result = _main(argv)
+        if result is None:
+            result = 0
+        if result == 0:
+            from . import why_coverage
+            feature = why_coverage.CLI_FEATURES.get("prompt-cache")
+            if feature is not None:
+                sys.stderr.write(why_coverage.render_text(
+                    feature, sensor=why_coverage.os_sensor_no_probe(),
+                    technical="--technical" in argv) + "\n")
+        return result or 0
     from . import why_coverage
     if argv[0] in why_coverage.SELF_EXPLAINED:
         return _main(argv)

@@ -122,9 +122,10 @@ class MemoryInfoUnsupportedPlatformTests(unittest.TestCase):
 
 class DirectoryResolutionTests(unittest.TestCase):
     def test_linux_xdg_default(self):
-        with mock.patch.dict(os.environ, {}, clear=True):
-            d = osport.state_dir()
-        self.assertIn(".local/state/saint-inference-tuner/apply", d)
+        with mock.patch("sys.platform", "linux"):
+            with mock.patch.dict(os.environ, {}, clear=True):
+                d = osport.state_dir()
+            self.assertIn(".local/state/saint-inference-tuner/apply", d)
 
     def test_macos_app_support(self):
         with mock.patch("sys.platform", "darwin"):
@@ -143,9 +144,10 @@ class DirectoryResolutionTests(unittest.TestCase):
             self.assertEqual(osport.state_dir(), "/custom/state")
 
     def test_config_dir_linux(self):
-        with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": "/home/jin/.config"}, clear=True):
-            d = osport.config_dir()
-        self.assertIn("/home/jin/.config/saint", d)
+        with mock.patch("sys.platform", "linux"):
+            with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": "/home/jin/.config"}, clear=True):
+                d = osport.config_dir()
+            self.assertIn("/home/jin/.config/saint", d)
 
     def test_config_dir_macos(self):
         with mock.patch("sys.platform", "darwin"):
@@ -154,9 +156,10 @@ class DirectoryResolutionTests(unittest.TestCase):
         self.assertIn("Library/Application Support/saint", d)
 
     def test_log_dir_linux(self):
-        with mock.patch.dict(os.environ, {"XDG_STATE_HOME": "/home/jin/.local/state"}, clear=True):
-            d = osport.log_dir()
-        self.assertIn("saint-inference-tuner/logs", d)
+        with mock.patch("sys.platform", "linux"):
+            with mock.patch.dict(os.environ, {"XDG_STATE_HOME": "/home/jin/.local/state"}, clear=True):
+                d = osport.log_dir()
+            self.assertIn("saint-inference-tuner/logs", d)
 
     def test_log_dir_override(self):
         with mock.patch.dict(os.environ, {"SAINT_LOG_DIR": "/var/log/saint"}):

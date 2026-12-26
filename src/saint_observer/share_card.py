@@ -174,19 +174,45 @@ def summary_rows(profile, flags, changes_output, include_hw):
     rows.append(('Engine', str(profile.get('engine','llama.cpp'))))
     q=profile.get('quant_label')
     size=profile.get('size_gib')
-    wl = ('MoE model' if SP.is_moe_profile(profile) else 'Dense model')
-    if q: wl += ', ' + str(q) + ' weights'
-    rows.append(('Workload', wl))
-    rows.append(('Context', '{:,} tokens'.format(int(profile['context_length']))))
-    if SP.has_cpu_moe_split(profile):
-        _,eg,ec=SP._layer_split(profile)
-        rows.append(('Layers', '%d MoE expert layers on CPU' % ec))
+    if profile.get("descriptive"):
+        arch = profile.get("architecture") or profile.get("workload")
+        if arch:
+            wl = str(arch)
+        elif q:
+            wl = str(q) + " weights"
+        else:
+            wl = "descriptive profile"
+        rows.append(('Workload', wl))
     else:
-        rows.append(('GPU layers', str(profile.get('gpu_layers'))))
-    rows.append(('Load mode', str(profile.get('load_mode'))))
-    rows.append(('KV cache', 'K %s, V %s' % (profile['kv_cache_k'], profile['kv_cache_v'])))
+        wl = ('MoE model' if SP.is_moe_profile(profile) else 'Dense model')
+        if q: wl += ', ' + str(q) + ' weights'
+        rows.append(('Workload', wl))
+    rows.append(('Context', '{:,} tokens'.format(int(profile['context_length']))))
+    if not profile.get("descriptive"):
+        if SP.has_cpu_moe_split(profile):
+            _,eg,ec=SP._layer_split(profile)
+            rows.append(('Layers', '%d MoE expert layers on CPU' % ec))
+        else:
+            rows.append(('GPU layers', str(profile.get('gpu_layers'))))
+        rows.append(('Load mode', str(profile.get('load_mode'))))
+        rows.append(('KV cache', 'K %s, V %s' % (profile['kv_cache_k'], profile['kv_cache_v'])))
     if profile.get('memory_cap_gib') is not None:
         rows.append(('Memory cap', '%g GiB' % float(profile['memory_cap_gib'])))
+    if profile.get("descriptive"):
+        rows.append(("Profile", "descriptive, not applied"))
+        for key, label in (("model", "Model"), ("prefill_step", "Prefill step"), ("draft", "Draft"), ("block", "Block"), ("reuse", "Reuse")):
+            if key in profile:
+                rows.append((label, str(profile[key])))
+        if "cold_ttft_s" in profile:
+            rows.append(("Cold TTFT", "%s s" % profile["cold_ttft_s"]))
+        if "warm_ttft_s" in profile:
+            rows.append(("Warm TTFT", "%s s" % profile["warm_ttft_s"]))
+        if "peak_gb" in profile:
+            rows.append(("Peak memory", "%s GB" % profile["peak_gb"]))
+        if "decode_tps" in profile:
+            rows.append(("Decode", "%s tok/s" % profile["decode_tps"]))
+        if "agreement" in profile:
+            rows.append(("Agreement", str(profile["agreement"])))
     if profile.get('ssd_streaming'):
         rows.append(('SSD streaming', 'on'))
     if profile.get('opt_in_flags'):
@@ -196,7 +222,8 @@ def summary_rows(profile, flags, changes_output, include_hw):
         gpu_name = h.get('gpu_name','GPU')
         if gpu_name.startswith('NVIDIA GeForce '):
             gpu_name = gpu_name[len('NVIDIA GeForce '):]
-        rows.append(('Hardware', '%s, %.1f GiB VRAM, %.1f GiB RAM, %s' % (gpu_name, float(h.get('vram_gib',0)), float(h.get('ram_gib',0)), h.get('os_name',''))))
+        ram_text = "unknown RAM" if h.get("ram_gib") == "unknown" else ("%.1f GiB RAM" % float(h.get("ram_gib", 0)))
+        rows.append(('Hardware', '%s, %.1f GiB VRAM, %s, %s' % (gpu_name, float(h.get('vram_gib',0)), ram_text, h.get('os_name',''))))
     return rows
 
 def default_headline(profile):
@@ -329,8 +356,49 @@ def render(code, profile, flags, changes_output, include_hw, card_title=None, pr
     mono_text(cv,'Made with Saint v0.2.0, the Ascend Update',600,1140,20,MUTED,500,'ma')
     return cv.png_bytes()
 
+def render_descriptive_card(profile, card_title=None):
+    """Render a descriptive-only card with no QR and no SAINT1 import code."""
+    cv = Canvas(); background(cv)
+    mono_text(cv, 'SAINT', 48, 30, 36, GOLDT, 700, 'la')
+    mono_text(cv, 'v0.2.0', 1152, 32, 26, MUTED, 500, 'ra')
+    mono_text(cv, 'github.com/jinzurei/saint-inference-tuner', 600, 36, 20, MUTED, 500, 'ma')
+    h1, h2 = headline_lines(profile, card_title, False)
+    size = 150
+    while led_width(h1, size * 9 / 240) > 1104 and size > 40:
+        size -= 2
+    led_text(cv, h1, 48, 92, size, lambda t: GOLD, glow=0.9)
+    size2 = 84
+    while h2 and led_width(h2, size2 * 7 / 128) > 1104 and size2 > 30:
+        size2 -= 2
+    if h2:
+        led_text(cv, h2, 48, 92 + size * 0.80 + 18, size2, lambda t: iridescent(min(1, t) * 0.9), glow=0.6, ratio=7 / 128)
+    py0, py1 = 392, 1008
+    cv.rrect(48, py0, 1152, py1, 18, fill=PANEL, outline=(120, 104, 64), w=1.6)
+    led_text(cv, 'Build', 76, py0 + 26, 58, lambda t: GOLD, glow=0.6)
+    rows = summary_rows(profile, [], False, False)
+    y = py0 + 108
+    available = (py1 - 36) - y
+    step = 36 if len(rows) <= 12 else max(26, available // max(len(rows), 1))
+    for k, v in rows:
+        mono_text(cv, k, 78, y, 22, DIM, 500, 'la')
+        vsize = 22
+        while 320 + mono_width(str(v), vsize, 700) > 1120 and vsize > 12:
+            vsize -= 0.5
+        mono_text(cv, str(v), 320, y, vsize, TXT, 700, 'la')
+        y += step
+    notice = "Descriptive profile only. Measured on contributor hardware, not an importable runnable code."
+    nsize = 20
+    while 76 + mono_width(notice, nsize, 500) > 1124 and nsize > 12:
+        nsize -= 0.5
+    mono_text(cv, notice, 76, 1032, nsize, DIM, 500, 'la')
+    mono_text(cv, 'Made with Saint v0.2.0, the Ascend Update', 600, 1140, 20, MUTED, 500, 'ma')
+    return cv.png_bytes()
+
+
 def render_share_card_png(code, profile, flags, changes_output, include_hardware=False, card_title=None, promo=False):
     """Return a 1200x1200 PNG share card (bytes) for a SAINT1 code."""
+    if profile.get("descriptive"):
+        return render_descriptive_card(profile, card_title=card_title)
     return render(code, profile, flags, changes_output, include_hardware, card_title=card_title, promo=promo)
 
 def default_card_path(directory="."):

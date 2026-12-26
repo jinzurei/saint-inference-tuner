@@ -23,10 +23,11 @@ CHECKSUM_HEX_LEN = 8
 
 ALLOWED_ENGINES = (
     "llama.cpp", "llama.cpp-crossover", "ik_llama.cpp", "koboldcpp",
-    "ollama", "lm-studio", "mistral.rs", "mlx-lm",
+    "ollama", "lm-studio", "mistral.rs", "mlx-lm", "mlx-vlm",
 )
 LOAD_MODES = ("auto", "mmap", "mmap+mlock")
 KV_TYPES = ("f16", "q8_0", "q4_0")
+DESCRIPTIVE_CONTEXT_MAX = 1048576
 CONTEXT_CHOICES = (2048, 4096, 8192, 16384, 32768, 65536)
 OS_NAMES = ("linux", "windows", "macos")
 
@@ -136,15 +137,19 @@ def _validate_hardware(hw):
     ram_gib = hw.get("ram_gib")
     if not _is_num(vram_gib) or vram_gib < 0 or vram_gib > 16384:
         raise ShareProfileError("hardware.vram_gib must be a number between 0 and 16384")
-    if not _is_num(ram_gib) or ram_gib <= 0 or ram_gib > 65536:
+    if ram_gib == "unknown":
+        ram_out = "unknown"
+    elif not _is_num(ram_gib) or ram_gib <= 0 or ram_gib > 65536:
         raise ShareProfileError("hardware.ram_gib must be a number between 0.01 and 65536")
+    else:
+        ram_out = round(float(ram_gib), 2)
     os_name = hw.get("os_name")
     if os_name not in OS_NAMES:
         raise ShareProfileError("hardware.os_name must be one of linux, windows, macos")
     return {
         "gpu_name": gpu_name,
         "vram_gib": round(float(vram_gib), 2),
-        "ram_gib": round(float(ram_gib), 2),
+        "ram_gib": ram_out,
         "os_name": os_name,
     }
 
@@ -310,19 +315,40 @@ def _from_wire(wire):
     return expanded
 
 
+
+def _ram_gib_or(hw, default):
+    try:
+        v = float(hw.get("ram_gib"))
+        if v > 0:
+            return v
+    except (TypeError, ValueError):
+        pass
+    return default
+
+
 def local_hardware_summary(hw=None, os_name=None):
     """Best-effort local summary for previews and default inspection."""
     if hw and all(k in hw for k in ("vram_gib", "ram_gib")):
         os_local = os_name or hw.get("os_name") or _detect_os_name()
+        ram_raw = hw.get("ram_gib")
+        if ram_raw == "unknown":
+            ram_out = "unknown"
+        else:
+            try:
+                ram_num = float(ram_raw or 0.0)
+            except (TypeError, ValueError):
+                ram_num = 0.0
+            ram_out = round(ram_num, 2) if ram_num > 0 else "unknown"
         out = {
             "vram_gib": float(hw.get("vram_gib") or 0.0),
-            "ram_gib": float(hw.get("ram_gib") or 0.0),
+            "ram_gib": ram_out,
             "gpu_name": str(hw.get("gpu_name") or "Local GPU"),
             "os_name": os_local if os_local in OS_NAMES else "linux",
         }
         return out
     vram_gib = 0.0
     ram_gib = 0.0
+    ram_known = False
     gpu_name = "Local GPU"
     try:
         from . import find_models
@@ -332,13 +358,14 @@ def local_hardware_summary(hw=None, os_name=None):
                 vram_gib = float(probed["vram_total_mib"]) / 1024.0
             if probed.get("ram_total_mib"):
                 ram_gib = float(probed["ram_total_mib"]) / 1024.0
+                ram_known = ram_gib > 0
             gpu_name = str(probed.get("gpu_name") or "Local GPU")
     except Exception:
         pass
     return {
         "gpu_name": gpu_name,
         "vram_gib": round(vram_gib, 2),
-        "ram_gib": round(ram_gib, 2),
+        "ram_gib": round(ram_gib, 2) if ram_known else "unknown",
         "os_name": os_name if os_name in OS_NAMES else _detect_os_name(),
     }
 
@@ -580,7 +607,7 @@ def adapt_to_hardware(profile, local_hw=None):
     p = validate_profile(profile)
     pn, model_total = _normalized_layers(p)
     hw = local_hardware_summary(local_hw)
-    ram_gib = max(1.0, float(hw["ram_gib"]))
+    ram_gib = max(1.0, _ram_gib_or(hw, 1.0))
     vram_gib = max(0.0, float(hw["vram_gib"]))
     local_os = hw["os_name"]
     safe = dict(pn)
@@ -713,7 +740,7 @@ def inspect_profile(profile_or_code, local_hw=None):
              else validate_profile(profile_or_code))
     p, total_layers = _normalized_layers(raw_p)
     hw = local_hardware_summary(local_hw)
-    ram_gib = float(hw["ram_gib"])
+    ram_gib = _ram_gib_or(hw, 0.0)
     vram_gib = float(hw["vram_gib"])
     local_os = hw["os_name"]
     safe, adjustments = adapt_to_hardware(raw_p, hw)
@@ -1348,7 +1375,7 @@ def qr_terminal(text, ecc="L", margin=2):
 
 def default_share_profile(local_hw=None):
     hw = local_hardware_summary(local_hw)
-    ram_gib = max(4.0, float(hw["ram_gib"]))
+    ram_gib = max(4.0, _ram_gib_or(hw, 4.0))
     cap = max(4.0, min(32.0, math.floor(ram_gib * 0.65)))
     return {
         "engine": "llama.cpp",
@@ -1503,12 +1530,175 @@ def os_share_notes(sensor=None, technical=False):
     return [phrase] + list(oslayer.engine_notes(sensor))
 
 
+
+DESCRIPTIVE_KEYS = frozenset({
+    "model", "weights", "context", "context_length", "engine",
+    "prefill_step", "draft", "block", "reuse",
+    "peak_gb", "cold_ttft_s", "warm_ttft_s",
+    "architecture", "workload", "decode_tps", "agreement",
+})
+DESCRIPTIVE_LABEL = "descriptive, not applied"
+
+
+def _descriptive_text(value, field, max_len=80):
+    if not isinstance(value, str) or not value.strip() or len(value) > max_len:
+        raise ShareProfileError("%s must be a nonempty string up to %d characters" % (field, max_len))
+    if any(ord(ch) < 32 for ch in value):
+        raise ShareProfileError("%s contains unsupported characters" % field)
+    if "/" in value or "\\" in value or ".." in value:
+        raise ShareProfileError("%s must not contain a path" % field)
+    return value.strip()
+
+
+def _descriptive_number(value, field, minimum=0.0):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ShareProfileError("%s must be a number" % field)
+    if value < minimum or value != value or value in (float("inf"), float("-inf")):
+        raise ShareProfileError("%s must be a finite number >= %s" % (field, minimum))
+    return float(value)
+
+
+def validate_descriptive_profile(data):
+    """Validate a descriptive build profile. It is not runnable settings."""
+    if not isinstance(data, dict):
+        raise ShareProfileError("descriptive profile must be a JSON object")
+    unknown = sorted(str(k) for k in data.keys() if k not in DESCRIPTIVE_KEYS)
+    if unknown:
+        raise ShareProfileError("unknown descriptive key(s) rejected: %s" % ", ".join(unknown))
+    engine = data.get("engine")
+    if engine not in ENGINE_ALLOWLIST:
+        raise ShareProfileError("engine must be one of: %s" % ", ".join(ALLOWED_ENGINES))
+    context = data.get("context", data.get("context_length"))
+    if not _is_int(context) or context < 512 or context > DESCRIPTIVE_CONTEXT_MAX:
+        raise ShareProfileError("context must be an integer between 512 and %d" % DESCRIPTIVE_CONTEXT_MAX)
+    clean = {
+        "kind": "descriptive",
+        "label": DESCRIPTIVE_LABEL,
+        "engine": engine,
+        "context": int(context),
+    }
+    if "model" in data:
+        clean["model"] = _descriptive_text(data["model"], "model")
+    if "weights" in data:
+        clean["weights"] = _descriptive_text(data["weights"], "weights", max_len=32)
+    for key in ("architecture", "workload"):
+        if key in data:
+            clean[key] = _descriptive_text(data[key], key, max_len=40)
+    if "agreement" in data:
+        clean["agreement"] = _descriptive_text(data["agreement"], "agreement", max_len=120)
+    if "decode_tps" in data:
+        clean["decode_tps"] = _descriptive_number(data["decode_tps"], "decode_tps", minimum=0.0)
+    for key in ("prefill_step", "draft", "block", "reuse"):
+        if key in data:
+            value = data[key]
+            if isinstance(value, bool) or not isinstance(value, (str, int, float)):
+                raise ShareProfileError("%s must be a string or number" % key)
+            if isinstance(value, str):
+                clean[key] = _descriptive_text(value, key)
+            else:
+                clean[key] = value
+    for key in ("peak_gb", "cold_ttft_s", "warm_ttft_s"):
+        if key in data:
+            clean[key] = _descriptive_number(data[key], key, minimum=0.0)
+    return clean
+
+
+def render_descriptive_profile(profile):
+    lines = [
+        "Descriptive build profile (%s)" % DESCRIPTIVE_LABEL,
+        "Engine: %s" % profile["engine"],
+        "Context: %d tokens" % profile["context"],
+    ]
+    if "model" in profile:
+        lines.append("Model: %s" % profile["model"])
+    if "weights" in profile:
+        lines.append("Weights: %s" % profile["weights"])
+    if "architecture" in profile:
+        lines.append("Architecture: %s" % profile["architecture"])
+    if "workload" in profile:
+        lines.append("Workload: %s" % profile["workload"])
+    for key, label in (
+        ("prefill_step", "Prefill step"),
+        ("draft", "Draft"),
+        ("block", "Block"),
+        ("reuse", "Reuse"),
+    ):
+        if key in profile:
+            lines.append("%s: %s" % (label, profile[key]))
+    if "cold_ttft_s" in profile:
+        lines.append("Cold TTFT: %s s" % profile["cold_ttft_s"])
+    if "warm_ttft_s" in profile:
+        lines.append("Warm TTFT: %s s" % profile["warm_ttft_s"])
+    if "peak_gb" in profile:
+        lines.append("Peak memory: %s GB" % profile["peak_gb"])
+    if "decode_tps" in profile:
+        lines.append("Decode: %s tok/s" % profile["decode_tps"])
+    if "agreement" in profile:
+        lines.append("Agreement: %s" % profile["agreement"])
+    lines.append("This profile is descriptive, not applied. Saint does not import it as runnable settings.")
+    return "\n".join(lines)
+
+
+def descriptive_card_profile(profile):
+    """Build the PNG card profile for a validated descriptive profile."""
+    card_profile = {
+        "engine": profile["engine"],
+        "context_length": profile["context"],
+        "quant_label": profile.get("weights") or "",
+        "gpu_layers": 0,
+        "load_mode": "descriptive",
+        "kv_cache_k": "f16",
+        "kv_cache_v": "f16",
+        "stock_only": True,
+        "opt_in_flags": [],
+        "cpu_layers": 0,
+        "descriptive": True,
+    }
+    for key in ("model", "prefill_step", "draft", "block", "reuse", "peak_gb",
+                "cold_ttft_s", "warm_ttft_s", "architecture", "workload",
+                "decode_tps", "agreement"):
+        if key in profile:
+            card_profile[key] = profile[key]
+    return card_profile
+
+
+
 def cmd_share(args, out=None, err=None, local_hw=None, sensor=None):
     """CLI handler for `saint share`: build a SAINT1 code from Ascend or flags."""
     out = out if out is not None else sys.stdout
     err = err if err is not None else sys.stderr
     technical = bool(getattr(args, "technical", False))
     sensor_os = (sensor or {}).get("os") if isinstance(sensor, dict) else None
+
+    descriptive_path = getattr(args, "descriptive", None)
+    if descriptive_path:
+        try:
+            with open(descriptive_path, encoding="utf-8") as source:
+                raw = json.load(source)
+            profile = validate_descriptive_profile(raw)
+        except (OSError, ValueError, ShareProfileError) as exc:
+            print("error: %s" % exc, file=err)
+            return 2
+        text = render_descriptive_profile(profile)
+        if getattr(args, "json", False):
+            print(json.dumps(profile, indent=2, sort_keys=True), file=out)
+        else:
+            print(text, file=out)
+        card_requested = (bool(getattr(args, "card", False)) or getattr(args, "card_out", None) is not None
+                          or getattr(args, "card_title", None) is not None)
+        if card_requested:
+            from . import share_card
+            card_profile = descriptive_card_profile(profile)
+            try:
+                png = share_card.render_share_card_png(
+                    "descriptive, not applied", card_profile, [], False,
+                    card_title=getattr(args, "card_title", None) or "Descriptive, not applied")
+                written = share_card.write_share_card(getattr(args, "card_out", None), png)
+            except Exception as exc:
+                print("error: could not write descriptive card: %s" % exc, file=err)
+                return 2
+            print("Descriptive card written: %s" % written, file=out)
+        return 0
 
     if not getattr(args, "no_plan", False):
         try:
@@ -1707,8 +1897,10 @@ def cmd_import(args, out=None, err=None, local_hw=None, sensor=None):
 
     lines = [
         report["plain_text"],
-        "Imported Build vs Safe for Your Machine was computed against this machine's detected VRAM (%.1f GiB), RAM (%.1f GiB) and OS (%s)."
-        % (report["local_hardware"]["vram_gib"], report["local_hardware"]["ram_gib"], report["local_hardware"]["os_name"]),
+        "Imported Build vs Safe for Your Machine was computed against this machine's detected VRAM (%.1f GiB), RAM (%s) and OS (%s)."
+        % (report["local_hardware"]["vram_gib"],
+           ("unknown" if report["local_hardware"]["ram_gib"] == "unknown" else "%.1f GiB" % float(report["local_hardware"]["ram_gib"])),
+           report["local_hardware"]["os_name"]),
         "Safe Auto-Adapted flags: %s" % " ".join(report["safe_flags"]),
         "Why it helps: inspects the shared flags and adapts them to local VRAM, RAM and OS limits before anything could run.",
         "Never auto-applied or auto-launched: importing only inspects and compares. To run anything, review the safe command and start it yourself with explicit confirmation%s."
