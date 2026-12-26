@@ -18,10 +18,10 @@ WHY_COVERAGE = {
         "Evaluates the caller-selected engine and methods against the local compatibility matrix; no engine is started.",
     ),
     "prompt-cache": (
-        "It spots repeated prompt prefixes that may be reusable, helping you decide whether cache reuse is worth checking.",
-        "It analyzes supplied prompt text locally and can show repetition rather than relying on memory.",
-        "Repeated text alone does not prove a running engine will reuse a cache or become faster.",
-        "Compares caller-supplied prompts and token-prefix lengths; it does not inspect a live server cache.",
+        "It finds shared prefixes in prompts or compares recorded cache runs on the same workload.",
+        "Replay rejects faster runs when generated tokens differ or tool checks fail.",
+        "Repeated text cannot prove a cache hit. Replay depends on matched prompts and timings supplied by the caller.",
+        "Prompt analysis compares prefix lengths. Replay ranks eligible runs by total time to first token without contacting a server.",
     ),
     "reuse-hints": (
         "It estimates whether caller-described n-gram or prefix reuse could fit in memory before you test a method.",

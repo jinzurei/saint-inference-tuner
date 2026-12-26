@@ -1975,8 +1975,8 @@ def build_parser(prog=None):
         description=("Read-only analysis of recent request prompts from one workload, passed in "
                      "by the caller. Reuses prompt_cache.analyze to advise on the cache_prompt "
                      "and n_cache_reuse per-request fields and the --slot-save-path restart "
-                     "flag. Every knob is labeled output-neutral: cache reuse returns the same "
-                     "tokens for the same prompt. Accepts prompts from one or more --prompt "
+                     "flag. Use --replay PATH instead to compare equivalent recorded runs with "
+                     "token and tool checks. Prompt analysis accepts one or more --prompt "
                      "arguments or --prompt-file PATH with one prompt per line; with no prompts "
                      "it explains what the command needs. Saint does not invent prompts, does "
                      "not send a request, restart a server, apply a setting or edit weights, and "
@@ -1984,6 +1984,10 @@ def build_parser(prog=None):
                      "prints exactly: Saint could not confirm support on this machine, so it "
                      "will not recommend this."),
         epilog=_ex(PROMPT_CACHE_EXAMPLES, prog), formatter_class=_Fmt)
+    pc.add_argument("--replay", metavar="PATH",
+                    help="rank recorded cache runs by total time to first token, requiring "
+                         "identical greedy tokens and successful tool checks. Read JSON "
+                         "from PATH or - for stdin. See docs/cache-replay.md")
     pc.add_argument("--prompt", action="append", default=None, metavar="TEXT",
                     help="one recent request prompt; repeatable")
     pc.add_argument("--prompt-file", action="append", default=None, metavar="PATH",
