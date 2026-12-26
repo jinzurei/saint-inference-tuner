@@ -30,6 +30,11 @@ def first_divergence(a, b):
 
 def compare_one(base, cand):
     """base/cand: {"tokens": [...], "text": str, optional "top2": [[logp1, logp2], ...]}."""
+    # collect() maps absent token IDs to []. Two missing traces cannot
+    # establish output identity, even if the decoded text also matches.
+    for side, run in (("baseline", base), ("candidate", cand)):
+        if not run.get("tokens"):
+            raise ValueError(f"cannot verify identity: {side} has no token IDs")
     i = first_divergence(base["tokens"], cand["tokens"])
     rec = {"identical": i is None, "tokens_md5_base": tokens_md5(base["tokens"]),
            "tokens_md5_cand": tokens_md5(cand["tokens"]),

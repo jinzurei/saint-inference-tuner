@@ -63,6 +63,14 @@ class IdentityCliTests(unittest.TestCase):
         self.assertEqual(passed.returncode, 0, passed.stderr)
         self.assertIn("Label: output unchanged", passed.stdout)
 
+    def test_empty_token_lists_are_unverifiable(self):
+        base = self.write_json("base.json", {"p": {"tokens": [], "text": "a"}})
+        cand = self.write_json("cand.json", {"p": {"tokens": [], "text": "b"}})
+        result = self.run_cli("--baseline", base, "--candidate", cand)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("no token IDs", result.stderr)
+        self.assertNotIn("output unchanged", result.stdout)
+
     def test_missing_and_unreadable_inputs_exit_two_with_os_explanation(self):
         for args in ((), ("--baseline", "/missing/baseline.json",
                           "--candidate", "/missing/candidate.json")):
