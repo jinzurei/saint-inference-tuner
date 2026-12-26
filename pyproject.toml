@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "saint-inference-tuner"
-version = "0.2.0"
+version = "0.2.1"
 description = "Saint: automatic regime-aware tuning layer for local inference (v0.2.0: the multi-engine, multi-OS tool; Linux verified, Windows and macOS simulated until after release; changes no engine setting without your explicit approval each time)."
 readme = "README.md"
 authors = [{name = "jinzurei"}]
