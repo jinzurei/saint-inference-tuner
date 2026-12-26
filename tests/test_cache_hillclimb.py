@@ -1,7 +1,10 @@
 import json
+import sys
 import unittest
+from pathlib import Path
 
-from saint_observer.cache_hillclimb import evaluate
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from saint_observer.cache_hillclimb import evaluate  # noqa: E402
 
 
 def turn(key="a", kind="cold", ms=10, **fields):

@@ -113,6 +113,11 @@ def evaluate(data):
         scores[name] = _score(name, turns, reference, traces)
     if not scores[baseline]["eligible"]:
         raise ValueError("baseline must have successful tool results")
-    winner = min((name for name in scores if scores[name]["eligible"]),
-                 key=lambda n: (scores[n]["total_ttft_ms"], n != baseline, n))
+    # Seconds-to-ms conversion can shift mathematically equal totals by
+    # a few floating-point units. Compare to a single minimum, not pairwise.
+    eligible = {name: score["total_ttft_ms"] for name, score in scores.items()
+                if score["eligible"]}
+    best = min(eligible.values())
+    tied = (name for name, ms in eligible.items() if math.isclose(ms, best, rel_tol=1e-15))
+    winner = min(tied, key=lambda name: (name != baseline, name))
     return {"baseline": baseline, "winner": winner, "candidates": scores}

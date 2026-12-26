@@ -2,6 +2,7 @@ import json
 import unittest
 
 from bench.cache_replay import _unique_keys, convert
+from saint_observer.cache_hillclimb import evaluate
 
 
 class CacheReplayTests(unittest.TestCase):
@@ -23,6 +24,17 @@ class CacheReplayTests(unittest.TestCase):
             dict(id="b", kind="tool", tokens=[2], prompt_tokens=10, cached_tokens=8,
                  ttft_ms=5, tool_ok=False),
         ])
+
+    def test_converting_seconds_does_not_break_a_tie(self):
+        ref, trial = self.traces["cache"], self.traces["trial"]
+        trial["b"]["tool_ok"] = True
+        ref["a"]["ttft"], ref["b"]["ttft"] = 1.000, 0.002
+        trial["a"]["ttft"], trial["b"]["ttft"] = 1.001, 0.001
+        report = evaluate(convert(self.traces, self.manifest, "cache"))
+        self.assertEqual(report["winner"], "cache")
+        trial["b"]["ttft"] = 0.000999
+        report = evaluate(convert(self.traces, self.manifest, "cache"))
+        self.assertEqual(report["winner"], "trial")
 
     def test_missing_evidence(self):
         for field in ("tokens", "ttft", "n", "cached"):
