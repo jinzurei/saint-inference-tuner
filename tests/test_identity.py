@@ -29,6 +29,21 @@ class Identity(unittest.TestCase):
         r = idc.compare({"p": {"tokens": [1]}}, {})
         self.assertFalse(r["identical"])
 
+    def test_no_token_evidence_cannot_verify_identity(self):
+        empty = {"tokens": [], "text": "a"}
+        valid = {"tokens": [0], "text": "a"}
+        for base, cand, side in (
+            (empty, empty, "baseline"),
+            (empty, {"tokens": [], "text": "b"}, "baseline"),
+            (empty, valid, "baseline"),
+            (valid, empty, "candidate"),
+            (valid, {"text": "a"}, "candidate"),
+        ):
+            with self.subTest(base=base, cand=cand):
+                with self.assertRaisesRegex(ValueError, side + " has no token IDs"):
+                    idc.compare({"p": base}, {"p": cand})
+        self.assertTrue(idc.compare_one(valid, valid)["identical"])
+
     def test_empty_never_passes(self):
         self.assertFalse(idc.compare({}, {})["identical"])
 
