@@ -318,6 +318,9 @@ def render_text(report):
 def cmd_prompt_cache(args, sensor=None):
     """Entry point for `saint-tuner prompt-cache`; exit 0 on success, 2 on a
     bad prompt file. Never sends, applies, restarts or edits anything."""
+    if getattr(args, "replay", None) is not None:
+        from .cache_hillclimb_cli import replay
+        return replay(args, sensor)
     prompts = list(getattr(args, "prompt", None) or [])
     for path in (getattr(args, "prompt_file", None) or []):
         try:
