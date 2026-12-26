@@ -258,10 +258,10 @@ class Fixture(Timed):
         self.log = os.path.join(self.tmp, "engine.log")
         with open(self.log, "w", encoding="utf-8") as f:
             f.write("llama_server: starting\n" + OFF_LINE)
-        env = {"XDG_CONFIG_HOME": self.config, "XDG_STATE_HOME": self.state}
+        env = {"XDG_CONFIG_HOME": self.config, "SAINT_STATE_DIR": self.state}
         self.env = mock.patch.dict(os.environ, env)
         self.env.start()
-        for k in ("SAINT_STATE_DIR", "SAINT_ADAPTER_CONF", "SAINT_UNIT", "SAINT_BACKEND", "SAINT_LOG_SOURCE"):
+        for k in ("SAINT_ADAPTER_CONF", "SAINT_UNIT", "SAINT_BACKEND", "SAINT_LOG_SOURCE"):
             os.environ.pop(k, None)
         self.engine = Engine()
         # Guard: everything apply could write is inside this test's temp dir.
@@ -1035,7 +1035,7 @@ class HardeningTests(Fixture):
             r.apply()
         self.assertIn("stale", str(cm.exception))
         self.assertEqual(cm.exception.note, apply.STALE_NOTE)
-        self.assertEqual(sorted(tree(self.state)), [os.path.join("saint-inference-tuner", "apply", apply.LOCK_NAME)])
+        self.assertEqual(sorted(tree(self.state)), [apply.LOCK_NAME])
         self.assertEqual(self.engine.completions, 2)                    # only the baseline; nothing was changed
 
     # ---- interrupts ----
@@ -2192,6 +2192,8 @@ ALLOWED = {
     # share_card.py: the opt-in `saint share --card` PNG is written with exclusive
     # create ("xb"), and the CLI refuses an existing --card-out path, so it never overwrites.
     ("share_card.py", "write_share_card", "open write mode xb"): 1,
+    # cache_hillclimb_cli.py: --write-card writes a new descriptive JSON with exclusive create and never overwrites.
+    ("cache_hillclimb_cli.py", "_write_descriptive_card", "open write mode x"): 1,
 }
 
 

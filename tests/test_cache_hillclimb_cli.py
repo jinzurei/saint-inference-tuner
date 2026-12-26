@@ -33,7 +33,7 @@ class CacheReplayCli(unittest.TestCase):
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(json.loads(out)["winner"], "warm")
         self.assertNotIn("private", out)
-        self.assertNotIn("123456", out)
+        self.assertEqual(json.loads(out)["candidates"]["changed"]["divergence_diff"]["baseline_token"], 123456)
         code, out, err = run(self.data)
         self.assertEqual(code, 0)
         self.assertIn("replay: warm", out)

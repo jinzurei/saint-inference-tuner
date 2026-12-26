@@ -28,23 +28,56 @@ def first_divergence(a, b):
     return None if len(a) == len(b) else n
 
 
-def compare_one(base, cand):
+def _validate_tokens(tokens, side, prompt_id=None):
+    if prompt_id is None:
+        label = ""
+    else:
+        label = "prompt %r " % (prompt_id,)
+    if tokens is None:
+        raise ValueError("cannot verify identity: %s%s has no token IDs" % (label, side))
+    if isinstance(tokens, str) or not isinstance(tokens, list):
+        raise ValueError("cannot verify identity: %s%s tokens must be a list of non-negative integers" % (label, side))
+    if len(tokens) == 0:
+        raise ValueError("cannot verify identity: %s%s has no token IDs" % (label, side))
+    for token_id in tokens:
+        if isinstance(token_id, bool) or not isinstance(token_id, int) or token_id < 0:
+            raise ValueError("cannot verify identity: %s%s token ids must be non-negative integers" % (label, side))
+    return tokens
+
+
+def compare_one(base, cand, prompt_id=None):
     """base/cand: {"tokens": [...], "text": str, optional "top2": [[logp1, logp2], ...]}."""
-    # collect() maps absent token IDs to []. Two missing traces cannot
-    # establish output identity, even if the decoded text also matches.
-    for side, run in (("baseline", base), ("candidate", cand)):
-        if not run.get("tokens"):
-            raise ValueError(f"cannot verify identity: {side} has no token IDs")
-    i = first_divergence(base["tokens"], cand["tokens"])
-    rec = {"identical": i is None, "tokens_md5_base": tokens_md5(base["tokens"]),
-           "tokens_md5_cand": tokens_md5(cand["tokens"]),
-           "text_md5_base": hashlib.md5(base.get("text", "").encode()).hexdigest(),
-           "text_md5_cand": hashlib.md5(cand.get("text", "").encode()).hexdigest()}
+    if base.get("tokens_missing"):
+        _validate_tokens(None, "baseline", prompt_id)
+    if cand.get("tokens_missing"):
+        _validate_tokens(None, "candidate", prompt_id)
+    base_tokens = _validate_tokens(base.get("tokens"), "baseline", prompt_id)
+    cand_tokens = _validate_tokens(cand.get("tokens"), "candidate", prompt_id)
+
+    i = first_divergence(base_tokens, cand_tokens)
+    rec = {
+        "identical": i is None,
+        "tokens_md5_base": tokens_md5(base_tokens),
+        "tokens_md5_cand": tokens_md5(cand_tokens),
+        "text_md5_base": hashlib.md5(base.get("text", "").encode()).hexdigest(),
+        "text_md5_cand": hashlib.md5(cand.get("text", "").encode()).hexdigest(),
+        "generated_tokens_base": len(base_tokens),
+        "generated_tokens_cand": len(cand_tokens),
+    }
     if i is not None:
         rec["first_divergence"] = i
+        rec["baseline_token"] = base_tokens[i] if i < len(base_tokens) else None
+        rec["candidate_token"] = cand_tokens[i] if i < len(cand_tokens) else None
+        if (isinstance(base.get("text"), str) or isinstance(cand.get("text"), str)) and base.get("text") != cand.get("text"):
+            if isinstance(base.get("text"), str):
+                rec["baseline_text_snippet"] = base.get("text")[:80]
+            if isinstance(cand.get("text"), str):
+                rec["candidate_text_snippet"] = cand.get("text")[:80]
         top2 = base.get("top2")
         if top2 and i < len(top2) and len(top2[i]) >= 2:
             rec["base_top2_margin"] = top2[i][0] - top2[i][1]
+    if "text" in base and "text" in cand:
+        rec["text_note"] = "decoded text matches" if base.get("text") == cand.get("text") else "decoded text differs"
     return rec
 
 
@@ -55,10 +88,12 @@ def compare(baseline, candidate):
         if pid not in candidate:
             per[pid] = {"identical": False, "missing": True}
             continue
-        per[pid] = compare_one(baseline[pid], candidate[pid])
+        per[pid] = compare_one(baseline[pid], candidate[pid], prompt_id=pid)
     ok = bool(per) and all(r["identical"] for r in per.values())
     return {"identical": ok, "label": "output unchanged" if ok else "changes output",
-            "passed": sum(1 for r in per.values() if r["identical"]), "total": len(per), "per_prompt": per}
+            "passed": sum(1 for r in per.values() if r["identical"]), "total": len(per), "per_prompt": per,
+            "generated_tokens_base": sum(r.get("generated_tokens_base", 0) for r in per.values()),
+            "generated_tokens_cand": sum(r.get("generated_tokens_cand", 0) for r in per.values())}
 
 
 def collect(url, prompts, n_predict=128, extra=None, timeout=900):
@@ -78,5 +113,10 @@ def collect(url, prompts, n_predict=128, extra=None, timeout=900):
             vals = [x.get("logprob", x.get("prob")) for x in probs[:2]]
             if len(vals) == 2 and None not in vals:
                 top2.append(vals)
-        out[p["id"]] = {"tokens": j.get("tokens") or [], "text": j.get("content", ""), "top2": top2}
+        tokens = j.get("tokens")
+        rec = {"tokens": tokens if isinstance(tokens, list) else [], "text": j.get("content", ""), "top2": top2}
+        if not isinstance(tokens, list) or len(tokens) == 0:
+            rec["tokens_missing"] = True
+            rec["tokens"] = []
+        out[p["id"]] = rec
     return out

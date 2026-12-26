@@ -6,7 +6,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from saint_observer.cache_hillclimb import evaluate  # noqa: E402
-from saint_observer.cache_hillclimb_cli import _unique_keys  # noqa: E402
+from saint_observer.cache_replay_convert import unique_keys as _unique_keys  # noqa: E402
 
 
 def convert(traces, manifest, baseline):

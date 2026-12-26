@@ -107,3 +107,42 @@ class CacheHillclimb(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CacheReplayExtensions(unittest.TestCase):
+    def test_ttft_seconds_fields_are_accepted(self):
+        base = [turn()]
+        base[0].pop("ttft_ms")
+        base[0]["ttft_s"] = 0.010
+        fast = [turn(ms=5)]
+        fast[0].pop("ttft_ms")
+        fast[0]["ttft"] = 0.005
+        result = evaluate(trial(base, fast=fast))
+        self.assertEqual(result["winner"], "fast")
+        self.assertAlmostEqual(result["candidates"]["fast"]["total_ttft_ms"], 5.0)
+
+    def test_repeated_ttft_uses_median_and_marks_noise(self):
+        base = [turn(ms=[10, 12, 11])]
+        fast = [turn(ms=[9, 13, 10])]
+        result = evaluate(trial(base, fast=fast))
+        self.assertGreater(result["candidates"]["stock"]["ttft_spread_ms"], 0)
+        self.assertTrue(result["within_noise"])
+
+    def test_memory_cap_rejects_higher_peak(self):
+        base = [turn(peak_gb=20)]
+        fast = [turn(ms=1, peak_gb=33)]
+        result = evaluate(trial(base, fast=fast), memory_cap_gb=32)
+        self.assertFalse(result["candidates"]["fast"]["eligible"])
+        self.assertTrue(result["candidates"]["fast"]["over_memory_cap"])
+        self.assertEqual(result["winner"], "stock")
+
+    def test_text_like_names_warn_and_counts_are_reported(self):
+        data = {"baseline": "stock run", "runs": {
+            "stock run": [turn(key="turn one")],
+            "fast": [turn(key="turn one", ms=4)],
+        }}
+        result = evaluate(data)
+        self.assertTrue(result["warnings"])
+        self.assertTrue(result["names_and_ids_echoed"])
+        self.assertTrue(result["greedy_assumed"])
+        self.assertEqual(result["candidates"]["fast"]["generated_tokens"], 2)

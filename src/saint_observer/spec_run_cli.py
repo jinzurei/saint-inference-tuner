@@ -17,13 +17,33 @@ IDENTITY_LABELS = (
 
 
 def _is_under_system_tmp(path):
-    """Return whether a path resolves to /tmp or a descendant of it."""
+    """Return whether a path resolves to a system temp directory or a descendant of one."""
+    import sys
+    import tempfile
+
     resolved = os.path.realpath(os.path.abspath(path))
-    tmp_root = os.path.realpath("/tmp")
-    try:
-        return os.path.commonpath((resolved, tmp_root)) == tmp_root
-    except ValueError:
-        return False
+    roots = [
+        os.path.realpath("/tmp"),
+        os.path.realpath(tempfile.gettempdir()),
+    ]
+
+    if sys.platform == "darwin":
+        roots.append(os.path.realpath("/private/var/folders"))
+        roots.append(os.path.realpath("/var/folders"))
+
+    if os.name == "nt":
+        for var in ("TEMP", "TMP"):
+            value = os.environ.get(var)
+            if value:
+                roots.append(os.path.realpath(value))
+
+    for root in roots:
+        try:
+            if os.path.commonpath((resolved, root)) == root:
+                return True
+        except ValueError:
+            continue
+    return False
 
 
 def _result_path(args):

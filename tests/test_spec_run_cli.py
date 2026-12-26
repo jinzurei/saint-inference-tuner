@@ -20,7 +20,7 @@ from saint_observer import cli, cli_ui, oslayer, spec_run_cli  # noqa: E402
 
 
 @pytest.fixture
-def persistent_dir():
+def persistent_dir(monkeypatch):
     # saint-spec refuses result paths under /tmp. Keep this module's scratch
     # outside /tmp even when the suite TMPDIR is the usual system temp folder.
     base = os.environ.get("SAINT_SPEC_RUN_TEST_ROOT")
@@ -30,6 +30,8 @@ def persistent_dir():
     root = tempfile.mkdtemp(prefix="saint-spec-run-test-", dir=base)
     print("PERSISTENT_SPEC_RUN_TEST_PATH=%s" % root,
           file=sys.stderr, flush=True)
+    monkeypatch.chdir(root)
+    monkeypatch.setenv("TMPDIR", root)
     return root
 
 
@@ -456,7 +458,7 @@ def test_successful_run_prints_bounded_identity_labels_verbatim(persistent_dir):
     assert "Why it helps:" in text
     assert "Pros:" in text and "Cons:" in text
     assert "Technical detail:" in text
-    assert "Detected OS: Linux." in text
+    assert any(label in text for label in ("Detected OS: Linux.", "Detected OS: macOS.", "Detected OS: Windows."))
     assert "OS differences:" in text
 
 
