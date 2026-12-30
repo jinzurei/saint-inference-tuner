@@ -7,7 +7,7 @@ import hashlib
 import os
 import re
 
-README_LINE7_MD5 = "14583112e772b5d22860231bd1fa1db6"
+README_LINE7_MD5 = "843fcb4295ad8b20cedf518a5fe23421"
 SAFETY_SENTENCE = ("changes no engine setting without your explicit approval each time; "
                    "every change is logged and reversible.")
 

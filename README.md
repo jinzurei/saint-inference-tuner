@@ -4,8 +4,13 @@
 
 > Saint watches your local engine, recognizes when it is in a regime where a measured setting helps, and, only with your approval, applies that setting and checks that the output is unchanged.
 
-To our knowledge, Saint is the first automatic, regime-aware, quality-gated tuning layer for local inference (as of early September 2026).
-Saint is also the first tool to turn a local AI build into an offline shareable build card with easy import: a checksummed SAINT1 offline build code, a scannable QR code, and a user-named 1200x1200 LED PNG share card, with privacy-first opt-in hardware specs and anti-nuke safety checks.
+To our knowledge, Saint is the first tool to do each of these for local AI:
+
+- **Tune a running engine safely (since v0.1.0, December 9, 2026).** Saint watches the engine you already run and suggests a change when its logs show that a measured setting applies. It asks before every change and undoes it automatically if a fixed test prompt produces different output.
+- **Share a language model setup as a picture (since v0.2.0).** Saint turns your engine settings into a card with a scannable QR code. The settings are inside the code itself, so anyone can scan or copy it and import the setup offline.
+
+The card is a 1200x1200 PNG with a name you choose and a checksummed SAINT1 code. It includes hardware specs only if you opt in, and Saint runs safety checks on import; importing only inspects the setup and applies nothing.
+
 Saint is more than that: the multi-engine, multi-OS tool that gives anyone the chance to run local AI, and we will keep building on it. Saint recommends and checks engines through its engine recommender, engine catalog and engine adapters, not llama.cpp alone, and the detected OS, the macOS and Windows command notes, and unknown-OS refusal are shown for every feature. Linux is verified live on real hardware; macOS and Windows ship runnable, unit-tested native commands (with live Mac and Windows GPU benchmarks coming post-release).
 
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25031686.svg)](https://doi.org/10.5281/zenodo.25031686)

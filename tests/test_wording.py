@@ -18,8 +18,7 @@ SHARE_TEMPLATE = ("Hardware (CPU/GPU/RAM):\nEngine and build:\nModel and quant:\
                   "Apply triggered? y/n\nBefore / after (tokens/sec):\nAnything odd:")
 SHARE_PRIVACY = ("Share hardware class and numbers only; no paths, no prompts, no generated text, no hostnames "
                  "or usernames. The same standard the repo holds itself to.")
-CLAIM = ("To our knowledge, Saint is the first automatic, regime-aware, quality-gated tuning layer for local "
-         "inference (as of early September 2026).")
+CLAIM = 'To our knowledge, Saint is the first tool to do each of these for local AI:'
 
 
 def read(*parts):

@@ -4,8 +4,7 @@ import os
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CLAIM = ("To our knowledge, Saint is the first automatic, regime-aware, quality-gated tuning layer for local "
-         "inference (as of early September 2026).")
+CLAIM = 'To our knowledge, Saint is the first tool to do each of these for local AI:'
 
 
 class ReadmeTopTests(unittest.TestCase):
@@ -17,6 +16,8 @@ class ReadmeTopTests(unittest.TestCase):
     def test_claim_sentence_is_exactly_line_7(self):
         self.assertEqual(self.lines[6], CLAIM)
         self.assertEqual(self.text.count(CLAIM), 1)
+        self.assertEqual(self.lines[6:13], ['To our knowledge, Saint is the first tool to do each of these for local AI:', '', '- **Tune a running engine safely (since v0.1.0, December 9, 2026).** Saint watches the engine you already run and suggests a change when its logs show that a measured setting applies. It asks before every change and undoes it automatically if a fixed test prompt produces different output.', '- **Share a language model setup as a picture (since v0.2.0).** Saint turns your engine settings into a card with a scannable QR code. The settings are inside the code itself, so anyone can scan or copy it and import the setup offline.', '', 'The card is a 1200x1200 PNG with a name you choose and a checksummed SAINT1 code. It includes hardware specs only if you opt in, and Saint runs safety checks on import; importing only inspects the setup and applies nothing.', ''])
+        self.assertEqual(self.text.lower().count('to our knowledge'), 1)
 
     def test_title_is_above_the_claim_and_banner_is_above_the_title(self):
         title = self.lines.index("# Saint: automatic regime-aware tuning layer for local inference")
