@@ -281,7 +281,7 @@ class TopBarsTests(unittest.TestCase):
 
     def test_readme_places_the_chart_under_the_claim_with_the_caption_and_alt_text(self):
         lines = read(os.path.join(ROOT, "README.md")).split("\n")
-        self.assertTrue(lines[6].startswith("To our knowledge, Saint, first released on December 9, 2026"))
+        self.assertTrue(lines[6].startswith('To our knowledge, Saint is the first tool to do each of these for local AI:'))
         image = [i for i, ln in enumerate(lines) if "](figures/top-decode-bars.png)" in ln]
         self.assertEqual(len(image), 1)
         i = image[0]

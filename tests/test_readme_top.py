@@ -4,7 +4,7 @@ import os
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CLAIM = "To our knowledge, Saint, first released on December 9, 2026, was the first tool both to monitor a user's existing local inference engine, propose a change when the engine's logs show that a measured setting applies, require the user's approval for each change, and automatically roll back the change if a fixed test prompt produces different output,"
+CLAIM = 'To our knowledge, Saint is the first tool to do each of these for local AI:'
 
 
 class ReadmeTopTests(unittest.TestCase):
@@ -16,7 +16,7 @@ class ReadmeTopTests(unittest.TestCase):
     def test_claim_sentence_is_exactly_line_7(self):
         self.assertEqual(self.lines[6], CLAIM)
         self.assertEqual(self.text.count(CLAIM), 1)
-        self.assertEqual(self.lines[7], 'and to turn a local language model engine setup into a shareable picture card that shows the engine settings and includes a scannable QR code containing them, so others can scan that QR code, or copy the printed code, and import the setup offline: a checksummed SAINT1 offline build code, a scannable QR code, and a user-named 1200x1200 LED PNG share card, with privacy-first opt-in hardware specs and anti-nuke safety checks.')
+        self.assertEqual(self.lines[6:13], ['To our knowledge, Saint is the first tool to do each of these for local AI:', '', '- **Tune a running engine safely (since v0.1.0, December 9, 2026).** Saint watches the engine you already run and suggests a change when its logs show that a measured setting applies. It asks before every change and undoes it automatically if a fixed test prompt produces different output.', '- **Share a language model setup as a picture (since v0.2.0).** Saint turns your engine settings into a card with a scannable QR code. The settings are inside the code itself, so anyone can scan or copy it and import the setup offline.', '', 'The card is a 1200x1200 PNG with a name you choose and a checksummed SAINT1 code. It includes hardware specs only if you opt in, and Saint runs safety checks on import; importing only inspects the setup and applies nothing.', ''])
         self.assertEqual(self.text.lower().count('to our knowledge'), 1)
 
     def test_title_is_above_the_claim_and_banner_is_above_the_title(self):
