@@ -4,8 +4,7 @@ import os
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CLAIM = ("To our knowledge, Saint is the first automatic, regime-aware, quality-gated tuning layer for local "
-         "inference (as of early September 2026).")
+CLAIM = "To our knowledge, Saint, first released on December 9, 2026 (Mountain Time), was the first tool to monitor a user's existing local inference engine, propose a change when the engine's logs show that a measured setting applies, require the user's approval for each change, and automatically roll back the change if a fixed test prompt produces different output."
 
 
 class ReadmeTopTests(unittest.TestCase):
