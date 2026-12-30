@@ -18,7 +18,7 @@ SHARE_TEMPLATE = ("Hardware (CPU/GPU/RAM):\nEngine and build:\nModel and quant:\
                   "Apply triggered? y/n\nBefore / after (tokens/sec):\nAnything odd:")
 SHARE_PRIVACY = ("Share hardware class and numbers only; no paths, no prompts, no generated text, no hostnames "
                  "or usernames. The same standard the repo holds itself to.")
-CLAIM = "To our knowledge, Saint, first released on December 9, 2026 (Mountain Time), was the first tool to monitor a user's existing local inference engine, propose a change when the engine's logs show that a measured setting applies, require the user's approval for each change, and automatically roll back the change if a fixed test prompt produces different output."
+CLAIM = "To our knowledge, Saint, first released on December 9, 2026, was the first tool both to monitor a user's existing local inference engine, propose a change when the engine's logs show that a measured setting applies, require the user's approval for each change, and automatically roll back the change if a fixed test prompt produces different output,"
 
 
 def read(*parts):

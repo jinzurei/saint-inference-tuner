@@ -4,7 +4,7 @@ import os
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CLAIM = "To our knowledge, Saint, first released on December 9, 2026 (Mountain Time), was the first tool to monitor a user's existing local inference engine, propose a change when the engine's logs show that a measured setting applies, require the user's approval for each change, and automatically roll back the change if a fixed test prompt produces different output."
+CLAIM = "To our knowledge, Saint, first released on December 9, 2026, was the first tool both to monitor a user's existing local inference engine, propose a change when the engine's logs show that a measured setting applies, require the user's approval for each change, and automatically roll back the change if a fixed test prompt produces different output,"
 
 
 class ReadmeTopTests(unittest.TestCase):
@@ -16,6 +16,8 @@ class ReadmeTopTests(unittest.TestCase):
     def test_claim_sentence_is_exactly_line_7(self):
         self.assertEqual(self.lines[6], CLAIM)
         self.assertEqual(self.text.count(CLAIM), 1)
+        self.assertEqual(self.lines[7], 'and to turn a local language model engine setup into a shareable picture card that shows the engine settings and includes a scannable QR code containing them, so others can scan that QR code, or copy the printed code, and import the setup offline: a checksummed SAINT1 offline build code, a scannable QR code, and a user-named 1200x1200 LED PNG share card, with privacy-first opt-in hardware specs and anti-nuke safety checks.')
+        self.assertEqual(self.text.lower().count('to our knowledge'), 1)
 
     def test_title_is_above_the_claim_and_banner_is_above_the_title(self):
         title = self.lines.index("# Saint: automatic regime-aware tuning layer for local inference")
